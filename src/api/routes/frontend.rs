@@ -31,29 +31,39 @@ struct FrontendAssets;
 #[cfg(not(debug_assertions))]
 static EMBEDDED_ETAGS: OnceLock<HashMap<String, String>> = OnceLock::new();
 
+/// Looks up the precomputed ETag of an embedded asset from the digest table.
+#[cfg(not(debug_assertions))]
 fn embedded_etag(file_path: &str) -> Option<String> {
-    // In debug builds rust-embed reads assets from the filesystem instead of
-    // embedding them, so the once-computed table could hand out stale ETags
-    // after `frontend-panel/dist` changes mid-process; recompute per request
-    // there. Release builds embed at compile time, making the table exact.
+    let tags = EMBEDDED_ETAGS.get_or_init(|| {
+        FrontendAssets::iter()
+            .map(|path| {
+                let etag = FrontendAssets::get(&path)
+                    .map(|file| weak_etag_for_bytes(&file.data))
+                    .unwrap_or_default();
+                (path.into_owned(), etag)
+            })
+            .collect()
+    });
+    tags.get(file_path).cloned()
+}
+
+/// Computes the ETag for an embedded asset from the same read the response
+/// will serve.
+///
+/// Debug builds read assets from the filesystem (rust-embed without
+/// `debug-embed`), so a second read could pair an updated body with a stale
+/// validator if the dist directory changed in between; the digest must come
+/// from these exact bytes. Release builds embed at compile time, so the
+/// precomputed table is authoritative.
+fn embedded_etag_for_asset(file_path: &str, data: &[u8]) -> String {
     #[cfg(debug_assertions)]
     {
-        let asset = FrontendAssets::get(file_path)?;
-        Some(weak_etag_for_bytes(&asset.data))
+        let _ = file_path;
+        weak_etag_for_bytes(data)
     }
     #[cfg(not(debug_assertions))]
     {
-        let tags = EMBEDDED_ETAGS.get_or_init(|| {
-            FrontendAssets::iter()
-                .map(|path| {
-                    let etag = FrontendAssets::get(&path)
-                        .map(|file| weak_etag_for_bytes(&file.data))
-                        .unwrap_or_default();
-                    (path.into_owned(), etag)
-                })
-                .collect()
-        });
-        tags.get(file_path).cloned()
+        embedded_etag(file_path).unwrap_or_else(|| weak_etag_for_bytes(data))
     }
 }
 
@@ -138,7 +148,7 @@ impl FrontendService {
         }
 
         let asset = FrontendAssets::get(file_path)?;
-        let etag = embedded_etag(file_path)?;
+        let etag = embedded_etag_for_asset(file_path, &asset.data);
         let bytes = match asset.data {
             std::borrow::Cow::Borrowed(slice) => Bytes::from_static(slice),
             std::borrow::Cow::Owned(value) => Bytes::from(value),
