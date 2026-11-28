@@ -441,4 +441,47 @@ describe("useCursorList abort behavior", () => {
 		unmount();
 		expect(signals[0].aborted).toBe(true);
 	});
+
+	it("swallows a superseded request's rejection without surfacing an error", async () => {
+		const gate = deferred<{
+			items: Row[];
+			nextCursor: Cursor | null;
+			total: number;
+		}>();
+		const onError = vi.fn();
+		const loadPage = vi
+			.fn()
+			.mockImplementationOnce(() => gate.promise)
+			.mockResolvedValue(page(2, null, [2]));
+
+		const { rerender } = render(
+			<Probe
+				deps={["a"]}
+				loadPage={loadPage}
+				onError={onError}
+				onItems={() => undefined}
+			/>,
+		);
+		rerender(
+			<Probe
+				deps={["b"]}
+				loadPage={loadPage}
+				onError={onError}
+				onItems={() => undefined}
+			/>,
+		);
+		await waitFor(() => {
+			expect(screen.getByText("row:2")).toBeInTheDocument();
+		});
+
+		act(() => {
+			gate.reject(new Error("superseded failure"));
+		});
+		// Let the stale rejection settle.
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(onError).not.toHaveBeenCalled();
+		expect(screen.getByText("row:2")).toBeInTheDocument();
+	});
 });

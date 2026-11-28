@@ -1230,6 +1230,27 @@ describe("yggdrasilService", () => {
 		).toBe("https://skin.example.test/api/yggdrasil");
 	});
 
+	it("passes the cursor-list abort signal through list and wardrobe reads", async () => {
+		const controller = new AbortController();
+		const { yggdrasilService } = await import("./yggdrasilService");
+		apiMock.get.mockResolvedValue({ items: [], next_cursor: null, total: 0 });
+
+		await yggdrasilService.listProfiles({ limit: 5 }, controller.signal);
+		await yggdrasilService.listWardrobeTextures(
+			{ limit: 10 },
+			controller.signal,
+		);
+
+		expect(apiMock.get).toHaveBeenCalledWith(
+			expect.stringContaining("/profiles/minecraft"),
+			{ signal: controller.signal },
+		);
+		expect(apiMock.get).toHaveBeenCalledWith(
+			expect.stringContaining("/wardrobe/textures"),
+			{ signal: controller.signal },
+		);
+	});
+
 	it("loads protocol metadata using the generated protocol response type", async () => {
 		const metadata = {
 			meta: {
