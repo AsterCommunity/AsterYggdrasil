@@ -46,4 +46,9 @@ export class TtlPromiseCache<Value> {
 	clear() {
 		this.entries.clear();
 	}
+
+	/** Drops one key so the next `run` fetches fresh data. */
+	invalidate(key: string) {
+		this.entries.delete(key);
+	}
 }

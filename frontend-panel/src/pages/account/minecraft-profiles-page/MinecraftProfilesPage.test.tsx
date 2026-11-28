@@ -21,6 +21,7 @@ import {
 	texture,
 	uploadedTexture,
 } from "@/pages/account/minecraft-profiles-page/testSupport";
+import { profileTextureStore } from "@/stores/profileTextureStore";
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
@@ -37,7 +38,6 @@ const yggdrasilServiceMock = vi.hoisted(() => ({
 	bindProfileTexture: vi.fn(),
 	createProfile: vi.fn(),
 	deleteProfile: vi.fn(),
-	listProfileSkinTextureUrls: vi.fn(),
 	listProfileTextures: vi.fn(),
 	listProfiles: vi.fn(),
 	renameProfile: vi.fn(),
@@ -114,13 +114,12 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 describe("MinecraftProfilesPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		// The profile texture cache is a module-level singleton; without this
+		// reset one test's loader results would leak into the next.
+		profileTextureStore.clearProfileTextures();
 		yggdrasilServiceMock.listProfiles.mockResolvedValue(
 			cursorPage(baseProfiles),
 		);
-		yggdrasilServiceMock.listProfileSkinTextureUrls.mockResolvedValue({
-			"profile-one": "/textures/profile-one-skin.png",
-			"profile-two": null,
-		});
 		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([]);
 		yggdrasilServiceMock.createProfile.mockResolvedValue(
 			profile("created-profile", "CreatedName"),
@@ -139,19 +138,21 @@ describe("MinecraftProfilesPage", () => {
 	it("loads the first page with default page size 5 and selects the first profile", async () => {
 		await renderPage();
 
-		expect(yggdrasilServiceMock.listProfiles).toHaveBeenCalledWith({
-			after_id: undefined,
-			limit: 5,
-		});
+		expect(yggdrasilServiceMock.listProfiles).toHaveBeenCalledWith(
+			{ after_id: undefined, limit: 5 },
+			expect.any(AbortSignal),
+		);
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
 				"profile-one",
 			);
 		});
+		// The avatar strip resolves the remaining page rows through the same
+		// cached texture loader; profile-one is shared with the detail panel.
 		await waitFor(() => {
-			expect(
-				yggdrasilServiceMock.listProfileSkinTextureUrls,
-			).toHaveBeenCalledWith(["profile-one", "profile-two"]);
+			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
+				"profile-two",
+			);
 		});
 		expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(
 			"OldName",
@@ -165,6 +166,19 @@ describe("MinecraftProfilesPage", () => {
 	});
 
 	it("keeps the left table scoped to profile names and row actions", async () => {
+		yggdrasilServiceMock.listProfileTextures.mockImplementation(
+			async (uuid: string) =>
+				uuid === "profile-one"
+					? [
+							{
+								source: "bound",
+								texture_type: "skin",
+								url: "/textures/profile-one-skin.png",
+							},
+						]
+					: [],
+		);
+
 		await renderPage();
 
 		const header = tableHeader();
@@ -213,8 +227,16 @@ describe("MinecraftProfilesPage", () => {
 	});
 
 	it("falls back to the profile icon when skin avatar metadata fails to load", async () => {
-		yggdrasilServiceMock.listProfileSkinTextureUrls.mockRejectedValueOnce(
-			new Error("avatar metadata unavailable"),
+		// Only the avatar strip's row beyond the selected one fails; the shared
+		// cache keeps the detail panel's textures working, and the avatar load
+		// degrades to the fallback icon without a toast.
+		yggdrasilServiceMock.listProfileTextures.mockImplementation(
+			async (uuid: string) => {
+				if (uuid === "profile-two") {
+					throw new Error("avatar metadata unavailable");
+				}
+				return [];
+			},
 		);
 
 		await renderPage();
@@ -250,11 +272,14 @@ describe("MinecraftProfilesPage", () => {
 		);
 		expect(screen.getByTestId("profile-search-spinner")).toBeInTheDocument();
 		await waitFor(() => {
-			expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				limit: 5,
-				query: "second",
-			});
+			expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					limit: 5,
+					query: "second",
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(queryTableRowFor("OldName")).not.toBeInTheDocument();
@@ -275,11 +300,14 @@ describe("MinecraftProfilesPage", () => {
 			},
 		);
 		await waitFor(() => {
-			expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				limit: 5,
-				query: "missing",
-			});
+			expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					limit: 5,
+					query: "missing",
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		expect(
 			await screen.findByText("profiles.noSearchResults"),
@@ -300,9 +328,6 @@ describe("MinecraftProfilesPage", () => {
 			screen.queryByText(/admin\.pagination\.entriesPage/),
 		).not.toBeInTheDocument();
 		expect(yggdrasilServiceMock.listProfileTextures).not.toHaveBeenCalled();
-		expect(
-			yggdrasilServiceMock.listProfileSkinTextureUrls,
-		).not.toHaveBeenCalled();
 	});
 
 	it("creates a profile, reloads the first page, and selects the created profile", async () => {
@@ -326,10 +351,13 @@ describe("MinecraftProfilesPage", () => {
 			});
 		});
 		await waitFor(() => {
-			expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				limit: 5,
-			});
+			expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					limit: 5,
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		expect(screen.getByLabelText("profiles.profileName")).toHaveValue("");
 		await waitFor(() =>
@@ -507,10 +535,10 @@ describe("MinecraftProfilesPage", () => {
 				"profile-one",
 			);
 		});
-		expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith({
-			after_id: undefined,
-			limit: 5,
-		});
+		expect(yggdrasilServiceMock.listProfiles).toHaveBeenLastCalledWith(
+			{ after_id: undefined, limit: 5 },
+			expect.any(AbortSignal),
+		);
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"profiles.deleteProfileToast",
 		);
