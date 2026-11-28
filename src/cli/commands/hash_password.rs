@@ -7,6 +7,7 @@
 
 use super::super::common::error::CliResult;
 use crate::errors::AsterError;
+#[cfg(feature = "operations-cli")]
 use inquire::validator::Validation;
 use secrecy::{ExposeSecret, SecretString};
 use std::io::{IsTerminal, Read};
@@ -19,17 +20,27 @@ fn valid_password(value: &str) -> bool {
 
 pub(in crate::cli) async fn execute() -> CliResult<String> {
     let input: SecretString = if std::io::stdin().is_terminal() {
-        super::super::common::input::read_terminal_value(
-            true,
-            "Password (masked)",
-            |value: &str| {
-                Ok(if valid_password(value) {
-                    Validation::Valid
-                } else {
-                    Validation::Invalid(INVALID_PASSWORD.into())
-                })
-            },
-        )?
+        #[cfg(feature = "operations-cli")]
+        {
+            super::super::common::input::read_terminal_value(
+                true,
+                "Password (masked)",
+                |value: &str| {
+                    Ok(if valid_password(value) {
+                        Validation::Valid
+                    } else {
+                        Validation::Invalid(INVALID_PASSWORD.into())
+                    })
+                },
+            )?
+        }
+        #[cfg(not(feature = "operations-cli"))]
+        {
+            return Err(AsterError::validation_error(
+                "interactive input requires the operations-cli build feature; pipe input on stdin instead",
+            )
+            .into());
+        }
     } else {
         let mut password = String::new();
         // Include CRLF and one overflow byte so a long input cannot be
