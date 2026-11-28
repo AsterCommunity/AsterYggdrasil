@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { AreaLocaleSkeleton } from "@/components/layout/AreaLocaleSkeleton";
 import { ensureLocaleFilesForArea } from "@/i18n";
 import { Loading } from "@/router/Loading";
 import { RouteAccessState } from "@/routes/guards/RouteAccessState";
 import { accountPaths, publicPaths } from "@/routes/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
+type DeferredLocaleState = "pending" | "ready" | "failed";
+
 /**
  * Pure projection of the auth store for session state: recovery runs once
  * from the App-level bootstrap, so this guard never fires auth requests.
  * Deep links into the account area additionally wait for the deferred
- * account/settings locale files so no raw keys flash on first paint.
+ * account/settings locale files so no raw keys flash on first paint; a
+ * failed load shows a retryable error instead of mounting with missing copy.
  */
 export function AuthenticatedGate() {
 	const location = useLocation();
@@ -23,34 +27,51 @@ export function AuthenticatedGate() {
 	const mustChangePassword = useAuthStore(
 		(state) => state.user?.must_change_password ?? false,
 	);
-	const [deferredLocaleReady, setDeferredLocaleReady] = useState(false);
+	const [deferredLocaleState, setDeferredLocaleState] =
+		useState<DeferredLocaleState>("pending");
+	const [localeAttempt, setLocaleAttempt] = useState(0);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: localeAttempt is the retry trigger
 	useEffect(() => {
 		if (!isAuthenticated) {
-			setDeferredLocaleReady(false);
+			setDeferredLocaleState("pending");
 			return;
 		}
 		let cancelled = false;
+		setDeferredLocaleState("pending");
 		// Idempotent: once loaded for the language this resolves immediately.
-		// A failed load still lets the area render (retryable on next mount);
-		// the idle warmup covers the rest.
-		void ensureLocaleFilesForArea("account")
-			.catch(() => undefined)
-			.finally(() => {
+		ensureLocaleFilesForArea("account")
+			.then(() => {
 				if (!cancelled) {
-					setDeferredLocaleReady(true);
+					setDeferredLocaleState("ready");
+				}
+			})
+			.catch(() => {
+				if (!cancelled) {
+					setDeferredLocaleState("failed");
 				}
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, [isAuthenticated]);
+	}, [isAuthenticated, localeAttempt]);
 
 	if (checking) {
 		return <Loading />;
 	}
-	if (isAuthenticated && !deferredLocaleReady) {
-		return <Loading />;
+	if (isAuthenticated && deferredLocaleState === "pending") {
+		return <AreaLocaleSkeleton />;
+	}
+	if (isAuthenticated && deferredLocaleState === "failed") {
+		return (
+			<RouteAccessState
+				actionLabelKey="shell.routeState.localeLoadFailedRetryAction"
+				actionOnClick={() => setLocaleAttempt((attempt) => attempt + 1)}
+				descriptionKey="shell.routeState.localeLoadFailedDescription"
+				icon="WifiX"
+				titleKey="shell.routeState.localeLoadFailedTitle"
+			/>
+		);
 	}
 	if (bootOffline) {
 		return (

@@ -90,7 +90,10 @@
 			"forcePasswordChangeAction": "Change password",
 			"adminRequiredTitle": "Admin access required",
 			"adminRequiredDescription": "This area requires administrator access. Use the workbench for account, profile, and texture tasks.",
-			"adminRequiredAction": "Back to workbench"
+			"adminRequiredAction": "Back to workbench",
+			"localeLoadFailedTitle": "Content failed to load",
+			"localeLoadFailedDescription": "The language assets for this area could not be loaded. Retry, or come back later.",
+			"localeLoadFailedRetryAction": "Retry"
 		}
 	},
 	"footer": {

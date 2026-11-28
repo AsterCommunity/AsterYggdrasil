@@ -90,7 +90,10 @@
 			"forcePasswordChangeAction": "前往修改密码",
 			"adminRequiredTitle": "需要管理员权限",
 			"adminRequiredDescription": "这个区域需要管理员权限。账号、角色档案和材质操作请回到工作台处理。",
-			"adminRequiredAction": "返回工作台"
+			"adminRequiredAction": "返回工作台",
+			"localeLoadFailedTitle": "内容加载失败",
+			"localeLoadFailedDescription": "该区域的语言资源加载失败，可重试或稍后再来。",
+			"localeLoadFailedRetryAction": "重试"
 		}
 	},
 	"footer": {

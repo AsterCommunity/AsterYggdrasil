@@ -16,15 +16,13 @@
 			:root {
 				color-scheme: light;
 				--aster-boot-bg: oklch(0.986 0.002 255);
-				--aster-boot-spinner: oklch(0.37 0.02 255);
-				--aster-boot-spinner-muted: oklch(0.37 0.02 255 / 0.25);
+				--aster-boot-block: oklch(0.44 0.02 255 / 0.12);
 			}
 			@media (prefers-color-scheme: dark) {
 				:root {
 					color-scheme: dark;
 					--aster-boot-bg: oklch(0.17 0.018 255);
-					--aster-boot-spinner: oklch(0.88 0.012 255);
-					--aster-boot-spinner-muted: oklch(0.88 0.012 255 / 0.25);
+					--aster-boot-block: oklch(0.88 0.012 255 / 0.14);
 				}
 			}
 			html,
@@ -44,14 +42,33 @@
 				justify-content: center;
 				min-height: 100vh;
 			}
-			.aster-boot-spinner {
-				animation: aster-boot-spin 800ms linear infinite;
-				border: 2px solid var(--aster-boot-spinner-muted);
-				border-radius: 9999px;
-				border-top-color: var(--aster-boot-spinner);
+			.aster-boot-card {
+				background: var(--aster-boot-block);
+				border-radius: 16px;
 				box-sizing: border-box;
-				height: 20px;
-				width: 20px;
+				display: flex;
+				flex-direction: column;
+				gap: 12px;
+				padding: 20px;
+				width: min(360px, calc(100vw - 48px));
+			}
+			.aster-boot-line {
+				animation: aster-boot-pulse 1.6s ease-in-out infinite;
+				background: var(--aster-boot-block);
+				border-radius: 8px;
+				height: 14px;
+			}
+			.aster-boot-line:nth-child(2) {
+				animation-delay: 200ms;
+				width: 82%;
+			}
+			.aster-boot-line:nth-child(3) {
+				animation-delay: 400ms;
+				width: 64%;
+			}
+			.aster-boot-block-hero {
+				border-radius: 12px;
+				height: 120px;
 			}
 			@keyframes aster-boot-fade-in {
 				from {
@@ -61,14 +78,18 @@
 					opacity: 1;
 				}
 			}
-			@keyframes aster-boot-spin {
-				to {
-					transform: rotate(360deg);
+			@keyframes aster-boot-pulse {
+				0%,
+				100% {
+					opacity: 1;
+				}
+				50% {
+					opacity: 0.45;
 				}
 			}
 			@media (prefers-reduced-motion: reduce) {
 				.aster-boot-loading,
-				.aster-boot-spinner {
+				.aster-boot-line {
 					animation: none;
 				}
 			}
@@ -82,8 +103,36 @@
 				role="status"
 				aria-label="Loading"
 			>
-				<div class="aster-boot-spinner"></div>
+				<div aria-hidden="true" class="aster-boot-card">
+					<div class="aster-boot-line aster-boot-block-hero"></div>
+					<div class="aster-boot-line"></div>
+					<div class="aster-boot-line"></div>
+				</div>
 			</div>
+			<script>
+				// The boot placeholder renders before the app bundle and its i18n
+				// runtime, so the status name follows the stored or browser
+				// language directly.
+				(() => {
+					var stored = null;
+					try {
+						stored = window.localStorage.getItem(
+							"asteryggdrasil-language-preference",
+						);
+					} catch {
+						stored = null;
+					}
+					var language = stored || navigator.language || "en-US";
+					var label =
+						language && language.toLowerCase().indexOf("zh") === 0
+							? "加载中"
+							: "Loading";
+					var status = document.querySelector("[data-asteryggdrasil-boot-loading]");
+					if (status) {
+						status.setAttribute("aria-label", label);
+					}
+				})();
+			</script>
 		</div>
 		<script type="module" src="/src/main.tsx"></script>
 	</body>

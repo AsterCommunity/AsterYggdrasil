@@ -14,6 +14,7 @@ import { AuthenticatedGate } from "@/routes/guards/AuthenticatedGate";
 import { GuestOnlyGate } from "@/routes/guards/GuestOnlyGate";
 import { InitializedGate } from "@/routes/guards/InitGate";
 import { useInitStatusStore } from "@/stores/initStatusStore";
+import { deferred } from "@/test/deferred";
 
 const authState = vi.hoisted(() => ({
 	checking: false,
@@ -33,6 +34,16 @@ const authServiceMock = vi.hoisted(() => ({
 	check: vi.fn(),
 }));
 
+// Undefined by default so every plain gate test resolves immediately; area
+// locale tests swap in a deferred to control the gate's waiting state.
+const i18nMock = vi.hoisted(() => ({
+	pending: null as null | {
+		promise: Promise<void>;
+		resolve: () => void;
+		reject: (error: unknown) => void;
+	},
+}));
+
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
 }));
@@ -41,6 +52,15 @@ vi.mock("@/stores/authStore", () => ({
 	useAuthStore: (selector: (state: typeof authState) => unknown) =>
 		selector(authState),
 }));
+
+vi.mock("@/i18n", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/i18n")>();
+	return {
+		...actual,
+		ensureLocaleFilesForArea: () =>
+			i18nMock.pending?.promise ?? Promise.resolve(),
+	};
+});
 
 function renderAuthenticatedRoute(initialEntry: string) {
 	return render(
@@ -93,6 +113,7 @@ function resetAuthState() {
 	authState.checking = false;
 	authState.canAccessAdminShell = false;
 	authState.errorCode = null;
+	i18nMock.pending = null;
 	authState.hasPermissionId.mockReset();
 	authState.hasPermissionId.mockImplementation((scope: string) =>
 		authState.operatorScopes.includes(scope),
@@ -199,6 +220,20 @@ describe("route guards", () => {
 		renderAdminRoute("/admin/minecraft-profiles/profile-uuid");
 
 		expect(await screen.findByText("admin profile route")).toBeInTheDocument();
+	});
+
+	it("waits for the deferred admin locale files before rendering admin routes", async () => {
+		authState.canAccessAdminShell = true;
+		authState.isAuthenticated = true;
+		authState.isAdmin = true;
+		authState.user = { must_change_password: false, role: "admin" };
+		i18nMock.pending = deferred<void>();
+
+		renderAdminRoute("/admin");
+
+		expect(screen.queryByText("admin route")).not.toBeInTheDocument();
+		i18nMock.pending.resolve();
+		expect(await screen.findByText("admin route")).toBeInTheDocument();
 	});
 
 	it("points authenticated guest-only pages to password change when required", async () => {
@@ -359,6 +394,42 @@ describe("route guards: authenticated gate", () => {
 		authState.bootstrap.mockClear();
 		fireEvent.click(screen.getByRole("button", { name: "Retry connection" }));
 		expect(authState.bootstrap).toHaveBeenCalledTimes(1);
+	});
+
+	it("waits for the deferred account locale files before rendering the area", async () => {
+		authState.isAuthenticated = true;
+		authState.user = { must_change_password: false, role: "user" };
+		i18nMock.pending = deferred<void>();
+
+		renderAuthenticatedRoute("/account");
+
+		expect(screen.queryByText("account route")).not.toBeInTheDocument();
+		i18nMock.pending.resolve();
+		expect(await screen.findByText("account route")).toBeInTheDocument();
+	});
+
+	it("shows a retryable error state when the deferred locale load fails", async () => {
+		authState.isAuthenticated = true;
+		authState.user = { must_change_password: false, role: "user" };
+		i18nMock.pending = deferred<void>();
+
+		renderAuthenticatedRoute("/account");
+
+		i18nMock.pending.reject(new Error("locale module unavailable"));
+		// A failed load must not mount the area with missing copy; the error
+		// state exposes a retry that re-runs the area loader.
+		expect(
+			await screen.findByText("Content failed to load"),
+		).toBeInTheDocument();
+		expect(screen.queryByText("account route")).not.toBeInTheDocument();
+
+		// The retry re-runs the area loader; hand it a fresh resolved attempt
+		// before clicking so the re-triggered effect reads the new gate.
+		const retryGate = deferred<void>();
+		retryGate.resolve();
+		i18nMock.pending = retryGate;
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		expect(await screen.findByText("account route")).toBeInTheDocument();
 	});
 });
 
