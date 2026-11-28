@@ -7,7 +7,7 @@
 
 use super::super::common::error::CliResult;
 use crate::errors::AsterError;
-#[cfg(feature = "operator-cli")]
+#[cfg(feature = "operations-cli")]
 use inquire::validator::Validation;
 use secrecy::{ExposeSecret, SecretString};
 use std::io::{IsTerminal, Read};
@@ -20,7 +20,7 @@ fn valid_password(value: &str) -> bool {
 
 pub(in crate::cli) async fn execute() -> CliResult<String> {
     let input: SecretString = if std::io::stdin().is_terminal() {
-        #[cfg(feature = "operator-cli")]
+        #[cfg(feature = "operations-cli")]
         {
             super::super::common::input::read_terminal_value(
                 true,
@@ -34,10 +34,10 @@ pub(in crate::cli) async fn execute() -> CliResult<String> {
                 },
             )?
         }
-        #[cfg(not(feature = "operator-cli"))]
+        #[cfg(not(feature = "operations-cli"))]
         {
             return Err(AsterError::validation_error(
-                "interactive input requires the operator-cli build feature; pipe input on stdin instead",
+                "interactive input requires the operations-cli build feature; pipe input on stdin instead",
             )
             .into());
         }

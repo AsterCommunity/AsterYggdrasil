@@ -149,7 +149,7 @@ fn root_help_lists_every_subcommand_and_the_no_argument_behavior() {
     assert!(stdout.contains("Generate an authentication verifier"));
     assert_eq!(
         stdout.contains("masked terminal input"),
-        cfg!(feature = "operator-cli")
+        cfg!(feature = "operations-cli")
     );
     assert!(stdout.contains("--config-file <PATH>"));
     assert!(stdout.contains("--data-dir <PATH>"));
@@ -206,12 +206,12 @@ fn version_reports_build_identity_without_loading_configuration() {
     assert!(!features.iter().any(|&f| matches!(f, "default" | "full")));
     assert_eq!(features.contains(&"server"), cfg!(feature = "server"));
     assert_eq!(
-        features.contains(&"operator-cli"),
-        cfg!(feature = "operator-cli")
+        features.contains(&"operations-cli"),
+        cfg!(feature = "operations-cli")
     );
-    if let Ok(expected) = std::env::var("ASTER_TEST_EXPECT_OPERATOR_CLI") {
+    if let Ok(expected) = std::env::var("ASTER_TEST_EXPECT_OPERATIONS_CLI") {
         assert_eq!(
-            features.contains(&"operator-cli"),
+            features.contains(&"operations-cli"),
             expected.parse::<bool>().unwrap()
         );
     }
@@ -488,7 +488,7 @@ fn hash_password_terminal_feature_masking_cancel_and_redirect_boundaries() {
         .arg(include_str!("fixtures/cli_terminal.py"))
         .arg(aster_yggdrasil_bin())
         .arg(dir.path())
-        .arg(if cfg!(feature = "operator-cli") {
+        .arg(if cfg!(feature = "operations-cli") {
             "true"
         } else {
             "false"
@@ -501,7 +501,7 @@ fn hash_password_terminal_feature_masking_cancel_and_redirect_boundaries() {
         String::from_utf8_lossy(&output.stderr)
     );
     let cases: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    if cfg!(feature = "operator-cli") {
+    if cfg!(feature = "operations-cli") {
         assert_eq!(cases.len(), 3);
         assert_eq!(cases[0]["exit"], 0);
         let hash = cases[0]["stdout"].as_str().unwrap().trim();
@@ -530,7 +530,7 @@ fn hash_password_terminal_feature_masking_cancel_and_redirect_boundaries() {
             cases[0]["terminal"]
                 .as_str()
                 .unwrap()
-                .contains("requires the operator-cli build feature")
+                .contains("requires the operations-cli build feature")
         );
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);

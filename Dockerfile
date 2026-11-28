@@ -21,7 +21,7 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 
-ARG CARGO_FEATURES="server,operator-cli"
+ARG CARGO_FEATURES="server,operations-cli"
 
 # Pre-build dependencies as a cache layer using the final feature selection.
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && \

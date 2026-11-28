@@ -379,14 +379,14 @@ mod tests {
         assert_eq!(
             feature_names([
                 "CARGO_FEATURE_SERVER",
-                "CARGO_FEATURE_OPERATOR_CLI",
+                "CARGO_FEATURE_OPERATIONS_CLI",
                 "CARGO_FEATURE_OTLP_METRICS",
                 "CARGO_FEATURE_FULL",
                 "CARGO_FEATURE_DEFAULT",
                 "CARGO_FEATURE_",
                 "CARGO_PKG_NAME",
             ]),
-            ["operator-cli", "otlp-metrics", "server"]
+            ["operations-cli", "otlp-metrics", "server"]
         );
         assert!(feature_names(["CARGO_FEATURE_DEFAULT"]).is_empty());
     }

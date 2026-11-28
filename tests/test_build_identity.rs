@@ -197,7 +197,7 @@ fn cargo_refreshes_production_identity_for_source_git_and_override_changes() {
     let initial = f.build(None);
     assert_eq!(initial.revision, f.git(&["rev-parse", "HEAD"]));
     assert_eq!(initial.dirty, "false");
-    assert_eq!(initial.features, "operator-cli,server");
+    assert_eq!(initial.features, "operations-cli,server");
     assert_eq!(f.build(None), initial);
 
     // Drive's agreed input contract does not recursively watch repository root.

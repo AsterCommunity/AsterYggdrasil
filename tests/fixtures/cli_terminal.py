@@ -10,7 +10,7 @@ import sys
 import termios
 import time
 
-binary, working_dir, operator_cli = sys.argv[1:]
+binary, working_dir, operations_cli = sys.argv[1:]
 
 
 def run(response=None, redirect_stderr=False):
@@ -81,6 +81,6 @@ def run(response=None, redirect_stderr=False):
 
 
 cases = [run(b"pty-secret\r")]
-if operator_cli == "true":
+if operations_cli == "true":
     cases += [run(b"\x1b"), run(redirect_stderr=True)]
 print(json.dumps(cases))

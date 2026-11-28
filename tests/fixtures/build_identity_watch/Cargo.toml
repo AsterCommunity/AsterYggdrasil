@@ -7,9 +7,9 @@ build = "build.rs"
 [workspace]
 
 [features]
-default = ["server", "operator-cli"]
+default = ["server", "operations-cli"]
 server = []
-operator-cli = ["server"]
+operations-cli = ["server"]
 
 [build-dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }

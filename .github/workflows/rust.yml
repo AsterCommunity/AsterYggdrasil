@@ -79,10 +79,10 @@ jobs:
         include:
           - name: default
             args: ''
-            operator-cli: 'true'
+            operations-cli: 'true'
           - name: server-only
             args: --no-default-features --features server
-            operator-cli: 'false'
+            operations-cli: 'false'
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -94,11 +94,11 @@ jobs:
           shared-key: cli-${{ matrix.name }}-v1
       - name: Test CLI and build identity
         env:
-          ASTER_TEST_EXPECT_OPERATOR_CLI: ${{ matrix.operator-cli }}
+          ASTER_TEST_EXPECT_OPERATIONS_CLI: ${{ matrix.operations-cli }}
         run: >-
           cargo nextest run --locked --profile ci ${{ matrix.args }}
           --lib --test test_cli --test test_build_identity
-          -E 'binary(test_cli) | binary(test_build_identity) | test(cli::) | test(operator_cli_tests::)'
+          -E 'binary(test_cli) | binary(test_build_identity) | test(cli::) | test(operations_cli_tests::)'
 
   openapi-sdk-drift:
     name: OpenAPI and generated SDK drift

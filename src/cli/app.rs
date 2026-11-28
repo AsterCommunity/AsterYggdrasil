@@ -46,7 +46,7 @@ pub(super) enum RootCommand {
         role: crate::runtime::role::ServeRole,
     },
     /// Generate an authentication verifier
-    #[command(about = if cfg!(feature = "operator-cli") {
+    #[command(about = if cfg!(feature = "operations-cli") {
         "Generate an authentication verifier (masked terminal input, or stdin until EOF)"
     } else {
         "Generate an authentication verifier (stdin until EOF)"

@@ -12,7 +12,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   ASTER_BUILD_REVISION: ${{ github.sha }}
-  CARGO_RELEASE_FEATURES: server,operator-cli
+  CARGO_RELEASE_FEATURES: server,operations-cli
 
 jobs:
   build-frontend:

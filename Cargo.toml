@@ -176,9 +176,9 @@ undocumented_unsafe_blocks = "deny"
 [lints]
 workspace = true
 [features]
-default = ["server", "operator-cli"]
+default = ["server", "operations-cli"]
 server = []
-operator-cli = ["server", "dep:inquire"]
+operations-cli = ["server", "dep:inquire"]
 metrics = [
     "server",
     "dep:aster_forge_observability",
@@ -206,7 +206,7 @@ openapi = [
     "aster_forge_runtime/openapi",
     "aster_forge_tasks/openapi",
 ]
-full = ["server", "operator-cli", "metrics", "otlp-metrics", "openapi"]
+full = ["server", "operations-cli", "metrics", "otlp-metrics", "openapi"]
 benchmarks = ["dep:criterion"]
 jemalloc = ["dep:tikv-jemallocator", "aster_forge_alloc/jemalloc"]
 jemalloc-stats = [

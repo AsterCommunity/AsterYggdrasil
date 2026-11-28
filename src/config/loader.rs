@@ -25,7 +25,7 @@ pub fn load() -> Result<Config> {
 #[derive(Debug, Clone)]
 pub struct ConfigLocation {
     path: PathBuf,
-    #[cfg(feature = "operator-cli")]
+    #[cfg(feature = "operations-cli")]
     explicit: bool,
 }
 
@@ -46,7 +46,7 @@ impl ConfigLocation {
             (None, None) => PathBuf::from(DEFAULT_CONFIG_PATH),
         };
         Ok(Self {
-            #[cfg(feature = "operator-cli")]
+            #[cfg(feature = "operations-cli")]
             explicit: config_file.is_some() || data_dir.is_some(),
             path: if path.is_absolute() {
                 path
@@ -58,7 +58,7 @@ impl ConfigLocation {
 
     /// Loads an existing instance without creating or backfilling any files.
     /// An implicit location may be absent when a database override is supplied.
-    #[cfg(feature = "operator-cli")]
+    #[cfg(feature = "operations-cli")]
     pub(crate) fn load_read_only(
         &self,
         database_url: Option<&str>,
@@ -865,8 +865,8 @@ burst_size = 0
     }
 }
 
-#[cfg(all(test, feature = "operator-cli"))]
-mod operator_cli_tests {
+#[cfg(all(test, feature = "operations-cli"))]
+mod operations_cli_tests {
     use super::*;
     use aster_forge_utils::raii::TempDirGuard;
 

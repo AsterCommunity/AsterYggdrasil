@@ -20,7 +20,7 @@ pub(super) async fn execute(cli: RootCli) -> io::Result<CommandOutcome> {
                     println!("{hash}");
                     CommandOutcome::Exit(0)
                 }
-                #[cfg(feature = "operator-cli")]
+                #[cfg(feature = "operations-cli")]
                 Err(super::common::error::CliError::Canceled) => {
                     eprintln!("\nCanceled.");
                     CommandOutcome::Exit(130)
