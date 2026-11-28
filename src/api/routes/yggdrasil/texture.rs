@@ -311,28 +311,28 @@ pub async fn texture_by_hash(
     if request_etag_matches(&req, &etag) {
         return not_modified_response(etag, texture::TEXTURE_CACHE_CONTROL);
     }
-    let download = match texture::download_texture_blob(state.get_ref(), &texture).await {
-        Ok(download) => download,
+    let blob = match texture::read_texture_blob_bytes(state.get_ref(), &hash, &texture).await {
+        Ok(blob) => blob,
         Err(error) => return error.error_response(),
     };
     tracing::debug!(
         hash,
-        content_type = %download.content_type,
-        size = download.size,
-        "yggdrasil texture by hash opened download"
+        content_type = %blob.content_type,
+        size = blob.bytes.len(),
+        "yggdrasil texture by hash served"
     );
     HttpResponse::Ok()
-        .content_type(download.content_type)
+        .insert_header((actix_web::http::header::CONTENT_TYPE, blob.content_type))
         .insert_header((
             actix_web::http::header::CACHE_CONTROL,
-            download.cache_control,
+            texture::TEXTURE_CACHE_CONTROL,
         ))
         .insert_header((actix_web::http::header::ETAG, etag))
         .insert_header((
             actix_web::http::header::CONTENT_LENGTH,
-            download.size.to_string(),
+            blob.bytes.len().to_string(),
         ))
-        .streaming(download.stream)
+        .body(actix_web::web::Bytes::from(blob.bytes.to_vec()))
 }
 
 #[aster_forge_api_docs_macros::path(
