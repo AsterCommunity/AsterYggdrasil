@@ -12,6 +12,7 @@ mod default_skin;
 mod error;
 mod maintenance;
 mod preview;
+mod preview_cache;
 mod processing;
 mod query;
 mod types;

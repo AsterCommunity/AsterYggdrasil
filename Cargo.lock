@@ -1201,6 +1201,7 @@ dependencies = [
  "image",
  "inquire",
  "jsonwebtoken",
+ "moka",
  "num_cpus",
  "parking_lot 0.13.0",
  "rand 0.10.4",

@@ -11,7 +11,7 @@ use serde::Serialize;
 use sha2::Digest;
 use tokio::io::AsyncReadExt;
 
-use super::{default_skin, is_valid_texture_hash};
+use super::{default_skin, is_valid_texture_hash, preview_cache};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::texture_preview::{RuntimeTexturePreviewPolicy, TexturePreviewSpec};
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -103,8 +103,20 @@ where
     }
 
     let storage_key = preview_storage_key(hash, &expected_file_name);
+    if let Some(cached_bytes) = preview_cache::get_preview_bytes(&storage_key).await {
+        tracing::debug!(
+            hash,
+            storage_key,
+            "served in-process cached texture preview"
+        );
+        return Ok(TexturePreviewLookup::Ready(TexturePreviewBytes {
+            bytes: cached_bytes.to_vec(),
+            storage_key,
+        }));
+    }
     if state.texture_storage().exists(&storage_key).await? {
         let bytes = read_object_storage_key(state, &storage_key).await?;
+        preview_cache::store_preview_bytes(&storage_key, &bytes).await;
         tracing::debug!(
             hash,
             storage_key,
