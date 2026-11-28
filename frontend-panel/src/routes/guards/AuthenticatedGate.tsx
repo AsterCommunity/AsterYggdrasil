@@ -1,13 +1,17 @@
-import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { Loading } from "@/router/Loading";
 import { RouteAccessState } from "@/routes/guards/RouteAccessState";
 import { accountPaths, publicPaths } from "@/routes/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
+/**
+ * Pure projection of the auth store: session recovery runs once from the
+ * App-level bootstrap, so this guard only reads state and never fires
+ * requests of its own.
+ */
 export function AuthenticatedGate() {
 	const location = useLocation();
-	const hydrate = useAuthStore((state) => state.hydrate);
+	const bootstrap = useAuthStore((state) => state.bootstrap);
 	const checking = useAuthStore((state) => state.checking);
 	const errorCode = useAuthStore((state) => state.errorCode);
 	const isAuthStale = useAuthStore((state) => state.isAuthStale);
@@ -17,17 +21,13 @@ export function AuthenticatedGate() {
 		(state) => state.user?.must_change_password ?? false,
 	);
 
-	useEffect(() => {
-		void hydrate();
-	}, [hydrate]);
-
 	if (checking) {
 		return <Loading />;
 	}
 	if (bootOffline) {
 		return (
 			<RouteAccessState
-				actionOnClick={() => void hydrate()}
+				actionOnClick={() => void bootstrap()}
 				actionLabelKey="shell.routeState.serverUnreachableAction"
 				descriptionKey="shell.routeState.serverUnreachableDescription"
 				icon="WifiX"
@@ -44,7 +44,7 @@ export function AuthenticatedGate() {
 		return (
 			<RouteAccessState
 				actionLabelKey="shell.routeState.networkErrorAction"
-				actionOnClick={() => void hydrate()}
+				actionOnClick={() => void bootstrap()}
 				descriptionKey="shell.routeState.networkErrorDescription"
 				icon="WifiX"
 				titleKey="shell.routeState.networkErrorTitle"

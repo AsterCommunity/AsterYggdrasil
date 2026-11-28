@@ -20,7 +20,7 @@ const authState = vi.hoisted(() => ({
 	canAccessAdminShell: false,
 	errorCode: null as string | null,
 	hasPermissionId: vi.fn(),
-	hydrate: vi.fn(),
+	bootstrap: vi.fn(),
 	isAdmin: false,
 	isAuthenticated: false,
 	isAuthStale: false,
@@ -97,8 +97,8 @@ function resetAuthState() {
 	authState.hasPermissionId.mockImplementation((scope: string) =>
 		authState.operatorScopes.includes(scope),
 	);
-	authState.hydrate.mockReset();
-	authState.hydrate.mockResolvedValue(undefined);
+	authState.bootstrap.mockReset();
+	authState.bootstrap.mockResolvedValue(undefined);
 	authState.isAdmin = false;
 	authState.isAuthenticated = false;
 	authState.isAuthStale = false;
@@ -224,7 +224,9 @@ describe("route guards: init gate", () => {
 	});
 
 	it("shows setup required state before initialization", async () => {
-		authServiceMock.check.mockResolvedValue({ initialized: false });
+		// InitializedGate is a pure store projection; the app-level bootstrap
+		// owns the check, so the guard test presets the resolved state.
+		useInitStatusStore.setState({ checking: false, initialized: false });
 		const router = createMemoryRouter(
 			[
 				{
@@ -243,7 +245,7 @@ describe("route guards: init gate", () => {
 
 		render(<RouterProvider router={router} />);
 
-		expect(await screen.findByText("Setup required")).toBeInTheDocument();
+		expect(screen.getByText("Setup required")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Start setup" })).toHaveAttribute(
 			"href",
 			"/init",
@@ -291,7 +293,7 @@ describe("route guards: authenticated gate", () => {
 		// The gate renders from isAuthStale/errorCode, not from the hydrate
 		// result; the mock resolves because `void hydrate()` has no catch, and
 		// a rejected mock would surface as an unhandled promise rejection.
-		authState.hydrate.mockResolvedValue(undefined);
+		authState.bootstrap.mockResolvedValue(undefined);
 		authState.isAuthStale = true;
 		const router = createMemoryRouter(
 			[
@@ -321,7 +323,7 @@ describe("route guards: authenticated gate", () => {
 
 	it("shows the unreachable-server state when boot fails with no cached session", async () => {
 		authState.bootOffline = true;
-		authState.hydrate.mockResolvedValue(undefined);
+		authState.bootstrap.mockResolvedValue(undefined);
 		const router = createMemoryRouter(
 			[
 				{
@@ -354,9 +356,9 @@ describe("route guards: authenticated gate", () => {
 		expect(screen.queryByText("Login required")).not.toBeInTheDocument();
 
 		// The gate hydrates on mount; assert the click adds one more call.
-		authState.hydrate.mockClear();
+		authState.bootstrap.mockClear();
 		fireEvent.click(screen.getByRole("button", { name: "Retry connection" }));
-		expect(authState.hydrate).toHaveBeenCalledTimes(1);
+		expect(authState.bootstrap).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -415,6 +417,6 @@ describe("route guards: guest-only gate", () => {
 		render(<RouterProvider router={router} />);
 
 		expect(await screen.findByText("login-route")).toBeInTheDocument();
-		expect(authState.hydrate).not.toHaveBeenCalled();
+		expect(authState.bootstrap).not.toHaveBeenCalled();
 	});
 });

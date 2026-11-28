@@ -60,8 +60,12 @@ type AuthState = {
 	operatorScopes: PermissionId[];
 	canAccessAdminShell: boolean;
 	hasPermissionId: (scope: PermissionId) => boolean;
-	checkPublicSession: () => Promise<void>;
-	hydrate: () => Promise<void>;
+	/**
+	 * Single shared session recovery: resolves /auth/me once per in-flight
+	 * window and commits the authenticated or degraded state. Guards and the
+	 * public shell read the store; only boot and explicit retries call this.
+	 */
+	bootstrap: () => Promise<void>;
 	setup: (
 		username: string,
 		email: string,
@@ -107,8 +111,7 @@ type CaptchaSubmission = {
 	answer: string;
 };
 
-let inFlightHydrate: Promise<void> | null = null;
-let inFlightPublicSessionCheck: Promise<void> | null = null;
+let inFlightBootstrap: Promise<void> | null = null;
 
 function defaultUserProfile(): UserProfileInfo {
 	return {
@@ -388,10 +391,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		const state = get();
 		return state.isAdmin || state.operatorScopes.includes(scope);
 	},
-	async checkPublicSession() {
-		if (inFlightPublicSessionCheck) return inFlightPublicSessionCheck;
+	async bootstrap() {
+		if (inFlightBootstrap) return inFlightBootstrap;
 
-		inFlightPublicSessionCheck = (async () => {
+		inFlightBootstrap = (async () => {
 			set({ checking: true, error: null, errorCode: null, bootOffline: false });
 			try {
 				const user = await authService.me();
@@ -438,67 +441,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 					bootOffline: false,
 				});
 			} finally {
-				inFlightPublicSessionCheck = null;
+				inFlightBootstrap = null;
 			}
 		})();
 
-		return inFlightPublicSessionCheck;
-	},
-	async hydrate() {
-		if (inFlightHydrate) return inFlightHydrate;
-
-		inFlightHydrate = (async () => {
-			set({ checking: true, error: null, errorCode: null, bootOffline: false });
-			try {
-				const user = await authService.me();
-				setAuthenticatedState(
-					set,
-					user,
-					get().expiresAt ?? readStoredExpiresAt(),
-				);
-			} catch (error) {
-				const errorCode = apiErrorCode(error);
-				if (isApiConnectionError(error)) {
-					const currentUser = get().user;
-					if (currentUser) {
-						set({
-							...authStateFromUser(currentUser),
-							checking: false,
-							error: formatUnknownError(error),
-							errorCode,
-							expiresAt: get().expiresAt ?? readStoredExpiresAt(),
-							isAuthStale: true,
-						});
-						return;
-					}
-					set({
-						...authStateFromUser(null),
-						checking: false,
-						error: formatUnknownError(error),
-						errorCode,
-						expiresAt: null,
-						isAuthStale: false,
-						bootOffline: true,
-					});
-					return;
-				}
-
-				clearPersistedAuth();
-				set({
-					...authStateFromUser(null),
-					checking: false,
-					error: formatUnknownError(error),
-					errorCode,
-					expiresAt: null,
-					isAuthStale: false,
-					bootOffline: false,
-				});
-			} finally {
-				inFlightHydrate = null;
-			}
-		})();
-
-		return inFlightHydrate;
+		return inFlightBootstrap;
 	},
 	async setup(username, email, password, publicSiteUrl) {
 		const response = await authService.setup({
@@ -585,8 +532,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	async refresh() {
 		const response = await authService.refresh();
 		const expiresAt = persistSession(response);
-		const user = await authService.me();
-		setAuthenticatedState(set, user, expiresAt);
+		const user = get().user;
+		if (user) {
+			// The refresh response only rotates the cookie; the profile did not
+			// change, so keep the cached user instead of paying a serial
+			// /auth/me round trip after every token refresh.
+			setAuthenticatedState(set, user, expiresAt);
+			return;
+		}
+		const fetchedUser = await authService.me();
+		setAuthenticatedState(set, fetchedUser, expiresAt);
 	},
 	async logout() {
 		try {
