@@ -8,6 +8,21 @@ fn dirty_suffix(dirty: Option<bool>) -> &'static str {
     }
 }
 
+fn parse_dirty(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_features(value: &'static str) -> Vec<&'static str> {
+    value
+        .split(',')
+        .filter(|feature| !feature.is_empty())
+        .collect()
+}
+
 fn pretty_json<T: serde::Serialize>(value: &T) -> crate::errors::Result<String> {
     serde_json::to_string_pretty(value).map_err(|_| {
         crate::errors::AsterError::internal_error("cannot serialize build information")
@@ -31,17 +46,10 @@ pub(in crate::cli) fn render_build_info(json: bool) -> crate::errors::Result<Str
         product: "AsterYggdrasil",
         version: env!("CARGO_PKG_VERSION"),
         revision: env!("ASTER_BUILD_REVISION"),
-        dirty: match env!("ASTER_BUILD_DIRTY") {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
-        },
+        dirty: parse_dirty(env!("ASTER_BUILD_DIRTY")),
         target: env!("ASTER_BUILD_TARGET"),
         profile: env!("ASTER_BUILD_PROFILE"),
-        features: env!("ASTER_BUILD_FEATURES")
-            .split(',')
-            .filter(|feature| !feature.is_empty())
-            .collect(),
+        features: parse_features(env!("ASTER_BUILD_FEATURES")),
         build_time: env!("ASTER_BUILD_TIME"),
     };
     if json {
@@ -68,7 +76,7 @@ pub(in crate::cli) fn render_build_info(json: bool) -> crate::errors::Result<Str
 
 #[cfg(test)]
 mod tests {
-    use super::{dirty_suffix, pretty_json};
+    use super::{dirty_suffix, parse_dirty, parse_features, pretty_json};
     use serde::Serialize;
 
     #[test]
@@ -76,6 +84,18 @@ mod tests {
         assert_eq!(dirty_suffix(Some(true)), " (dirty)");
         assert_eq!(dirty_suffix(Some(false)), "");
         assert_eq!(dirty_suffix(None), " (working tree unknown)");
+    }
+
+    #[test]
+    fn build_metadata_parsers_handle_unknown_dirty_state_and_empty_features() {
+        assert_eq!(parse_dirty("true"), Some(true));
+        assert_eq!(parse_dirty("false"), Some(false));
+        assert_eq!(parse_dirty("unknown"), None);
+        assert_eq!(parse_features(""), Vec::<&str>::new());
+        assert_eq!(
+            parse_features("server,,operator-cli"),
+            ["server", "operator-cli"]
+        );
     }
 
     #[test]

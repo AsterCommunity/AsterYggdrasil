@@ -19,7 +19,7 @@ fn cargo_rebuilds_build_identity_for_source_changes_but_not_target_artifacts() {
         .join("tests/fixtures/build_identity_watch");
     copy_tree(&fixture, &root);
 
-    let target = root.with_extension("cargo-target");
+    let target = root.join("target");
     let manifest = root.join("Cargo.toml");
     let build = || {
         let output = Command::new(env!("CARGO"))
@@ -60,7 +60,6 @@ fn cargo_rebuilds_build_identity_for_source_changes_but_not_target_artifacts() {
     );
 
     std::fs::remove_dir_all(&root).unwrap();
-    std::fs::remove_dir_all(&target).unwrap();
 }
 
 fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {

@@ -18,25 +18,11 @@ fn valid_password(value: &str) -> bool {
     !value.is_empty() && value.len() <= 4096 && !value.chars().any(char::is_control)
 }
 
-#[cfg(feature = "operator-cli")]
-fn validate_terminal_password(value: &str) -> Validation {
-    if valid_password(value) {
-        Validation::Valid
-    } else {
-        Validation::Invalid(INVALID_PASSWORD.into())
-    }
-}
-
-#[cfg(feature = "operator-cli")]
-fn terminal_password_validator(value: &str) -> Result<Validation, inquire::error::CustomUserError> {
-    Ok(validate_terminal_password(value))
-}
-
 pub(in crate::cli) async fn execute() -> CliResult<String> {
     let input: SecretString = if std::io::stdin().is_terminal() {
         read_terminal_password()?
     } else {
-        read_piped_password()?
+        read_piped_password_from(std::io::stdin())?
     };
     let password = input.expose_secret();
     if !valid_password(password) {
@@ -50,12 +36,19 @@ pub(in crate::cli) async fn execute() -> CliResult<String> {
 }
 
 #[cfg(feature = "operator-cli")]
+fn validate_terminal_password(value: &str) -> Validation {
+    if valid_password(value) {
+        Validation::Valid
+    } else {
+        Validation::Invalid(INVALID_PASSWORD.into())
+    }
+}
+
+#[cfg(feature = "operator-cli")]
 fn read_terminal_password() -> CliResult<SecretString> {
-    super::super::common::input::read_terminal_value(
-        true,
-        "Password (masked)",
-        terminal_password_validator,
-    )
+    super::super::common::input::read_terminal_value(true, "Password (masked)", |value: &str| {
+        Ok(validate_terminal_password(value))
+    })
 }
 
 #[cfg(not(feature = "operator-cli"))]
@@ -64,10 +57,6 @@ fn read_terminal_password() -> CliResult<SecretString> {
         "interactive input requires the operator-cli build feature; pipe input on stdin instead",
     )
     .into())
-}
-
-fn read_piped_password() -> CliResult<SecretString> {
-    read_piped_password_from(std::io::stdin())
 }
 
 fn read_piped_password_from(reader: impl Read) -> CliResult<SecretString> {
@@ -107,10 +96,6 @@ mod tests {
     fn terminal_prompt_requires_a_real_tty_before_opening_the_prompt() {
         let error = super::read_terminal_password().unwrap_err().to_string();
         assert!(error.contains("interactive input requires terminal stdin and stderr"));
-        assert!(matches!(
-            super::terminal_password_validator("valid"),
-            Ok(inquire::validator::Validation::Valid)
-        ));
     }
 
     #[test]

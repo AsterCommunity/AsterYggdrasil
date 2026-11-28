@@ -11,10 +11,9 @@ mod identity;
 const REVISION_ENV: &str = "ASTER_BUILD_REVISION";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Keep Cargo's default package scan active. It detects new or modified
-    // package files while excluding the package target directory, which is
-    // required for build identity to notice untracked source changes without
-    // rebuilding on its own artifacts.
+    // Do not emit rerun directives: Cargo's default package scan detects new
+    // and modified package files, including untracked files, while excluding
+    // the package target directory from build-script change detection.
 
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
     println!("cargo:rustc-env=ASTER_BUILD_TIME={now}");

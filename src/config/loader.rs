@@ -992,6 +992,15 @@ mod operator_cli_tests {
             assert!(!error.message().contains("fixture-secret-marker"));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
         }
+        std::fs::write(&path, "[database]\nurl = \"\"\n").unwrap();
+        let error = location
+            .load_read_only_with_environment(None, env(&[]))
+            .unwrap_err();
+        assert!(error.message().contains("database URL must not be empty"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[database]\nurl = \"\"\n"
+        );
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
 }
