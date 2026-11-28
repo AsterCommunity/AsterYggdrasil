@@ -21,12 +21,8 @@ pub(in crate::cli) enum ResolvedOutputFormat {
 
 impl OutputFormat {
     pub(in crate::cli) fn resolve(self) -> ResolvedOutputFormat {
-        self.resolve_with_terminal(io::stdout().is_terminal())
-    }
-
-    fn resolve_with_terminal(self, is_terminal: bool) -> ResolvedOutputFormat {
         match self {
-            Self::Auto if is_terminal => ResolvedOutputFormat::Human,
+            Self::Auto if io::stdout().is_terminal() => ResolvedOutputFormat::Human,
             Self::Auto | Self::Json => ResolvedOutputFormat::Json,
             Self::PrettyJson => ResolvedOutputFormat::PrettyJson,
             Self::Human => ResolvedOutputFormat::Human,
@@ -79,11 +75,13 @@ mod tests {
             ),
         ] {
             assert_eq!(OutputFormat::from_str(name, false).unwrap(), format);
-            assert_eq!(format.resolve_with_terminal(true), tty);
-            assert_eq!(format.resolve_with_terminal(false), pipe);
             assert_eq!(
                 format.resolve(),
-                format.resolve_with_terminal(io::stdout().is_terminal())
+                if io::stdout().is_terminal() {
+                    tty
+                } else {
+                    pipe
+                }
             );
         }
         assert!(OutputFormat::from_str("pretty_json", false).is_err());

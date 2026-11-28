@@ -30,7 +30,6 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && \
 
 COPY src/ src/
 COPY build.rs ./
-COPY build_support/ build_support/
 COPY --from=frontend /build/frontend-panel/dist/ frontend-panel/dist/
 
 ARG ASTER_BUILD_REVISION="unknown"

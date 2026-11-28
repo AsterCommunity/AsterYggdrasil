@@ -3,35 +3,37 @@
 use std::env;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-#[path = "build_support/identity.rs"]
-mod identity;
-
+const BUILD_TIME_ENV: &str = "ASTER_BUILD_TIME";
 const REVISION_ENV: &str = "ASTER_BUILD_REVISION";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Do not emit rerun directives: Cargo's default package scan detects new
-    // and modified package files, including untracked files, while excluding
-    // the package target directory from build-script change detection.
-
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
-    println!("cargo:rustc-env=ASTER_BUILD_TIME={now}");
+    println!("cargo:rerun-if-env-changed={BUILD_TIME_ENV}");
+    configure_build_time()?;
 
     let manifest_dir = env::var("CARGO_MANIFEST_DIR")
         .map_err(|error| io::Error::other(format!("missing CARGO_MANIFEST_DIR: {error}")))?;
     let manifest_dir = Path::new(&manifest_dir);
-    configure_build_identity(manifest_dir)?;
     let dist_path = manifest_dir.join("frontend-panel/dist");
-
-    if !dist_path.exists() {
+    if !dist_path.join("index.html").is_file() {
         create_fallback_files(&dist_path)?;
     }
+    configure_build_identity(manifest_dir)?;
 
     Ok(())
 }
 
 fn configure_build_identity(manifest_dir: &Path) -> io::Result<()> {
+    println!("cargo:rerun-if-env-changed={REVISION_ENV}");
+    // Match Drive: recursively watch product source roots and the embedded
+    // frontend, plus Git metadata and the files Git already knows about below.
+    // New root-level scratch files are deliberately outside this contract;
+    // never watch the repository root, which would include target artifacts.
+    for path in ["src", "crates", "frontend-panel/dist"] {
+        println!("cargo:rerun-if-changed={path}");
+    }
     let revision_override = match env::var(REVISION_ENV) {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
@@ -41,14 +43,18 @@ fn configure_build_identity(manifest_dir: &Path) -> io::Result<()> {
             )));
         }
     };
-    let source = identity::source_identity(manifest_dir, revision_override.as_deref())?;
+    let source = source_identity(manifest_dir, revision_override.as_deref())?;
     println!("cargo:rustc-env={REVISION_ENV}={}", source.revision);
     println!(
         "cargo:rustc-env=ASTER_BUILD_DIRTY={}",
-        identity::dirty_label(source.dirty)
+        dirty_label(source.dirty)
     );
-    let features =
-        identity::feature_names(env::vars_os().filter_map(|(key, _)| key.into_string().ok()));
+    for path in source.watch_paths {
+        if let Some(path) = nearest_existing_watch_path(&path, manifest_dir) {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+    let features = feature_names(env::vars_os().filter_map(|(key, _)| key.into_string().ok()));
     println!(
         "cargo:rustc-env=ASTER_BUILD_FEATURES={}",
         features.join(",")
@@ -128,4 +134,399 @@ fn create_fallback_files(dist_path: &Path) -> io::Result<()> {
     fs::write(dist_path.join("index.html"), fallback_html)?;
     fs::create_dir_all(dist_path.join("assets"))?;
     Ok(())
+}
+
+fn dirty_label(value: Option<bool>) -> &'static str {
+    match value {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "unknown",
+    }
+}
+
+fn feature_names(keys: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<String> {
+    let mut features: Vec<_> = keys
+        .into_iter()
+        .filter_map(|key| {
+            let feature = key.as_ref().strip_prefix("CARGO_FEATURE_")?;
+            if feature.is_empty() || matches!(feature, "DEFAULT" | "FULL") {
+                return None;
+            }
+            Some(feature.to_ascii_lowercase().replace('_', "-"))
+        })
+        .collect();
+    features.sort_unstable();
+    features
+}
+
+#[derive(Debug)]
+struct SourceIdentity {
+    revision: String,
+    dirty: Option<bool>,
+    watch_paths: Vec<PathBuf>,
+}
+
+fn source_identity(
+    manifest_dir: &Path,
+    revision_override: Option<&str>,
+) -> io::Result<SourceIdentity> {
+    let override_value = revision_override.map(str::trim);
+    if let Some(value) = override_value
+        && value != "unknown"
+        && (!(7..=64).contains(&value.len()) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Err(io::Error::other(
+            "ASTER_BUILD_REVISION must be 'unknown' or a 7-64 character hexadecimal Git revision",
+        ));
+    }
+    let root = git_output(manifest_dir, &["rev-parse", "--show-toplevel"])
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map(|value| PathBuf::from(value.trim()));
+    let own_repository = root.as_deref().and_then(|path| path.canonicalize().ok())
+        == manifest_dir.canonicalize().ok()
+        && root.is_some();
+    let head = own_repository
+        .then(|| git_output(manifest_dir, &["rev-parse", "--verify", "HEAD"]))
+        .flatten()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map(|value| value.trim().to_owned());
+    let revision = override_value
+        .map(str::to_owned)
+        .or_else(|| head.clone())
+        .unwrap_or_else(|| "unknown".into());
+    let dirty = head
+        .as_deref()
+        .filter(|head| {
+            head.get(..revision.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(&revision))
+        })
+        .and_then(|_| {
+            git_output(
+                manifest_dir,
+                &["status", "--porcelain", "--untracked-files=normal"],
+            )
+        })
+        .map(|status| !status.is_empty());
+    let mut watch_paths = Vec::new();
+    if own_repository {
+        for git_path in ["HEAD", "index", "packed-refs"] {
+            if let Some(path) = git_output(manifest_dir, &["rev-parse", "--git-path", git_path])
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+            {
+                let path = PathBuf::from(path.trim());
+                watch_paths.push(if path.is_absolute() {
+                    path
+                } else {
+                    manifest_dir.join(path)
+                });
+            }
+        }
+        if let Some(reference) = git_output(manifest_dir, &["symbolic-ref", "--quiet", "HEAD"])
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            && let Some(path) =
+                git_output(manifest_dir, &["rev-parse", "--git-path", reference.trim()])
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+        {
+            let path = PathBuf::from(path.trim());
+            watch_paths.push(if path.is_absolute() {
+                path
+            } else {
+                manifest_dir.join(path)
+            });
+        }
+        if let Some(files) = git_output(
+            manifest_dir,
+            &[
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ],
+        ) {
+            for file in files
+                .split(|byte| *byte == 0)
+                .filter(|path| !path.is_empty())
+            {
+                if let Ok(file) = std::str::from_utf8(file)
+                    && !file.contains(['\r', '\n'])
+                {
+                    watch_paths.push(manifest_dir.join(file));
+                }
+            }
+        }
+    }
+    Ok(SourceIdentity {
+        revision,
+        dirty,
+        watch_paths,
+    })
+}
+
+fn git_output(directory: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(directory)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
+fn configure_build_time() -> io::Result<()> {
+    let value = match env::var(BUILD_TIME_ENV) {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => {
+            chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+        }
+        Err(env::VarError::NotUnicode(_)) => {
+            return Err(io::Error::other(format!(
+                "{BUILD_TIME_ENV} must contain valid Unicode"
+            )));
+        }
+    };
+
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(io::Error::other(format!(
+            "{BUILD_TIME_ENV} must not be empty when set"
+        )));
+    }
+    if value.contains('\r') || value.contains('\n') {
+        return Err(io::Error::other(format!(
+            "{BUILD_TIME_ENV} must be a single-line value"
+        )));
+    }
+    println!("cargo:rustc-env={BUILD_TIME_ENV}={value}");
+
+    Ok(())
+}
+
+fn nearest_existing_watch_path(path: &Path, manifest_dir: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .find(|candidate| candidate.exists())
+        .filter(|candidate| *candidate != manifest_dir)
+        .map(Path::to_path_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aster_forge_utils::raii::TempDirGuard;
+
+    fn directory(label: &str) -> TempDirGuard {
+        let guard = TempDirGuard::new(
+            std::env::temp_dir().join(format!("aster-build-{label}-{}", uuid::Uuid::new_v4())),
+            "build identity fixture",
+        );
+        std::fs::create_dir_all(guard.path()).unwrap();
+        guard
+    }
+
+    fn git(directory: &Path, args: &[&str]) -> String {
+        let mut command = Command::new("git");
+        for (key, _) in
+            std::env::vars_os().filter(|(key, _)| key.to_string_lossy().starts_with("GIT_"))
+        {
+            command.env_remove(key);
+        }
+        let output = command
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .args([
+                "-c",
+                "user.name=Build Identity Test",
+                "-c",
+                "user.email=build-test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=empty-hooks",
+                "-c",
+                "core.fsmonitor=false",
+            ])
+            .args(args)
+            .current_dir(directory)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git fixture failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn repository(path: &Path) -> String {
+        git(path, &["init", "--quiet"]);
+        std::fs::create_dir_all(path.join("src")).unwrap();
+        std::fs::write(path.join("src/source.rs"), "original\n").unwrap();
+        git(path, &["add", "src/source.rs"]);
+        git(path, &["commit", "--quiet", "-m", "fixture"]);
+        git(path, &["rev-parse", "HEAD"])
+    }
+
+    #[test]
+    fn feature_names_are_normalized_sorted_and_omit_aggregate_flags() {
+        assert_eq!(
+            feature_names([
+                "CARGO_FEATURE_SERVER",
+                "CARGO_FEATURE_OPERATOR_CLI",
+                "CARGO_FEATURE_OTLP_METRICS",
+                "CARGO_FEATURE_FULL",
+                "CARGO_FEATURE_DEFAULT",
+                "CARGO_FEATURE_",
+                "CARGO_PKG_NAME",
+            ]),
+            ["operator-cli", "otlp-metrics", "server"]
+        );
+        assert!(feature_names(["CARGO_FEATURE_DEFAULT"]).is_empty());
+    }
+
+    #[test]
+    fn explicit_revisions_accept_inclusive_hex_boundaries() {
+        let archive = directory("hex-boundaries");
+        for value in ["abcdef0", &"F".repeat(64), "unknown"] {
+            let identity = source_identity(archive.path(), Some(value)).unwrap();
+            assert_eq!(identity.revision, value);
+            assert_eq!(identity.dirty, None);
+        }
+        for value in ["abcdef", "abcdefg", "åbcdef0", &"a".repeat(65)] {
+            assert!(source_identity(archive.path(), Some(value)).is_err());
+        }
+    }
+
+    #[test]
+    fn revision_and_dirty_follow_clean_unstaged_staged_and_untracked_source() {
+        let root = directory("repository");
+        let head = repository(root.path());
+        let clean = source_identity(root.path(), None).unwrap();
+        assert_eq!(clean.revision, head);
+        assert_eq!(clean.dirty, Some(false));
+        assert!(clean.watch_paths.iter().any(|path| path.ends_with("HEAD")));
+        assert!(clean.watch_paths.iter().any(|path| path.ends_with("index")));
+        assert!(clean.watch_paths.iter().any(|path| {
+            path.components()
+                .any(|component| component.as_os_str() == "heads")
+        }));
+
+        std::fs::write(root.path().join("src/source.rs"), "modified\n").unwrap();
+        assert_eq!(
+            source_identity(root.path(), None).unwrap().dirty,
+            Some(true)
+        );
+        git(root.path(), &["add", "src/source.rs"]);
+        assert_eq!(
+            source_identity(root.path(), None).unwrap().dirty,
+            Some(true)
+        );
+        git(root.path(), &["commit", "--quiet", "-m", "update"]);
+        let updated = source_identity(root.path(), None).unwrap();
+        assert_ne!(updated.revision, head);
+        assert_eq!(updated.dirty, Some(false));
+
+        std::fs::write(root.path().join("src/new.rs"), "untracked\n").unwrap();
+        let untracked = source_identity(root.path(), None).unwrap();
+        assert_eq!(untracked.dirty, Some(true));
+    }
+
+    #[test]
+    fn dirty_label_preserves_unknown_provenance() {
+        assert_eq!(dirty_label(Some(true)), "true");
+        assert_eq!(dirty_label(Some(false)), "false");
+        assert_eq!(dirty_label(None), "unknown");
+    }
+
+    #[test]
+    fn nearest_existing_watch_path_falls_back_to_the_nearest_parent() {
+        let root = directory("watch-path");
+        let git_dir = root.path().join(".git");
+        std::fs::create_dir(&git_dir).unwrap();
+        assert_eq!(
+            nearest_existing_watch_path(&git_dir.join("packed-refs"), root.path()),
+            Some(git_dir)
+        );
+        assert_eq!(
+            nearest_existing_watch_path(&root.path().join("README.md"), root.path()),
+            None
+        );
+    }
+
+    #[test]
+    fn revision_override_retains_unknown_provenance_in_archives_and_unrelated_revisions() {
+        let root = directory("archive");
+        let head = repository(root.path());
+        let short = &head[..12];
+        assert_eq!(
+            source_identity(root.path(), Some(short)).unwrap().dirty,
+            Some(false)
+        );
+        assert_eq!(
+            source_identity(root.path(), Some("abcdef012345"))
+                .unwrap()
+                .dirty,
+            None
+        );
+        assert_eq!(
+            source_identity(root.path(), Some("unknown")).unwrap().dirty,
+            None
+        );
+        for invalid in [
+            "",
+            " ",
+            "bad",
+            "not-a-git-revision",
+            "abcdef0\ncredential-marker",
+            &"a".repeat(65),
+        ] {
+            let error = source_identity(root.path(), Some(invalid))
+                .unwrap_err()
+                .to_string();
+            assert!(!error.contains("credential-marker"));
+        }
+
+        // A source archive nested inside another checkout must not inherit that checkout's revision.
+        let archive = root.path().join("archive");
+        std::fs::create_dir_all(&archive).unwrap();
+        let unknown = source_identity(&archive, None).unwrap();
+        assert_eq!(unknown.revision, "unknown");
+        assert_eq!(unknown.dirty, None);
+        let explicit = source_identity(&archive, Some(short)).unwrap();
+        assert_eq!(explicit.revision, short);
+        assert_eq!(explicit.dirty, None);
+    }
+
+    #[test]
+    fn linked_worktree_uses_its_own_head_and_index() {
+        let root = directory("worktree");
+        let repository_path = root.path().join("repository");
+        std::fs::create_dir_all(&repository_path).unwrap();
+        let head = repository(&repository_path);
+        let checkout = root.path().join("linked");
+        git(
+            &repository_path,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                checkout.to_str().unwrap(),
+                "HEAD",
+            ],
+        );
+        assert!(checkout.join(".git").is_file());
+        let clean = source_identity(&checkout, None).unwrap();
+        assert_eq!(clean.revision, head);
+        assert_eq!(clean.dirty, Some(false));
+        std::fs::write(checkout.join("src/source.rs"), "linked changes\n").unwrap();
+        assert_eq!(source_identity(&checkout, None).unwrap().dirty, Some(true));
+        assert_eq!(
+            source_identity(&repository_path, None).unwrap().dirty,
+            Some(false)
+        );
+    }
 }

@@ -470,6 +470,63 @@ fn hash_password_truncation_boundary_stays_rejecting() {
 }
 
 #[cfg(unix)]
+#[test]
+fn hash_password_terminal_feature_masking_cancel_and_redirect_boundaries() {
+    let dir = temp_cli_dir("hash-password-pty");
+    let output = Command::new("python3")
+        .arg("-c")
+        .arg(include_str!("fixtures/cli_terminal.py"))
+        .arg(aster_yggdrasil_bin())
+        .arg(dir.path())
+        .arg(if cfg!(feature = "operator-cli") {
+            "true"
+        } else {
+            "false"
+        })
+        .output()
+        .expect("Python 3 PTY support must be available on Unix");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cases: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    if cfg!(feature = "operator-cli") {
+        assert_eq!(cases.len(), 3);
+        assert_eq!(cases[0]["exit"], 0);
+        let hash = cases[0]["stdout"].as_str().unwrap().trim();
+        assert!(aster_forge_crypto::verify_password("pty-secret", hash).unwrap());
+        assert!(
+            !cases[0]["terminal"]
+                .as_str()
+                .unwrap()
+                .contains("pty-secret")
+        );
+        assert_eq!(cases[1]["exit"], 130);
+        assert!(cases[1]["stdout"].as_str().unwrap().is_empty());
+        assert!(cases[1]["terminal"].as_str().unwrap().contains("Canceled."));
+        assert_eq!(cases[2]["exit"], 1);
+        assert!(
+            cases[2]["terminal"]
+                .as_str()
+                .unwrap()
+                .contains("terminal stdin and stderr")
+        );
+    } else {
+        assert_eq!(cases.len(), 1);
+        assert_eq!(cases[0]["exit"], 1);
+        assert!(cases[0]["stdout"].as_str().unwrap().is_empty());
+        assert!(
+            cases[0]["terminal"]
+                .as_str()
+                .unwrap()
+                .contains("requires the operator-cli build feature")
+        );
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn serve_roles_boot_and_shut_down_with_an_explicit_instance() {
     use aster_forge_test::process::{TestProcess, available_loopback_port};

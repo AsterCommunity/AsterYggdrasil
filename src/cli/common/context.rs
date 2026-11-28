@@ -15,7 +15,8 @@ impl CliContext {
         location: &ConfigLocation,
         database_url: Option<&str>,
     ) -> Result<Self> {
-        let config = location.load_read_only(database_url)?;
+        let config =
+            location.load_read_only(database_url, crate::config::loader::process_environment())?;
         let database = DatabaseConfig {
             pool_size: 1,
             retry_count: 0,

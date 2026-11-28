@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '**/*.rs'
+      - 'tests/fixtures/cli_terminal.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.config/nextest.toml'
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - '**/*.rs'
+      - 'tests/fixtures/cli_terminal.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.config/nextest.toml'

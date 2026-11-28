@@ -59,12 +59,7 @@ impl ConfigLocation {
     /// Loads an existing instance without creating or backfilling any files.
     /// An implicit location may be absent when a database override is supplied.
     #[cfg(feature = "operator-cli")]
-    pub(crate) fn load_read_only(&self, database_url: Option<&str>) -> Result<Config> {
-        self.load_read_only_with_environment(database_url, process_environment())
-    }
-
-    #[cfg(feature = "operator-cli")]
-    fn load_read_only_with_environment(
+    pub(crate) fn load_read_only(
         &self,
         database_url: Option<&str>,
         environment: Environment,
@@ -237,7 +232,7 @@ fn load_from(
     Ok(cfg)
 }
 
-fn process_environment() -> Environment {
+pub(crate) fn process_environment() -> Environment {
     Environment::with_prefix("ASTER")
         .separator("__")
         .try_parsing(true)
@@ -899,24 +894,20 @@ mod operator_cli_tests {
             explicit: false,
         };
         for values in [&[][..], &[("ASTER__DATABASE__URL", "   ")][..]] {
-            let error = location
-                .load_read_only_with_environment(None, env(values))
-                .unwrap_err();
+            let error = location.load_read_only(None, env(values)).unwrap_err();
             assert!(error.message().contains("does not exist"));
         }
         for url in ["", " \t\n"] {
-            let error = location
-                .load_read_only_with_environment(Some(url), env(&[]))
-                .unwrap_err();
+            let error = location.load_read_only(Some(url), env(&[])).unwrap_err();
             assert!(error.message().contains("--database-url must not be empty"));
         }
         let postgres = "postgres://localhost/example";
         let cfg = location
-            .load_read_only_with_environment(None, env(&[("ASTER__DATABASE__URL", postgres)]))
+            .load_read_only(None, env(&[("ASTER__DATABASE__URL", postgres)]))
             .unwrap();
         assert_eq!(cfg.database.url.as_url(), Some(postgres));
         let cfg = location
-            .load_read_only_with_environment(Some("sqlite::memory:"), env(&[]))
+            .load_read_only(Some("sqlite::memory:"), env(&[]))
             .unwrap();
         assert_eq!(cfg.database.url.as_url(), Some("sqlite::memory:"));
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
@@ -932,7 +923,7 @@ mod operator_cli_tests {
         ] {
             assert!(
                 location
-                    .load_read_only_with_environment(Some("sqlite::memory:"), env(&[]))
+                    .load_read_only(Some("sqlite::memory:"), env(&[]))
                     .is_err()
             );
         }
@@ -946,13 +937,11 @@ mod operator_cli_tests {
         let location = ConfigLocation::resolve(Some(&path), None).unwrap();
         let original = "[database]\nurl = \"sqlite://file.db?mode=rw\"\n";
         std::fs::write(&path, original).unwrap();
-        let cfg = location
-            .load_read_only_with_environment(None, env(&[]))
-            .unwrap();
+        let cfg = location.load_read_only(None, env(&[])).unwrap();
         let expected = format!("sqlite://{}?mode=rw", root.path().join("file.db").display());
         assert_eq!(cfg.database.url.as_url(), Some(expected.as_str()));
         let cfg = location
-            .load_read_only_with_environment(
+            .load_read_only(
                 None,
                 env(&[("ASTER__DATABASE__URL", "mysql://localhost/from_env")]),
             )
@@ -962,7 +951,7 @@ mod operator_cli_tests {
             Some("mysql://localhost/from_env")
         );
         let cfg = location
-            .load_read_only_with_environment(
+            .load_read_only(
                 Some("postgres://localhost/from_flag"),
                 env(&[("ASTER__DATABASE__URL", "mysql://localhost/from_env")]),
             )
@@ -987,15 +976,13 @@ mod operator_cli_tests {
         ] {
             std::fs::write(&path, original).unwrap();
             let error = location
-                .load_read_only_with_environment(Some("sqlite::memory:"), env(&[]))
+                .load_read_only(Some("sqlite::memory:"), env(&[]))
                 .unwrap_err();
             assert!(!error.message().contains("fixture-secret-marker"));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
         }
         std::fs::write(&path, "[database]\nurl = \"\"\n").unwrap();
-        let error = location
-            .load_read_only_with_environment(None, env(&[]))
-            .unwrap_err();
+        let error = location.load_read_only(None, env(&[])).unwrap_err();
         assert!(error.message().contains("database URL must not be empty"));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),

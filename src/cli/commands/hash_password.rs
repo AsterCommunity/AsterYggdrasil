@@ -20,9 +20,38 @@ fn valid_password(value: &str) -> bool {
 
 pub(in crate::cli) async fn execute() -> CliResult<String> {
     let input: SecretString = if std::io::stdin().is_terminal() {
-        read_terminal_password()?
+        #[cfg(feature = "operator-cli")]
+        {
+            super::super::common::input::read_terminal_value(
+                true,
+                "Password (masked)",
+                |value: &str| {
+                    Ok(if valid_password(value) {
+                        Validation::Valid
+                    } else {
+                        Validation::Invalid(INVALID_PASSWORD.into())
+                    })
+                },
+            )?
+        }
+        #[cfg(not(feature = "operator-cli"))]
+        {
+            return Err(AsterError::validation_error(
+                "interactive input requires the operator-cli build feature; pipe input on stdin instead",
+            )
+            .into());
+        }
     } else {
-        read_piped_password_from(std::io::stdin())?
+        let mut password = String::new();
+        // Include CRLF and one overflow byte so a long input cannot be
+        // silently accepted after truncation at a line ending.
+        std::io::stdin()
+            .take(4099)
+            .read_to_string(&mut password)
+            .map_err(|_| AsterError::validation_error("input must be valid UTF-8"))?;
+        let password = password.strip_suffix('\n').unwrap_or(&password);
+        let password = password.strip_suffix('\r').unwrap_or(password);
+        password.to_owned().into()
     };
     let password = input.expose_secret();
     if !valid_password(password) {
@@ -35,84 +64,9 @@ pub(in crate::cli) async fn execute() -> CliResult<String> {
     Ok(hash)
 }
 
-#[cfg(feature = "operator-cli")]
-fn validate_terminal_password(value: &str) -> Validation {
-    if valid_password(value) {
-        Validation::Valid
-    } else {
-        Validation::Invalid(INVALID_PASSWORD.into())
-    }
-}
-
-#[cfg(feature = "operator-cli")]
-fn read_terminal_password() -> CliResult<SecretString> {
-    super::super::common::input::read_terminal_value(true, "Password (masked)", |value: &str| {
-        Ok(validate_terminal_password(value))
-    })
-}
-
-#[cfg(not(feature = "operator-cli"))]
-fn read_terminal_password() -> CliResult<SecretString> {
-    Err(AsterError::validation_error(
-        "interactive input requires the operator-cli build feature; pipe input on stdin instead",
-    )
-    .into())
-}
-
-fn read_piped_password_from(reader: impl Read) -> CliResult<SecretString> {
-    let mut password = String::new();
-    // Include CRLF and one overflow byte so a long input cannot be
-    // silently accepted after truncation at a line ending.
-    reader
-        .take(4099)
-        .read_to_string(&mut password)
-        .map_err(|_| AsterError::validation_error("input must be valid UTF-8"))?;
-    let password = password.strip_suffix('\n').unwrap_or(&password);
-    let password = password.strip_suffix('\r').unwrap_or(password);
-    Ok(password.to_owned().into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::valid_password;
-    use secrecy::ExposeSecret;
-    use std::io::Cursor;
-
-    #[cfg(feature = "operator-cli")]
-    #[test]
-    fn terminal_validator_uses_the_same_secret_boundaries() {
-        assert!(matches!(
-            super::validate_terminal_password("valid"),
-            inquire::validator::Validation::Valid
-        ));
-        assert!(matches!(
-            super::validate_terminal_password("\n"),
-            inquire::validator::Validation::Invalid(_)
-        ));
-    }
-
-    #[cfg(feature = "operator-cli")]
-    #[test]
-    fn terminal_prompt_requires_a_real_tty_before_opening_the_prompt() {
-        let error = super::read_terminal_password().unwrap_err().to_string();
-        assert!(error.contains("interactive input requires terminal stdin and stderr"));
-    }
-
-    #[test]
-    fn piped_reader_strips_line_endings_and_rejects_invalid_utf8() {
-        let value = super::read_piped_password_from(Cursor::new(b"secret\r\n")).unwrap();
-        assert_eq!(value.expose_secret(), "secret");
-        let error = super::read_piped_password_from(Cursor::new(vec![0xff])).unwrap_err();
-        assert!(error.to_string().contains("valid UTF-8"));
-    }
-
-    #[cfg(not(feature = "operator-cli"))]
-    #[test]
-    fn terminal_input_without_operator_cli_explains_how_to_pipe_input() {
-        let error = super::read_terminal_password().unwrap_err().to_string();
-        assert!(error.contains("requires the operator-cli build feature"));
-        assert!(error.contains("pipe input on stdin"));
-    }
 
     #[test]
     fn validation_counts_utf8_bytes_and_rejects_empty_and_control_input() {
