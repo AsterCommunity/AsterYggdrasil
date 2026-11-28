@@ -56,6 +56,12 @@ pub(super) async fn store_texture_bytes(hash: &str, bytes: &[u8], content_type: 
         .await;
 }
 
+/// Drops every cached entry; test isolation only.
+pub(super) async fn clear_for_tests() {
+    TEXTURE_BYTES.invalidate_all();
+    TEXTURE_BYTES.run_pending_tasks().await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

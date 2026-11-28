@@ -115,6 +115,9 @@ impl TextureStore for FailingObjectStorage {
 
 async fn setup_yggdrasil() -> aster_yggdrasil::runtime::AppState {
     let state = common::setup().await;
+    // `cargo test` shares one process per binary; drop in-process texture
+    // byte caches so cases exercising miss/failure paths stay isolated.
+    aster_yggdrasil::services::texture::clear_texture_byte_caches_for_tests().await;
     configure_yggdrasil_public_site_url(&state).await;
     state
 }
@@ -124,12 +127,14 @@ async fn setup_yggdrasil_with_isolated_storage() -> (
     aster_forge_utils::raii::TempDirGuard,
 ) {
     let (state, guard) = common::setup_with_isolated_storage().await;
+    aster_yggdrasil::services::texture::clear_texture_byte_caches_for_tests().await;
     configure_yggdrasil_public_site_url(&state).await;
     (state, guard)
 }
 
 async fn setup_yggdrasil_with_memory_cache() -> aster_yggdrasil::runtime::AppState {
     let state = common::setup_with_memory_cache().await;
+    aster_yggdrasil::services::texture::clear_texture_byte_caches_for_tests().await;
     configure_yggdrasil_public_site_url(&state).await;
     state
 }

@@ -39,6 +39,12 @@ pub(super) async fn store_preview_bytes(storage_key: &str, bytes: &[u8]) {
         .await;
 }
 
+/// Drops every cached entry; test isolation only.
+pub(super) async fn clear_for_tests() {
+    PREVIEW_BYTES.invalidate_all();
+    PREVIEW_BYTES.run_pending_tasks().await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

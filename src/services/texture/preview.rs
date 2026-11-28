@@ -69,6 +69,20 @@ pub enum TexturePreviewLookup {
     Accepted,
 }
 
+/// Drops both in-process texture byte caches (preview and raw blob bytes);
+/// test isolation only.
+///
+/// nextest runs each test in its own process so these caches never leak
+/// across cases, but `cargo test` shares one process per test binary, where
+/// cached entries from an earlier case could satisfy a later case that needs
+/// a cache miss or a failure path. Tests exercising those paths call this
+/// first.
+#[doc(hidden)]
+pub async fn clear_texture_byte_caches_for_tests() {
+    preview_cache::clear_for_tests().await;
+    super::texture_bytes_cache::clear_for_tests().await;
+}
+
 /// Endpoint-side preview lookup: serves cached previews and routes cache
 /// misses into the `texture_preview_generate` background task. Rendering
 /// never happens inline — the api process stays render-free and the worker
