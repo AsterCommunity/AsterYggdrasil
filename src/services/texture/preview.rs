@@ -89,9 +89,12 @@ where
         return Err(texture_preview_not_found("invalid texture hash"));
     }
 
-    let source = resolve_preview_source(state, hash).await?;
+    // The texture identity (existence, skin type, render model) comes from
+    // row fields alone, so the endpoint resolves it without touching object
+    // storage; the raw source bytes are only read by the render task path.
+    let texture_model = resolve_preview_texture_model(state, hash).await?;
     let policy = RuntimeTexturePreviewPolicy::from_runtime_config(state.runtime_config());
-    let expected_file_name = preview_file_name(&policy.spec, source.texture_model);
+    let expected_file_name = preview_file_name(&policy.spec, texture_model);
     if file_name != expected_file_name {
         tracing::debug!(
             hash,
@@ -133,7 +136,7 @@ where
         state,
         &TexturePreviewGenerateTaskPayload {
             texture_hash: hash.to_string(),
-            texture_model: source.texture_model,
+            texture_model,
         },
         &expected_file_name,
     )
@@ -210,6 +213,23 @@ pub async fn generate_preview_object(
 struct PreviewSource {
     bytes: Vec<u8>,
     texture_model: MinecraftTextureModel,
+}
+
+/// Resolves the preview render model for a texture hash from database row
+/// fields (existence, skin type, model) without reading object storage.
+async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<MinecraftTextureModel>
+where
+    S: DatabaseRuntimeState,
+{
+    if let Some(texture) = super::texture_by_hash(state, hash).await? {
+        if texture.texture_type != MinecraftTextureType::Skin {
+            return Err(texture_preview_not_found("non-skin texture"));
+        }
+        return Ok(texture.texture_model);
+    }
+    default_skin::by_hash(hash)
+        .map(|skin| skin.model)
+        .ok_or_else(|| texture_preview_not_found("texture"))
 }
 
 async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSource>

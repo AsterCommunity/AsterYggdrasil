@@ -12,8 +12,10 @@ use crate::runtime::AppState;
 use actix_web::{HttpRequest, HttpResponse, web, web::Bytes};
 use aster_forge_utils::html::escape_html;
 use rust_embed::Embed;
+#[cfg(not(debug_assertions))]
 use std::collections::HashMap;
 use std::path::PathBuf;
+#[cfg(not(debug_assertions))]
 use std::sync::OnceLock;
 
 #[derive(Embed)]
@@ -26,20 +28,33 @@ struct FrontendAssets;
 /// stable for the process lifetime; budgeting them once keeps conditional
 /// requests (including every service-worker `no-cache` revalidation) free of
 /// per-request hashing.
+#[cfg(not(debug_assertions))]
 static EMBEDDED_ETAGS: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 fn embedded_etag(file_path: &str) -> Option<String> {
-    let tags = EMBEDDED_ETAGS.get_or_init(|| {
-        FrontendAssets::iter()
-            .map(|path| {
-                let etag = FrontendAssets::get(&path)
-                    .map(|file| weak_etag_for_bytes(&file.data))
-                    .unwrap_or_default();
-                (path.into_owned(), etag)
-            })
-            .collect()
-    });
-    tags.get(file_path).cloned()
+    // In debug builds rust-embed reads assets from the filesystem instead of
+    // embedding them, so the once-computed table could hand out stale ETags
+    // after `frontend-panel/dist` changes mid-process; recompute per request
+    // there. Release builds embed at compile time, making the table exact.
+    #[cfg(debug_assertions)]
+    {
+        let asset = FrontendAssets::get(file_path)?;
+        Some(weak_etag_for_bytes(&asset.data))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let tags = EMBEDDED_ETAGS.get_or_init(|| {
+            FrontendAssets::iter()
+                .map(|path| {
+                    let etag = FrontendAssets::get(&path)
+                        .map(|file| weak_etag_for_bytes(&file.data))
+                        .unwrap_or_default();
+                    (path.into_owned(), etag)
+                })
+                .collect()
+        });
+        tags.get(file_path).cloned()
+    }
 }
 
 /// A frontend file ready to serve, with its content-derived ETag.
