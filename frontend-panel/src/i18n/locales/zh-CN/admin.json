@@ -115,15 +115,6 @@
 		"hideFilters": "收起筛选",
 		"filtersActive": "筛选条件已生效",
 		"clearFilters": "清空",
-		"pagination": {
-			"entriesPage": "共 {{total}} 条 · 第 {{current}} / {{pages}} 页",
-			"next": "下一页",
-			"nextDisabled": "已经是最后一页",
-			"pageSize": "每页数量",
-			"pageSizeOption": "{{count}} 条/页",
-			"previous": "上一页",
-			"previousDisabled": "已经是第一页"
-		},
 		"common": {
 			"any": "任意",
 			"asc": "升序",

@@ -97,5 +97,16 @@
 		"description": "Self-hosted Minecraft identity, profile, and texture management.",
 		"navigation": "Navigation",
 		"copyright": "© {{year}} {{name}}. All rights reserved."
+	},
+	"admin": {
+		"pagination": {
+			"entriesPage": "{{total}} entries · Page {{current}} / {{pages}}",
+			"next": "Next page",
+			"nextDisabled": "Already on the last page",
+			"pageSize": "Page size",
+			"pageSizeOption": "{{count}} / page",
+			"previous": "Previous page",
+			"previousDisabled": "Already on the first page"
+		}
 	}
 }

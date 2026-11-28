@@ -115,15 +115,6 @@
 		"hideFilters": "Hide filters",
 		"filtersActive": "Filters active",
 		"clearFilters": "Clear",
-		"pagination": {
-			"entriesPage": "{{total}} entries · Page {{current}} / {{pages}}",
-			"next": "Next page",
-			"nextDisabled": "Already on the last page",
-			"pageSize": "Page size",
-			"pageSizeOption": "{{count}} / page",
-			"previous": "Previous page",
-			"previousDisabled": "Already on the first page"
-		},
 		"common": {
 			"any": "Any",
 			"asc": "Ascending",

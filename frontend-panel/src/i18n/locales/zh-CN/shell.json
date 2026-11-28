@@ -97,5 +97,16 @@
 		"description": "自建 Minecraft 身份、角色档案与材质管理。",
 		"navigation": "导航",
 		"copyright": "© {{year}} {{name}}。保留所有权利。"
+	},
+	"admin": {
+		"pagination": {
+			"entriesPage": "共 {{total}} 条 · 第 {{current}} / {{pages}} 页",
+			"next": "下一页",
+			"nextDisabled": "已经是最后一页",
+			"pageSize": "每页数量",
+			"pageSizeOption": "{{count}} 条/页",
+			"previous": "上一页",
+			"previousDisabled": "已经是第一页"
+		}
 	}
 }
