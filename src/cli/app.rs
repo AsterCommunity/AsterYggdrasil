@@ -45,12 +45,6 @@ pub(super) enum RootCommand {
         #[arg(value_enum, default_value = "all")]
         role: crate::runtime::role::ServeRole,
     },
-    /// Report the version and build identity
-    Version {
-        /// Print build identity as JSON
-        #[arg(long)]
-        json: bool,
-    },
     /// Generate an authentication verifier
     #[command(about = if cfg!(feature = "operator-cli") {
         "Generate an authentication verifier (masked terminal input, or stdin until EOF)"
@@ -58,6 +52,12 @@ pub(super) enum RootCommand {
         "Generate an authentication verifier (stdin until EOF)"
     })]
     HashPassword,
+    /// Report the version and build identity
+    Version {
+        /// Print build identity as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[cfg(test)]

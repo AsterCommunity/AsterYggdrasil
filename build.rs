@@ -50,9 +50,8 @@ fn configure_build_identity(manifest_dir: &Path) -> io::Result<()> {
         dirty_label(source.dirty)
     );
     for path in source.watch_paths {
-        if let Some(path) = nearest_existing_watch_path(&path, manifest_dir) {
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
+        let path = build_watch_path(&path, manifest_dir);
+        println!("cargo:rerun-if-changed={}", path.display());
     }
     let features = feature_names(env::vars_os().filter_map(|(key, _)| key.into_string().ok()));
     println!(
@@ -302,11 +301,16 @@ fn configure_build_time() -> io::Result<()> {
     Ok(())
 }
 
-fn nearest_existing_watch_path(path: &Path, manifest_dir: &Path) -> Option<PathBuf> {
+fn build_watch_path(path: &Path, manifest_dir: &Path) -> PathBuf {
+    // Missing Git metadata can watch its nearest existing parent. If that
+    // parent is the repository root, keep the exact missing file instead:
+    // Cargo may rerun while it is absent, but detects its restoration without
+    // recursively watching target/ or newly created root-level scratch files.
     path.ancestors()
         .find(|candidate| candidate.exists())
         .filter(|candidate| *candidate != manifest_dir)
-        .map(Path::to_path_buf)
+        .unwrap_or(path)
+        .to_path_buf()
 }
 
 #[cfg(test)]
@@ -442,17 +446,26 @@ mod tests {
     }
 
     #[test]
-    fn nearest_existing_watch_path_falls_back_to_the_nearest_parent() {
+    fn build_watch_path_preserves_missing_files_without_watching_the_repository_root() {
         let root = directory("watch-path");
         let git_dir = root.path().join(".git");
         std::fs::create_dir(&git_dir).unwrap();
         assert_eq!(
-            nearest_existing_watch_path(&git_dir.join("packed-refs"), root.path()),
-            Some(git_dir)
+            build_watch_path(&git_dir.join("packed-refs"), root.path()),
+            git_dir
         );
+        let tracked = root.path().join("README.md");
+        assert_eq!(build_watch_path(&tracked, root.path()), tracked);
+        std::fs::write(&tracked, "original\n").unwrap();
+        assert_eq!(build_watch_path(&tracked, root.path()), tracked);
+        std::fs::remove_file(&tracked).unwrap();
+        assert_eq!(build_watch_path(&tracked, root.path()), tracked);
+        let nested = root.path().join("missing/file.rs");
+        assert_eq!(build_watch_path(&nested, root.path()), nested);
+        std::fs::create_dir(root.path().join("missing")).unwrap();
         assert_eq!(
-            nearest_existing_watch_path(&root.path().join("README.md"), root.path()),
-            None
+            build_watch_path(&nested, root.path()),
+            root.path().join("missing")
         );
     }
 

@@ -83,6 +83,7 @@ fn help_outputs_are_stable_and_never_touch_server_state() {
     for args in [
         vec!["--help"],
         vec!["-h"],
+        vec!["help"],
         vec!["serve", "--help"],
         vec!["serve", "-h"],
         vec!["hash-password", "--help"],
@@ -114,6 +115,15 @@ fn help_outputs_are_stable_and_never_touch_server_state() {
             !stdout.contains("[env:"),
             "help must never leak environment values: {stdout}"
         );
+        if matches!(args.as_slice(), ["--help"] | ["-h"] | ["help"]) {
+            let (_, commands) = stdout.split_once("Commands:\n").unwrap();
+            let (commands, _) = commands.split_once("\n\n").unwrap();
+            let names: Vec<_> = commands
+                .lines()
+                .filter_map(|line| line.split_whitespace().next())
+                .collect();
+            assert_eq!(names, ["serve", "hash-password", "version", "help"]);
+        }
         assert!(
             !dir.path().join("data").exists(),
             "CLI parsing must precede configuration/database initialization"

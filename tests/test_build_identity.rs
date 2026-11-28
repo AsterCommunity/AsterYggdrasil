@@ -239,9 +239,16 @@ fn cargo_refreshes_production_identity_for_source_git_and_override_changes() {
     std::fs::remove_file(f.0.path().join("README.md")).unwrap();
     let deleted_root_file = f.build(None);
     assert_eq!(deleted_root_file.dirty, "true");
-    assert_eq!(f.build(None), deleted_root_file);
+    assert_ne!(deleted_root_file.script_run, clean.script_run);
+    // Restore the tracked input without a Git command changing the index.
+    std::fs::write(f.0.path().join("README.md"), "fixture readme\n").unwrap();
+    let restored_root_file = f.build(None);
+    assert_eq!(restored_root_file.dirty, "false");
+    assert_eq!(restored_root_file.revision, clean.revision);
+    assert_ne!(restored_root_file.script_run, deleted_root_file.script_run);
+    assert_eq!(f.build(None), restored_root_file);
     std::fs::write(f.0.path().join("target/another-artifact"), "generated").unwrap();
-    assert_eq!(f.build(None), deleted_root_file);
+    assert_eq!(f.build(None), restored_root_file);
 }
 
 #[test]
