@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInstance } from "i18next";
 import { describe, expect, it } from "vitest";
-import { resources } from "@/i18n/resources";
+import {
+	ALL_LOCALE_FILES,
+	type BundledLocale,
+	loadLocaleParts,
+	mergeLocaleFiles,
+	SUPPORTED_LANGUAGES,
+} from "@/i18n/resources";
 import {
 	formatAuditAction,
 	formatAuditDetail,
@@ -13,7 +19,23 @@ import {
 } from "@/lib/audit";
 import { createAuditEntry } from "@/test/fixtures";
 
-async function tFor(language: keyof typeof resources) {
+// Same construction path as the runtime bundle (lazy loaders + collision
+// guard), materialized eagerly so the helper tests get a full snapshot for
+// both languages.
+const resources = Object.fromEntries(
+	await Promise.all(
+		SUPPORTED_LANGUAGES.map(async (language) => [
+			language,
+			{
+				frontend: mergeLocaleFiles(
+					await loadLocaleParts(language, ALL_LOCALE_FILES),
+				),
+			},
+		]),
+	),
+);
+
+async function tFor(language: BundledLocale) {
 	const i18n = createInstance();
 	await i18n.init({
 		defaultNS: "frontend",

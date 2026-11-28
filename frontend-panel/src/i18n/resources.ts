@@ -1,33 +1,74 @@
-import enAccount from "@/i18n/locales/en-US/account.json";
-import enAdmin from "@/i18n/locales/en-US/admin.json";
-import enAdminAudit from "@/i18n/locales/en-US/admin-audit.json";
-import enAdminExternalAuth from "@/i18n/locales/en-US/admin-external-auth.json";
-import enAdminTasks from "@/i18n/locales/en-US/admin-tasks.json";
-import enAdminUsers from "@/i18n/locales/en-US/admin-users.json";
-import enErrors from "@/i18n/locales/en-US/errors.json";
-import enPublic from "@/i18n/locales/en-US/public.json";
-import enPwa from "@/i18n/locales/en-US/pwa.json";
-import enSettings from "@/i18n/locales/en-US/settings.json";
-import enShell from "@/i18n/locales/en-US/shell.json";
-import enTime from "@/i18n/locales/en-US/time.json";
-import zhAccount from "@/i18n/locales/zh-CN/account.json";
-import zhAdmin from "@/i18n/locales/zh-CN/admin.json";
-import zhAdminAudit from "@/i18n/locales/zh-CN/admin-audit.json";
-import zhAdminExternalAuth from "@/i18n/locales/zh-CN/admin-external-auth.json";
-import zhAdminTasks from "@/i18n/locales/zh-CN/admin-tasks.json";
-import zhAdminUsers from "@/i18n/locales/zh-CN/admin-users.json";
-import zhErrors from "@/i18n/locales/zh-CN/errors.json";
-import zhPublic from "@/i18n/locales/zh-CN/public.json";
-import zhPwa from "@/i18n/locales/zh-CN/pwa.json";
-import zhSettings from "@/i18n/locales/zh-CN/settings.json";
-import zhShell from "@/i18n/locales/zh-CN/shell.json";
-import zhTime from "@/i18n/locales/zh-CN/time.json";
-
 type LocaleFileContent = Record<string, unknown>;
 
-interface LocaleFilePart {
+export interface LocaleFilePart {
 	content: LocaleFileContent;
 	file: string;
+}
+
+export type LocaleFileLoader = () => Promise<{ default: LocaleFileContent }>;
+
+export const SUPPORTED_LANGUAGES = ["en-US", "zh-CN"] as const;
+export type BundledLocale = (typeof SUPPORTED_LANGUAGES)[number];
+
+/**
+ * Locale files fetched before the first paint: everything the public entry,
+ * login/register/init pages, the shell, error toasts, PWA prompts, and time
+ * formatting need. Everything else (account area, settings, admin) is pulled
+ * in later by the idle warmup so it never blocks startup.
+ */
+export const INITIAL_LOCALE_FILES = [
+	"shell",
+	"public",
+	"errors",
+	"pwa",
+	"time",
+] as const;
+
+export const DEFERRED_LOCALE_FILES = [
+	"account",
+	"settings",
+	"admin",
+	"admin-audit",
+	"admin-external-auth",
+	"admin-tasks",
+	"admin-users",
+] as const;
+
+export const ALL_LOCALE_FILES = [
+	...INITIAL_LOCALE_FILES,
+	...DEFERRED_LOCALE_FILES,
+] as const;
+
+/**
+ * Lazy loaders for every locale JSON. Vite turns each entry into its own
+ * chunk, so only the requested files are ever fetched.
+ */
+export const LOCALE_FILE_MODULES = import.meta.glob(
+	"./locales/*/*.json",
+) as Record<string, LocaleFileLoader>;
+
+function localeModulePath(lang: BundledLocale, file: string) {
+	return `./locales/${lang}/${file}.json`;
+}
+
+export async function loadLocaleFile(
+	lang: BundledLocale,
+	file: string,
+): Promise<LocaleFilePart> {
+	const loader = LOCALE_FILE_MODULES[localeModulePath(lang, file)];
+	if (!loader) {
+		throw new Error(
+			`Missing i18n locale module: ${localeModulePath(lang, file)}`,
+		);
+	}
+	return { file: `${lang}/${file}.json`, content: (await loader()).default };
+}
+
+export async function loadLocaleParts(
+	lang: BundledLocale,
+	files: readonly string[],
+): Promise<LocaleFilePart[]> {
+	return Promise.all(files.map((file) => loadLocaleFile(lang, file)));
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -83,42 +124,3 @@ export function mergeLocaleFiles(
 	}
 	return merged;
 }
-
-const enLocaleFiles: LocaleFilePart[] = [
-	{ file: "en-US/shell.json", content: enShell },
-	{ file: "en-US/public.json", content: enPublic },
-	{ file: "en-US/account.json", content: enAccount },
-	{ file: "en-US/errors.json", content: enErrors },
-	{ file: "en-US/pwa.json", content: enPwa },
-	{ file: "en-US/admin.json", content: enAdmin },
-	{ file: "en-US/admin-audit.json", content: enAdminAudit },
-	{ file: "en-US/admin-external-auth.json", content: enAdminExternalAuth },
-	{ file: "en-US/admin-tasks.json", content: enAdminTasks },
-	{ file: "en-US/admin-users.json", content: enAdminUsers },
-	{ file: "en-US/settings.json", content: enSettings },
-	{ file: "en-US/time.json", content: enTime },
-];
-
-const zhLocaleFiles: LocaleFilePart[] = [
-	{ file: "zh-CN/shell.json", content: zhShell },
-	{ file: "zh-CN/public.json", content: zhPublic },
-	{ file: "zh-CN/account.json", content: zhAccount },
-	{ file: "zh-CN/errors.json", content: zhErrors },
-	{ file: "zh-CN/pwa.json", content: zhPwa },
-	{ file: "zh-CN/admin.json", content: zhAdmin },
-	{ file: "zh-CN/admin-audit.json", content: zhAdminAudit },
-	{ file: "zh-CN/admin-external-auth.json", content: zhAdminExternalAuth },
-	{ file: "zh-CN/admin-tasks.json", content: zhAdminTasks },
-	{ file: "zh-CN/admin-users.json", content: zhAdminUsers },
-	{ file: "zh-CN/settings.json", content: zhSettings },
-	{ file: "zh-CN/time.json", content: zhTime },
-];
-
-export const resources = {
-	"en-US": {
-		frontend: mergeLocaleFiles(enLocaleFiles),
-	},
-	"zh-CN": {
-		frontend: mergeLocaleFiles(zhLocaleFiles),
-	},
-};

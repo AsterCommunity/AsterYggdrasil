@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { usePwaUpdate } from "@/hooks/usePwaUpdate";
-import { i18next } from "@/i18n";
+import { i18next, scheduleLocaleWarmup } from "@/i18n";
 import { router } from "@/router";
 import { useAuthStore } from "@/stores/authStore";
 import {
@@ -15,6 +15,7 @@ import { initThemeRuntime } from "@/stores/themeStore";
 initThemeRuntime();
 initFrontendConfigRuntime();
 void useFrontendConfigStore.getState().load();
+scheduleLocaleWarmup();
 
 const toasterStyle = {
 	zIndex: "var(--z-toast)",

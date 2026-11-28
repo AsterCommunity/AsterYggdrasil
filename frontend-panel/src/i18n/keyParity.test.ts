@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { documentLanguageTag, i18next } from "@/i18n";
-import { mergeLocaleFiles, resources } from "@/i18n/resources";
+import { beforeAll, describe, expect, it } from "vitest";
+import { documentLanguageTag, ensureAllLocaleFiles, i18next } from "@/i18n";
+import {
+	ALL_LOCALE_FILES,
+	type BundledLocale,
+	loadLocaleParts,
+	mergeLocaleFiles,
+} from "@/i18n/resources";
 
 type LeafMap = Record<string, unknown>;
 
@@ -32,9 +37,19 @@ function stripPluralSuffix(key: string) {
 	return key.replace(PLURAL_SUFFIX, "");
 }
 
+async function mergedLeavesFor(lang: BundledLocale): Promise<LeafMap> {
+	const parts = await loadLocaleParts(lang, ALL_LOCALE_FILES);
+	return flattenLeaves(mergeLocaleFiles(parts));
+}
+
 describe("i18n locale key parity", () => {
-	const enLeaves = flattenLeaves(resources["en-US"].frontend);
-	const zhLeaves = flattenLeaves(resources["zh-CN"].frontend);
+	let enLeaves: LeafMap;
+	let zhLeaves: LeafMap;
+
+	beforeAll(async () => {
+		enLeaves = await mergedLeavesFor("en-US");
+		zhLeaves = await mergedLeavesFor("zh-CN");
+	});
 
 	it("keeps zh and en key sets aligned modulo plural suffixes", () => {
 		const enKeys = new Set(Object.keys(enLeaves));
@@ -127,6 +142,14 @@ describe("mergeLocaleFiles collision guard", () => {
 });
 
 describe("i18n runtime wiring", () => {
+	beforeAll(async () => {
+		// The runtime instance only boots with the initial file set for the
+		// detected language; these assertions cover both languages and files
+		// outside the startup set (account/settings), so warm everything first.
+		await ensureAllLocaleFiles("en-US");
+		await ensureAllLocaleFiles("zh-CN");
+	});
+
 	it("maps UI languages onto BCP 47 document tags", () => {
 		expect(documentLanguageTag("zh-CN")).toBe("zh-CN");
 		expect(documentLanguageTag("en-US")).toBe("en-US");
