@@ -10,12 +10,17 @@ import {
 	initFrontendConfigRuntime,
 	useFrontendConfigStore,
 } from "@/stores/frontendConfigStore";
+import { useInitStatusStore } from "@/stores/initStatusStore";
 import { initThemeRuntime } from "@/stores/themeStore";
 
 initThemeRuntime();
 initFrontendConfigRuntime();
 void useFrontendConfigStore.getState().load();
 scheduleLocaleWarmup();
+// Boot the two independent session probes in parallel with the first route
+// render instead of letting the gate cascade serialize them.
+void useInitStatusStore.getState().check();
+void useAuthStore.getState().bootstrap();
 
 const toasterStyle = {
 	zIndex: "var(--z-toast)",

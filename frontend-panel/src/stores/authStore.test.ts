@@ -225,7 +225,7 @@ describe("authStore persistence", () => {
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
@@ -251,7 +251,7 @@ describe("authStore persistence", () => {
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
@@ -273,10 +273,10 @@ describe("authStore persistence", () => {
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 		expect(useAuthStore.getState().bootOffline).toBe(true);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 		expect(useAuthStore.getState()).toMatchObject({
 			bootOffline: false,
 			isAuthenticated: true,
@@ -291,7 +291,7 @@ describe("authStore persistence", () => {
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
 
-		await useAuthStore.getState().checkPublicSession();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			bootOffline: true,
@@ -306,7 +306,7 @@ describe("authStore persistence", () => {
 		authServiceMock.me.mockRejectedValueOnce(
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 		expect(useAuthStore.getState().bootOffline).toBe(true);
 
 		await useAuthStore.getState().login("steve", "password");
@@ -324,7 +324,7 @@ describe("authStore persistence", () => {
 			user: null,
 		});
 
-		await useAuthStore.getState().checkPublicSession();
+		await useAuthStore.getState().bootstrap();
 
 		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
 		expect(useAuthStore.getState()).toMatchObject({
@@ -351,7 +351,7 @@ describe("authStore persistence", () => {
 			new ApiError("auth.token_invalid", "token invalid"),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,

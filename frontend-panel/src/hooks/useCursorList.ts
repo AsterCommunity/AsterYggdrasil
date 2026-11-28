@@ -10,10 +10,13 @@ export type ManagedCursorListPage<Item, Cursor> = {
 type UseCursorListArgs<Item, Cursor> = {
 	/**
 	 * Fetches one page. `cursor` is the anchor of the page being requested;
-	 * `null` means the first page.
+	 * `null` means the first page. `signal` aborts once the request is no
+	 * longer the latest one (superseded, reset, or the component unmounted),
+	 * so pass it down to the HTTP layer to avoid orphan requests.
 	 */
 	loadPage: (args: {
 		cursor: Cursor | null;
+		signal: AbortSignal;
 	}) => Promise<ManagedCursorListPage<Item, Cursor>>;
 	/**
 	 * Filter/pageSize values the request depends on. Every entry must be a
@@ -61,6 +64,7 @@ export function useCursorList<Item, Cursor>({
 
 	const generationRef = useRef(0);
 	const mountedRef = useRef(true);
+	const abortControllerRef = useRef<AbortController | null>(null);
 	const cursorStackRef = useRef<(Cursor | null)[]>(cursorStack);
 	const loadPageRef = useRef(loadPage);
 	const onErrorRef = useRef(onError);
@@ -69,6 +73,7 @@ export function useCursorList<Item, Cursor>({
 		mountedRef.current = true;
 		return () => {
 			mountedRef.current = false;
+			abortControllerRef.current?.abort();
 		};
 	}, []);
 
@@ -90,12 +95,19 @@ export function useCursorList<Item, Cursor>({
 		Cursor
 	> | null> => {
 		const generation = ++generationRef.current;
+		// Abort the superseded in-flight request instead of only discarding its
+		// result: the browser then frees the connection and the server stops
+		// work nobody will consume.
+		abortControllerRef.current?.abort();
+		const abortController = new AbortController();
+		abortControllerRef.current = abortController;
 		const stack = cursorStackRef.current;
 		setLoading(true);
 		setError(null);
 		try {
 			const page = await loadPageRef.current({
 				cursor: stack.at(-1) ?? null,
+				signal: abortController.signal,
 			});
 			if (generation !== generationRef.current || !mountedRef.current) {
 				return null;
@@ -119,8 +131,13 @@ export function useCursorList<Item, Cursor>({
 			onErrorRef.current?.(caught);
 			return null;
 		} finally {
-			if (generation === generationRef.current && mountedRef.current) {
-				setLoading(false);
+			if (generation === generationRef.current) {
+				if (abortControllerRef.current === abortController) {
+					abortControllerRef.current = null;
+				}
+				if (mountedRef.current) {
+					setLoading(false);
+				}
 			}
 		}
 	}, [applyCursorStack]);
@@ -160,6 +177,8 @@ export function useCursorList<Item, Cursor>({
 	useEffect(() => {
 		if (!enabled) {
 			generationRef.current += 1;
+			abortControllerRef.current?.abort();
+			abortControllerRef.current = null;
 			// Invalidate the loaded-signature cache too: a disable mid-flight
 			// discards the response, so re-enabling with the same stack must
 			// actually reload instead of hitting the dedup short-circuit.

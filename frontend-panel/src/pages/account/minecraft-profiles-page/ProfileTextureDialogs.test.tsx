@@ -12,6 +12,7 @@ import {
 	topDialog,
 	uploadedTexture,
 } from "@/pages/account/minecraft-profiles-page/testSupport";
+import { profileTextureStore } from "@/stores/profileTextureStore";
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
@@ -22,7 +23,6 @@ const yggdrasilServiceMock = vi.hoisted(() => ({
 	bindProfileTexture: vi.fn(),
 	createProfile: vi.fn(),
 	deleteProfile: vi.fn(),
-	listProfileSkinTextureUrls: vi.fn(),
 	listProfileTextures: vi.fn(),
 	listProfiles: vi.fn(),
 	renameProfile: vi.fn(),
@@ -95,13 +95,12 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 describe("MinecraftProfilesPage texture dialogs", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		// The profile texture cache is a module-level singleton; without this
+		// reset one test's loader results would leak into the next.
+		profileTextureStore.clearProfileTextures();
 		yggdrasilServiceMock.listProfiles.mockResolvedValue(
 			cursorPage(baseProfiles),
 		);
-		yggdrasilServiceMock.listProfileSkinTextureUrls.mockResolvedValue({
-			"profile-one": "/textures/profile-one-skin.png",
-			"profile-two": null,
-		});
 		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([]);
 		yggdrasilServiceMock.uploadWardrobeTexture.mockResolvedValue(
 			uploadedTexture(),
@@ -112,7 +111,6 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 
 	it("uploads a skin through the texture dialog and binds it to the selected profile", async () => {
 		await renderPage();
-		yggdrasilServiceMock.listProfileSkinTextureUrls.mockClear();
 		const manager = await openTextureManager("profile-one");
 
 		fireEvent.click(
@@ -164,10 +162,11 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"profiles.uploadAndBindToast",
 		);
+		// The skin mutation must refresh the avatar strip past the cache TTL.
 		await waitFor(() => {
-			expect(
-				yggdrasilServiceMock.listProfileSkinTextureUrls,
-			).toHaveBeenLastCalledWith(["profile-one", "profile-two"]);
+			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenLastCalledWith(
+				"profile-two",
+			);
 		});
 	});
 
@@ -366,7 +365,6 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			texture({ id: 7, texture_type: "skin" }),
 		]);
 		await renderPage();
-		yggdrasilServiceMock.listProfileSkinTextureUrls.mockClear();
 		const manager = await openTextureManager("profile-one");
 
 		fireEvent.click(
@@ -382,13 +380,12 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			});
 		});
 		expect(toastMock.success).toHaveBeenCalledWith("profiles.deleteSuccess");
-		expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenLastCalledWith(
-			"profile-one",
-		);
+		// The unbind mutation must refresh the textures and avatar strip past
+		// the cache TTL.
 		await waitFor(() => {
-			expect(
-				yggdrasilServiceMock.listProfileSkinTextureUrls,
-			).toHaveBeenLastCalledWith(["profile-one", "profile-two"]);
+			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenLastCalledWith(
+				"profile-two",
+			);
 		});
 	});
 });
