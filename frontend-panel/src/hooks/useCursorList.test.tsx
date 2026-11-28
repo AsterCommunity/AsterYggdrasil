@@ -108,7 +108,10 @@ describe("useCursorList", () => {
 		await waitFor(() => {
 			expect(screen.getByText("row:1")).toBeInTheDocument();
 		});
-		expect(loadPage).toHaveBeenCalledWith({ cursor: null });
+		expect(loadPage).toHaveBeenCalledWith({
+			cursor: null,
+			signal: expect.any(AbortSignal),
+		});
 		expect(screen.getByText("current:1")).toBeInTheDocument();
 		expect(screen.getByText("total-pages:2")).toBeInTheDocument();
 	});
@@ -135,7 +138,10 @@ describe("useCursorList", () => {
 			screen.getByRole("button", { name: "next" }).click();
 		});
 		await waitFor(() => {
-			expect(loadPage).toHaveBeenLastCalledWith({ cursor: { id: 11 } });
+			expect(loadPage).toHaveBeenLastCalledWith({
+				cursor: { id: 11 },
+				signal: expect.any(AbortSignal),
+			});
 		});
 		expect(screen.getByText("current:2")).toBeInTheDocument();
 
@@ -143,7 +149,10 @@ describe("useCursorList", () => {
 			screen.getByRole("button", { name: "previous" }).click();
 		});
 		await waitFor(() => {
-			expect(loadPage).toHaveBeenLastCalledWith({ cursor: null });
+			expect(loadPage).toHaveBeenLastCalledWith({
+				cursor: null,
+				signal: expect.any(AbortSignal),
+			});
 		});
 		expect(screen.getByText("current:1")).toBeInTheDocument();
 	});
@@ -170,7 +179,10 @@ describe("useCursorList", () => {
 		});
 
 		await waitFor(() => {
-			expect(loadPage).toHaveBeenLastCalledWith({ cursor: null });
+			expect(loadPage).toHaveBeenLastCalledWith({
+				cursor: null,
+				signal: expect.any(AbortSignal),
+			});
 		});
 		await waitFor(() => {
 			expect(screen.getByText("row:9")).toBeInTheDocument();
@@ -196,7 +208,10 @@ describe("useCursorList", () => {
 
 		rerender(<Probe loadPage={loadPage} deps={["b", 10]} />);
 		await waitFor(() => {
-			expect(loadPage).toHaveBeenLastCalledWith({ cursor: null });
+			expect(loadPage).toHaveBeenLastCalledWith({
+				cursor: null,
+				signal: expect.any(AbortSignal),
+			});
 		});
 	});
 
@@ -355,7 +370,118 @@ describe("useCursorList", () => {
 			expect(resolvedResults.length).toBeGreaterThan(0);
 		});
 		expect(resolvedResults[0]).toMatchObject({ total: 20 });
-		expect(loadPage).toHaveBeenLastCalledWith({ cursor: null });
+		expect(loadPage).toHaveBeenLastCalledWith({
+			cursor: null,
+			signal: expect.any(AbortSignal),
+		});
 		expect(screen.getByText("row:7")).toBeInTheDocument();
+	});
+});
+
+describe("useCursorList abort behavior", () => {
+	it("aborts the superseded in-flight request when deps change", async () => {
+		const signals: AbortSignal[] = [];
+		const firstPage = deferred<{
+			items: Row[];
+			nextCursor: Cursor | null;
+			total: number;
+		}>();
+		const loadPage = vi
+			.fn()
+			.mockImplementationOnce(({ signal }: { signal: AbortSignal }) => {
+				signals.push(signal);
+				return firstPage.promise;
+			})
+			.mockImplementation(({ signal }: { signal: AbortSignal }) => {
+				signals.push(signal);
+				return Promise.resolve(page(2, null, [2]));
+			});
+
+		const { rerender } = render(
+			<Probe deps={["a"]} loadPage={loadPage} onItems={() => undefined} />,
+		);
+		await waitFor(() => {
+			expect(signals.length).toBeGreaterThan(0);
+		});
+
+		rerender(
+			<Probe deps={["b"]} loadPage={loadPage} onItems={() => undefined} />,
+		);
+		await waitFor(() => {
+			expect(signals[0].aborted).toBe(true);
+		});
+		expect(signals[1].aborted).toBe(false);
+
+		// The stale response must still not commit after it settles.
+		act(() => {
+			firstPage.resolve(page(2, null, [99]));
+		});
+		await waitFor(() => {
+			expect(screen.getByText("row:2")).toBeInTheDocument();
+		});
+		expect(screen.queryByText("row:99")).not.toBeInTheDocument();
+	});
+
+	it("aborts the in-flight request on unmount", async () => {
+		const signals: AbortSignal[] = [];
+		const loadPage = vi
+			.fn()
+			.mockImplementation(({ signal }: { signal: AbortSignal }) => {
+				signals.push(signal);
+				return new Promise(() => undefined);
+			});
+
+		const { unmount } = render(
+			<Probe deps={[]} loadPage={loadPage} onItems={() => undefined} />,
+		);
+		await waitFor(() => {
+			expect(signals.length).toBe(1);
+		});
+
+		unmount();
+		expect(signals[0].aborted).toBe(true);
+	});
+
+	it("swallows a superseded request's rejection without surfacing an error", async () => {
+		const gate = deferred<{
+			items: Row[];
+			nextCursor: Cursor | null;
+			total: number;
+		}>();
+		const onError = vi.fn();
+		const loadPage = vi
+			.fn()
+			.mockImplementationOnce(() => gate.promise)
+			.mockResolvedValue(page(2, null, [2]));
+
+		const { rerender } = render(
+			<Probe
+				deps={["a"]}
+				loadPage={loadPage}
+				onError={onError}
+				onItems={() => undefined}
+			/>,
+		);
+		rerender(
+			<Probe
+				deps={["b"]}
+				loadPage={loadPage}
+				onError={onError}
+				onItems={() => undefined}
+			/>,
+		);
+		await waitFor(() => {
+			expect(screen.getByText("row:2")).toBeInTheDocument();
+		});
+
+		act(() => {
+			gate.reject(new Error("superseded failure"));
+		});
+		// Let the stale rejection settle.
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(onError).not.toHaveBeenCalled();
+		expect(screen.getByText("row:2")).toBeInTheDocument();
 	});
 });

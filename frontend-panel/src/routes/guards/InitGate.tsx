@@ -6,13 +6,11 @@ import { publicPaths } from "@/routes/routePaths";
 import { useInitStatusStore } from "@/stores/initStatusStore";
 
 export function InitializedGate() {
-	const check = useInitStatusStore((state) => state.check);
 	const checking = useInitStatusStore((state) => state.checking);
 	const initialized = useInitStatusStore((state) => state.initialized);
 
-	useEffect(() => {
-		void check();
-	}, [check]);
+	// The init check fires once from the App-level bootstrap alongside the
+	// auth bootstrap; this gate is a pure projection of that store.
 
 	if (checking && initialized === null) {
 		return <PublicRouteFallback />;

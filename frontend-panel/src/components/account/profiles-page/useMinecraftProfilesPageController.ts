@@ -16,6 +16,7 @@ import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import { profileTextureStore } from "@/stores/profileTextureStore";
 import type {
 	IdCursor,
 	MinecraftTextureType,
@@ -59,13 +60,20 @@ export function useMinecraftProfilesPageController() {
 	);
 
 	const loadProfilePage = useCallback(
-		async ({ cursor }: { cursor: IdCursor | null }) => {
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: IdCursor | null;
+			signal: AbortSignal;
+		}) => {
 			const params = {
 				after_id: cursor?.id,
 				limit: profilePageSize,
 			};
 			const page = await yggdrasilService.listProfiles(
 				debouncedQuery ? { ...params, query: debouncedQuery } : params,
+				signal,
 			);
 			return {
 				items: page.items,
@@ -104,7 +112,7 @@ export function useMinecraftProfilesPageController() {
 	// newly selected profile's textures or loading flag.
 	const textureLoadGeneration = useRef(0);
 	const loadTextures = useCallback(
-		async (uuid: string) => {
+		async (uuid: string, options: { force?: boolean } = {}) => {
 			const generation = ++textureLoadGeneration.current;
 			if (!uuid) {
 				dispatch({ type: "textures", value: [] });
@@ -113,7 +121,11 @@ export function useMinecraftProfilesPageController() {
 			}
 			dispatch({ type: "texturesLoading", value: true });
 			try {
-				const nextTextures = await yggdrasilService.listProfileTextures(uuid);
+				const nextTextures = await profileTextureStore.getProfileTextures(
+					uuid,
+					() => yggdrasilService.listProfileTextures(uuid),
+					options,
+				);
 				if (generation !== textureLoadGeneration.current) return;
 				dispatch({ type: "textures", value: nextTextures });
 				dispatch({ type: "texturesLoading", value: false });
@@ -128,17 +140,25 @@ export function useMinecraftProfilesPageController() {
 	);
 
 	const loadProfileSkinUrls = useCallback(
-		async (nextProfiles = profiles) => {
+		async (nextProfiles = profiles, options: { force?: boolean } = {}) => {
 			if (nextProfiles.length === 0) {
 				dispatch({ type: "profileSkinUrls", value: {} });
 				return;
 			}
 			try {
+				const pairs = await Promise.all(
+					nextProfiles.map(async (profile) => [
+						profile.id,
+						await profileTextureStore.getProfileSkinTextureUrl(
+							profile.id,
+							() => yggdrasilService.listProfileTextures(profile.id),
+							options,
+						),
+					]),
+				);
 				dispatch({
 					type: "profileSkinUrls",
-					value: await yggdrasilService.listProfileSkinTextureUrls(
-						nextProfiles.map((profile) => profile.id),
-					),
+					value: Object.fromEntries(pairs),
 				});
 			} catch (nextError) {
 				logger.warn("Failed to load Minecraft profile skin avatars", nextError);
@@ -261,9 +281,11 @@ export function useMinecraftProfilesPageController() {
 			dispatch({ type: "textureDialogOpen", value: false });
 			dispatch({ type: "file", value: null });
 			toast.success(t("profiles.uploadAndBindToast"));
-			await loadTextures(selectedUuid);
+			// Mutations changed the server state the cache holds, so refresh the
+			// textures and skin avatars past the TTL.
+			await loadTextures(selectedUuid, { force: true });
 			if (uploaded.texture_type === "skin") {
-				await loadProfileSkinUrls();
+				await loadProfileSkinUrls(profiles, { force: true });
 			}
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
@@ -316,9 +338,9 @@ export function useMinecraftProfilesPageController() {
 			});
 			dispatch({ type: "deleteDialogOpen", value: false });
 			toast.success(t("profiles.deleteSuccess"));
-			await loadTextures(selectedUuid);
+			await loadTextures(selectedUuid, { force: true });
 			if (textureType === "skin") {
-				await loadProfileSkinUrls();
+				await loadProfileSkinUrls(profiles, { force: true });
 			}
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));

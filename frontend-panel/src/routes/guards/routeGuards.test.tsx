@@ -14,13 +14,14 @@ import { AuthenticatedGate } from "@/routes/guards/AuthenticatedGate";
 import { GuestOnlyGate } from "@/routes/guards/GuestOnlyGate";
 import { InitializedGate } from "@/routes/guards/InitGate";
 import { useInitStatusStore } from "@/stores/initStatusStore";
+import { deferred } from "@/test/deferred";
 
 const authState = vi.hoisted(() => ({
 	checking: false,
 	canAccessAdminShell: false,
 	errorCode: null as string | null,
 	hasPermissionId: vi.fn(),
-	hydrate: vi.fn(),
+	bootstrap: vi.fn(),
 	isAdmin: false,
 	isAuthenticated: false,
 	isAuthStale: false,
@@ -33,6 +34,16 @@ const authServiceMock = vi.hoisted(() => ({
 	check: vi.fn(),
 }));
 
+// Undefined by default so every plain gate test resolves immediately; area
+// locale tests swap in a deferred to control the gate's waiting state.
+const i18nMock = vi.hoisted(() => ({
+	pending: null as null | {
+		promise: Promise<void>;
+		resolve: () => void;
+		reject: (error: unknown) => void;
+	},
+}));
+
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
 }));
@@ -41,6 +52,15 @@ vi.mock("@/stores/authStore", () => ({
 	useAuthStore: (selector: (state: typeof authState) => unknown) =>
 		selector(authState),
 }));
+
+vi.mock("@/i18n", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/i18n")>();
+	return {
+		...actual,
+		ensureLocaleFilesForArea: () =>
+			i18nMock.pending?.promise ?? Promise.resolve(),
+	};
+});
 
 function renderAuthenticatedRoute(initialEntry: string) {
 	return render(
@@ -93,12 +113,13 @@ function resetAuthState() {
 	authState.checking = false;
 	authState.canAccessAdminShell = false;
 	authState.errorCode = null;
+	i18nMock.pending = null;
 	authState.hasPermissionId.mockReset();
 	authState.hasPermissionId.mockImplementation((scope: string) =>
 		authState.operatorScopes.includes(scope),
 	);
-	authState.hydrate.mockReset();
-	authState.hydrate.mockResolvedValue(undefined);
+	authState.bootstrap.mockReset();
+	authState.bootstrap.mockResolvedValue(undefined);
 	authState.isAdmin = false;
 	authState.isAuthenticated = false;
 	authState.isAuthStale = false;
@@ -201,6 +222,20 @@ describe("route guards", () => {
 		expect(await screen.findByText("admin profile route")).toBeInTheDocument();
 	});
 
+	it("waits for the deferred admin locale files before rendering admin routes", async () => {
+		authState.canAccessAdminShell = true;
+		authState.isAuthenticated = true;
+		authState.isAdmin = true;
+		authState.user = { must_change_password: false, role: "admin" };
+		i18nMock.pending = deferred<void>();
+
+		renderAdminRoute("/admin");
+
+		expect(screen.queryByText("admin route")).not.toBeInTheDocument();
+		i18nMock.pending.resolve();
+		expect(await screen.findByText("admin route")).toBeInTheDocument();
+	});
+
 	it("points authenticated guest-only pages to password change when required", async () => {
 		authState.isAuthenticated = true;
 		authState.user = { must_change_password: true, role: "user" };
@@ -224,7 +259,9 @@ describe("route guards: init gate", () => {
 	});
 
 	it("shows setup required state before initialization", async () => {
-		authServiceMock.check.mockResolvedValue({ initialized: false });
+		// InitializedGate is a pure store projection; the app-level bootstrap
+		// owns the check, so the guard test presets the resolved state.
+		useInitStatusStore.setState({ checking: false, initialized: false });
 		const router = createMemoryRouter(
 			[
 				{
@@ -243,7 +280,7 @@ describe("route guards: init gate", () => {
 
 		render(<RouterProvider router={router} />);
 
-		expect(await screen.findByText("Setup required")).toBeInTheDocument();
+		expect(screen.getByText("Setup required")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Start setup" })).toHaveAttribute(
 			"href",
 			"/init",
@@ -291,7 +328,7 @@ describe("route guards: authenticated gate", () => {
 		// The gate renders from isAuthStale/errorCode, not from the hydrate
 		// result; the mock resolves because `void hydrate()` has no catch, and
 		// a rejected mock would surface as an unhandled promise rejection.
-		authState.hydrate.mockResolvedValue(undefined);
+		authState.bootstrap.mockResolvedValue(undefined);
 		authState.isAuthStale = true;
 		const router = createMemoryRouter(
 			[
@@ -321,7 +358,7 @@ describe("route guards: authenticated gate", () => {
 
 	it("shows the unreachable-server state when boot fails with no cached session", async () => {
 		authState.bootOffline = true;
-		authState.hydrate.mockResolvedValue(undefined);
+		authState.bootstrap.mockResolvedValue(undefined);
 		const router = createMemoryRouter(
 			[
 				{
@@ -354,9 +391,45 @@ describe("route guards: authenticated gate", () => {
 		expect(screen.queryByText("Login required")).not.toBeInTheDocument();
 
 		// The gate hydrates on mount; assert the click adds one more call.
-		authState.hydrate.mockClear();
+		authState.bootstrap.mockClear();
 		fireEvent.click(screen.getByRole("button", { name: "Retry connection" }));
-		expect(authState.hydrate).toHaveBeenCalledTimes(1);
+		expect(authState.bootstrap).toHaveBeenCalledTimes(1);
+	});
+
+	it("waits for the deferred account locale files before rendering the area", async () => {
+		authState.isAuthenticated = true;
+		authState.user = { must_change_password: false, role: "user" };
+		i18nMock.pending = deferred<void>();
+
+		renderAuthenticatedRoute("/account");
+
+		expect(screen.queryByText("account route")).not.toBeInTheDocument();
+		i18nMock.pending.resolve();
+		expect(await screen.findByText("account route")).toBeInTheDocument();
+	});
+
+	it("shows a retryable error state when the deferred locale load fails", async () => {
+		authState.isAuthenticated = true;
+		authState.user = { must_change_password: false, role: "user" };
+		i18nMock.pending = deferred<void>();
+
+		renderAuthenticatedRoute("/account");
+
+		i18nMock.pending.reject(new Error("locale module unavailable"));
+		// A failed load must not mount the area with missing copy; the error
+		// state exposes a retry that re-runs the area loader.
+		expect(
+			await screen.findByText("Content failed to load"),
+		).toBeInTheDocument();
+		expect(screen.queryByText("account route")).not.toBeInTheDocument();
+
+		// The retry re-runs the area loader; hand it a fresh resolved attempt
+		// before clicking so the re-triggered effect reads the new gate.
+		const retryGate = deferred<void>();
+		retryGate.resolve();
+		i18nMock.pending = retryGate;
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		expect(await screen.findByText("account route")).toBeInTheDocument();
 	});
 });
 
@@ -415,6 +488,6 @@ describe("route guards: guest-only gate", () => {
 		render(<RouterProvider router={router} />);
 
 		expect(await screen.findByText("login-route")).toBeInTheDocument();
-		expect(authState.hydrate).not.toHaveBeenCalled();
+		expect(authState.bootstrap).not.toHaveBeenCalled();
 	});
 });

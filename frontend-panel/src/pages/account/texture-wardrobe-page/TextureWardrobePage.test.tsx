@@ -265,9 +265,12 @@ describe("TextureWardrobePage", () => {
 	it("loads skin wardrobe textures through the backend filter and previews them with MinecraftPreview", async () => {
 		await renderPage();
 
-		expect(yggdrasilServiceMock.listWardrobeTextures).toHaveBeenCalledWith({
-			...wardrobeQuery(),
-		});
+		expect(yggdrasilServiceMock.listWardrobeTextures).toHaveBeenCalledWith(
+			{
+				...wardrobeQuery(),
+			},
+			expect.any(AbortSignal),
+		);
 		expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(
 			"/textures/skin.png",
 		);
@@ -307,9 +310,12 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({
-				...wardrobeQuery({ texture_type: "cape" }),
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					...wardrobeQuery({ texture_type: "cape" }),
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(
@@ -342,9 +348,12 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({
-				...wardrobeQuery({ keyword: "searched" }),
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					...wardrobeQuery({ keyword: "searched" }),
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(
@@ -385,9 +394,12 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({
-				...wardrobeQuery({ tag_ids: [3, 4], tag_search_method: "all" }),
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					...wardrobeQuery({ tag_ids: [3, 4], tag_search_method: "all" }),
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(screen.getAllByText("Tagged Skin").length).toBeGreaterThan(0);
@@ -400,9 +412,12 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({
-				...wardrobeQuery({ tag_ids: [3, 4], tag_search_method: "any" }),
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					...wardrobeQuery({ tag_ids: [3, 4], tag_search_method: "any" }),
+				},
+				expect.any(AbortSignal),
+			);
 		});
 	});
 
@@ -929,9 +944,10 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({
-				...wardrobeQuery({ limit: 20 }),
-			});
+			).toHaveBeenLastCalledWith(
+				{ ...wardrobeQuery({ limit: 20 }) },
+				expect.any(AbortSignal),
+			);
 		});
 		expect(
 			screen.getByRole("option", {

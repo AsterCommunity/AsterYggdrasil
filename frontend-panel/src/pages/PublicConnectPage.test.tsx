@@ -177,6 +177,9 @@ describe("PublicConnectPage", () => {
 			screen.queryByRole("link", { name: /Enter console/ }),
 		).not.toBeInTheDocument();
 
+		// Session recovery is owned by the app-level bootstrap; drive it here
+		// to emulate the boot probe resolving after the public entry rendered.
+		void useAuthStore.getState().bootstrap();
 		me.resolve(user);
 
 		expect(

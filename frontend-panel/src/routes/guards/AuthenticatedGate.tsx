@@ -1,13 +1,24 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { AreaLocaleSkeleton } from "@/components/layout/AreaLocaleSkeleton";
+import { ensureLocaleFilesForArea } from "@/i18n";
 import { Loading } from "@/router/Loading";
 import { RouteAccessState } from "@/routes/guards/RouteAccessState";
 import { accountPaths, publicPaths } from "@/routes/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
+type DeferredLocaleState = "pending" | "ready" | "failed";
+
+/**
+ * Pure projection of the auth store for session state: recovery runs once
+ * from the App-level bootstrap, so this guard never fires auth requests.
+ * Deep links into the account area additionally wait for the deferred
+ * account/settings locale files so no raw keys flash on first paint; a
+ * failed load shows a retryable error instead of mounting with missing copy.
+ */
 export function AuthenticatedGate() {
 	const location = useLocation();
-	const hydrate = useAuthStore((state) => state.hydrate);
+	const bootstrap = useAuthStore((state) => state.bootstrap);
 	const checking = useAuthStore((state) => state.checking);
 	const errorCode = useAuthStore((state) => state.errorCode);
 	const isAuthStale = useAuthStore((state) => state.isAuthStale);
@@ -16,18 +27,56 @@ export function AuthenticatedGate() {
 	const mustChangePassword = useAuthStore(
 		(state) => state.user?.must_change_password ?? false,
 	);
+	const [deferredLocaleState, setDeferredLocaleState] =
+		useState<DeferredLocaleState>("pending");
+	const [localeAttempt, setLocaleAttempt] = useState(0);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: localeAttempt is the retry trigger
 	useEffect(() => {
-		void hydrate();
-	}, [hydrate]);
+		if (!isAuthenticated) {
+			setDeferredLocaleState("pending");
+			return;
+		}
+		let cancelled = false;
+		setDeferredLocaleState("pending");
+		// Idempotent: once loaded for the language this resolves immediately.
+		ensureLocaleFilesForArea("account")
+			.then(() => {
+				if (!cancelled) {
+					setDeferredLocaleState("ready");
+				}
+			})
+			.catch(() => {
+				if (!cancelled) {
+					setDeferredLocaleState("failed");
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [isAuthenticated, localeAttempt]);
 
 	if (checking) {
 		return <Loading />;
 	}
+	if (isAuthenticated && deferredLocaleState === "pending") {
+		return <AreaLocaleSkeleton />;
+	}
+	if (isAuthenticated && deferredLocaleState === "failed") {
+		return (
+			<RouteAccessState
+				actionLabelKey="shell.routeState.localeLoadFailedRetryAction"
+				actionOnClick={() => setLocaleAttempt((attempt) => attempt + 1)}
+				descriptionKey="shell.routeState.localeLoadFailedDescription"
+				icon="WifiX"
+				titleKey="shell.routeState.localeLoadFailedTitle"
+			/>
+		);
+	}
 	if (bootOffline) {
 		return (
 			<RouteAccessState
-				actionOnClick={() => void hydrate()}
+				actionOnClick={() => void bootstrap()}
 				actionLabelKey="shell.routeState.serverUnreachableAction"
 				descriptionKey="shell.routeState.serverUnreachableDescription"
 				icon="WifiX"
@@ -44,7 +93,7 @@ export function AuthenticatedGate() {
 		return (
 			<RouteAccessState
 				actionLabelKey="shell.routeState.networkErrorAction"
-				actionOnClick={() => void hydrate()}
+				actionOnClick={() => void bootstrap()}
 				descriptionKey="shell.routeState.networkErrorDescription"
 				icon="WifiX"
 				titleKey="shell.routeState.networkErrorTitle"

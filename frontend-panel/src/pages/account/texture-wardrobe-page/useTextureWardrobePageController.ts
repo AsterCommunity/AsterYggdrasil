@@ -16,6 +16,7 @@ import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import { profileTextureStore } from "@/stores/profileTextureStore";
 import { textureTagStore } from "@/stores/textureTagStore";
 import type {
 	DateTimeIdCursor,
@@ -298,17 +299,26 @@ export function useTextureWardrobePageController() {
 	);
 
 	const loadTexturePage = useCallback(
-		async ({ cursor }: { cursor: DateTimeIdCursor | null }) => {
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: DateTimeIdCursor | null;
+			signal: AbortSignal;
+		}) => {
 			const tagIds = Array.from(new Set(selectedTagIds));
-			const nextTextures = await yggdrasilService.listWardrobeTextures({
-				limit: texturePageSize,
-				after_updated_at: cursor?.value,
-				after_id: cursor?.id,
-				texture_type: libraryTextureType,
-				keyword: debouncedQuery || undefined,
-				tag_ids: tagIds.length > 0 ? tagIds : undefined,
-				tag_search_method: tagIds.length > 0 ? tagSearchMethod : undefined,
-			});
+			const nextTextures = await yggdrasilService.listWardrobeTextures(
+				{
+					limit: texturePageSize,
+					after_updated_at: cursor?.value,
+					after_id: cursor?.id,
+					texture_type: libraryTextureType,
+					keyword: debouncedQuery || undefined,
+					tag_ids: tagIds.length > 0 ? tagIds : undefined,
+					tag_search_method: tagIds.length > 0 ? tagSearchMethod : undefined,
+				},
+				signal,
+			);
 			return {
 				items: nextTextures.items,
 				nextCursor: nextTextures.next_cursor ?? null,
@@ -484,6 +494,9 @@ export function useTextureWardrobePageController() {
 				textureType: activeTexture.texture_type,
 				textureId: activeTexture.id,
 			});
+			// The profiles page caches this profile's textures for its detail
+			// panel and avatars; drop the stale entry from the wardrobe side.
+			profileTextureStore.invalidateProfileTextures(selectedProfileId);
 			const profile = profiles.find((item) => item.id === selectedProfileId);
 			toast.success(
 				t("wardrobe.bindSuccess", {

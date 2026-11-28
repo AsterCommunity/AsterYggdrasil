@@ -83,6 +83,7 @@ const STARTUP_FORBIDDEN_PRECACHE_GLOBS = [
 	"assets/**/*Admin*",
 	"assets/**/*admin*",
 	"assets/**/*MinecraftPreview*",
+	"assets/**/*RechartsTrendPlot*",
 	"assets/**/*StaticSkinPreview*",
 	"assets/**/*TextureWardrobe*",
 	"assets/**/*vendor-3d*",
@@ -196,6 +197,10 @@ export default defineConfig(({ command }) => {
 			target: "esnext",
 			outDir: "dist",
 			emptyOutDir: true,
+			// Startup pays for the entry + initial locale chunks only; injecting
+			// modulepreload links for every static entry dependency races the
+			// service worker's precache install on first visit (mirrors AsterDrive).
+			modulePreload: false,
 			// skinview3d carries its Three.js renderer in a lazy preview-only chunk.
 			chunkSizeWarningLimit: 560,
 			rollupOptions: {

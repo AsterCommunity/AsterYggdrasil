@@ -106,13 +106,14 @@ export const yggdrasilService = {
 		});
 		return response.data;
 	},
-	listProfiles: (params: YggdrasilProfileQuery = {}) =>
+	listProfiles: (params: YggdrasilProfileQuery = {}, signal?: AbortSignal) =>
 		api.get<YggdrasilProfilePage>(
 			withQuery("/profiles/minecraft", {
 				limit: params.limit,
 				after_id: params.after_id,
 				query: params.query,
 			}),
+			{ signal },
 		),
 	listProfileItems: async (params: YggdrasilProfileQuery = {}) =>
 		(await yggdrasilService.listProfiles(params)).items,
@@ -132,22 +133,10 @@ export const yggdrasilService = {
 	deleteProfile: (uuid: YggdrasilProfileByUuidPath["uuid"]) =>
 		api.delete<void>(`/profiles/minecraft/${uuid}`),
 	listProfileTextures,
-	async listProfileSkinTextureUrls(
-		uuids: YggdrasilProfileByUuidPath["uuid"][],
-	) {
-		const pairs = await Promise.all(
-			uuids.map(async (uuid) => {
-				const textures = await yggdrasilService.listProfileTextures(uuid);
-				const skin = textures.find(
-					(texture) =>
-						texture.texture_type === "skin" && texture.source === "bound",
-				);
-				return [uuid, skin?.url ?? null] as const;
-			}),
-		);
-		return Object.fromEntries(pairs) as Record<string, string | null>;
-	},
-	listWardrobeTextures: (params: MinecraftWardrobeTextureQuery = {}) =>
+	listWardrobeTextures: (
+		params: MinecraftWardrobeTextureQuery = {},
+		signal?: AbortSignal,
+	) =>
 		api.get<MinecraftWardrobeTexturePage>(
 			withQuery("/wardrobe/textures", {
 				limit: params.limit,
@@ -158,6 +147,7 @@ export const yggdrasilService = {
 				tag_ids: params.tag_ids,
 				tag_search_method: params.tag_search_method,
 			}),
+			{ signal },
 		),
 	listTextureLibraryTagsPage: (params: MinecraftTextureTagQuery = {}) => {
 		const keyword = normalizeTagKeyword(params.keyword);
