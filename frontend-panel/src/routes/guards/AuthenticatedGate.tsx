@@ -1,13 +1,16 @@
+import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { ensureLocaleFilesForArea } from "@/i18n";
 import { Loading } from "@/router/Loading";
 import { RouteAccessState } from "@/routes/guards/RouteAccessState";
 import { accountPaths, publicPaths } from "@/routes/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 /**
- * Pure projection of the auth store: session recovery runs once from the
- * App-level bootstrap, so this guard only reads state and never fires
- * requests of its own.
+ * Pure projection of the auth store for session state: recovery runs once
+ * from the App-level bootstrap, so this guard never fires auth requests.
+ * Deep links into the account area additionally wait for the deferred
+ * account/settings locale files so no raw keys flash on first paint.
  */
 export function AuthenticatedGate() {
 	const location = useLocation();
@@ -20,8 +23,33 @@ export function AuthenticatedGate() {
 	const mustChangePassword = useAuthStore(
 		(state) => state.user?.must_change_password ?? false,
 	);
+	const [deferredLocaleReady, setDeferredLocaleReady] = useState(false);
+
+	useEffect(() => {
+		if (!isAuthenticated) {
+			setDeferredLocaleReady(false);
+			return;
+		}
+		let cancelled = false;
+		// Idempotent: once loaded for the language this resolves immediately.
+		// A failed load still lets the area render (retryable on next mount);
+		// the idle warmup covers the rest.
+		void ensureLocaleFilesForArea("account")
+			.catch(() => undefined)
+			.finally(() => {
+				if (!cancelled) {
+					setDeferredLocaleReady(true);
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [isAuthenticated]);
 
 	if (checking) {
+		return <Loading />;
+	}
+	if (isAuthenticated && !deferredLocaleReady) {
 		return <Loading />;
 	}
 	if (bootOffline) {

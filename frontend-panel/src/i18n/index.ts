@@ -150,6 +150,31 @@ const IDLE_WARMUP_TIMEOUT_MS = 3000;
 const IDLE_WARMUP_FALLBACK_DELAY_MS = 1200;
 
 /**
+ * Locale file groups per route area. Deep links into these areas must not
+ * render raw keys before the idle warmup gets there, so the area gates
+ * await these before mounting their children.
+ */
+export const ACCOUNT_LOCALE_FILES = ["account", "settings"] as const;
+export const ADMIN_LOCALE_FILES = [
+	"admin",
+	"admin-audit",
+	"admin-external-auth",
+	"admin-tasks",
+	"admin-users",
+] as const;
+
+export async function ensureLocaleFilesForArea(
+	area: "account" | "admin",
+	language: string = i18next.language,
+): Promise<void> {
+	const files =
+		area === "account"
+			? ACCOUNT_LOCALE_FILES
+			: (ADMIN_LOCALE_FILES as readonly string[]);
+	await ensureLocaleFiles(language, files);
+}
+
+/**
  * Schedules the deferred locale files (account, settings, admin) to load once
  * the browser is idle, so the first paint only pays for the initial file set
  * while later navigation never sees missing keys.

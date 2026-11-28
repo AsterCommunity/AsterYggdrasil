@@ -532,16 +532,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	async refresh() {
 		const response = await authService.refresh();
 		const expiresAt = persistSession(response);
-		const user = get().user;
-		if (user) {
-			// The refresh response only rotates the cookie; the profile did not
-			// change, so keep the cached user instead of paying a serial
-			// /auth/me round trip after every token refresh.
-			setAuthenticatedState(set, user, expiresAt);
-			return;
-		}
-		const fetchedUser = await authService.me();
-		setAuthenticatedState(set, fetchedUser, expiresAt);
+		// Another tab may have re-authenticated as a different account and
+		// replaced the shared refresh cookie, so the cached profile cannot be
+		// trusted across a refresh: always re-read the identity the new cookie
+		// actually belongs to.
+		const user = await authService.me();
+		setAuthenticatedState(set, user, expiresAt);
 	},
 	async logout() {
 		try {

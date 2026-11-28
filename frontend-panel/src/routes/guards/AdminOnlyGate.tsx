@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
 import { matchPath, Navigate, Outlet, useLocation } from "react-router-dom";
+import { ensureLocaleFilesForArea } from "@/i18n";
 import {
 	ADMIN_NAV_SCOPE_BY_PATH,
 	firstAdminPathForScopes,
 } from "@/lib/operatorScopes";
+import { Loading } from "@/router/Loading";
 import { RouteAccessState } from "@/routes/guards/RouteAccessState";
 import { accountPaths, adminPaths } from "@/routes/routePaths";
 import { useAuthStore } from "@/stores/authStore";
@@ -28,6 +31,28 @@ export function AdminOnlyGate() {
 	const mustChangePassword = useAuthStore(
 		(state) => state.user?.must_change_password ?? false,
 	);
+	// Admin locale files are deferred at boot; deep links into /admin wait
+	// here so no raw keys flash before the idle warmup reaches them.
+	const [localeReady, setLocaleReady] = useState(false);
+
+	useEffect(() => {
+		if (!canAccessAdminShell) {
+			setLocaleReady(false);
+			return;
+		}
+		let cancelled = false;
+		void ensureLocaleFilesForArea("admin")
+			.catch(() => undefined)
+			.finally(() => {
+				if (!cancelled) {
+					setLocaleReady(true);
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [canAccessAdminShell]);
+
 	if (mustChangePassword) {
 		return <Navigate to={accountPaths.forcePasswordChange} replace />;
 	}
@@ -41,6 +66,9 @@ export function AdminOnlyGate() {
 				titleKey="shell.routeState.adminRequiredTitle"
 			/>
 		);
+	}
+	if (!localeReady) {
+		return <Loading />;
 	}
 	if (!isAdmin) {
 		const requestedScope = scopeForAdminPath(location.pathname);

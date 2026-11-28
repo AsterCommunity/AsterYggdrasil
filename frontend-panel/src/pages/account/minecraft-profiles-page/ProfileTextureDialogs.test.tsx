@@ -144,6 +144,9 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				name: "wardrobe.visibility.public",
 			}),
 		);
+		// Drop the boot-time calls so the refresh assertions below can only be
+		// satisfied by requests the mutation itself triggers.
+		yggdrasilServiceMock.listProfileTextures.mockClear();
 		fireEvent.click(buttonByText(uploadDialog, "profiles.uploadAndBindAction"));
 
 		await waitFor(() => {
@@ -162,10 +165,12 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"profiles.uploadAndBindToast",
 		);
-		// The skin mutation must refresh the avatar strip past the cache TTL.
+		// The skin mutation must force-refresh the mutated profile's textures
+		// past the cache TTL; the bound skin then feeds both the detail panel
+		// and the avatar strip.
 		await waitFor(() => {
-			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenLastCalledWith(
-				"profile-two",
+			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
+				"profile-one",
 			);
 		});
 	});
@@ -367,6 +372,9 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
 
+		// Drop the boot-time calls so the refresh assertion below can only be
+		// satisfied by a request the unbind mutation itself triggers.
+		yggdrasilServiceMock.listProfileTextures.mockClear();
 		fireEvent.click(
 			firstEnabledButton(manager, /profiles.unbindTextureAction/),
 		);
@@ -380,11 +388,11 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			});
 		});
 		expect(toastMock.success).toHaveBeenCalledWith("profiles.deleteSuccess");
-		// The unbind mutation must refresh the textures and avatar strip past
-		// the cache TTL.
+		// The unbind mutation must force-refresh the mutated profile's textures
+		// past the cache TTL.
 		await waitFor(() => {
-			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenLastCalledWith(
-				"profile-two",
+			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
+				"profile-one",
 			);
 		});
 	});
