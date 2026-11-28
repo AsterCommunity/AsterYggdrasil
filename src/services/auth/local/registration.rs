@@ -59,14 +59,17 @@ impl RegisterOutcome {
 /// Reports whether the instance already has at least one registered user,
 /// so the frontend can choose between first-time setup and the login flow.
 ///
-/// Reads the writer connection so the check cannot trail the initial setup
-/// write behind a read-replica replication delay; this mirrors the
-/// `setup_first_admin` initialization guard.
+/// Reads through the reader pool: every backing store here is a single
+/// database (SQLite WAL file or one MySQL/PostgreSQL server), so committed
+/// rows are immediately visible to readers and there is no replication delay
+/// to guard against. The `setup_first_admin` guard below keeps its
+/// writer-side count because it is a concurrent-invocation race guard around
+/// a write, not a plain read.
 pub async fn has_any_user<S>(state: &S) -> Result<bool>
 where
     S: crate::runtime::DatabaseRuntimeState,
 {
-    Ok(user_repo::count_all(state.writer_db()).await? > 0)
+    user_repo::exists_any(state.reader_db()).await
 }
 
 /// One-time bootstrap: creates the first account as an Admin, optionally

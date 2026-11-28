@@ -3,7 +3,7 @@
 mod cookies;
 pub mod external;
 
-use crate::api::cache::conditional_bytes_response;
+use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::api::dto::{
     AcceptUserInvitationReq, ActionMessageResp, ChangePasswordReq, CheckResp,
     ContactVerificationConfirmQuery, LoginReq, LogoutReq, LogoutResp, PasskeyLoginFinishReq,
@@ -1097,9 +1097,11 @@ pub async fn get_self_avatar(
         bytes = bytes.len(),
         "auth self avatar request completed"
     );
-    Ok(conditional_bytes_response(
+    let etag = weak_etag_for_bytes(&bytes);
+    Ok(conditional_response(
         &req,
-        bytes,
+        bytes.into(),
+        &etag,
         user::profile::AVATAR_CONTENT_TYPE,
         user::profile::AVATAR_CACHE_CONTROL,
     ))

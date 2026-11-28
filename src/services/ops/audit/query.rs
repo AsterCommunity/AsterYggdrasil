@@ -74,16 +74,18 @@ async fn build_audit_entries<S: DatabaseRuntimeState>(
     Ok(items)
 }
 
-/// Runs the admin audit log query: flushes the buffered writer first so
-/// just-admitted records are observable, then pages through the repository
-/// with a (created_at, id) cursor and joins actor summaries.
-pub async fn query<S: SharedRuntimeState>(
+/// Runs an audit log query: pages through the repository with a
+/// (created_at, id) cursor and joins actor summaries.
+///
+/// Does not flush the buffered audit writer first: records admitted within
+/// the last second may not be visible yet, which self-service views tolerate
+/// and admin views handle by calling [`flush_audit_writer`] before querying.
+pub async fn query<S: DatabaseRuntimeState>(
     state: &S,
     filters: AuditLogFilters,
     limit: u64,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> crate::errors::Result<CursorPage<AuditLogEntry, DateTimeIdCursor>> {
-    flush_audit_writer(state.audit_writer()).await;
     let limit = limit.clamp(1, 200);
     let page = audit_log_repo::find_with_filters_cursor(
         state.reader_db(),
@@ -113,11 +115,15 @@ pub async fn query<S: SharedRuntimeState>(
 
 /// Returns the most recent audit entries matching the filters, without
 /// pagination; backs the admin overview activity feed.
+///
+/// Flushes the buffered writer first so the feed reflects just-admitted
+/// records.
 pub async fn recent<S: SharedRuntimeState>(
     state: &S,
     filters: AuditLogFilters,
     limit: u64,
 ) -> crate::errors::Result<Vec<AuditLogEntry>> {
+    flush_audit_writer(state.audit_writer()).await;
     Ok(query(state, filters, limit, None).await?.items)
 }
 

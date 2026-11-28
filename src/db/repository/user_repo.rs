@@ -33,6 +33,19 @@ pub async fn count_all<C: ConnectionTrait>(db: &C) -> Result<u64> {
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Reports whether at least one user account exists.
+///
+/// Fetches at most one row instead of counting, so the check stays
+/// constant-cost as the user table grows.
+pub async fn exists_any<C: ConnectionTrait>(db: &C) -> Result<bool> {
+    User::find()
+        .limit(1)
+        .one(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+        .map(|user| user.is_some())
+}
+
 /// Counts users registered in the `[start, end)` interval.
 pub async fn count_created_between<C: ConnectionTrait>(
     db: &C,
@@ -455,8 +468,8 @@ pub async fn delete_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::M
 #[cfg(test)]
 mod tests {
     use super::{
-        bump_session_version, count_all, create, delete_by_id, find_by_id, find_by_identifier,
-        find_by_ids, find_by_public_uuid,
+        bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id,
+        find_by_identifier, find_by_ids, find_by_public_uuid,
     };
     use crate::config::DatabaseConfig;
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
@@ -481,6 +494,7 @@ mod tests {
     async fn create_count_find_and_bump_session_version() {
         let db = build_test_db().await;
         assert_eq!(count_all(&db).await.unwrap(), 0);
+        assert!(!exists_any(&db).await.unwrap());
 
         let user = create(
             &db,
@@ -498,6 +512,7 @@ mod tests {
         assert_eq!(user.role, UserRole::Admin);
         assert_eq!(user.status, UserStatus::Active);
         assert_eq!(user.session_version, 1);
+        assert!(exists_any(&db).await.unwrap());
         assert_eq!(user.public_uuid.len(), 32);
         assert!(
             user.public_uuid

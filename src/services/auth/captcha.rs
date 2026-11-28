@@ -79,8 +79,10 @@ pub fn policy(state: &impl RuntimeConfigRuntimeState) -> RuntimeCaptchaPolicy {
 
 /// Renders a throwaway captcha image for admin previews of the active
 /// preset; no challenge state is stored.
-pub fn preview_image(policy: &RuntimeCaptchaPolicy) -> Result<String> {
-    Ok(render_challenge(policy)?.image_base64)
+pub async fn preview_image(policy: &RuntimeCaptchaPolicy) -> Result<String> {
+    let policy = *policy;
+    let rendered = render_challenge_blocking(policy).await?;
+    Ok(rendered.image_base64)
 }
 
 /// Issues a fresh captcha challenge: renders it with the active policy preset
@@ -90,7 +92,7 @@ where
     S: CacheRuntimeState + RuntimeConfigRuntimeState,
 {
     let policy = policy(state);
-    let captcha = render_challenge(&policy)?;
+    let captcha = render_challenge_blocking(policy).await?;
     let challenge_id = aster_forge_utils::id::new_short_token();
     let state_value = CaptchaChallengeState {
         answer_hash: answer_hash(&captcha.answer),
@@ -143,6 +145,16 @@ fn render_challenge(policy: &RuntimeCaptchaPolicy) -> Result<RenderedCaptchaChal
         answer: captcha.text,
         image_base64,
     })
+}
+
+/// Runs the CPU-bound image rendering on the blocking thread pool so it never
+/// stalls the async worker while other requests are in flight.
+async fn render_challenge_blocking(
+    policy: RuntimeCaptchaPolicy,
+) -> Result<RenderedCaptchaChallenge> {
+    tokio::task::spawn_blocking(move || render_challenge(&policy))
+        .await
+        .map_aster_err_ctx("render captcha task", AsterError::internal_error)?
 }
 
 /// Enforces the captcha for `requirement` when the runtime policy enables it;
