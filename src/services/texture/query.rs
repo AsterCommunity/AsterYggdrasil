@@ -605,7 +605,10 @@ where
 /// uploader profile): a failed post-commit query can no longer turn a
 /// committed review decision into an error, and a concurrent withdrawal or
 /// replica lag cannot flip the response to the pre-decision state.
-#[expect(clippy::too_many_arguments, reason = "review rows carried out of the transaction")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "review rows carried out of the transaction"
+)]
 pub async fn admin_texture_library_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture::Model,
