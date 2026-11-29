@@ -114,6 +114,7 @@ mod tests {
     /// A writer that cannot confirm its records: the drain deadline passes with
     /// the record still unconfirmed.
     async fn failed_audit_writer() -> AuditWriter {
+        use crate::services::ops::audit::AuditEntityType;
         use aster_forge_db::AuditLogCreate;
 
         let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
@@ -123,7 +124,7 @@ mod tests {
             .record(AuditLogCreate {
                 user_id: 0,
                 action: "server_shutdown".into(),
-                entity_type: "system_config".into(),
+                entity_type: AuditEntityType::SystemConfig.as_str().into(),
                 entity_id: None,
                 entity_name: None,
                 details: None,

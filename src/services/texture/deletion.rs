@@ -12,7 +12,7 @@ use super::shared::{
 };
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
-    texture_library_entry_repo, wardrobe_item_repo,
+    texture_library_round_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
@@ -59,7 +59,7 @@ async fn delete_texture_asset_by_id_for_user_in_txn<C: ConnectionTrait>(
     // Explicit rows referencing the asset (wardrobe entry, library entry)
     // must go before the asset row: both FKs on texture_id are restrictive.
     wardrobe_item_repo::delete_for_texture(txn, texture.id).await?;
-    texture_library_entry_repo::delete_for_texture(txn, texture.id).await?;
+    texture_library_round_repo::delete_for_texture(txn, texture.id).await?;
     let deleted_bindings =
         minecraft_profile_texture_repo::list_by_texture_id(txn, texture.id).await?;
     let Some(deleted) =
@@ -295,7 +295,7 @@ where
             // entry) and the profile bindings must go before the asset row:
             // the wardrobe/library FKs on texture_id are restrictive.
             wardrobe_item_repo::delete_for_texture(txn, texture_id).await?;
-            texture_library_entry_repo::delete_for_texture(txn, texture_id).await?;
+            texture_library_round_repo::delete_for_texture(txn, texture_id).await?;
             let deleted_bindings =
                 minecraft_profile_texture_repo::delete_by_texture_id(txn, texture_id).await?;
             let Some(deleted) = minecraft_texture_repo::delete_by_id_admin(txn, texture_id).await?
@@ -490,7 +490,7 @@ where
         state.writer_db(),
         async |txn| -> crate::errors::Result<Vec<minecraft_texture::Model>> {
             wardrobe_item_repo::delete_all_for_hash(txn, hash).await?;
-            texture_library_entry_repo::delete_all_for_hash(txn, hash).await?;
+            texture_library_round_repo::delete_all_for_hash(txn, hash).await?;
             minecraft_texture_repo::delete_by_hash(txn, hash).await
         },
     )

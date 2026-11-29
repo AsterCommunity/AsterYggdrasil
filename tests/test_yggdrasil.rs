@@ -273,7 +273,7 @@ async fn publish_test_library_texture<S, B>(
     owner_access: &str,
     name: &str,
     color: image::Rgba<u8>,
-) -> i64
+) -> (i64, i64)
 where
     S: actix_web::dev::Service<
             actix_http::Request,
@@ -311,10 +311,14 @@ where
         .to_request();
     let resp = test::call_service(app, req).await;
     assert_eq!(resp.status(), 200);
+    let submission_body: Value = test::read_body_json(resp).await;
+    let round_id = submission_body["data"]["library_round_id"]
+        .as_i64()
+        .unwrap();
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/approve"
+            "/api/v1/admin/texture-library/rounds/{round_id}/approve"
         ))
         .insert_header(common::bearer_header(admin_access))
         .set_json(serde_json::json!({ "review_note": "publish for report test" }))
@@ -323,7 +327,7 @@ where
     assert_eq!(resp.status(), 200);
     let approved_body: Value = test::read_body_json(resp).await;
     assert_eq!(approved_body["data"]["library_status"], "published");
-    texture_id
+    (texture_id, round_id)
 }
 
 macro_rules! create_profile {
@@ -1748,7 +1752,10 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
             .expect("audit writer flush should succeed");
     }
     let rename_entry = audit_entry(&state, audit::AuditAction::MinecraftProfileRename).await;
-    assert_eq!(rename_entry.entity_type, "minecraft_profile");
+    assert_eq!(
+        rename_entry.entity_type,
+        audit::AuditEntityType::MinecraftProfile
+    );
     assert_eq!(rename_entry.entity_name.as_deref(), Some("RenameNew"));
     let details: Value = serde_json::from_str(rename_entry.details.as_ref().unwrap())
         .expect("profile rename audit details should be json");
@@ -2031,7 +2038,10 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
             .expect("audit writer flush should succeed");
     }
     let delete_entry = audit_entry(&state, audit::AuditAction::MinecraftProfileDelete).await;
-    assert_eq!(delete_entry.entity_type, "minecraft_profile");
+    assert_eq!(
+        delete_entry.entity_type,
+        audit::AuditEntityType::MinecraftProfile
+    );
     assert_eq!(delete_entry.entity_name.as_deref(), Some("DeleteMe"));
     let details: Value = serde_json::from_str(delete_entry.details.as_ref().unwrap())
         .expect("profile delete details should be json");
@@ -2635,14 +2645,20 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
             .expect("audit writer flush should succeed");
     }
     let upload_entry = audit_entry(&state, audit::AuditAction::MinecraftTextureUpload).await;
-    assert_eq!(upload_entry.entity_type, "minecraft_texture");
+    assert_eq!(
+        upload_entry.entity_type,
+        audit::AuditEntityType::MinecraftTexture
+    );
     let upload_details: Value = serde_json::from_str(upload_entry.details.as_ref().unwrap())
         .expect("texture upload details should be json");
     assert_eq!(upload_details["texture_type"], "skin");
     assert_eq!(upload_details["texture_model"], "slim");
     assert_eq!(upload_details["texture_hash"], texture_hash);
     let delete_entry = audit_entry(&state, audit::AuditAction::MinecraftTextureDelete).await;
-    assert_eq!(delete_entry.entity_type, "minecraft_texture");
+    assert_eq!(
+        delete_entry.entity_type,
+        audit::AuditEntityType::MinecraftTexture
+    );
     let req = test::TestRequest::get()
         .uri("/api/v1/admin/audit-logs")
         .insert_header(common::bearer_header(&access))
@@ -5822,32 +5838,47 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     }
 
     let profile_entry = audit_entry(&state, audit::AuditAction::MinecraftProfileCreate).await;
-    assert_eq!(profile_entry.entity_type, "minecraft_profile");
+    assert_eq!(
+        profile_entry.entity_type,
+        audit::AuditEntityType::MinecraftProfile
+    );
     assert_eq!(profile_entry.entity_name.as_deref(), Some("AuditMc"));
     let details: Value = serde_json::from_str(profile_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["profile_uuid"], profile_id);
     assert_eq!(details["profile_name"], "AuditMc");
 
     let auth_entry = audit_entry(&state, audit::AuditAction::YggdrasilAuthenticate).await;
-    assert_eq!(auth_entry.entity_type, "yggdrasil_token");
+    assert_eq!(
+        auth_entry.entity_type,
+        audit::AuditEntityType::YggdrasilToken
+    );
     let details: Value = serde_json::from_str(auth_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "admin@example.com");
     assert_eq!(details["selected_profile_uuid"], profile_id);
 
     let refresh_entry = audit_entry(&state, audit::AuditAction::YggdrasilRefreshToken).await;
-    assert_eq!(refresh_entry.entity_type, "yggdrasil_token");
+    assert_eq!(
+        refresh_entry.entity_type,
+        audit::AuditEntityType::YggdrasilToken
+    );
     let details: Value = serde_json::from_str(refresh_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["profile_uuid"], profile_id);
     assert_eq!(details["profile_name"], "AuditMc");
 
     let join_entry = audit_entry(&state, audit::AuditAction::YggdrasilJoinServer).await;
-    assert_eq!(join_entry.entity_type, "yggdrasil_session");
+    assert_eq!(
+        join_entry.entity_type,
+        audit::AuditEntityType::YggdrasilSession
+    );
     let details: Value = serde_json::from_str(join_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["profile_name"], "AuditMc");
     assert!(details["server_id_hash"].as_str().unwrap().len() >= 32);
 
     let invalidate_entry = audit_entry(&state, audit::AuditAction::YggdrasilInvalidateToken).await;
-    assert_eq!(invalidate_entry.entity_type, "yggdrasil_token");
+    assert_eq!(
+        invalidate_entry.entity_type,
+        audit::AuditEntityType::YggdrasilToken
+    );
     let details: Value =
         serde_json::from_str(invalidate_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["profile_uuid"], profile_id);
@@ -6093,7 +6124,7 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
             .expect("audit writer flush should succeed");
     }
     let entry = audit_entry(&state, audit::AuditAction::YggdrasilSignout).await;
-    assert_eq!(entry.entity_type, "user");
+    assert_eq!(entry.entity_type, audit::AuditEntityType::User);
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "admin@example.com");
 }
@@ -6613,7 +6644,10 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
     )
     .await;
     assert_eq!(miss_audit.user_id, 0);
-    assert_eq!(miss_audit.entity_type, "yggdrasil_session");
+    assert_eq!(
+        miss_audit.entity_type,
+        audit::AuditEntityType::YggdrasilSession
+    );
     let details: Value = serde_json::from_str(miss_audit.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["username"], "RemoteUser");
     assert_eq!(details["upstream_id"], miss.id);
@@ -7247,7 +7281,10 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
             .expect("audit writer flush should succeed");
     }
     let bind_entry = audit_entry(&state, audit::AuditAction::MinecraftTextureBind).await;
-    assert_eq!(bind_entry.entity_type, "minecraft_texture");
+    assert_eq!(
+        bind_entry.entity_type,
+        audit::AuditEntityType::MinecraftTexture
+    );
     assert_eq!(bind_entry.entity_name.as_deref(), Some("WardrobeUser"));
     let bind_details: Value = serde_json::from_str(bind_entry.details.as_ref().unwrap())
         .expect("texture bind details should be json");
@@ -7681,10 +7718,13 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(resp.status(), 200);
     let submission_body: Value = test::read_body_json(resp).await;
     assert_eq!(submission_body["data"]["library_status"], "pending_review");
+    let public_round_id = submission_body["data"]["library_round_id"]
+        .as_i64()
+        .unwrap();
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{public_texture_id}/approve"
+            "/api/v1/admin/texture-library/rounds/{public_round_id}/approve"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -7755,10 +7795,14 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
+    let fallback_submission: Value = test::read_body_json(resp).await;
+    let fallback_round_id = fallback_submission["data"]["library_round_id"]
+        .as_i64()
+        .unwrap();
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{fallback_texture_id}/approve"
+            "/api/v1/admin/texture-library/rounds/{fallback_round_id}/approve"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "review_note": "fallback ok" }))
@@ -8122,6 +8166,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     assert_eq!(resp.status(), 200);
     let pending_body: Value = test::read_body_json(resp).await;
     assert_eq!(pending_body["data"]["library_status"], "pending_review");
+    let texture_round_id = pending_body["data"]["library_round_id"].as_i64().unwrap();
 
     let req = test::TestRequest::get()
         .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
@@ -8131,7 +8176,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/reject"
+            "/api/v1/admin/texture-library/rounds/{texture_round_id}/reject"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "review_note": "needs cleanup" }))
@@ -8304,10 +8349,14 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
+    let scope_submission: Value = test::read_body_json(resp).await;
+    let scope_round_id = scope_submission["data"]["library_round_id"]
+        .as_i64()
+        .unwrap();
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/approve"
+            "/api/v1/admin/texture-library/rounds/{scope_round_id}/approve"
         ))
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(serde_json::json!({ "review_note": "blocked" }))
@@ -8319,7 +8368,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/reject"
+            "/api/v1/admin/texture-library/rounds/{scope_round_id}/reject"
         ))
         .insert_header(common::bearer_header(&texture_operator_access))
         .set_json(serde_json::json!({ "review_note": "   " }))
@@ -8359,7 +8408,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/approve"
+            "/api/v1/admin/texture-library/rounds/{scope_round_id}/approve"
         ))
         .insert_header(common::bearer_header(&texture_operator_access))
         .set_json(serde_json::json!({
@@ -8379,7 +8428,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/approve"
+            "/api/v1/admin/texture-library/rounds/{scope_round_id}/approve"
         ))
         .insert_header(common::bearer_header(&texture_operator_access))
         .set_json(serde_json::json!({ "review_note": "again" }))
@@ -8415,7 +8464,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{texture_id}/unpublish"
+            "/api/v1/admin/texture-library/rounds/{scope_round_id}/unpublish"
         ))
         .insert_header(common::bearer_header(&texture_operator_access))
         .set_json(serde_json::json!({ "review_note": "not published" }))
@@ -8615,7 +8664,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
     let app = create_test_app!(state.clone());
     let admin_access = setup_admin!(app);
     let owner_access = register_user!(app, "libpubdel", "libpubdel@example.com", "password1234");
-    let texture_id = publish_test_library_texture(
+    let (texture_id, texture_id_round) = publish_test_library_texture(
         &app,
         &admin_access,
         &owner_access,
@@ -8797,7 +8846,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         "password1234"
     );
 
-    let reported_texture_id = publish_test_library_texture(
+    let (reported_texture_id, reported_texture_id_round) = publish_test_library_texture(
         &app,
         &admin_access,
         &publisher_access,
@@ -8805,7 +8854,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         image::Rgba([201, 41, 82, 255]),
     )
     .await;
-    let reject_texture_id = publish_test_library_texture(
+    let (reject_texture_id, reject_texture_id_round) = publish_test_library_texture(
         &app,
         &admin_access,
         &publisher_access,
@@ -8813,7 +8862,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         image::Rgba([202, 42, 83, 255]),
     )
     .await;
-    let unpublish_texture_id = publish_test_library_texture(
+    let (unpublish_texture_id, unpublish_texture_id_round) = publish_test_library_texture(
         &app,
         &admin_access,
         &publisher_access,
@@ -9056,7 +9105,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
 
     let req = test::TestRequest::post()
         .uri(&format!(
-            "/api/v1/admin/texture-library/textures/{unpublish_texture_id}/unpublish"
+            "/api/v1/admin/texture-library/rounds/{unpublish_texture_id_round}/unpublish"
         ))
         .insert_header(common::bearer_header(&texture_operator_access))
         .set_json(serde_json::json!({ "review_note": "direct moderation takedown" }))

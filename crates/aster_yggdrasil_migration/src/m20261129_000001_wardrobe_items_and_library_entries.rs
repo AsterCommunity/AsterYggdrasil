@@ -6,9 +6,11 @@
 //! combination of flags instead of data. This migration:
 //!
 //! 1. creates `wardrobe_items` (one row per collected texture) and
-//!    `texture_library_entries` (one row per library participation history),
+//!    `texture_library_rounds` (one row per review round; a texture has at
+//!    most one active round — `pending_review` or `published` — and
+//!    superseded rounds are kept as history),
 //! 2. migrates existing rows — private textures that carry a review record
-//!    become `withdrawn` entries so moderation history survives,
+//!    become `withdrawn` rounds so moderation history survives,
 //! 3. drops the seven absorbed columns and their indexes.
 //!
 //! Irreversible by design: rolling back would require re-folding wardrobe
@@ -48,7 +50,7 @@ const DROPPED_COLUMNS: &[&str] = &[
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         create_wardrobe_items(manager).await?;
-        create_texture_library_entries(manager).await?;
+        create_texture_library_rounds(manager).await?;
         migrate_wardrobe_rows(manager).await?;
         migrate_library_rows(manager).await?;
         drop_dropped_indexes(manager).await?;
@@ -76,11 +78,13 @@ enum WardrobeItems {
 }
 
 #[derive(DeriveIden)]
-enum TextureLibraryEntries {
+enum TextureLibraryRounds {
     Table,
     Id,
     TextureId,
+    Origin,
     Status,
+    RoundNo,
     SubmittedAt,
     ReviewedAt,
     ReviewerUserId,
@@ -157,67 +161,80 @@ async fn create_wardrobe_items(manager: &SchemaManager<'_>) -> Result<(), DbErr>
     create_wardrobe_user_index(manager).await
 }
 
-async fn create_texture_library_entries(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+async fn create_texture_library_rounds(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     manager
         .create_table(
             Table::create()
-                .table(TextureLibraryEntries::Table)
+                .table(TextureLibraryRounds::Table)
                 .if_not_exists()
-                .col(big_integer_pk(TextureLibraryEntries::Id))
+                .col(big_integer_pk(TextureLibraryRounds::Id))
                 .col(
-                    ColumnDef::new(TextureLibraryEntries::TextureId)
+                    // Deliberately NOT unique: a texture accumulates one row
+                    // per review round. The "at most one active round"
+                    // invariant (status pending_review or published) is
+                    // enforced by the submit path under the texture row
+                    // lock — a cross-database partial unique index is not
+                    // available on MySQL.
+                    ColumnDef::new(TextureLibraryRounds::TextureId)
                         .big_integer()
-                        .not_null()
-                        .unique_key(),
+                        .not_null(),
                 )
                 .col(
-                    ColumnDef::new(TextureLibraryEntries::Status)
+                    ColumnDef::new(TextureLibraryRounds::Origin)
+                        .string_len(24)
+                        .not_null(),
+                )
+                .col(
+                    ColumnDef::new(TextureLibraryRounds::RoundNo)
+                        .big_integer()
+                        .not_null()
+                        .default(1),
+                )
+                .col(
+                    ColumnDef::new(TextureLibraryRounds::Status)
                         .string_len(16)
                         .not_null(),
                 )
                 .col(
-                    utc_timestamp(manager, TextureLibraryEntries::SubmittedAt)
+                    utc_timestamp(manager, TextureLibraryRounds::SubmittedAt)
                         .null()
                         .to_owned(),
                 )
                 .col(
-                    utc_timestamp(manager, TextureLibraryEntries::ReviewedAt)
+                    utc_timestamp(manager, TextureLibraryRounds::ReviewedAt)
                         .null()
                         .to_owned(),
                 )
                 .col(
-                    ColumnDef::new(TextureLibraryEntries::ReviewerUserId)
+                    ColumnDef::new(TextureLibraryRounds::ReviewerUserId)
                         .big_integer()
                         .null(),
                 )
                 .col(
-                    ColumnDef::new(TextureLibraryEntries::ReviewNote)
+                    ColumnDef::new(TextureLibraryRounds::ReviewNote)
                         .text()
                         .null(),
                 )
                 .col(
-                    utc_timestamp(manager, TextureLibraryEntries::CreatedAt)
+                    utc_timestamp(manager, TextureLibraryRounds::CreatedAt)
                         .not_null()
                         .to_owned(),
                 )
                 .col(
-                    utc_timestamp(manager, TextureLibraryEntries::UpdatedAt)
+                    utc_timestamp(manager, TextureLibraryRounds::UpdatedAt)
                         .not_null()
                         .to_owned(),
                 )
                 .foreign_key(
                     ForeignKey::create()
-                        .name("fk_texture_library_entries_texture")
-                        .from(
-                            TextureLibraryEntries::Table,
-                            TextureLibraryEntries::TextureId,
-                        )
+                        .name("fk_texture_library_rounds_texture")
+                        .from(TextureLibraryRounds::Table, TextureLibraryRounds::TextureId)
                         .to(MinecraftTextures::Table, MinecraftTextures::Id),
                 )
                 .to_owned(),
         )
         .await?;
-    create_library_status_index(manager).await
+    create_round_status_index(manager).await
 }
 
 /// Whether `minecraft_textures` still carries `column`. The backfill stages
@@ -303,14 +320,14 @@ async fn create_wardrobe_user_index(manager: &SchemaManager<'_>) -> Result<(), D
         .await
 }
 
-/// Creates `idx_texture_library_entries_status` unless it already exists
+/// Creates `idx_texture_library_rounds_status` unless it already exists
 /// (MySQL lacks `IF NOT EXISTS` for index creation).
-async fn create_library_status_index(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+async fn create_round_status_index(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if manager.get_database_backend() == DatabaseBackend::MySql
         && mysql_index_exists(
             manager,
-            "texture_library_entries",
-            "idx_texture_library_entries_status",
+            "texture_library_rounds",
+            "idx_texture_library_rounds_status",
         )
         .await?
     {
@@ -319,10 +336,10 @@ async fn create_library_status_index(manager: &SchemaManager<'_>) -> Result<(), 
     manager
         .create_index(
             Index::create()
-                .name("idx_texture_library_entries_status")
-                .table(TextureLibraryEntries::Table)
-                .col(TextureLibraryEntries::Status)
-                .col(TextureLibraryEntries::TextureId)
+                .name("idx_texture_library_rounds_status")
+                .table(TextureLibraryRounds::Table)
+                .col(TextureLibraryRounds::Status)
+                .col(TextureLibraryRounds::TextureId)
                 .if_not_exists()
                 .to_owned(),
         )
@@ -365,26 +382,30 @@ async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
     }
     let db = manager.get_connection();
     let backend = manager.get_database_backend();
+    // Backfilled rows are the texture's first round (round_no = 1). The
+    // origin is derivable: `withdrawn` backfills record an administrative
+    // departure (admin takedown or report disposition), everything else was
+    // a user submission.
     db.execute_raw(Statement::from_string(
         backend,
-        "INSERT INTO texture_library_entries \
-           (texture_id, status, submitted_at, reviewed_at, reviewer_user_id, review_note, created_at, updated_at) \
-         SELECT id, library_status, library_submitted_at, library_reviewed_at, \
+        "INSERT INTO texture_library_rounds \
+           (texture_id, origin, status, round_no, submitted_at, reviewed_at, reviewer_user_id, review_note, created_at, updated_at) \
+         SELECT id, 'user_submission', library_status, 1, library_submitted_at, library_reviewed_at, \
                 library_reviewer_user_id, library_review_note, created_at, updated_at \
          FROM minecraft_textures \
          WHERE library_status <> 'private' \
-           AND id NOT IN (SELECT texture_id FROM texture_library_entries)",
+           AND id NOT IN (SELECT texture_id FROM texture_library_rounds)",
     ))
     .await?;
     db.execute_raw(Statement::from_string(
         backend,
-        "INSERT INTO texture_library_entries \
-           (texture_id, status, submitted_at, reviewed_at, reviewer_user_id, review_note, created_at, updated_at) \
-         SELECT id, 'withdrawn', library_submitted_at, library_reviewed_at, \
+        "INSERT INTO texture_library_rounds \
+           (texture_id, origin, status, round_no, submitted_at, reviewed_at, reviewer_user_id, review_note, created_at, updated_at) \
+         SELECT id, 'admin_takedown', 'withdrawn', 1, library_submitted_at, library_reviewed_at, \
                 library_reviewer_user_id, library_review_note, created_at, updated_at \
          FROM minecraft_textures \
          WHERE library_status = 'private' AND library_reviewed_at IS NOT NULL \
-           AND id NOT IN (SELECT texture_id FROM texture_library_entries)",
+           AND id NOT IN (SELECT texture_id FROM texture_library_rounds)",
     ))
     .await?;
     Ok(())

@@ -333,11 +333,11 @@ pub async fn get_texture_library_texture(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/admin/texture-library/textures/{texture_id}/approve",
+    path = "/api/v1/admin/texture-library/rounds/{round_id}/approve",
     tag = "admin",
     operation_id = "admin_approve_texture_library_texture",
     request_body = ReviewTextureLibraryTextureReq,
-    params(("texture_id" = i64, Path, description = "Texture ID")),
+    params(("round_id" = i64, Path, description = "Review round ID")),
     responses(
         (status = 200, description = "Approved texture", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 400, description = "Invalid texture state"),
@@ -378,11 +378,11 @@ pub async fn approve_texture_library_texture(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/admin/texture-library/textures/{texture_id}/reject",
+    path = "/api/v1/admin/texture-library/rounds/{round_id}/reject",
     tag = "admin",
     operation_id = "admin_reject_texture_library_texture",
     request_body = ReviewTextureLibraryTextureReq,
-    params(("texture_id" = i64, Path, description = "Texture ID")),
+    params(("round_id" = i64, Path, description = "Review round ID")),
     responses(
         (status = 200, description = "Rejected texture", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 400, description = "Invalid texture state or review note"),
@@ -422,11 +422,11 @@ pub async fn reject_texture_library_texture(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/admin/texture-library/textures/{texture_id}/unpublish",
+    path = "/api/v1/admin/texture-library/rounds/{round_id}/unpublish",
     tag = "admin",
     operation_id = "admin_unpublish_texture_library_texture",
     request_body = ReviewTextureLibraryTextureReq,
-    params(("texture_id" = i64, Path, description = "Texture ID")),
+    params(("round_id" = i64, Path, description = "Review round ID")),
     responses(
         (status = 200, description = "Unpublished texture", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 400, description = "Invalid texture state"),

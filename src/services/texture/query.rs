@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
-    texture_library_entry_repo, user_profile_repo, user_repo, wardrobe_item_repo,
+    texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
@@ -14,7 +14,7 @@ use crate::runtime::{
 };
 use crate::services::user::profile::{self, AvatarAudience};
 use aster_yggdrasil_model::entities::{
-    minecraft_profile, minecraft_texture, minecraft_texture_tag, texture_library_entry, user,
+    minecraft_profile, minecraft_texture, minecraft_texture_tag, texture_library_round, user,
     user_profile, wardrobe_item,
 };
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryStatus;
@@ -25,7 +25,7 @@ use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryStatus;
 #[derive(Copy, Clone)]
 struct TextureDerivedRefs<'a> {
     wardrobe: Option<&'a wardrobe_item::Model>,
-    library_entry: Option<&'a texture_library_entry::Model>,
+    library_entry: Option<&'a texture_library_round::Model>,
 }
 
 use super::{
@@ -282,7 +282,7 @@ where
 /// `is_wardrobe_item`/`library_status` columns.
 struct DerivedTextureRows {
     wardrobe_by_texture: HashMap<i64, wardrobe_item::Model>,
-    entry_by_texture: HashMap<i64, texture_library_entry::Model>,
+    entry_by_texture: HashMap<i64, texture_library_round::Model>,
 }
 
 async fn fetch_derived_rows<S: DatabaseRuntimeState>(
@@ -295,7 +295,7 @@ async fn fetch_derived_rows<S: DatabaseRuntimeState>(
             texture_ids,
         )
         .await?,
-        entry_by_texture: texture_library_entry_repo::list_for_texture_ids(
+        entry_by_texture: texture_library_round_repo::list_latest_for_texture_ids(
             state.reader_db(),
             texture_ids,
         )
@@ -343,7 +343,7 @@ where
     C: sea_orm::ConnectionTrait,
 {
     let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
-    let entry = texture_library_entry_repo::find_by_texture(db, texture.id).await?;
+    let entry = texture_library_round_repo::find_latest_by_texture(db, texture.id).await?;
     Ok(wardrobe_texture_metadata_from_parts(
         state,
         texture,
@@ -361,7 +361,7 @@ pub async fn wardrobe_texture_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture::Model,
     wardrobe: Option<&wardrobe_item::Model>,
-    library_entry: Option<&texture_library_entry::Model>,
+    library_entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
@@ -384,7 +384,7 @@ fn wardrobe_texture_metadata_from_parts<S>(
     state: &S,
     texture: &minecraft_texture::Model,
     wardrobe: Option<&wardrobe_item::Model>,
-    entry: Option<&texture_library_entry::Model>,
+    entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> MinecraftWardrobeTextureMetadata
 where
@@ -393,30 +393,31 @@ where
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
     let library_status = match entry {
         Some(entry) => match entry.status {
-            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus::PendingReview => {
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::PendingReview => {
                 MinecraftTextureLibraryStatus::PendingReview
             }
-            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus::Published => {
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Published => {
                 MinecraftTextureLibraryStatus::Published
             }
-            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus::Rejected => {
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Rejected => {
                 MinecraftTextureLibraryStatus::Rejected
             }
-            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus::Withdrawn => {
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Withdrawn => {
                 MinecraftTextureLibraryStatus::Private
             }
         },
         None => MinecraftTextureLibraryStatus::Private,
     };
-    let (library_submitted_at, library_reviewed_at, library_review_note) = entry
+    let (library_round_id, library_submitted_at, library_reviewed_at, library_review_note) = entry
         .map(|entry| {
             (
+                Some(entry.id),
                 entry.submitted_at,
                 entry.reviewed_at,
                 entry.review_note.clone(),
             )
         })
-        .unwrap_or((None, None, None));
+        .unwrap_or((None, None, None, None));
     let display_name = wardrobe.and_then(|item| item.display_name.clone());
     MinecraftWardrobeTextureMetadata {
         id: texture.id,
@@ -427,6 +428,7 @@ where
         texture_model: texture.texture_model,
         visibility: texture.visibility,
         library_status,
+        library_round_id,
         library_review_note,
         library_submitted_at,
         library_reviewed_at,
@@ -537,7 +539,8 @@ where
     let mut tags_by_texture =
         minecraft_texture_tag_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
     let entries_by_texture =
-        texture_library_entry_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
+        texture_library_round_repo::list_latest_for_texture_ids(state.reader_db(), &texture_ids)
+            .await?;
     let wardrobe_by_texture =
         wardrobe_item_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
     let users = user_repo::find_by_ids(state.reader_db(), &user_ids).await?;
@@ -613,7 +616,7 @@ pub async fn admin_texture_library_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture::Model,
     wardrobe: Option<&wardrobe_item::Model>,
-    review_entry: &texture_library_entry::Model,
+    review_entry: &texture_library_round::Model,
     review_tags: Vec<minecraft_texture_tag::Model>,
     uploader: &user::Model,
     uploader_profile: Option<&user_profile::Model>,
@@ -658,7 +661,7 @@ where
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(db, texture.id).await?;
     let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
-    let entry = texture_library_entry_repo::find_by_texture(db, texture.id).await?;
+    let entry = texture_library_round_repo::find_latest_by_texture(db, texture.id).await?;
     let uploader = user_repo::find_by_id(db, texture.user_id).await?;
     let uploader_profile = user_profile_repo::find_by_user_id(db, texture.user_id).await?;
     Ok(public_texture_library_metadata_with_tags(
@@ -687,32 +690,33 @@ fn public_texture_library_metadata_with_tags<S>(
 where
     S: RuntimeConfigRuntimeState,
 {
-    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
     let wardrobe = derived.wardrobe;
     let entry = derived.library_entry;
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
     let library_status = match entry {
         Some(entry) => match entry.status {
-            MinecraftTextureLibraryEntryStatus::PendingReview => {
+            MinecraftTextureLibraryRoundStatus::PendingReview => {
                 MinecraftTextureLibraryStatus::PendingReview
             }
-            MinecraftTextureLibraryEntryStatus::Published => {
+            MinecraftTextureLibraryRoundStatus::Published => {
                 MinecraftTextureLibraryStatus::Published
             }
-            MinecraftTextureLibraryEntryStatus::Rejected => MinecraftTextureLibraryStatus::Rejected,
-            MinecraftTextureLibraryEntryStatus::Withdrawn => MinecraftTextureLibraryStatus::Private,
+            MinecraftTextureLibraryRoundStatus::Rejected => MinecraftTextureLibraryStatus::Rejected,
+            MinecraftTextureLibraryRoundStatus::Withdrawn => MinecraftTextureLibraryStatus::Private,
         },
         None => MinecraftTextureLibraryStatus::Private,
     };
-    let (library_submitted_at, library_reviewed_at, library_review_note) = entry
+    let (library_round_id, library_submitted_at, library_reviewed_at, library_review_note) = entry
         .map(|entry| {
             (
+                Some(entry.id),
                 entry.submitted_at,
                 entry.reviewed_at,
                 entry.review_note.clone(),
             )
         })
-        .unwrap_or((None, None, None));
+        .unwrap_or((None, None, None, None));
     // The publicly shown display name is the uploader's wardrobe label for
     // this texture (the explicit replacement for the old row-level column).
     let display_name = wardrobe.and_then(|item| item.display_name.clone());
@@ -725,6 +729,7 @@ where
         texture_model: texture.texture_model,
         visibility: texture.visibility,
         library_status,
+        library_round_id,
         library_review_note,
         library_submitted_at,
         library_reviewed_at,

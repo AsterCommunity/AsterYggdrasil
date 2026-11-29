@@ -3,10 +3,10 @@
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
-use aster_yggdrasil_model::entities::texture_library_entry;
+use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::entities::wardrobe_item;
 use aster_yggdrasil_model::types::{
-    yggdrasil::MinecraftTextureLibraryEntryStatus, yggdrasil::MinecraftTextureLibraryStatus,
+    yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureLibraryStatus,
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
     yggdrasil::MinecraftTextureVisibility, yggdrasil::TextureTagSearchMethod,
 };
@@ -34,11 +34,11 @@ fn library_published_condition() -> Condition {
     minecraft_texture::Column::Id
         .in_subquery(
             sea_orm::sea_query::Query::select()
-                .column(texture_library_entry::Column::TextureId)
-                .from(texture_library_entry::Entity)
+                .column(texture_library_round::Column::TextureId)
+                .from(texture_library_round::Entity)
                 .and_where(
-                    texture_library_entry::Column::Status
-                        .eq(MinecraftTextureLibraryEntryStatus::Published),
+                    texture_library_round::Column::Status
+                        .eq(MinecraftTextureLibraryRoundStatus::Published),
                 )
                 .to_owned(),
         )
@@ -50,53 +50,51 @@ fn library_published_condition() -> Condition {
 /// library (no entry) or left it (a `Withdrawn` entry, which the metadata
 /// projection also renders as `Private`).
 fn library_status_condition(status: MinecraftTextureLibraryStatus) -> Condition {
-    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
-    let entries = || {
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
+    // Rounds whose status is still active (in flight or publicly listed).
+    let active = || {
         sea_orm::sea_query::Query::select()
-            .column(texture_library_entry::Column::TextureId)
-            .from(texture_library_entry::Entity)
+            .column(texture_library_round::Column::TextureId)
+            .from(texture_library_round::Entity)
+            .and_where(texture_library_round::Column::Status.is_in([
+                MinecraftTextureLibraryRoundStatus::PendingReview,
+                MinecraftTextureLibraryRoundStatus::Published,
+            ]))
             .to_owned()
     };
     match status {
-        MinecraftTextureLibraryStatus::Private => Condition::any()
-            .add(minecraft_texture::Column::Id.not_in_subquery(entries().to_owned()))
-            .add(
-                minecraft_texture::Column::Id.in_subquery(
-                    entries()
-                        .and_where(
-                            texture_library_entry::Column::Status
-                                .eq(MinecraftTextureLibraryEntryStatus::Withdrawn),
-                        )
-                        .to_owned(),
-                ),
-            )
+        // With multi-round history a texture is "private" whenever it has
+        // no active round: never submitted, or every round has reached a
+        // terminal status (rejected / withdrawn).
+        MinecraftTextureLibraryStatus::Private => minecraft_texture::Column::Id
+            .not_in_subquery(active())
             .into(),
         MinecraftTextureLibraryStatus::PendingReview => minecraft_texture::Column::Id
             .in_subquery(
-                entries()
+                active()
                     .and_where(
-                        texture_library_entry::Column::Status
-                            .eq(MinecraftTextureLibraryEntryStatus::PendingReview),
+                        texture_library_round::Column::Status
+                            .eq(MinecraftTextureLibraryRoundStatus::PendingReview),
                     )
                     .to_owned(),
             )
             .into(),
         MinecraftTextureLibraryStatus::Published => minecraft_texture::Column::Id
             .in_subquery(
-                entries()
+                active()
                     .and_where(
-                        texture_library_entry::Column::Status
-                            .eq(MinecraftTextureLibraryEntryStatus::Published),
+                        texture_library_round::Column::Status
+                            .eq(MinecraftTextureLibraryRoundStatus::Published),
                     )
                     .to_owned(),
             )
             .into(),
         MinecraftTextureLibraryStatus::Rejected => minecraft_texture::Column::Id
             .in_subquery(
-                entries()
+                active()
                     .and_where(
-                        texture_library_entry::Column::Status
-                            .eq(MinecraftTextureLibraryEntryStatus::Rejected),
+                        texture_library_round::Column::Status
+                            .eq(MinecraftTextureLibraryRoundStatus::Rejected),
                     )
                     .to_owned(),
             )
@@ -410,11 +408,11 @@ fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<Minecraf
                     .add(
                         minecraft_texture::Column::Id.not_in_subquery(
                             sea_orm::sea_query::Query::select()
-                                .column(texture_library_entry::Column::TextureId)
-                                .from(texture_library_entry::Entity)
+                                .column(texture_library_round::Column::TextureId)
+                                .from(texture_library_round::Entity)
                                 .and_where(
-                                    texture_library_entry::Column::Status
-                                        .eq(MinecraftTextureLibraryEntryStatus::Published),
+                                    texture_library_round::Column::Status
+                                        .eq(MinecraftTextureLibraryRoundStatus::Published),
                                 )
                                 .to_owned(),
                         ),
@@ -696,8 +694,8 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
         if visibility == MinecraftTextureVisibility::Private {
             // Leaving the wardrobe's public surface also withdraws the
             // library entry (resetting to the never-submitted state).
-            texture_library_entry::Entity::delete_many()
-                .filter(texture_library_entry::Column::TextureId.eq(active.id.clone().unwrap()))
+            texture_library_round::Entity::delete_many()
+                .filter(texture_library_round::Column::TextureId.eq(active.id.clone().unwrap()))
                 .exec(db)
                 .await
                 .map_aster_err(AsterError::database_operation)?;

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::types::audit::AuditAction;
+use crate::types::audit::{AuditAction, AuditEntityType};
 
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
@@ -20,8 +20,8 @@ pub struct Model {
     pub user_id: i64,
     /// What happened, from the fixed product audit action set.
     pub action: AuditAction,
-    /// Kind of object the action targeted (for example `user` or `minecraft_texture`).
-    pub entity_type: String,
+    /// Kind of object the action targeted.
+    pub entity_type: AuditEntityType,
     /// Numeric id of the targeted object, when it has one.
     pub entity_id: Option<i64>,
     /// Human-readable name of the targeted object captured at action time.
@@ -44,11 +44,12 @@ pub enum Relation {}
 impl ActiveModelBehavior for ActiveModel {}
 
 impl Model {
-    /// Converts a shared Forge audit-log row, rejecting unknown action wire values.
+    /// Converts a shared Forge audit-log row, rejecting unknown action and
+    /// entity-type wire values.
     ///
     /// # Errors
-    /// Returns a descriptive message when the stored action is not part of the
-    /// product audit action set.
+    /// Returns a descriptive message when the stored action or entity type is
+    /// not part of the product audit value sets.
     pub fn try_from_forge_row(value: aster_forge_db::audit_log::Model) -> Result<Self, String> {
         let action = AuditAction::from_str_name(&value.action).ok_or_else(|| {
             format!(
@@ -56,12 +57,18 @@ impl Model {
                 value.id, value.action
             )
         })?;
+        let entity_type = AuditEntityType::from_str_name(&value.entity_type).ok_or_else(|| {
+            format!(
+                "unsupported audit entity type in audit log row {}: {}",
+                value.id, value.entity_type
+            )
+        })?;
 
         Ok(Self {
             id: value.id,
             user_id: value.user_id,
             action,
-            entity_type: value.entity_type,
+            entity_type,
             entity_id: value.entity_id,
             entity_name: value.entity_name,
             details: value.details,
