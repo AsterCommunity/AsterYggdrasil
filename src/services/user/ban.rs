@@ -197,6 +197,8 @@ where
 
 /// Returns the ban record currently effective on the scope, if any; a record
 /// is effective while it is active, unrevoked, started and not expired.
+/// Reads the **writer**: this is an authorization decision, and a replica
+/// would miss a just-committed ban for the replication-lag window.
 pub async fn active_user_ban_for_scope<S>(
     state: &S,
     user_id: i64,
@@ -205,7 +207,7 @@ pub async fn active_user_ban_for_scope<S>(
 where
     S: DatabaseRuntimeState,
 {
-    user_ban_repo::find_effective_for_scope(state.reader_db(), user_id, scope, Utc::now()).await
+    user_ban_repo::find_effective_for_scope(state.writer_db(), user_id, scope, Utc::now()).await
 }
 
 /// Lists every ban currently effective for the user, each carrying its
@@ -274,7 +276,7 @@ pub async fn get_user_ban<S>(state: &S, ban_id: i64) -> Result<UserBanInfo>
 where
     S: DatabaseRuntimeState,
 {
-    let ban = user_ban(state, ban_id).await?;
+    let ban = user_ban(state.reader_db(), ban_id).await?;
     Ok(ban_info(&ban))
 }
 
@@ -312,10 +314,14 @@ where
         "ban admin note",
     )?;
 
-    let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
-    reject_duplicate_effective_scopes(state, input.target_user_id, scopes.as_slice(), None).await?;
-
     let ban = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Decision reads run on the writer inside the insert transaction:
+        // the duplicate-scope check must see a concurrent ban to reject a
+        // second overlapping one; on a replica both could pass.
+        user_repo::find_by_id(txn, input.target_user_id).await?;
+        let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
+        reject_duplicate_effective_scopes(txn, input.target_user_id, scopes.as_slice(), None)
+            .await?;
         let ban = user_ban_repo::create(
             txn,
             user_ban_repo::CreateUserBan {
@@ -365,59 +371,68 @@ pub async fn update_user_ban<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    let ban = user_ban(state, ban_id).await?;
-    if !is_effective(&ban, Utc::now()) {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::UserBanNotActive,
-            "only active user bans can be updated",
-        ));
-    }
-
-    let previous_scopes = ban_scopes(&ban)?;
-    let next_scopes = match input.scopes {
-        Some(scopes) => normalize_scopes(state.permission_registry(), scopes)?,
-        None => previous_scopes.clone(),
-    };
-    let next_starts_at = input.starts_at.unwrap_or(ban.starts_at);
-    let next_expires_at = match input.expires_at {
-        Some(NullablePatch::Null) => None,
-        Some(NullablePatch::Value(value)) => Some(value),
-        Some(NullablePatch::Absent) | None => ban.expires_at,
-    };
-    validate_time_range(next_starts_at, next_expires_at)?;
-    if next_scopes != previous_scopes {
-        reject_duplicate_effective_scopes(state, ban.user_id, next_scopes.as_slice(), Some(ban.id))
-            .await?;
-    }
-
-    let reason = input
-        .reason
-        .map(|value| {
-            normalize_required_text(
-                value,
-                REASON_MAX_CHARS,
-                AsterErrorCode::UserBanReasonInvalid,
-                "ban reason",
-            )
-        })
-        .transpose()?;
-    let public_reason = normalize_nullable_text_patch(
-        input.public_reason,
-        NOTE_MAX_CHARS,
-        AsterErrorCode::UserBanReasonInvalid,
-        "public ban reason",
-    )?;
-    let admin_note = normalize_nullable_text_patch(
-        input.admin_note,
-        NOTE_MAX_CHARS,
-        AsterErrorCode::UserBanReasonInvalid,
-        "ban admin note",
-    )?;
-
-    let previous_status = ban.status;
-    let previous_expires_at = ban.expires_at;
-    let next_scopes_value = UserBanScopes::new(next_scopes.clone()).map_err(scope_error)?;
     let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Decision reads (the ban row and the duplicate-scope check) run on
+        // the writer inside the update transaction: a replica snapshot could
+        // miss a concurrent revoke or a concurrently created overlapping
+        // ban, and the patch would overwrite either one.
+        let ban = user_ban(txn, ban_id).await?;
+        if !is_effective(&ban, Utc::now()) {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "only active user bans can be updated",
+            ));
+        }
+
+        let previous_scopes = ban_scopes(&ban)?;
+        let next_scopes = match input.scopes {
+            Some(scopes) => normalize_scopes(state.permission_registry(), scopes)?,
+            None => previous_scopes.clone(),
+        };
+        let next_starts_at = input.starts_at.unwrap_or(ban.starts_at);
+        let next_expires_at = match input.expires_at {
+            Some(NullablePatch::Null) => None,
+            Some(NullablePatch::Value(value)) => Some(value),
+            Some(NullablePatch::Absent) | None => ban.expires_at,
+        };
+        validate_time_range(next_starts_at, next_expires_at)?;
+        if next_scopes != previous_scopes {
+            reject_duplicate_effective_scopes(
+                txn,
+                ban.user_id,
+                next_scopes.as_slice(),
+                Some(ban.id),
+            )
+            .await?;
+        }
+
+        let reason = input
+            .reason
+            .map(|value| {
+                normalize_required_text(
+                    value,
+                    REASON_MAX_CHARS,
+                    AsterErrorCode::UserBanReasonInvalid,
+                    "ban reason",
+                )
+            })
+            .transpose()?;
+        let public_reason = normalize_nullable_text_patch(
+            input.public_reason,
+            NOTE_MAX_CHARS,
+            AsterErrorCode::UserBanReasonInvalid,
+            "public ban reason",
+        )?;
+        let admin_note = normalize_nullable_text_patch(
+            input.admin_note,
+            NOTE_MAX_CHARS,
+            AsterErrorCode::UserBanReasonInvalid,
+            "ban admin note",
+        )?;
+
+        let previous_status = ban.status;
+        let previous_expires_at = ban.expires_at;
+        let next_scopes_value = UserBanScopes::new(next_scopes.clone()).map_err(scope_error)?;
         let updated = user_ban_repo::update(
             txn,
             ban,
@@ -464,24 +479,27 @@ pub async fn revoke_user_ban<S>(
 where
     S: DatabaseRuntimeState,
 {
-    let ban = user_ban(state, ban_id).await?;
-    if !is_effective(&ban, Utc::now()) {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::UserBanNotActive,
-            "only active user bans can be revoked",
-        ));
-    }
     let revoke_note = normalize_optional_text(
         revoke_note,
         NOTE_MAX_CHARS,
         AsterErrorCode::UserBanReasonInvalid,
         "ban revoke note",
     )?;
-    let previous_status = ban.status;
-    let previous_scopes = ban_scopes(&ban)?;
-    let previous_expires_at = ban.expires_at;
     let revoked_at = Utc::now();
     let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // The ban row is read on the writer inside the transaction, and the
+        // revoke itself is a conditional UPDATE: two operators acting on the
+        // same ban serialize on the row instead of stacking audit trails.
+        let ban = user_ban(txn, ban_id).await?;
+        if !is_effective(&ban, Utc::now()) {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "only active user bans can be revoked",
+            ));
+        }
+        let previous_status = ban.status;
+        let previous_scopes = ban_scopes(&ban)?;
+        let previous_expires_at = ban.expires_at;
         let updated = user_ban_repo::revoke(
             txn,
             ban,
@@ -489,7 +507,13 @@ where
             revoke_note.clone(),
             revoked_at,
         )
-        .await?;
+        .await?
+        .ok_or_else(|| {
+            AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "user ban was concurrently revoked or is no longer active",
+            )
+        })?;
         user_ban_repo::create_event(
             txn,
             user_ban_repo::CreateUserBanEvent {
@@ -518,42 +542,41 @@ pub async fn list_user_ban_events<S>(state: &S, ban_id: i64) -> Result<Vec<UserB
 where
     S: DatabaseRuntimeState,
 {
-    user_ban(state, ban_id).await?;
+    user_ban(state.reader_db(), ban_id).await?;
     let events = user_ban_repo::list_events(state.reader_db(), ban_id).await?;
     Ok(events.iter().map(event_info).collect())
 }
 
-async fn user_ban<S>(state: &S, ban_id: i64) -> Result<user_ban::Model>
-where
-    S: DatabaseRuntimeState,
-{
+/// Loads one ban row on the given connection. Callers pass `writer_db()` /
+/// a transaction when the read feeds a write decision, `reader_db()` for
+/// display-only listings.
+async fn user_ban<C: sea_orm::ConnectionTrait>(db: &C, ban_id: i64) -> Result<user_ban::Model> {
     if ban_id <= 0 {
         return Err(AsterError::record_not_found_code(
             AsterErrorCode::UserBanNotFound,
             "invalid user ban id",
         ));
     }
-    user_ban_repo::find_by_id(state.reader_db(), ban_id)
-        .await?
-        .ok_or_else(|| {
-            AsterError::record_not_found_code(
-                AsterErrorCode::UserBanNotFound,
-                format!("user ban '{ban_id}'"),
-            )
-        })
+    user_ban_repo::find_by_id(db, ban_id).await?.ok_or_else(|| {
+        AsterError::record_not_found_code(
+            AsterErrorCode::UserBanNotFound,
+            format!("user ban '{ban_id}'"),
+        )
+    })
 }
 
-async fn reject_duplicate_effective_scopes<S>(
-    state: &S,
+/// Rejects when any scope is already covered by a different effective ban.
+/// Takes a connection so callers run it on the writer inside the insert /
+/// update transaction — the check is a write-decision input, and a replica
+/// snapshot would let two concurrent bans on the same scope both pass.
+async fn reject_duplicate_effective_scopes<C: sea_orm::ConnectionTrait>(
+    db: &C,
     user_id: i64,
     scopes: &[PermissionId],
     excluding_ban_id: Option<i64>,
-) -> Result<()>
-where
-    S: DatabaseRuntimeState,
-{
+) -> Result<()> {
     for scope in scopes {
-        if user_ban_repo::find_effective_for_scope(state.reader_db(), user_id, scope, Utc::now())
+        if user_ban_repo::find_effective_for_scope(db, user_id, scope, Utc::now())
             .await?
             .is_some_and(|ban| Some(ban.id) != excluding_ban_id)
         {

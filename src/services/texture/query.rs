@@ -595,8 +595,8 @@ where
     let wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id).await?;
     let entry = texture_library_entry_repo::find_by_texture(state.reader_db(), texture.id).await?;
     let uploader = user_repo::find_by_id(state.reader_db(), texture.user_id).await?;
-    let uploader_profile = user_profile_repo::find_by_user_id(state.reader_db(), texture.user_id)
-        .await?;
+    let uploader_profile =
+        user_profile_repo::find_by_user_id(state.reader_db(), texture.user_id).await?;
     Ok(public_texture_library_metadata_with_tags(
         state,
         texture,

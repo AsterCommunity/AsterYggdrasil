@@ -235,21 +235,41 @@ pub async fn update<C: ConnectionTrait>(
 }
 
 /// Transitions a ban to `Revoked`, recording who revoked it, when, and why.
+/// The `UPDATE` is conditional (`status = active`, `revoked_at IS NULL`) so
+/// a second operator acting on a stale snapshot can never overwrite the
+/// first revoke's audit trail; returns `None` when zero rows matched (the
+/// ban was concurrently revoked or is no longer active).
 pub async fn revoke<C: ConnectionTrait>(
     db: &C,
     ban: user_ban::Model,
     revoked_by_user_id: Option<i64>,
     revoke_note: Option<String>,
     revoked_at: DateTime<Utc>,
-) -> Result<user_ban::Model> {
-    let mut active = ban.into_active_model();
-    active.status = Set(UserBanStatus::Revoked);
-    active.revoked_at = Set(Some(revoked_at));
-    active.revoked_by_user_id = Set(revoked_by_user_id);
-    active.revoke_note = Set(revoke_note);
-    active.updated_at = Set(Utc::now());
-    active
-        .update(db)
+) -> Result<Option<user_ban::Model>> {
+    use sea_orm::sea_query::Expr;
+    let outcome = UserBan::update_many()
+        .col_expr(
+            user_ban::Column::Status,
+            Expr::value(UserBanStatus::Revoked.as_str()),
+        )
+        .col_expr(user_ban::Column::RevokedAt, Expr::value(Some(revoked_at)))
+        .col_expr(
+            user_ban::Column::RevokedByUserId,
+            Expr::value(revoked_by_user_id),
+        )
+        .col_expr(user_ban::Column::RevokeNote, Expr::value(revoke_note))
+        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(revoked_at)))
+        .filter(user_ban::Column::Id.eq(ban.id))
+        .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
+        .filter(user_ban::Column::RevokedAt.is_null())
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Ok(None);
+    }
+    UserBan::find_by_id(ban.id)
+        .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
 }

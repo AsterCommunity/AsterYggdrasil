@@ -129,7 +129,6 @@ pub async fn update_review<C: ConnectionTrait>(
     reviewer_user_id: Option<i64>,
     review_note: Option<&str>,
 ) -> Result<Option<texture_library_entry::Model>> {
-    use sea_orm::QueryTrait;
     use sea_orm::sea_query::Expr;
     let mut filter = texture_library_entry::Column::TextureId.eq(texture_id);
     filter = match expected_submitted_at {

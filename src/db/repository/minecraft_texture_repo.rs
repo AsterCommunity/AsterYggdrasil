@@ -60,13 +60,16 @@ fn library_status_condition(status: MinecraftTextureLibraryStatus) -> Condition 
     match status {
         MinecraftTextureLibraryStatus::Private => Condition::any()
             .add(minecraft_texture::Column::Id.not_in_subquery(entries().to_owned()))
-            .add(minecraft_texture::Column::Id.in_subquery(
-                entries()
-                    .and_where(texture_library_entry::Column::Status.eq(
-                        MinecraftTextureLibraryEntryStatus::Withdrawn,
-                    ))
-                    .to_owned(),
-            ))
+            .add(
+                minecraft_texture::Column::Id.in_subquery(
+                    entries()
+                        .and_where(
+                            texture_library_entry::Column::Status
+                                .eq(MinecraftTextureLibraryEntryStatus::Withdrawn),
+                        )
+                        .to_owned(),
+                ),
+            )
             .into(),
         MinecraftTextureLibraryStatus::PendingReview => minecraft_texture::Column::Id
             .in_subquery(

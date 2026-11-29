@@ -98,28 +98,38 @@ where
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
     validate_profile_name(name)?;
-    if minecraft_profile_repo::find_by_name(state.reader_db(), name)
-        .await?
-        .is_some()
-    {
-        tracing::debug!(
-            user_id,
-            profile_name = name,
-            "minecraft profile creation rejected because name is taken"
-        );
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
-            "profile name already exists",
-        ));
-    }
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let profile = minecraft_profile_repo::create(
+    // Name-uniqueness check and insert share one writer transaction: the
+    // unique index is the hard backstop for a concurrent collision, and it
+    // surfaces as the friendly "name taken" error instead of a raw DB
+    // error.
+    let profile = crate::db::transaction::with_transaction(
         state.writer_db(),
-        user_id,
-        &aster_forge_utils::id::new_short_token(),
-        name,
-        aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
-        &policy.uploadable_textures_value(),
+        async |txn| -> Result<minecraft_profile::Model> {
+            if minecraft_profile_repo::find_by_name(txn, name)
+                .await?
+                .is_some()
+            {
+                tracing::debug!(
+                    user_id,
+                    profile_name = name,
+                    "minecraft profile creation rejected because name is taken"
+                );
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
+                    "profile name already exists",
+                ));
+            }
+            minecraft_profile_repo::create(
+                txn,
+                user_id,
+                &aster_forge_utils::id::new_short_token(),
+                name,
+                aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
+                &policy.uploadable_textures_value(),
+            )
+            .await
+        },
     )
     .await?;
     tracing::debug!(
@@ -164,15 +174,29 @@ where
     let deleted_textures = texture::delete_all_textures_for_profile(state, &profile)
         .await
         .map_err(|error| {
-            eprintln!("PROFILE_DELETE_ALL ERR: {}", error.protocol_message());
+            tracing::warn!(
+                error = %error.protocol_message(),
+                "profile texture cleanup failed during profile deletion"
+            );
             AsterError::internal_error(error.protocol_message())
         })?;
-    let revoked_token_count =
-        yggdrasil_token_repo::revoke_all_for_selected_profile(state.writer_db(), profile.id)
-            .await?;
-    let deleted_profile = minecraft_profile_repo::delete_by_id(state.writer_db(), profile.id)
-        .await?
-        .unwrap_or_else(|| profile.clone());
+    // Token revocation and the profile row commit together: a partial
+    // failure must not leave a live profile with revoked tokens (or vice
+    // versa). The texture cleanup ran first as its own gateway
+    // transaction; if this teardown fails, the profile row survives and
+    // the account stays consistent.
+    let (revoked_token_count, deleted_profile) = crate::db::transaction::with_transaction(
+        state.writer_db(),
+        async move |txn| -> Result<(u64, minecraft_profile::Model)> {
+            let revoked_token_count =
+                yggdrasil_token_repo::revoke_all_for_selected_profile(txn, profile.id).await?;
+            let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
+                .await?
+                .unwrap_or_else(|| profile.clone());
+            Ok((revoked_token_count, deleted_profile))
+        },
+    )
+    .await?;
 
     tracing::debug!(
         user_id,
@@ -248,24 +272,26 @@ where
         });
     }
 
-    let existing = minecraft_profile_repo::find_by_name(state.reader_db(), new_name).await?;
-    if existing.is_some_and(|existing| existing.id != profile.id) {
-        tracing::debug!(
-            profile_id = profile.id,
-            profile_uuid = %profile.uuid,
-            new_profile_name = new_name,
-            "minecraft profile rename rejected because name is taken"
-        );
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
-            "profile name already exists",
-        ));
-    }
-
     let old_name = profile.name.clone();
     let token_hashes =
         super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
     let result = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Name-uniqueness is re-checked on the writer inside the rename
+        // transaction; the unique index backstops a concurrent collision and
+        // keeps the friendly name-taken error instead of a raw DB error.
+        let existing = minecraft_profile_repo::find_by_name(txn, new_name).await?;
+        if existing.is_some_and(|existing| existing.id != profile.id) {
+            tracing::debug!(
+                profile_id = profile.id,
+                profile_uuid = %profile.uuid,
+                new_profile_name = new_name,
+                "minecraft profile rename rejected because name is taken"
+            );
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
+                "profile name already exists",
+            ));
+        }
         let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name)
             .await?
             .ok_or_else(|| {

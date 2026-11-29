@@ -456,27 +456,6 @@ where
         must_change_password_changed = must_change_password.is_some(),
         "updating admin user"
     );
-    let existing = user_repo::find_by_id(state.reader_db(), id).await?;
-    if id == SUPER_ADMIN_USER_ID
-        && (role.is_some() || status.is_some() || operator_scopes.is_some())
-    {
-        let role_changed = role.is_some_and(|next| next != existing.role);
-        let status_changed = status.is_some_and(|next| next != existing.status);
-        if role_changed || status_changed || operator_scopes.is_some() {
-            return Err(AsterError::auth_forbidden(
-                "super administrator role, status, and permissions cannot be changed",
-            ));
-        }
-    }
-    let existing_scopes = user_operator_scope_repo::list_for_user(state.reader_db(), id).await?;
-    let (normalized_role, normalized_operator_scopes) = normalize_update_role_and_scopes(
-        state.permission_registry(),
-        existing.role,
-        role,
-        operator_scopes,
-        existing_scopes,
-    )?;
-
     let normalized_username = username
         .map(|value| {
             local::validate_username(&value)?;
@@ -495,6 +474,31 @@ where
         || status == Some(UserStatus::Disabled)
         || must_change_password.is_some();
     let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // The decision reads (current role/scopes) happen on the writer
+        // inside the transaction: they decide what is written back, so a
+        // replica snapshot here would silently overwrite concurrent admin
+        // changes. The expensive Argon2 hashing stays outside the
+        // transaction.
+        let existing = user_repo::find_by_id(txn, id).await?;
+        if id == SUPER_ADMIN_USER_ID
+            && (role.is_some() || status.is_some() || operator_scopes.is_some())
+        {
+            let role_changed = role.is_some_and(|next| next != existing.role);
+            let status_changed = status.is_some_and(|next| next != existing.status);
+            if role_changed || status_changed || operator_scopes.is_some() {
+                return Err(AsterError::auth_forbidden(
+                    "super administrator role, status, and permissions cannot be changed",
+                ));
+            }
+        }
+        let existing_scopes = user_operator_scope_repo::list_for_user(txn, id).await?;
+        let (normalized_role, normalized_operator_scopes) = normalize_update_role_and_scopes(
+            state.permission_registry(),
+            existing.role,
+            role,
+            operator_scopes,
+            existing_scopes,
+        )?;
         let user = user_repo::update_admin(
             txn,
             id,
@@ -531,8 +535,15 @@ where
 {
     tracing::debug!(user_id, "revoking admin user sessions");
     user_repo::find_by_id(state.reader_db(), user_id).await?;
-    user_repo::bump_session_version(state.writer_db(), user_id).await?;
-    let removed = user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
+    // The version bump and the revocation commit together: a partial
+    // failure must not leave sessions listing as active while every
+    // refresh is already rejected by the bumped version.
+    let removed =
+        crate::db::transaction::with_transaction(state.writer_db(), async |txn| -> Result<u64> {
+            user_repo::bump_session_version(txn, user_id).await?;
+            user_repo::revoke_sessions_for_user(txn, user_id).await
+        })
+        .await?;
     tracing::debug!(user_id, removed, "admin user sessions revoked");
     Ok(removed)
 }
@@ -575,20 +586,35 @@ where
         texture::delete_all_wardrobe_textures_for_user(state, user_id)
             .await
             .map_err(|error| {
-                eprintln!(
-                    "ADMIN_WARDROBE_DELETE_ALL ERR: {}",
-                    error.protocol_message()
+                tracing::warn!(
+                    error = %error.protocol_message(),
+                    "wardrobe texture cleanup failed during user deletion"
                 );
                 AsterError::internal_error(error.protocol_message())
             })?
             .len();
-    let revoked_session_count =
-        user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
-    let token_hashes = session_flow::invalidate_token_cache_for_user(state, user_id).await?;
-    revoked_yggdrasil_token_count +=
-        yggdrasil_token_repo::revoke_all_for_user(state.writer_db(), user_id).await?;
+    // The final teardown commits together: session revocation, token
+    // revocation, and the user row itself — a partial failure must not
+    // leave a half-deleted account. The revoked token hashes are collected
+    // on the transaction connection (freshly issued tokens cannot be
+    // missed on a replica) and invalidated from cache after commit; a
+    // stale cache entry only costs a re-read.
+    let (revoked_session_count, revoked_token_rows, token_hashes) =
+        crate::db::transaction::with_transaction(
+            state.writer_db(),
+            async |txn| -> Result<(u64, u64, Vec<String>)> {
+                let revoked_session_count =
+                    user_repo::revoke_sessions_for_user(txn, user_id).await?;
+                let (revoked_token_rows, token_hashes) =
+                    yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id)
+                        .await?;
+                user_repo::delete_by_id(txn, user_id).await?;
+                Ok((revoked_session_count, revoked_token_rows, token_hashes))
+            },
+        )
+        .await?;
+    revoked_yggdrasil_token_count += revoked_token_rows;
     session_flow::invalidate_token_cache_hashes(state, &token_hashes).await;
-    user_repo::delete_by_id(state.writer_db(), user_id).await?;
 
     tracing::debug!(
         user_id,

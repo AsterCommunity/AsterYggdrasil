@@ -29,7 +29,10 @@ where
         identifier_has_at = identifier.contains('@'),
         "starting local login"
     );
-    let Some(user) = user_repo::find_by_identifier(state.reader_db(), identifier).await? else {
+    // Login target resolution feeds the credential check and session
+    // issuance; per the writer-for-security-decisions rule it reads the
+    // writer so a just-committed disable/ban applies immediately.
+    let Some(user) = user_repo::find_by_identifier(state.writer_db(), identifier).await? else {
         tracing::debug!(
             identifier_len = identifier.len(),
             identifier_has_at = identifier.contains('@'),
@@ -148,7 +151,9 @@ where
         return Err(AsterError::auth_token_invalid("invalid refresh token"));
     }
 
-    let user = user_repo::find_by_id(state.reader_db(), claims.user_id).await?;
+    // Authorization decision (status + session_version): read the writer so
+    // a just-committed disable or version bump takes effect immediately.
+    let user = user_repo::find_by_id(state.writer_db(), claims.user_id).await?;
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,

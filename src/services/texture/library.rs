@@ -700,47 +700,50 @@ where
     // gone), the report is accepted only after confirming the texture is
     // no longer published — otherwise the whole transaction rolls back and
     // the report stays pending for a fresh decision.
-    let report = crate::db::transaction::with_transaction(
-        state.writer_db(),
-        async move |txn| -> Result<aster_yggdrasil_model::entities::minecraft_texture_report::Model>
-        {
-            let current =
-                texture_library_entry_repo::find_by_texture(txn, report.texture_id).await?;
-            let entry_submitted_at = current.as_ref().and_then(|entry| entry.submitted_at);
-            let applied = texture_library_entry_repo::update_review(
-                txn,
-                report.texture_id,
-                MinecraftTextureLibraryEntryStatus::Withdrawn,
-                entry_submitted_at,
-                now,
-                Some(handler_user_id),
-                note.as_deref(),
-            )
-            .await?;
-            if applied.is_none() {
-                let still_published = current
-                    .is_some_and(|entry| entry.status == MinecraftTextureLibraryEntryStatus::Published);
-                if still_published {
-                    return Err(AsterError::validation_error(
-                        "texture library entry changed during handling; retry",
-                    ));
+    let report =
+        crate::db::transaction::with_transaction(
+            state.writer_db(),
+            async move |txn| -> Result<
+                aster_yggdrasil_model::entities::minecraft_texture_report::Model,
+            > {
+                let current =
+                    texture_library_entry_repo::find_by_texture(txn, report.texture_id).await?;
+                let entry_submitted_at = current.as_ref().and_then(|entry| entry.submitted_at);
+                let applied = texture_library_entry_repo::update_review(
+                    txn,
+                    report.texture_id,
+                    MinecraftTextureLibraryEntryStatus::Withdrawn,
+                    entry_submitted_at,
+                    now,
+                    Some(handler_user_id),
+                    note.as_deref(),
+                )
+                .await?;
+                if applied.is_none() {
+                    let still_published = current.is_some_and(|entry| {
+                        entry.status == MinecraftTextureLibraryEntryStatus::Published
+                    });
+                    if still_published {
+                        return Err(AsterError::validation_error(
+                            "texture library entry changed during handling; retry",
+                        ));
+                    }
+                    // Entry gone or already not published: the texture left the
+                    // public library, so accepting the report is still correct.
                 }
-                // Entry gone or already not published: the texture left the
-                // public library, so accepting the report is still correct.
-            }
-            minecraft_texture_report_repo::handle(
-                txn,
-                report,
-                minecraft_texture_report_repo::HandleTextureReport {
-                    status: MinecraftTextureReportStatus::Accepted,
-                    admin_note: note,
-                    handled_by_user_id: handler_user_id,
-                    handled_at: now,
-                },
-            )
-            .await
-        },
-    )
-    .await?;
+                minecraft_texture_report_repo::handle(
+                    txn,
+                    report,
+                    minecraft_texture_report_repo::HandleTextureReport {
+                        status: MinecraftTextureReportStatus::Accepted,
+                        admin_note: note,
+                        handled_by_user_id: handler_user_id,
+                        handled_at: now,
+                    },
+                )
+                .await
+            },
+        )
+        .await?;
     texture_report_info(state, &report).await
 }

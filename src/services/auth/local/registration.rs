@@ -4,6 +4,7 @@ use super::contact_verification::issue_contact_verification_token;
 use super::session::{AuthTokenBundle, issue_tokens};
 use super::shared::{AuthUserInfo, create_user, validate_identity_input};
 use crate::api::error_code::AsterErrorCode;
+use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY;
 use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};
 use crate::db::repository::{system_config_repo, user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -114,24 +115,44 @@ where
         None => None,
     };
     validate_identity_input(username, email, password)?;
-    let user = create_user(
-        state,
+    // Serialize racing bootstrap calls on the registration sentinel row
+    // (the always-present `auth_allow_user_registration` config row):
+    // acquire the lock first, re-check the user count under it, then
+    // create — two concurrent setups cannot both create an admin. The
+    // `public_site_url` seed joins the same transaction so a failed seed
+    // rolls the whole bootstrap back.
+    let (user, saved_site_url) = crate::db::transaction::with_transaction(
         state.writer_db(),
-        username,
-        email,
-        password,
-        UserRole::Admin,
+        async |txn| -> Result<(
+            aster_yggdrasil_model::entities::user::Model,
+            Option<aster_forge_db::system_config::Model>,
+        )> {
+            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
+            if user_repo::count_all(txn).await? > 0 {
+                return Err(AsterError::validation_error_code(
+                    AsterErrorCode::AuthSetupAlreadyCompleted,
+                    "system is already initialized",
+                ));
+            }
+            let user = create_user(state, txn, username, email, password, UserRole::Admin).await?;
+            let saved_site_url = match normalized_public_site_url {
+                Some(value) => Some(
+                    system_config_repo::upsert_with_options(
+                        txn,
+                        PUBLIC_SITE_URL_KEY,
+                        &value,
+                        None,
+                        Some(user.id),
+                    )
+                    .await?,
+                ),
+                None => None,
+            };
+            Ok((user, saved_site_url))
+        },
     )
     .await?;
-    if let Some(value) = normalized_public_site_url {
-        let saved = system_config_repo::upsert_with_options(
-            state.writer_db(),
-            PUBLIC_SITE_URL_KEY,
-            &value,
-            None,
-            Some(user.id),
-        )
-        .await?;
+    if let Some(saved) = saved_site_url {
         state.runtime_config().apply(saved);
     }
     let response = issue_tokens(state, user.clone(), req).await?;
@@ -181,56 +202,62 @@ where
     )
     .check(email)?;
 
-    let is_first_user = user_repo::count_all(state.writer_db()).await? == 0;
-    let role = if is_first_user {
-        UserRole::Admin
-    } else {
-        UserRole::User
-    };
-    tracing::debug!(username, role = ?role, "creating local user");
-    let activation_required = auth_policy.register_activation_enabled && !is_first_user;
-    let user = if activation_required {
-        let policy =
-            crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-                state.runtime_config(),
-            );
-        let site_name = crate::config::branding::title_or_default(state.runtime_config());
-        crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-            let user = super::shared::create_user_with_role(
-                txn,
-                state,
-                super::shared::CreateUserWithRoleInput {
-                    username,
-                    email,
-                    password,
-                    role,
-                    status: UserStatus::Active,
-                    must_change_password: false,
-                    email_verified_at: None,
-                },
-            )
-            .await?;
-            let token = issue_contact_verification_token(
-                txn,
-                user.id,
-                VerificationPurpose::RegisterActivation,
-                &user.email,
-                policy.register_activation_ttl_secs,
-            )
-            .await?;
-            enqueue(
-                txn,
-                &user.email,
-                Some(&user.username),
-                MailTemplatePayload::register_activation(&user.username, &token, &site_name),
-            )
-            .await?;
-            Ok(user)
-        })
-        .await?
-    } else {
-        create_user(state, state.writer_db(), username, email, password, role).await?
-    };
+    // The first-user decision runs on the writer inside one transaction,
+    // serialized on the registration sentinel row (the always-present
+    // `auth_allow_user_registration` config row): lock it, re-check the
+    // user count under the lock, then create — two concurrent
+    // registrations cannot both land on the count-is-zero window and
+    // become Admin.
+    let user = crate::db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<aster_yggdrasil_model::entities::user::Model> {
+            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
+            let is_first_user = user_repo::count_all(txn).await? == 0;
+            let role = if is_first_user {
+                UserRole::Admin
+            } else {
+                UserRole::User
+            };
+            tracing::debug!(username, role = ?role, "creating local user");
+            if auth_policy.register_activation_enabled && !is_first_user {
+                let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::
+                    from_runtime_config(state.runtime_config());
+                let site_name = crate::config::branding::title_or_default(state.runtime_config());
+                let user = super::shared::create_user_with_role(
+                    txn,
+                    state,
+                    super::shared::CreateUserWithRoleInput {
+                        username,
+                        email,
+                        password,
+                        role,
+                        status: UserStatus::Active,
+                        must_change_password: false,
+                        email_verified_at: None,
+                    },
+                )
+                .await?;
+                let token = issue_contact_verification_token(
+                    txn,
+                    user.id,
+                    VerificationPurpose::RegisterActivation,
+                    &user.email,
+                    policy.register_activation_ttl_secs,
+                )
+                .await?;
+                enqueue(
+                    txn,
+                    &user.email,
+                    Some(&user.username),
+                    MailTemplatePayload::register_activation(&user.username, &token, &site_name),
+                )
+                .await?;
+                return Ok(user);
+            }
+            create_user(state, txn, username, email, password, role).await
+        },
+    )
+    .await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(
         state,
@@ -243,7 +270,7 @@ where
     )
     .await;
     tracing::debug!(user_id = user.id, role = ?user.role, "local user registration completed");
-    if activation_required {
+    if user.role == UserRole::User && auth_policy.register_activation_enabled {
         Ok(RegisterOutcome::PendingActivation(AuthUserInfo::from(user)))
     } else {
         let response = issue_tokens(state, user, req).await?;

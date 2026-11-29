@@ -174,7 +174,9 @@ where
 pub(super) async fn wardrobe_texture_with_current_tags<S>(
     state: &S,
     texture: &minecraft_texture::Model,
-    library_entry_override: Option<Option<&aster_yggdrasil_model::entities::texture_library_entry::Model>>,
+    library_entry_override: Option<
+        Option<&aster_yggdrasil_model::entities::texture_library_entry::Model>,
+    >,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -960,13 +962,7 @@ where
             .await?;
             // Uploads enter the wardrobe immediately (the old
             // `is_wardrobe_item = true` default).
-            wardrobe_item_repo::create(
-                txn,
-                input.user_id,
-                texture.id,
-                input.display_name,
-            )
-            .await?;
+            wardrobe_item_repo::create(txn, input.user_id, texture.id, input.display_name).await?;
             Ok(texture)
         },
     )

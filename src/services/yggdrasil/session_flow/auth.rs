@@ -97,7 +97,7 @@ where
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
 
-    let profiles = minecraft_profile_repo::list_by_user(state.reader_db(), login_target.user.id)
+    let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), login_target.user.id)
         .await
         .map_err(YggdrasilError::from)?;
     let selected_profile_id = login_target
@@ -199,7 +199,7 @@ where
     );
     let existing =
         refreshable_token(state, &body.access_token, body.client_token.as_deref()).await?;
-    let user = user_repo::find_by_id(state.reader_db(), existing.user_id)
+    let user = user_repo::find_by_id(state.writer_db(), existing.user_id)
         .await
         .map_err(YggdrasilError::from)?;
     if !user.status.is_active() {
@@ -224,7 +224,7 @@ where
                 YggdrasilErrorKind::AccessTokenAlreadyHasProfile,
             ));
         }
-        let Some(profile) = minecraft_profile_repo::find_by_uuid(state.reader_db(), &selected.id)
+        let Some(profile) = minecraft_profile_repo::find_by_uuid(state.writer_db(), &selected.id)
             .await
             .map_err(YggdrasilError::from)?
         else {
@@ -272,7 +272,7 @@ where
 
     let selected_profile = match selected_profile_id {
         Some(id) => Some(
-            minecraft_profile_repo::find_by_id(state.reader_db(), id)
+            minecraft_profile_repo::find_by_id(state.writer_db(), id)
                 .await
                 .map_err(YggdrasilError::from)?,
         ),

@@ -121,25 +121,37 @@ pub struct UpdateYggdrasilSessionForwardServerInput {
 /// Mojang session server) if missing; idempotent, returns how many rows were
 /// inserted.
 pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<usize> {
-    let mut inserted = 0;
+    // Both find-then-create pairs run inside one transaction so the reads
+    // and inserts are serialized per instance. The Mojang row is backed by
+    // the base_url unique index, so a concurrent first boot collides there
+    // instead of duplicating; the local row has no unique backstop (NULL
+    // base_url), which is acceptable under the single-writer deployment
+    // model — a multi-instance first boot must seed exactly once.
+    crate::db::transaction::with_transaction(db, async |txn| -> crate::errors::Result<usize> {
+        let mut inserted = 0;
 
-    if yggdrasil_session_forward_server_repo::find_local(db)
+        if yggdrasil_session_forward_server_repo::find_local(txn)
+            .await?
+            .is_none()
+        {
+            yggdrasil_session_forward_server_repo::create(txn, local_builtin_server()).await?;
+            inserted += 1;
+        }
+
+        if yggdrasil_session_forward_server_repo::find_by_base_url(
+            txn,
+            MOJANG_SESSION_SERVER_BASE_URL,
+        )
         .await?
         .is_none()
-    {
-        yggdrasil_session_forward_server_repo::create(db, local_builtin_server()).await?;
-        inserted += 1;
-    }
+        {
+            yggdrasil_session_forward_server_repo::create(txn, mojang_builtin_server()).await?;
+            inserted += 1;
+        }
 
-    if yggdrasil_session_forward_server_repo::find_by_base_url(db, MOJANG_SESSION_SERVER_BASE_URL)
-        .await?
-        .is_none()
-    {
-        yggdrasil_session_forward_server_repo::create(db, mojang_builtin_server()).await?;
-        inserted += 1;
-    }
-
-    Ok(inserted)
+        Ok(inserted)
+    })
+    .await
 }
 
 /// Runtime startup hook that guarantees the built-in forward servers exist
@@ -364,8 +376,12 @@ async fn ensure_base_url_available<S>(
 where
     S: DatabaseRuntimeState,
 {
+    // Uniqueness pre-check on the writer: a replica could miss a
+    // concurrently created server and turn the collision into a raw
+    // unique-constraint error instead of this validation message (the
+    // unique index stays the hard backstop).
     let existing =
-        yggdrasil_session_forward_server_repo::find_by_base_url(state.reader_db(), base_url)
+        yggdrasil_session_forward_server_repo::find_by_base_url(state.writer_db(), base_url)
             .await?;
     if existing.is_some_and(|server| Some(server.id) != current_id) {
         return Err(AsterError::validation_error(

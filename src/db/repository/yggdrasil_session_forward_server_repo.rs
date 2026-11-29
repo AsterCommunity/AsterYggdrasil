@@ -2,8 +2,8 @@
 
 use chrono::Utc;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
 use crate::errors::{AsterError, Result};
@@ -134,8 +134,8 @@ pub async fn find_by_id(
 /// Loads a forward server by its base URL.
 ///
 /// Returns `None` when no server is registered under that URL.
-pub async fn find_by_base_url(
-    db: &DatabaseConnection,
+pub async fn find_by_base_url<C: ConnectionTrait>(
+    db: &C,
     base_url: &str,
 ) -> Result<Option<yggdrasil_session_forward_server::Model>> {
     YggdrasilSessionForwardServer::find()
@@ -148,8 +148,8 @@ pub async fn find_by_base_url(
 /// Loads the row representing this deployment itself (`Local` provider kind).
 ///
 /// Returns `None` when the local server record has not been created yet.
-pub async fn find_local(
-    db: &DatabaseConnection,
+pub async fn find_local<C: ConnectionTrait>(
+    db: &C,
 ) -> Result<Option<yggdrasil_session_forward_server::Model>> {
     YggdrasilSessionForwardServer::find()
         .filter(
@@ -163,8 +163,8 @@ pub async fn find_local(
 }
 
 /// Inserts a new upstream forward server row.
-pub async fn create(
-    db: &DatabaseConnection,
+pub async fn create<C: ConnectionTrait>(
+    db: &C,
     model: yggdrasil_session_forward_server::ActiveModel,
 ) -> Result<yggdrasil_session_forward_server::Model> {
     model.insert(db).await.map_err(AsterError::from)
