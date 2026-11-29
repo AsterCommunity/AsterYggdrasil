@@ -59,7 +59,20 @@ pub async fn execute_database_migration(
     super::schema::validate_server_version(&target_db).await?;
     crate::cli::common::database::reject_connected_same_database(&source_db, &target_db).await?;
     let target_lock = if matches!(mode, MigrationMode::Apply) {
-        Some(super::lock::TargetLock::acquire(&target_db, &args.target_database_url).await?)
+        let lock_options = super::lock::TargetLockOptions::from_database(&target_db);
+        if target_backend != sea_orm::DbBackend::Sqlite {
+            target_db.clone().close().await.map_err(|_| {
+                AsterError::database_operation("failed to close target preflight connection")
+            })?;
+        }
+        Some(
+            super::lock::TargetLock::acquire_with_options(
+                target_backend,
+                lock_options,
+                &args.target_database_url,
+            )
+            .await?,
+        )
     } else {
         None
     };
@@ -70,6 +83,7 @@ pub async fn execute_database_migration(
         .unwrap_or(&target_db);
 
     let operation = async {
+        crate::cli::common::database::reject_connected_same_database(&source_db, target_db).await?;
         let migration_key =
             super::checkpoint::resolved_migration_key(args, &source_db, target_db).await?;
         let source_pending = pending_migrations(&source_db).await?;

@@ -54,7 +54,7 @@ The frontend currently includes:
 
 ## Backend Extension Path
 
-Offline migration lives in `src/cli/commands/database_migration/`, following Drive's `Args → execute → Report → render` and plan/apply/verify/checkpoint structure. The product owns the complete ordered table list in `plan.rs`, migration history, CLI confirmation, and presentation. The shared copy engine is tracked in [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104). When adding a table, update the list and `tests/fixtures/database_migration.sql`; real-binary tests require nonempty fixtures for every table and compare all persisted columns.
+Offline migration lives in `src/cli/commands/database_migration/`, following Drive's `Args → execute → Report → render` and plan/apply/verify/checkpoint structure. The product owns the complete ordered table list in `plan.rs`, migration history, CLI confirmation, and presentation. The shared copy engine is tracked in [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104). When adding a table, update `plan.rs`, `tests/fixtures/database_migration.sql`, and `tests/test_database_migration_cli.rs`'s `TABLES`; real-binary tests require nonempty fixtures for every table and compare all persisted columns.
 
 Like Drive, apply lazily creates `aster_cli_database_migrations` in the target. This CLI-private checkpoint table stays outside the product entity/migration set; ordinary server startup and read-only preview must not create it. MySQL uses InnoDB so rows and checkpoint progress commit atomically.
 

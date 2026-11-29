@@ -73,8 +73,25 @@ fn decode_source_cell(
                 .or_else(|_| {
                     row.try_get_by_index_nullable::<Option<i8>>(index)
                         .map(|value| value.map(i64::from))
+                })
+                .or_else(|_| {
+                    row.try_get_by_index_nullable::<Option<u32>>(index)
+                        .map(|value| value.map(i64::from))
+                })
+                .or_else(|_| {
+                    row.try_get_by_index_nullable::<Option<u8>>(index)
+                        .map(|value| value.map(i64::from))
                 });
             if let Ok(value) = integer {
+                return value.map_or(Ok(CellValue::Null), |value| match value {
+                    0 => Ok(CellValue::Bool(false)),
+                    1 => Ok(CellValue::Bool(true)),
+                    _ => Err(AsterError::database_operation(format!(
+                        "failed to decode {table_name}.{column_name}: boolean must be 0, 1, or NULL (value redacted)"
+                    ))),
+                });
+            }
+            if let Ok(value) = row.try_get_by_index_nullable::<Option<u64>>(index) {
                 return value.map_or(Ok(CellValue::Null), |value| match value {
                     0 => Ok(CellValue::Bool(false)),
                     1 => Ok(CellValue::Bool(true)),
@@ -157,7 +174,7 @@ fn decode_source_cell(
                 .map_err(decode_error)?;
             Ok(value.map_or(CellValue::Null, CellValue::Timestamp))
         }
-        BindingKind::Json => {
+        BindingKind::Json | BindingKind::Jsonb => {
             let value = row
                 .try_get_by_index_nullable::<Option<String>>(index)
                 .map_err(decode_error)?;
@@ -324,7 +341,7 @@ fn cell_into_target_value(
                 ));
             }
         },
-        BindingKind::Json => match cell {
+        BindingKind::Json | BindingKind::Jsonb => match cell {
             CellValue::Null => Option::<String>::None.into(),
             CellValue::Json(value) | CellValue::String(value) => {
                 serde_json::from_str::<Box<serde_json::value::RawValue>>(&value)

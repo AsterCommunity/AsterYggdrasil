@@ -111,6 +111,11 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
 
 fn cli() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_aster_yggdrasil"));
+    isolate_cli_environment(&mut command);
+    command
+}
+
+fn isolate_cli_environment(command: &mut Command) {
     for (key, _) in std::env::vars_os() {
         if key
             .to_string_lossy()
@@ -121,7 +126,6 @@ fn cli() -> Command {
         }
     }
     command.env("NO_COLOR", "1").env_remove("CLICOLOR_FORCE");
-    command
 }
 
 fn run_cli(args: &[&str], envs: &[(&str, &str)]) -> Output {
@@ -370,10 +374,24 @@ fn assert_ready_report(output: &Output) -> Value {
         "count_mismatches",
         "unique_conflicts",
         "foreign_key_violations",
+        "missing_columns",
+        "missing_unique_constraints",
+        "missing_foreign_keys",
     ] {
         assert_eq!(data["verification"][key], serde_json::json!([]));
     }
-    for table in data["tables"].as_array().unwrap() {
+    let tables = data["tables"].as_array().unwrap();
+    assert_eq!(
+        tables.len(),
+        TABLES.len(),
+        "every table needs exactly one detail"
+    );
+    let names: std::collections::BTreeSet<_> = tables
+        .iter()
+        .map(|table| table["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, TABLES.iter().copied().collect());
+    for table in tables {
         assert!(table["source_rows"].as_i64().unwrap() > 0);
         assert_eq!(table["source_rows"], table["target_rows"]);
     }
@@ -856,7 +874,9 @@ fn migration_terminal_confirmation_accepts_declines_and_cancels_without_server_b
         "json",
     ])
     .unwrap();
-    let output = Command::new("python3")
+    let mut python = Command::new("python3");
+    isolate_cli_environment(&mut python);
+    let output = python
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/cli_terminal.py"
@@ -1080,7 +1100,14 @@ async fn cross_backend_resume(source_backend: &str, target_backend: &str) {
 
 #[tokio::test]
 async fn sqlite_to_postgres_copies_all_product_data_and_redacts_credentials() {
-    cross_backend_e2e(common::postgres_test_database_url().await).await;
+    let target = common::empty_postgres_test_database_url().await;
+    let db = Database::connect(&target).await.unwrap();
+    let row = db.query_one_raw(Statement::from_string(sea_orm::DbBackend::Postgres,
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='users'"
+    )).await.unwrap().unwrap();
+    assert_eq!(row.try_get_by_index::<i64>(0).unwrap(), 0);
+    db.close().await.unwrap();
+    cross_backend_e2e(target).await;
 }
 
 #[tokio::test]
@@ -2108,6 +2135,20 @@ async fn superseded_zero_progress_checkpoint_does_not_block_current_verification
         &[],
     ));
     // The old attempt itself still has an incomplete checkpoint.
+    let source_db = Database::connect(&source).await.unwrap();
+    source_db
+        .execute_unprepared("PRAGMA foreign_keys=OFF")
+        .await
+        .unwrap();
+    source_db.execute_unprepared("UPDATE users SET id=99, public_uuid='stale-user', username='stale-user', email='stale@example.test'").await.unwrap();
+    source_db.close().await.unwrap();
+    let target_db = Database::connect(&target).await.unwrap();
+    let before = table_snapshot(&target_db, "users").await;
+    let stale_apply = run_migration(&source, &target, &[]).await;
+    assert!(!stale_apply.status.success());
+    assert!(String::from_utf8_lossy(&stale_apply.stderr).contains("superseded"));
+    assert_eq!(table_snapshot(&target_db, "users").await, before);
+    target_db.close().await.unwrap();
     let old = run_cli(
         &[
             "database-migrate",
@@ -3029,5 +3070,282 @@ async fn postgres_nan_cannot_silently_become_sqlite_null() {
         .unwrap();
     assert_eq!(value, f64::INFINITY);
     target_db.close().await.unwrap();
+    db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn target_connection_error_redacts_credentials_after_source_preflight_succeeds() {
+    let (_guard, source) = temp_sqlite_url("migration-target-error");
+    seed_database(&source, 1).await.close().await.unwrap();
+    let output = run_migration(
+        &source,
+        "mysql://private-user:target-password-canary@127.0.0.1:1/target",
+        &[],
+    )
+    .await;
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("failed to connect to database")
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("target-password-canary"));
+    assert!(!stderr.contains("private-user"));
+}
+
+#[tokio::test]
+async fn verify_only_blocks_missing_required_columns_in_json_and_human_reports() {
+    let (_guard, source) = temp_sqlite_url("migration-required-source");
+    let (_target_guard, target) = temp_sqlite_url("migration-required-target");
+    seed_database(&source, 1).await.close().await.unwrap();
+    assert_ready_report(&run_migration(&source, &target, &[]).await);
+    let db = Database::connect(&target).await.unwrap();
+    db.execute_unprepared("ALTER TABLE users DROP COLUMN password_hash")
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    for format in ["json", "human"] {
+        let output = run_cli(
+            &[
+                "database-migrate",
+                "--source-database-url",
+                &source,
+                "--target-database-url",
+                &target,
+                "--verify-only",
+                "--output-format",
+                format,
+            ],
+            &[],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if format == "json" {
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["data"]["ready_to_cutover"], false);
+            assert_eq!(
+                report["data"]["verification"]["missing_columns"],
+                serde_json::json!(["users.password_hash"])
+            );
+        } else {
+            assert!(
+                String::from_utf8_lossy(&output.stdout)
+                    .contains("missing required column: users.password_hash")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn postgres_jsonb_refuses_nested_duplicate_members_but_json_preserves_them() {
+    let (_guard, source) = temp_sqlite_url("migration-jsonb-duplicates");
+    let source_db = seed_database(&source, 1).await;
+    source_db
+        .execute_unprepared(
+            "UPDATE external_auth_providers SET options='{\"nested\":[{\"n\":1,\"n\":2}]}'",
+        )
+        .await
+        .unwrap();
+    let target = common::postgres_test_database_url().await;
+    let db = Database::connect(&target).await.unwrap();
+    db.execute_unprepared(
+        "ALTER TABLE external_auth_providers ALTER COLUMN options TYPE jsonb USING options::jsonb",
+    )
+    .await
+    .unwrap();
+    let failed = run_migration(&source, &target, &[]).await;
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("duplicate object members"));
+    let count = db
+        .query_one_raw(Statement::from_string(
+            sea_orm::DbBackend::Postgres,
+            "SELECT COUNT(*) FROM external_auth_providers",
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(count.try_get_by_index::<i64>(0).unwrap(), 0);
+    db.execute_unprepared(
+        "ALTER TABLE external_auth_providers ALTER COLUMN options TYPE json USING options::json",
+    )
+    .await
+    .unwrap();
+    assert_ready_report(&run_migration(&source, &target, &[]).await);
+    let row = db
+        .query_one_raw(Statement::from_string(
+            sea_orm::DbBackend::Postgres,
+            "SELECT options::text FROM external_auth_providers",
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        row.try_get_by_index::<String>(0).unwrap(),
+        "{\"nested\":[{\"n\":1,\"n\":2}]}"
+    );
+    source_db.close().await.unwrap();
+    db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn mysql_unsigned_boolean_rejects_non_boolean_values_and_preserves_null_zero_one() {
+    let (_guard, seed) = temp_sqlite_url("migration-unsigned-bool-seed");
+    seed_database(&seed, 3).await.close().await.unwrap();
+    let source = common::mysql_test_database_url().await;
+    assert_ready_report(&run_migration(&seed, &source, &[]).await);
+    let db = Database::connect(&source).await.unwrap();
+    db.execute_unprepared(
+        "ALTER TABLE users MODIFY COLUMN must_change_password TINYINT(1) UNSIGNED NULL",
+    )
+    .await
+    .unwrap();
+    let (_target_guard, target) = temp_sqlite_url("migration-unsigned-bool-target");
+    for invalid in ["2", "255"] {
+        db.execute_unprepared(&format!("UPDATE users SET must_change_password={invalid}"))
+            .await
+            .unwrap();
+        let failed = run_migration(&source, &target, &[]).await;
+        assert!(!failed.status.success());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains("boolean must be 0, 1, or NULL"));
+    }
+    db.execute_unprepared(
+        "UPDATE users SET must_change_password=CASE id WHEN 1 THEN NULL WHEN 2 THEN 0 ELSE 1 END",
+    )
+    .await
+    .unwrap();
+    let target_db = Database::connect(&target).await.unwrap();
+    target_db
+        .execute_unprepared("ALTER TABLE users RENAME COLUMN must_change_password TO old_bool")
+        .await
+        .unwrap();
+    target_db
+        .execute_unprepared("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NULL")
+        .await
+        .unwrap();
+    target_db
+        .execute_unprepared("ALTER TABLE users DROP COLUMN old_bool")
+        .await
+        .unwrap();
+    assert_ready_report(&run_migration(&source, &target, &[]).await);
+    let rows = target_db
+        .query_all_raw(Statement::from_string(
+            sea_orm::DbBackend::Sqlite,
+            "SELECT must_change_password FROM users ORDER BY id",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.try_get_by_index::<Option<i64>>(0).unwrap())
+            .collect::<Vec<_>>(),
+        vec![None, Some(0), Some(1)]
+    );
+    db.close().await.unwrap();
+    target_db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn postgres_foreign_key_delete_column_sets_must_match() {
+    let (_guard, seed) = temp_sqlite_url("migration-fk-delete-columns");
+    seed_database(&seed, 1).await.close().await.unwrap();
+    let source = common::postgres_test_database_url().await;
+    let target = common::postgres_test_database_url().await;
+    assert_ready_report(&run_migration(&seed, &source, &[]).await);
+    assert_ready_report(&run_migration(&seed, &target, &[]).await);
+    let source_db = Database::connect(&source).await.unwrap();
+    let target_db = Database::connect(&target).await.unwrap();
+    for db in [&source_db, &target_db] {
+        for sql in [
+            "ALTER TABLE users ADD CONSTRAINT fixture_parent_pair UNIQUE(id,session_version)",
+            "ALTER TABLE user_profiles ADD COLUMN fixture_child_version BIGINT DEFAULT 1",
+            "ALTER TABLE user_profiles DROP CONSTRAINT fk_user_profiles_user",
+        ] {
+            db.execute_unprepared(sql).await.unwrap();
+        }
+    }
+    source_db.execute_unprepared("ALTER TABLE user_profiles ADD CONSTRAINT fk_user_profiles_user FOREIGN KEY(user_id,fixture_child_version) REFERENCES users(id,session_version) ON DELETE SET NULL").await.unwrap();
+    for (action, ready) in [
+        ("SET NULL(user_id)", false),
+        ("SET NULL(fixture_child_version,user_id)", true),
+    ] {
+        target_db.execute_unprepared(&format!("ALTER TABLE user_profiles ADD CONSTRAINT fk_user_profiles_user FOREIGN KEY(user_id,fixture_child_version) REFERENCES users(id,session_version) ON DELETE {action}")).await.unwrap();
+        let output = run_cli(
+            &[
+                "database-migrate",
+                "--source-database-url",
+                &source,
+                "--target-database-url",
+                &target,
+                "--verify-only",
+                "--output-format",
+                "json",
+            ],
+            &[],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["data"]["ready_to_cutover"], ready, "{report}");
+        target_db
+            .execute_unprepared("ALTER TABLE user_profiles DROP CONSTRAINT fk_user_profiles_user")
+            .await
+            .unwrap();
+    }
+    source_db.close().await.unwrap();
+    target_db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn mysql_same_backend_verification_detects_changed_unique_key_collation() {
+    let (_guard, seed) = temp_sqlite_url("migration-mysql-collation");
+    seed_database(&seed, 1).await.close().await.unwrap();
+    let source = common::mysql_test_database_url().await;
+    let target = common::mysql_test_database_url().await;
+    for url in [&source, &target] {
+        assert_ready_report(&run_migration(&seed, url, &[]).await);
+    }
+    let verify = || {
+        run_cli(
+            &[
+                "database-migrate",
+                "--source-database-url",
+                &source,
+                "--target-database-url",
+                &target,
+                "--verify-only",
+                "--output-format",
+                "json",
+            ],
+            &[],
+        )
+    };
+    assert_ready_report(&verify());
+    let db = Database::connect(&target).await.unwrap();
+    db.execute_unprepared("ALTER TABLE users MODIFY COLUMN username VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs NOT NULL").await.unwrap();
+    let output = verify();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["data"]["ready_to_cutover"], false);
+    assert!(
+        report["data"]["verification"]["missing_unique_constraints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| key.as_str().unwrap().contains("username"))
+    );
     db.close().await.unwrap();
 }

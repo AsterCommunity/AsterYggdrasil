@@ -272,6 +272,10 @@ fn redact_sqlite_database_url(database_url: &str) -> String {
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
         .unwrap_or(":memory:");
+    let file_name = file_name
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('?', "%3F");
     match query {
         Some(query) => format!(
             "{prefix}{}.../{file_name}?{}",
@@ -539,9 +543,9 @@ where
         DbBackend::Sqlite => "SELECT name FROM sqlite_master \
                               WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name"
             .to_string(),
-        DbBackend::Postgres => "SELECT table_name FROM information_schema.tables \
-                                WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' \
-                                ORDER BY table_name"
+        DbBackend::Postgres => "SELECT tablename FROM pg_catalog.pg_tables \
+                                WHERE schemaname = current_schema() \
+                                ORDER BY tablename"
             .to_string(),
         DbBackend::MySql => "SELECT table_name FROM information_schema.tables \
                              WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' \
@@ -714,6 +718,22 @@ mod tests {
             redact_database_url("sqlite://%2Fprivate%2Fhome%2Fsource.db?mode=rw"),
             "sqlite:///.../source.db?mode=rw"
         );
+    }
+
+    #[test]
+    fn sqlite_redaction_is_idempotent_for_url_delimiters_and_quotes() {
+        for name in [
+            "tenant%23backup.db",
+            "tenant%3Fbackup.db",
+            "tenant%25backup.db",
+            "source's.db",
+            "source.db",
+        ] {
+            let original = format!("sqlite:///private/instance/{name}?mode=rw");
+            let once = redact_database_url(&original);
+            assert_eq!(redact_database_url(&once), once);
+            assert!(once.contains(name));
+        }
     }
 
     #[test]

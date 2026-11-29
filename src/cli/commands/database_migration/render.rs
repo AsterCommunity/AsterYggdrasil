@@ -197,17 +197,14 @@ fn append_verification_details(
     report: &DatabaseMigrationReport,
     palette: &CliTerminalPalette,
 ) {
-    if report.verification.count_mismatches.is_empty()
-        && report.verification.unique_conflicts.is_empty()
-        && report.verification.foreign_key_violations.is_empty()
-        && report.verification.checked_foreign_keys == report.verification.expected_foreign_keys
-        && report.verification.missing_foreign_keys.is_empty()
-        && report.verification.missing_unique_constraints.is_empty()
-    {
+    if super::verify::verification_ready(&report.verification) {
         lines.push(format!("  {}", palette.dim("none")));
         return;
     }
 
+    for missing in &report.verification.missing_columns {
+        lines.push(format!("  ! missing required column: {missing}"));
+    }
     if report.verification.checked_foreign_keys != report.verification.expected_foreign_keys {
         lines.push(format!(
             "  ! foreign-key coverage: checked={} expected={}",

@@ -27,6 +27,7 @@ struct UniqueIndex {
     columns: Vec<String>,
     is_primary: bool,
     collations: Vec<String>,
+    mysql_collations: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -36,6 +37,7 @@ struct ForeignKey {
     columns: Vec<String>,
     referenced_table: String,
     referenced_columns: Vec<String>,
+    on_delete_columns: Vec<String>,
     on_delete: String,
     on_update: String,
 }
@@ -55,6 +57,21 @@ where
     let target_backend = target.get_database_backend();
 
     for plan in plans {
+        let target_columns =
+            super::schema::load_column_type_rows(target, target_backend, &plan.name)
+                .await?
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<BTreeSet<_>>();
+        let missing_columns = plan
+            .columns
+            .iter()
+            .filter(|column| !target_columns.contains(&column.name))
+            .map(|column| format!("{}.{}", plan.name, column.name))
+            .collect::<Vec<_>>();
+        if !missing_columns.is_empty() {
+            verification.missing_columns.extend(missing_columns);
+        }
         let target_rows = super::helpers::count_rows(target, target_backend, &plan.name).await?;
         verification
             .target_row_counts
@@ -68,6 +85,10 @@ where
         }
     }
 
+    if !verification.missing_columns.is_empty() {
+        return Ok(verification);
+    }
+
     validate_single_active_index(source, source.get_database_backend()).await?;
     validate_single_active_index(target, target_backend).await?;
     let unique_indexes = load_unique_indexes(target, target_backend, plans).await?;
@@ -78,6 +99,9 @@ where
             index.table == expected.table
                 && index.columns == expected.columns
                 && index.is_primary == expected.is_primary
+                && (source.get_database_backend() != DbBackend::MySql
+                    || target_backend != DbBackend::MySql
+                    || index.mysql_collations == expected.mysql_collations)
                 && index_collations_match(
                     source.get_database_backend(),
                     target_backend,
@@ -152,6 +176,7 @@ where
                 && key.columns == expected.columns
                 && key.referenced_table == expected.referenced_table
                 && key.referenced_columns == expected.referenced_columns
+                && key.on_delete_columns == expected.on_delete_columns
                 && key.on_delete == expected.on_delete
                 && key.on_update == expected.on_update
         }) {
@@ -196,7 +221,8 @@ pub(super) fn populate_report_counts(
 }
 
 pub(super) fn verification_ready(verification: &VerificationReport) -> bool {
-    verification.missing_unique_constraints.is_empty()
+    verification.missing_columns.is_empty()
+        && verification.missing_unique_constraints.is_empty()
         && verification.missing_foreign_keys.is_empty()
         && verification.checked_foreign_keys == verification.expected_foreign_keys
         && verification.count_mismatches.is_empty()
@@ -213,7 +239,8 @@ pub(super) fn verification_message(verification: &VerificationReport, ready: boo
     }
 
     format!(
-        "counts={} unique_conflicts={} foreign_key_violations={} foreign_keys_checked={}/{} missing_foreign_keys={} missing_unique_constraints={}",
+        "missing_columns={} counts={} unique_conflicts={} foreign_key_violations={} foreign_keys_checked={}/{} missing_foreign_keys={} missing_unique_constraints={}",
+        verification.missing_columns.len(),
         verification.count_mismatches.len(),
         verification.unique_conflicts.len(),
         verification.foreign_key_violations.len(),
@@ -451,6 +478,7 @@ where
                             .try_get_by_index::<bool>(3)
                             .map_aster_err(migration_database_error)?,
                         collations: vec![],
+                        mysql_collations: vec![],
                     })
                 })
                 .collect()
@@ -463,16 +491,18 @@ where
                 return Err(AsterError::validation_error("custom expression unique indexes are unsupported by migration verification"));
             }
             let sql = format!(
-                "SELECT table_name, index_name, \
-                        GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') AS columns, \
-                        CASE WHEN index_name = 'PRIMARY' THEN 1 ELSE 0 END AS is_primary \
-                 FROM information_schema.statistics \
-                 WHERE table_schema = DATABASE() \
-                   AND table_name IN ({table_filter}) \
-                   AND non_unique = 0 \
-                   AND NOT (table_name='contact_verification_tokens' AND index_name='idx_contact_verification_tokens_single_active') \
-                 GROUP BY table_name, index_name \
-                 ORDER BY table_name, index_name"
+                "SELECT s.table_name, s.index_name, \
+                        GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index SEPARATOR ',') AS columns, \
+                        CASE WHEN s.index_name = 'PRIMARY' THEN 1 ELSE 0 END AS is_primary, \
+                        GROUP_CONCAT(COALESCE(c.collation_name, '') ORDER BY s.seq_in_index SEPARATOR ',') \
+                 FROM information_schema.statistics s \
+                 JOIN information_schema.columns c ON c.table_schema=s.table_schema AND c.table_name=s.table_name AND c.column_name=s.column_name \
+                 WHERE s.table_schema = DATABASE() \
+                   AND s.table_name IN ({table_filter}) \
+                   AND s.non_unique = 0 \
+                   AND NOT (s.table_name='contact_verification_tokens' AND s.index_name='idx_contact_verification_tokens_single_active') \
+                 GROUP BY s.table_name, s.index_name \
+                 ORDER BY s.table_name, s.index_name"
             );
             let rows = db
                 .query_all_raw(Statement::from_string(backend, sql))
@@ -497,6 +527,12 @@ where
                             .try_get_by_index::<bool>(3)
                             .map_aster_err(migration_database_error)?,
                         collations: vec![],
+                        mysql_collations: row
+                            .try_get_by_index::<String>(4)
+                            .map_aster_err(migration_database_error)?
+                            .split(',')
+                            .map(str::to_string)
+                            .collect(),
                     })
                 })
                 .collect()
@@ -597,6 +633,7 @@ where
                 columns,
                 is_primary: origin == "pk",
                 collations,
+                mysql_collations: vec![],
             });
             seen.insert((plan.name.clone(), name));
         }
@@ -613,6 +650,7 @@ where
                 columns: primary_key,
                 is_primary: true,
                 collations: vec![],
+                mysql_collations: vec![],
             });
         }
     }
@@ -721,7 +759,7 @@ where
                 return Err(AsterError::validation_error("cross-schema foreign keys are unsupported by migration verification"));
             }
             let sql = format!(
-                "SELECT child.relname, con.conname, ca.attname, parent.relname, pa.attname, con.confdeltype::text, con.confupdtype::text \
+                "SELECT child.relname, con.conname, ca.attname, parent.relname, pa.attname, con.confdeltype::text, con.confupdtype::text, CASE WHEN con.confdeltype IN ('n','d') THEN COALESCE(NULLIF(to_jsonb(con)->'confdelsetcols', 'null'::jsonb) @> to_jsonb(ARRAY[ca.attnum]), true) ELSE false END \
                  FROM pg_constraint con \
                  JOIN pg_class child ON child.oid=con.conrelid \
                  JOIN pg_namespace ns ON ns.oid=child.relnamespace \
@@ -757,6 +795,17 @@ where
                             row.try_get_by_index::<String>(4)
                                 .map_aster_err(migration_database_error)?,
                         ],
+                        on_delete_columns: if row
+                            .try_get_by_index::<bool>(7)
+                            .map_aster_err(migration_database_error)?
+                        {
+                            vec![
+                                row.try_get_by_index::<String>(2)
+                                    .map_aster_err(migration_database_error)?,
+                            ]
+                        } else {
+                            vec![]
+                        },
                         on_delete: normalize_foreign_key_action(
                             backend,
                             &row.try_get_by_index::<String>(5)
@@ -810,6 +859,19 @@ where
                             row.try_get_by_index::<String>(4)
                                 .map_aster_err(migration_database_error)?,
                         ],
+                        on_delete_columns: if matches!(
+                            row.try_get_by_index::<String>(5)
+                                .map_aster_err(migration_database_error)?
+                                .as_str(),
+                            "SET NULL" | "SET DEFAULT"
+                        ) {
+                            vec![
+                                row.try_get_by_index::<String>(2)
+                                    .map_aster_err(migration_database_error)?,
+                            ]
+                        } else {
+                            vec![]
+                        },
                         on_delete: normalize_foreign_key_action(
                             backend,
                             &row.try_get_by_index::<String>(5)
@@ -845,11 +907,18 @@ where
                 ));
             }
             existing.referenced_columns.extend(row.referenced_columns);
+            existing.on_delete_columns.extend(row.on_delete_columns);
         } else {
             grouped.insert(key, row);
         }
     }
-    Ok(grouped.into_values().collect())
+    Ok(grouped
+        .into_values()
+        .map(|mut key| {
+            key.on_delete_columns.sort();
+            key
+        })
+        .collect())
 }
 
 fn normalize_foreign_key_action(backend: DbBackend, action: &str) -> Result<String> {
@@ -946,6 +1015,16 @@ where
             foreign_keys.push(ForeignKey {
                 table: plan.name.clone(),
                 name: format!("{}_fk_{}", plan.name, id),
+                on_delete_columns: if matches!(
+                    row.try_get::<String>("", "on_delete")
+                        .map_aster_err(migration_database_error)?
+                        .as_str(),
+                    "SET NULL" | "SET DEFAULT"
+                ) {
+                    vec![column.clone()]
+                } else {
+                    vec![]
+                },
                 columns: vec![column],
                 referenced_table,
                 referenced_columns: vec![referenced_column],

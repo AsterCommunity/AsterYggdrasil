@@ -55,7 +55,7 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 
 ## 后端扩展路径
 
-离线数据库迁移入口是 `src/cli/commands/database_migration/`，沿用 Drive 的 `Args → execute → Report → render` 与 plan/apply/verify/checkpoint 分层。产品保留 `plan.rs` 的完整表清单和依赖顺序、migration history、CLI 确认与呈现；共享复制内核下沉跟踪 [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104)。增加数据库表时同时更新清单和 `tests/fixtures/database_migration.sql`，真实 CLI 测试会检查全部表非空并逐列比较迁移结果。
+离线数据库迁移入口是 `src/cli/commands/database_migration/`，沿用 Drive 的 `Args → execute → Report → render` 与 plan/apply/verify/checkpoint 分层。产品保留 `plan.rs` 的完整表清单和依赖顺序、migration history、CLI 确认与呈现；共享复制内核下沉跟踪 [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104)。增加数据库表时同时更新 `plan.rs`、`tests/fixtures/database_migration.sql` 和 `tests/test_database_migration_cli.rs` 中的 `TABLES`；真实 CLI 测试会检查全部表非空并逐列比较迁移结果。
 
 与 Drive 一致，apply 在目标库懒创建 `aster_cli_database_migrations`。此 CLI 私有检查点表不进入产品 entity/migration 集合，普通服务启动和只读预览不会创建它；MySQL 使用 InnoDB，保证数据与检查点进度一起提交。
 

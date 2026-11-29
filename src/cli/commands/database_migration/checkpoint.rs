@@ -4,7 +4,7 @@
 //! 可以从已提交的位置继续。
 
 use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DbBackend, Statement,
+    ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait,
     entity::prelude::DeriveIden,
     sea_query::{Alias, Expr, ExprTrait, Query, Value},
 };
@@ -102,7 +102,7 @@ pub(super) async fn has_incomplete_checkpoint(
         return Ok(false);
     }
     // A failed attempt that never committed data may be superseded on an empty
-    // target. Still block the current attempt, even for an entirely empty source.
+    // target. A checkpoint with durable copied rows still owns the target.
     Ok(scalar_i64(target, backend, &format!(
         "SELECT COUNT(*) FROM {} WHERE status NOT IN ('completed', 'attention') AND (migration_key = {} OR copied_rows > 0)",
         quote_ident(backend, CHECKPOINT_TABLE), quote_literal(migration_key)
@@ -120,6 +120,11 @@ pub(super) async fn preflight_target(
     if tables.iter().any(|name| name == CHECKPOINT_TABLE)
         && let Some(checkpoint) = load_checkpoint(target, migration_key).await?
     {
+        if checkpoint.status == "superseded" {
+            return Err(AsterError::validation_error(
+                "migration checkpoint was superseded by another migration; use a fresh empty target",
+            ));
+        }
         if checkpoint.status != "completed" {
             validate_checkpoint_plan(&checkpoint, plans)?;
             return Ok(());
@@ -182,6 +187,11 @@ pub(super) async fn initialize_checkpoint(
     })?;
 
     if let Some(mut checkpoint) = load_checkpoint(target, migration_key).await? {
+        if checkpoint.status == "superseded" {
+            return Err(AsterError::validation_error(
+                "migration checkpoint was superseded by another migration; use a fresh empty target",
+            ));
+        }
         if checkpoint.status == "completed" {
             return Err(AsterError::validation_error(
                 "migration checkpoint is completed; use an empty target database for a new migration, or verify-only to inspect it",
@@ -222,7 +232,28 @@ pub(super) async fn initialize_checkpoint(
         heartbeat_at_ms: now,
         updated_at_ms: now,
     };
-    insert_checkpoint(target, &checkpoint).await?;
+    let txn = target
+        .begin()
+        .await
+        .map_aster_err(migration_database_error)?;
+    let supersede = Query::update()
+        .table(Alias::new(CHECKPOINT_TABLE))
+        .value(CheckpointColumn::Status, "superseded")
+        .value(CheckpointColumn::Stage, "superseded")
+        .value(CheckpointColumn::UpdatedAtMs, now)
+        .and_where(Expr::col(CheckpointColumn::MigrationKey).ne(migration_key))
+        .and_where(Expr::col(CheckpointColumn::CopiedRows).eq(0))
+        .and_where(Expr::col(CheckpointColumn::Status).is_not_in([
+            "completed",
+            "attention",
+            "superseded",
+        ]))
+        .to_owned();
+    txn.execute(&supersede)
+        .await
+        .map_aster_err(migration_database_error)?;
+    insert_checkpoint(&txn, &checkpoint).await?;
+    txn.commit().await.map_aster_err(migration_database_error)?;
     Ok(InitializedCheckpoint {
         checkpoint,
         resumed: false,

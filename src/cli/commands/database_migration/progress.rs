@@ -60,11 +60,9 @@ impl ProgressReporter {
     }
 
     fn write_progress_line(&self, line: &str) {
-        if self.interactive {
-            self.write_output(&format!("\r\x1b[2K{line}"), true);
-        } else {
-            self.write_output(&format!("{line}\n"), false);
-        }
+        // Append-only progress cannot leave wrapped fragments on narrow terminals.
+        self.clear_active_line();
+        self.write_output(&format!("{line}\n"), false);
     }
 
     fn batch_line(

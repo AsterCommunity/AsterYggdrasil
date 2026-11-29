@@ -141,7 +141,9 @@ pub(super) fn binding_kind_from_raw_type(backend: DbBackend, raw_type: &str) -> 
                 BindingKind::Float64
             } else if normalized == "bytea" {
                 BindingKind::Bytes
-            } else if matches!(normalized.as_str(), "json" | "jsonb") {
+            } else if normalized == "jsonb" {
+                BindingKind::Jsonb
+            } else if normalized == "json" {
                 BindingKind::Json
             } else if normalized.contains("timestamp") || normalized == "timestamptz" {
                 BindingKind::TimestampWithTimeZone

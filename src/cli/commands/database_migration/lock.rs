@@ -13,15 +13,49 @@ pub(super) struct TargetLock {
     _sqlite: Option<std::fs::File>,
 }
 
+pub(super) enum TargetLockOptions {
+    Postgres(sqlx::postgres::PgConnectOptions),
+    MySql(sqlx::mysql::MySqlConnectOptions),
+    Sqlite,
+}
+
+impl TargetLockOptions {
+    pub(super) fn from_database(db: &DatabaseConnection) -> Self {
+        match db.get_database_backend() {
+            DbBackend::Postgres => {
+                Self::Postgres((*db.get_postgres_connection_pool().connect_options()).clone())
+            }
+            DbBackend::MySql => {
+                Self::MySql((*db.get_mysql_connection_pool().connect_options()).clone())
+            }
+            _ => Self::Sqlite,
+        }
+    }
+}
+
 impl TargetLock {
+    #[cfg(test)]
     pub(super) async fn acquire(db: &DatabaseConnection, url: &str) -> Result<Self> {
+        Self::acquire_with_options(
+            db.get_database_backend(),
+            TargetLockOptions::from_database(db),
+            url,
+        )
+        .await
+    }
+
+    pub(super) async fn acquire_with_options(
+        backend: DbBackend,
+        options: TargetLockOptions,
+        url: &str,
+    ) -> Result<Self> {
         let busy = || {
             AsterError::validation_error(
                 "another database migration is applying to this target, or the lock session could not be opened",
             )
         };
-        match db.get_database_backend() {
-            DbBackend::Postgres => {
+        match (backend, options) {
+            (DbBackend::Postgres, TargetLockOptions::Postgres(options)) => {
                 let opened = Arc::new(AtomicBool::new(false));
                 let pool = sqlx::postgres::PgPoolOptions::new()
                     .max_connections(1)
@@ -50,7 +84,7 @@ impl TargetLock {
                             Ok(())
                         })
                     })
-                    .connect_with((*db.get_postgres_connection_pool().connect_options()).clone())
+                    .connect_with(options)
                     .await
                     .map_err(|_| busy())?;
                 Ok(Self {
@@ -58,7 +92,7 @@ impl TargetLock {
                     ..Self::default()
                 })
             }
-            DbBackend::MySql => {
+            (DbBackend::MySql, TargetLockOptions::MySql(options)) => {
                 let opened = Arc::new(AtomicBool::new(false));
                 let pool = sqlx::mysql::MySqlPoolOptions::new().max_connections(1).min_connections(0)
                     .max_lifetime(None).idle_timeout(None).acquire_timeout(std::time::Duration::from_secs(2))
@@ -70,13 +104,13 @@ impl TargetLock {
                             if acquired != Some(1) { return Err(sqlx::Error::Protocol("target migration is busy".into())); }
                             Ok(())
                         })
-                    }).connect_with((*db.get_mysql_connection_pool().connect_options()).clone()).await.map_err(|_| busy())?;
+                    }).connect_with(options).await.map_err(|_| busy())?;
                 Ok(Self {
                     database: Some(pool.into()),
                     ..Self::default()
                 })
             }
-            DbBackend::Sqlite => {
+            (DbBackend::Sqlite, TargetLockOptions::Sqlite) => {
                 let rest = url
                     .strip_prefix("sqlite://")
                     .or_else(|| url.strip_prefix("sqlite:"))

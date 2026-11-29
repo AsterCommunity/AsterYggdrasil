@@ -255,7 +255,7 @@ async fn fetch_source_batch(
                 } else {
                     name
                 }
-            } else if matches!(column.binding_kind, BindingKind::Json) {
+            } else if matches!(column.binding_kind, BindingKind::Json | BindingKind::Jsonb) {
                 format!(
                     "CAST({name} AS {}) AS {name}",
                     if source_backend == DbBackend::MySql {
@@ -327,6 +327,9 @@ where
         if target.get_database_backend() == DbBackend::MySql {
             validate_mysql_json_batch(target, plan, rows, hints).await?;
         }
+        if target.get_database_backend() == DbBackend::Postgres {
+            validate_postgres_jsonb_batch(plan, rows, hints)?;
+        }
         let mut insert = Query::insert();
         insert.into_table(Alias::new(plan.name.as_str()));
         insert.columns(
@@ -347,6 +350,11 @@ where
                             DbBackend::MySql => expr.cast_as(Alias::new("json")),
                             _ => expr,
                         }
+                    } else if matches!(
+                        hints.get(&plan.columns[index].name),
+                        Some(BindingKind::Jsonb)
+                    ) {
+                        expr.cast_as(Alias::new("jsonb"))
                     } else {
                         expr
                     }
@@ -388,6 +396,31 @@ where
 const JSON_VALIDATION_CELLS: usize = 128;
 const JSON_VALIDATION_BYTES: usize = 1_048_576;
 
+fn validate_postgres_jsonb_batch(
+    plan: &TablePlan,
+    rows: &[Vec<Value>],
+    hints: &BTreeMap<String, BindingKind>,
+) -> Result<()> {
+    for row in rows {
+        for (column, value) in plan.columns.iter().zip(row) {
+            if !matches!(hints.get(&column.name), Some(BindingKind::Jsonb)) {
+                continue;
+            }
+            if let Value::String(Some(raw)) = value {
+                json_values_equal(raw, raw, 0).map_err(|error| {
+                    AsterError::validation_error(format!(
+                        "cannot preserve {}.{} as PostgreSQL jsonb: {}",
+                        plan.name,
+                        column.name,
+                        error.message()
+                    ))
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn validate_mysql_json_batch<C: ConnectionTrait>(
     target: &C,
     plan: &TablePlan,
@@ -398,7 +431,9 @@ async fn validate_mysql_json_batch<C: ConnectionTrait>(
         .iter()
         .flat_map(|row| plan.columns.iter().zip(row))
         .filter_map(|(column, value)| match (hints.get(&column.name), value) {
-            (Some(BindingKind::Json), Value::String(Some(raw))) => Some((column, raw)),
+            (Some(BindingKind::Json | BindingKind::Jsonb), Value::String(Some(raw))) => {
+                Some((column, raw))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -549,7 +584,7 @@ fn unique_json_object(raw: &str) -> Result<BTreeMap<String, Box<serde_json::valu
     )
     .map_err(|_| {
         AsterError::validation_error(
-            "MySQL JSON conversion cannot preserve duplicate object members (value redacted)",
+            "JSON conversion cannot preserve duplicate object members (value redacted)",
         )
     })
 }

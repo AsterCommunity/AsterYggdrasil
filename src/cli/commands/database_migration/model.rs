@@ -67,6 +67,7 @@ pub(super) struct VerificationReport {
     pub(super) checked: bool,
     #[serde(skip)]
     pub(super) target_row_counts: std::collections::BTreeMap<String, i64>,
+    pub(super) missing_columns: Vec<String>,
     pub(super) field_values_compared: bool,
     pub(super) checked_unique_constraints: usize,
     pub(super) missing_unique_constraints: Vec<String>,
@@ -184,6 +185,7 @@ pub(super) enum BindingKind {
     Float32,
     Float64,
     Json,
+    Jsonb,
     String,
     Bytes,
     TimestampWithTimeZone,
