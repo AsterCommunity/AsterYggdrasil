@@ -1,6 +1,8 @@
 //! Static Clap command tree and command-line parsing.
 
 use super::common::help;
+#[cfg(feature = "operations-cli")]
+use super::common::output::OutputFormat;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -57,6 +59,15 @@ pub(super) enum RootCommand {
         /// Print build identity as JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Move database data between SQLite, PostgreSQL, and MySQL instances. Database only; texture objects are not moved.
+    #[cfg(feature = "operations-cli")]
+    DatabaseMigrate {
+        #[command(flatten)]
+        args: super::commands::database_migration::args::DatabaseMigrateArgs,
+        /// Output format for the migration report
+        #[arg(long, value_enum, default_value = "auto")]
+        output_format: OutputFormat,
     },
 }
 
