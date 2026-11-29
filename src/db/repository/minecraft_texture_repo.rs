@@ -748,13 +748,16 @@ pub(crate) async fn delete_by_id_for_user<C: ConnectionTrait>(
     Ok(Some(texture))
 }
 
-/// Deletes a wardrobe texture by id, returning the removed record.
+/// Deletes any texture asset row by id for administrative cleanup, returning
+/// the removed record.
 ///
-/// Returns `None` when the id is unknown or the texture is not a wardrobe item (profile-bound
-/// textures are protected from this path).
+/// Returns `None` when the id is unknown. Does not check ownership: callers
+/// must first remove every row referencing the asset (wardrobe entry,
+/// library entry, profile bindings).
 /// Deletion gateway: call this only from `services::texture::deletion` (the CI
-/// guardrail enforces it), which owns the cache invalidation side effects.
-pub(crate) async fn delete_wardrobe_by_id<C: ConnectionTrait>(
+/// guardrail enforces it), which owns the referencing-row cleanup and cache
+/// invalidation side effects.
+pub(crate) async fn delete_by_id_admin<C: ConnectionTrait>(
     db: &C,
     id: i64,
 ) -> Result<Option<minecraft_texture::Model>> {

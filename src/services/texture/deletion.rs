@@ -12,25 +12,65 @@ use super::shared::{
 };
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
-    texture_library_entry_repo,
+    texture_library_entry_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::user;
 use aster_yggdrasil_model::entities::{minecraft_profile, minecraft_texture};
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
+use sea_orm::ConnectionTrait;
 
 use self::maintenance::cleanup_texture_blob_if_unreferenced;
 
 use super::*;
 
+/// Transaction-core of the user gateway: validates ownership, then removes
+/// the wardrobe entry, the library entry, and the asset row inside `txn`.
+/// Returns `None` when the texture does not exist or belongs to a different
+/// user. Profile bindings are removed by the FK cascade when the asset row
+/// goes; the returned snapshot exists so caches can be invalidated after
+/// commit.
+async fn delete_texture_asset_by_id_for_user_in_txn<C: ConnectionTrait>(
+    txn: &C,
+    texture_id: i64,
+    user_id: i64,
+) -> Result<
+    Option<(
+        minecraft_texture::Model,
+        Vec<minecraft_profile_texture_repo::ProfileTexture>,
+    )>,
+> {
+    let Some(texture) =
+        minecraft_texture_repo::find_by_id_for_user(txn, texture_id, user_id).await?
+    else {
+        return Ok(None);
+    };
+    // Explicit rows referencing the asset (wardrobe entry, library entry)
+    // must go before the asset row: both FKs on texture_id are restrictive.
+    wardrobe_item_repo::delete_for_texture(txn, texture.id).await?;
+    texture_library_entry_repo::delete_for_texture(txn, texture.id).await?;
+    let deleted_bindings =
+        minecraft_profile_texture_repo::list_by_texture_id(txn, texture.id).await?;
+    let Some(deleted) =
+        minecraft_texture_repo::delete_by_id_for_user(txn, texture.id, user_id).await?
+    else {
+        // Unreachable after the ownership check; kept for safety.
+        return Ok(None);
+    };
+    Ok(Some((deleted, deleted_bindings)))
+}
+
 /// The single gateway for deleting a texture asset row by id on behalf of a
-/// user: snapshots the profile bindings, removes the row, cleans up the
-/// storage blob when the storage key loses its last reference, and
-/// invalidates both cache layers. Every texture deletion route must go
-/// through here (or the hash-level admin cleanup) so cache invalidation
-/// cannot be forgotten on a new path. Returns `None` when the texture does
-/// not exist or belongs to a different user.
+/// user: the whole deletion runs in one transaction on the writer, so
+/// ownership validation, wardrobe entry, library entry, and the asset row
+/// commit or roll back together (no mutation ever happens for another user's
+/// asset — ownership is checked first). Afterwards the storage blob is
+/// cleaned up when the storage key loses its last reference and both cache
+/// layers are invalidated. Every texture deletion route must go through
+/// here (or the admin gateways) so cache invalidation cannot be forgotten on
+/// a new path. Returns `None` when the texture does not exist or belongs to
+/// a different user.
 pub(super) async fn delete_texture_asset_by_id_for_user<S>(
     state: &S,
     texture_id: i64,
@@ -46,38 +86,12 @@ pub(super) async fn delete_texture_asset_by_id_for_user<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    // Single transaction: ownership validation, wardrobe entry, profile
-    // bindings, and the asset row all commit or roll back together, so a
-    // failure can never leave a half-deleted asset (and no mutation ever
-    // happens for another user's asset — ownership is checked first).
-    let Some((deleted, deleted_bindings)) = crate::db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> crate::errors::Result<
-            Option<(
-                minecraft_texture::Model,
-                Vec<minecraft_profile_texture_repo::ProfileTexture>,
-            )>,
-        > {
-            let Some(texture) =
-                minecraft_texture_repo::find_by_id_for_user(txn, texture_id, user_id).await?
-            else {
-                return Ok(None);
-            };
-            crate::db::repository::wardrobe_item_repo::delete_for_texture(txn, texture.id).await?;
-            texture_library_entry_repo::delete_for_texture(txn, texture.id).await?;
-            let deleted_bindings =
-                minecraft_profile_texture_repo::list_by_texture_id(txn, texture.id).await?;
-            let Some(deleted) =
-                minecraft_texture_repo::delete_by_id_for_user(txn, texture.id, user_id).await?
-            else {
-                // Unreachable after the ownership check; kept for safety.
-                return Ok(None);
-            };
-            Ok(Some((deleted, deleted_bindings)))
-        },
-    )
-    .await
-    .map_err(TextureError::from)?
+    let Some((deleted, deleted_bindings)) =
+        crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+            delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, user_id).await
+        })
+        .await
+        .map_err(TextureError::from)?
     else {
         return Ok(None);
     };
@@ -89,7 +103,11 @@ where
 
 /// Deletes an unreferenced texture asset row when its last profile binding is
 /// gone. Wardrobe items are exempt: they are user collections, not profile
-/// state, and are removed only through explicit wardrobe deletion.
+/// state, and are removed only through explicit wardrobe deletion. The
+/// wardrobe-membership and binding checks run inside the same writer
+/// transaction as the deletion, so a wardrobe entry created in the
+/// check-to-delete window is visible here and the cleanup skips instead of
+/// destroying it.
 pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
     state: &S,
     texture: &minecraft_texture::Model,
@@ -98,55 +116,54 @@ pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    if crate::db::repository::wardrobe_item_repo::exists_for_texture(state.reader_db(), texture.id)
-        .await?
-    {
-        tracing::debug!(
-            texture_id = texture.id,
-            reason,
-            "skipping wardrobe texture asset cleanup"
-        );
-        return Ok(());
-    }
-    match minecraft_profile_texture_repo::count_by_texture_id(state.reader_db(), texture.id).await {
-        Ok(0) => {
-            if let Err(error) =
-                delete_texture_asset_by_id_for_user(state, texture.id, texture.user_id, reason)
-                    .await
+    let deleted = crate::db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<
+            Option<(
+                minecraft_texture::Model,
+                Vec<minecraft_profile_texture_repo::ProfileTexture>,
+            )>,
+        > {
+            if wardrobe_item_repo::find_by_texture(txn, texture.id)
+                .await?
+                .is_some()
             {
-                tracing::warn!(
-                    error = ?error,
+                tracing::debug!(
                     texture_id = texture.id,
                     reason,
-                    "failed to delete unreferenced texture asset"
+                    "skipping wardrobe texture asset cleanup"
                 );
+                return Ok(None);
             }
-        }
-        Ok(ref_count) => {
-            tracing::debug!(
-                texture_id = texture.id,
-                ref_count,
-                reason,
-                "skipping texture asset cleanup because it is still bound"
-            );
-        }
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                texture_id = texture.id,
-                reason,
-                "failed to count profile texture bindings before cleanup"
-            );
-        }
+            let binding_count =
+                minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await?;
+            if binding_count != 0 {
+                tracing::debug!(
+                    texture_id = texture.id,
+                    ref_count = binding_count,
+                    reason,
+                    "skipping texture asset cleanup because it is still bound"
+                );
+                return Ok(None);
+            }
+            delete_texture_asset_by_id_for_user_in_txn(txn, texture.id, texture.user_id).await
+        },
+    )
+    .await
+    .map_err(TextureError::from)?;
+    if let Some((deleted, deleted_bindings)) = deleted {
+        cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
+        invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
+        invalidate_texture_asset_caches(state, &deleted).await;
     }
     Ok(())
 }
 
-/// Admin gateway: deletes a texture asset row together with its profile
-/// bindings, then cleans up the storage blob when the storage key loses its
-/// last reference and invalidates both cache layers. Returns `None` when the
-/// row does not exist or is not a deletable wardrobe item, together with the
-/// number of profile bindings that were removed with it.
+/// Admin gateway: deletes a texture asset row together with its wardrobe
+/// entry, library entry, and profile bindings in one writer transaction, then
+/// cleans up the storage blob when the storage key loses its last reference
+/// and invalidates both cache layers. Returns `None` when the row does not
+/// exist (with no mutation — nothing is deleted for an unknown id).
 pub(super) async fn delete_texture_asset_admin<S>(
     state: &S,
     texture_id: i64,
@@ -155,38 +172,41 @@ pub(super) async fn delete_texture_asset_admin<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let deleted_bindings =
-        minecraft_profile_texture_repo::delete_by_texture_id(state.writer_db(), texture_id)
-            .await
-            .map_err(|error| {
-                eprintln!("ADMIN_GW: bindings failed: {error:?}");
-                TextureError::from(error)
-            })?;
-    let deleted_binding_count = deleted_bindings.len();
-    // Explicit rows referencing the asset (wardrobe entry, library entry)
-    // must go before the asset row: both FKs on texture_id are restrictive.
-    crate::db::repository::wardrobe_item_repo::delete_for_texture(state.writer_db(), texture_id)
-        .await
-        .map_err(|error| {
-            eprintln!("ADMIN_GW: wardrobe entry delete failed: {error:?}");
-            TextureError::from(error)
-        })?;
-    texture_library_entry_repo::delete_for_texture(state.writer_db(), texture_id)
-        .await
-        .map_err(|error| {
-            eprintln!("ADMIN_GW: library entry delete failed: {error:?}");
-            TextureError::from(error)
-        })?;
-    let Some(deleted) =
-        minecraft_texture_repo::delete_wardrobe_by_id(state.writer_db(), texture_id)
-            .await
-            .map_err(|error| {
-                eprintln!("ADMIN_GW: row failed: {error:?}");
-                TextureError::from(error)
-            })?
+    let Some((deleted, deleted_bindings)) = crate::db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> crate::errors::Result<
+            Option<(
+                minecraft_texture::Model,
+                Vec<minecraft_profile_texture_repo::ProfileTexture>,
+            )>,
+        > {
+            if minecraft_texture_repo::find_by_id(txn, texture_id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            };
+            // Explicit rows referencing the asset (wardrobe entry, library
+            // entry) and the profile bindings must go before the asset row:
+            // the wardrobe/library FKs on texture_id are restrictive.
+            wardrobe_item_repo::delete_for_texture(txn, texture_id).await?;
+            texture_library_entry_repo::delete_for_texture(txn, texture_id).await?;
+            let deleted_bindings =
+                minecraft_profile_texture_repo::delete_by_texture_id(txn, texture_id).await?;
+            let Some(deleted) = minecraft_texture_repo::delete_by_id_admin(txn, texture_id).await?
+            else {
+                // Unreachable after the find above; kept for safety.
+                return Ok(None);
+            };
+            Ok(Some((deleted, deleted_bindings)))
+        },
+    )
+    .await
+    .map_err(TextureError::from)?
     else {
         return Ok(None);
     };
+    let deleted_binding_count = deleted_bindings.len();
     cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
     invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
     invalidate_texture_asset_caches(state, &deleted).await;
@@ -358,14 +378,19 @@ where
             profile,
         });
     }
-    // Drop wardrobe entries for remaining rows (library copies) before the
-    // asset rows: the wardrobe_items FK on texture_id is restrictive.
-    crate::db::repository::wardrobe_item_repo::delete_all_for_hash(state.writer_db(), hash)
-        .await
-        .map_err(TextureError::from)?;
-    let deleted_assets = minecraft_texture_repo::delete_by_hash(state.writer_db(), hash)
-        .await
-        .map_err(TextureError::from)?;
+    // Drop the explicit rows referencing the remaining asset rows (library
+    // copies: wardrobe entries, library entries) before the asset rows, in
+    // one transaction: both FKs on texture_id are restrictive.
+    let deleted_assets = crate::db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> crate::errors::Result<Vec<minecraft_texture::Model>> {
+            wardrobe_item_repo::delete_all_for_hash(txn, hash).await?;
+            texture_library_entry_repo::delete_all_for_hash(txn, hash).await?;
+            minecraft_texture_repo::delete_by_hash(txn, hash).await
+        },
+    )
+    .await
+    .map_err(TextureError::from)?;
     for texture in deleted_assets {
         cleanup_texture_blob_if_unreferenced(state, &texture.storage_key, "hash texture delete")
             .await;

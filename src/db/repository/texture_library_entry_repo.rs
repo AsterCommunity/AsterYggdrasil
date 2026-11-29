@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_yggdrasil_model::entities::texture_library_entry;
+use aster_yggdrasil_model::entities::{minecraft_texture, texture_library_entry};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
 use chrono::{DateTime, Utc};
 use sea_orm::{
@@ -149,6 +149,26 @@ pub async fn update_review<C: ConnectionTrait>(
 pub async fn delete_for_texture<C: ConnectionTrait>(db: &C, texture_id: i64) -> Result<()> {
     texture_library_entry::Entity::delete_many()
         .filter(texture_library_entry::Column::TextureId.eq(texture_id))
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(())
+}
+
+/// Removes every library entry whose texture row carries `hash`. Used by
+/// hash-level admin cleanup so the restrictive FK on `texture_id` cannot
+/// fail the asset row deletion.
+pub async fn delete_all_for_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<()> {
+    texture_library_entry::Entity::delete_many()
+        .filter(
+            texture_library_entry::Column::TextureId.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(minecraft_texture::Column::Id)
+                    .from(minecraft_texture::Entity)
+                    .and_where(minecraft_texture::Column::Hash.eq(hash))
+                    .to_owned(),
+            ),
+        )
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
