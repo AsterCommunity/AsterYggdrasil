@@ -16,7 +16,7 @@
 //! a pre-migration backup instead.
 
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::Statement;
+use sea_orm_migration::sea_orm::{DatabaseBackend, Statement};
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -289,6 +289,34 @@ async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
 }
 
 async fn drop_dropped_indexes(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    if backend == DatabaseBackend::MySql {
+        // MySQL has no DROP INDEX IF EXISTS (and sea-query refuses to build
+        // one): use ALTER TABLE ... DROP INDEX and tolerate "missing index"
+        // errors from a retried run.
+        for name in DROPPED_INDEXES {
+            let outcome = db
+                .execute_raw(Statement::from_string(
+                    backend,
+                    format!("ALTER TABLE minecraft_textures DROP INDEX {name}"),
+                ))
+                .await;
+            if let Err(error) = outcome {
+                let message = error.to_string();
+                let already_gone = message.contains("doesn't exist")
+                    || message.contains("Doesn't exist")
+                    || message.contains("check that column")
+                    || message.contains("not exist");
+                if !already_gone {
+                    return Err(error);
+                }
+                eprintln!("index {name} already dropped in a previous attempt");
+            }
+        }
+        return Ok(());
+    }
+    // SQLite and PostgreSQL both support DROP INDEX IF EXISTS.
     for name in DROPPED_INDEXES {
         manager
             .drop_index(
