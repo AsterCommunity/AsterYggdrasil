@@ -3044,6 +3044,58 @@ async fn yggdrasil_profile_textures_require_public_url_configuration() {
 }
 
 #[actix_web::test]
+async fn yggdrasil_texture_upload_accepts_hmcl_client_shape() {
+    // HMCL 3.16.3 regression guard (issue #92): its hand-rolled multipart uses
+    // a star-padded timestamp boundary with RFC 2046-invalid `*` characters,
+    // always sends the `model` part with an empty value for classic skins, and
+    // keeps the user's original filename. The application layer must parse
+    // this shape; rejecting it here would break the ecosystem's dominant
+    // launcher even when the gateway lets the request through.
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state);
+    let access = setup_admin!(app);
+    let profile_id = create_profile!(&app, &access, "HmclSkin");
+    let login = ygg_login!(&app, "admin@example.com", "hmcl-compat-client");
+
+    let (content_type, body) = texture_multipart_body_hmcl(true, &png_texture(64, 64));
+    let req = test::TestRequest::put()
+        .uri(&format!(
+            "/api/yggdrasil/api/user/profile/{profile_id}/skin"
+        ))
+        .insert_header(("Authorization", format!("Bearer {}", login.access_token)))
+        .insert_header(("Content-Type", content_type))
+        .set_payload(body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    let textures = profile_textures!(app, &profile_id);
+    assert_eq!(textures["textures"]["SKIN"]["metadata"]["model"], "slim");
+
+    // Classic skin: HMCL sends an empty `model` value instead of omitting the
+    // part, and the stored model must reset to the default without retaining
+    // stale slim metadata.
+    let (content_type, body) = texture_multipart_body_hmcl(false, &png_texture(64, 64));
+    let req = test::TestRequest::put()
+        .uri(&format!(
+            "/api/yggdrasil/api/user/profile/{profile_id}/skin"
+        ))
+        .insert_header(("Authorization", format!("Bearer {}", login.access_token)))
+        .insert_header(("Content-Type", content_type))
+        .set_payload(body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    let textures = profile_textures!(app, &profile_id);
+    assert!(
+        textures["textures"]["SKIN"].get("metadata").is_none()
+            || textures["textures"]["SKIN"]["metadata"].is_null(),
+        "empty HMCL model value should reset the skin to the default model"
+    );
+}
+
+#[actix_web::test]
 async fn yggdrasil_texture_upload_rejects_invalid_png_dimensions() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state);
@@ -9304,6 +9356,39 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
+}
+
+fn texture_multipart_body_hmcl(is_slim: bool, png: &[u8]) -> (String, Vec<u8>) {
+    // Byte-for-byte HMCL 3.16.3 upload shape (`HttpMultipartRequest`): a
+    // `*****<millis>*****` boundary whose `*` characters are not legal RFC 2046
+    // bchars, an always-present `model` part that is empty for classic skins,
+    // the user's original filename (spaces and parens included), and a single
+    // CRLF between the file bytes and the closing delimiter.
+    let boundary = format!(
+        "*****{}*****",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock should be after the Unix epoch")
+            .as_millis()
+    );
+    let mut body = Vec::new();
+    extend_ascii(&mut body, &format!("--{boundary}\r\n"));
+    extend_ascii(
+        &mut body,
+        "Content-Disposition: form-data; name=\"model\"\r\n\r\n",
+    );
+    extend_ascii(&mut body, if is_slim { "slim" } else { "" });
+    extend_ascii(&mut body, "\r\n");
+    extend_ascii(&mut body, &format!("--{boundary}\r\n"));
+    extend_ascii(
+        &mut body,
+        "Content-Disposition: form-data; name=\"file\"; filename=\"hmcl skin (1).png\"\r\n",
+    );
+    extend_ascii(&mut body, "Content-Type: image/png\r\n\r\n");
+    body.extend_from_slice(png);
+    extend_ascii(&mut body, "\r\n");
+    extend_ascii(&mut body, &format!("--{boundary}--\r\n"));
+    (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
 fn texture_multipart_body(model: Option<&str>, png: &[u8]) -> (String, Vec<u8>) {

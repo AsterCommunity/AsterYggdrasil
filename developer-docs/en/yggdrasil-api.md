@@ -155,6 +155,8 @@ Upload contracts:
 - Public reads use hash URLs and include texture-service-provided `Cache-Control`, `ETag`, and `Content-Length`; matching `If-None-Match` requests return `304`.
 - `/textures/{hash}` serves both database-backed textures and the embedded Steve/Alex default skin hashes. Profiles without a bound skin automatically receive a default skin in their `textures` property.
 
+HMCL compatibility (issue #92): HMCL hand-rolls the multipart body with a `*****<millis>*****` boundary whose `*` characters are not legal RFC 2046 bchars, always sends the `model` part with an empty value for classic skins, and keeps the user's original filename (spaces and parens included). The application parser must accept this shape — `yggdrasil_texture_upload_accepts_hmcl_client_shape` pins it byte-for-byte — and reverse proxies/WAFs must not reject the request before it reaches the application layer.
+
 authlib-injector explicitly expects texture upload/delete missing or invalid tokens to return `401`. Do not normalize this into the ordinary Yggdrasil invalid-token `403 ForbiddenOperationException` behavior.
 
 ## Minecraft Services
