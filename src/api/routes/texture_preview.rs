@@ -46,7 +46,7 @@ pub async fn texture_preview_by_hash(
             let etag = weak_etag_for_sha256_hash(&hash);
             Ok(conditional_response(
                 &req,
-                preview.bytes.into(),
+                preview.bytes,
                 &etag,
                 "image/png",
                 texture::TEXTURE_PREVIEW_CACHE_CONTROL,

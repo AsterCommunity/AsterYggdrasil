@@ -20,6 +20,7 @@ use crate::runtime::{
     TaskRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+use actix_web::web::Bytes;
 use aster_yggdrasil_model::entities::minecraft_texture;
 use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 
@@ -32,7 +33,7 @@ pub const TEXTURE_PREVIEW_CACHE_CONTROL: &str = "public, max-age=31536000, immut
 #[derive(Debug, Clone)]
 pub struct TexturePreviewBytes {
     /// Encoded PNG payload of the preview image.
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
     /// Object-storage key the preview is persisted to.
     pub storage_key: String,
 }
@@ -78,9 +79,9 @@ pub enum TexturePreviewLookup {
 /// a cache miss or a failure path. Tests exercising those paths call this
 /// first.
 #[doc(hidden)]
-pub async fn clear_texture_byte_caches_for_tests() {
-    preview_cache::clear_for_tests().await;
-    super::texture_bytes_cache::clear_for_tests().await;
+pub fn clear_texture_byte_caches_for_tests() {
+    preview_cache::clear_for_tests();
+    super::texture_bytes_cache::clear_for_tests();
 }
 
 /// Endpoint-side preview lookup: serves cached previews and routes cache
@@ -120,20 +121,20 @@ where
     }
 
     let storage_key = preview_storage_key(hash, &expected_file_name);
-    if let Some(cached_bytes) = preview_cache::get_preview_bytes(&storage_key).await {
+    if let Some(cached_bytes) = preview_cache::get_preview_bytes(&storage_key) {
         tracing::debug!(
             hash,
             storage_key,
             "served in-process cached texture preview"
         );
         return Ok(TexturePreviewLookup::Ready(TexturePreviewBytes {
-            bytes: cached_bytes.to_vec(),
+            bytes: cached_bytes,
             storage_key,
         }));
     }
     if state.texture_storage().exists(&storage_key).await? {
-        let bytes = read_object_storage_key(state, &storage_key).await?;
-        preview_cache::store_preview_bytes(&storage_key, &bytes).await;
+        let bytes = Bytes::from(read_object_storage_key(state, &storage_key).await?);
+        preview_cache::store_preview_bytes(&storage_key, bytes.clone());
         tracing::debug!(
             hash,
             storage_key,

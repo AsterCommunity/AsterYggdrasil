@@ -6,11 +6,17 @@
 //! change simply starts using fresh keys. Serving hits from memory skips
 //! the storage-layer existence probe and full object read, which cost two
 //! network round trips per preview when texture storage runs on S3.
+//!
+//! Deliberately `moka::sync`: the values are pure memory, the operations are
+//! microsecond-scale, and the sync variant carries no multi-thread-runtime
+//! requirement (moka's future cache can deadlock on single-threaded tokio
+//! runtimes, which is exactly what `#[actix_web::test]` spins up).
 
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration as StdDuration;
 
-use moka::future::Cache;
+use actix_web::web::Bytes;
+use moka::sync::Cache;
 
 /// Byte budget for the whole cache; previews are tens-of-KB PNGs, so this
 /// holds thousands of hot entries before eviction kicks in.
@@ -19,54 +25,48 @@ const PREVIEW_BYTES_CACHE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// because the cache is purely an accelerator over immutable content.
 const PREVIEW_BYTES_CACHE_TTL_SECS: u64 = 3600;
 
-static PREVIEW_BYTES: LazyLock<Cache<String, Arc<[u8]>>> = LazyLock::new(|| {
+static PREVIEW_BYTES: LazyLock<Cache<String, Bytes>> = LazyLock::new(|| {
     Cache::builder()
         .max_capacity(PREVIEW_BYTES_CACHE_MAX_BYTES)
-        .weigher(|_key, bytes: &Arc<[u8]>| u32::try_from(bytes.len()).unwrap_or(u32::MAX))
+        .weigher(|_key, bytes: &Bytes| u32::try_from(bytes.len()).unwrap_or(u32::MAX))
         .time_to_live(StdDuration::from_secs(PREVIEW_BYTES_CACHE_TTL_SECS))
         .build()
 });
 
 /// Returns the cached preview PNG for `storage_key`, if resident.
-pub(super) async fn get_preview_bytes(storage_key: &str) -> Option<Arc<[u8]>> {
-    PREVIEW_BYTES.get(&storage_key.to_owned()).await
+///
+/// The value is shared by reference count, so a hit allocates nothing.
+pub(super) fn get_preview_bytes(storage_key: &str) -> Option<Bytes> {
+    PREVIEW_BYTES.get(&storage_key.to_owned())
 }
 
 /// Inserts a freshly read preview PNG into the cache.
-pub(super) async fn store_preview_bytes(storage_key: &str, bytes: &[u8]) {
-    PREVIEW_BYTES
-        .insert(storage_key.to_owned(), Arc::from(bytes))
-        .await;
+pub(super) fn store_preview_bytes(storage_key: &str, bytes: Bytes) {
+    PREVIEW_BYTES.insert(storage_key.to_owned(), bytes);
 }
 
 /// Drops every cached entry; test isolation only.
-pub(super) async fn clear_for_tests() {
+pub(super) fn clear_for_tests() {
     PREVIEW_BYTES.invalidate_all();
-    PREVIEW_BYTES.run_pending_tasks().await;
+    PREVIEW_BYTES.run_pending_tasks();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn stores_and_returns_preview_bytes() {
+    #[test]
+    fn stores_and_returns_preview_bytes() {
         let key = "unit-test/preview-cache/skin-front.png";
-        assert!(get_preview_bytes(key).await.is_none());
+        assert!(get_preview_bytes(key).is_none());
 
-        store_preview_bytes(key, &[1, 2, 3]).await;
-        let cached = get_preview_bytes(key)
-            .await
-            .expect("entry should be cached right after store");
-        assert_eq!(&*cached, &[1, 2, 3]);
+        store_preview_bytes(key, Bytes::from_static(&[1, 2, 3]));
+        let cached = get_preview_bytes(key).expect("entry should be cached right after store");
+        assert_eq!(&cached[..], &[1, 2, 3]);
     }
 
-    #[tokio::test]
-    async fn unknown_keys_miss() {
-        assert!(
-            get_preview_bytes("unit-test/preview-cache/missing.png")
-                .await
-                .is_none()
-        );
+    #[test]
+    fn unknown_keys_miss() {
+        assert!(get_preview_bytes("unit-test/preview-cache/missing.png").is_none());
     }
 }

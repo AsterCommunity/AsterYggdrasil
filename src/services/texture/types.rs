@@ -290,7 +290,7 @@ pub struct TextureBlob {
 #[derive(Debug, Clone)]
 pub struct TextureBlobBytes {
     /// PNG payload of the texture.
-    pub bytes: std::sync::Arc<[u8]>,
+    pub bytes: actix_web::web::Bytes,
     /// Response `Content-Type` as reported by object storage.
     pub content_type: String,
 }

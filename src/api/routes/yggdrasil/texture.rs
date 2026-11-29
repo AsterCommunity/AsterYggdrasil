@@ -332,7 +332,7 @@ pub async fn texture_by_hash(
             actix_web::http::header::CONTENT_LENGTH,
             blob.bytes.len().to_string(),
         ))
-        .body(actix_web::web::Bytes::from(blob.bytes.to_vec()))
+        .body(blob.bytes)
 }
 
 #[aster_forge_api_docs_macros::path(

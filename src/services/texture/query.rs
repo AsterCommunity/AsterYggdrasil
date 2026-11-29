@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
 
+use actix_web::web::Bytes;
 use tokio::io::AsyncReadExt;
 
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
@@ -89,7 +89,7 @@ pub async fn read_texture_blob_bytes<S>(
 where
     S: TextureStorageRuntimeState,
 {
-    if let Some(cached) = super::texture_bytes_cache::get_texture_bytes(hash).await {
+    if let Some(cached) = super::texture_bytes_cache::get_texture_bytes(hash) {
         tracing::debug!(hash, "texture blob bytes cache hit");
         return Ok(TextureBlobBytes {
             bytes: cached.bytes,
@@ -116,9 +116,10 @@ where
         size = bytes.len(),
         "read texture blob from object storage"
     );
-    super::texture_bytes_cache::store_texture_bytes(hash, &bytes, metadata.content_type).await;
+    let payload = Bytes::from(bytes);
+    super::texture_bytes_cache::store_texture_bytes(hash, payload.clone(), metadata.content_type);
     Ok(TextureBlobBytes {
-        bytes: Arc::from(bytes),
+        bytes: payload,
         content_type: metadata.content_type.to_owned(),
     })
 }

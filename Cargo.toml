@@ -223,7 +223,7 @@ aster_yggdrasil_migration = { workspace = true }
 aster_yggdrasil_protocol = { workspace = true }
 aster_yggdrasil_outbound = { workspace = true }
 aster_yggdrasil_texture_storage = { workspace = true }
-moka = { workspace = true, features = ["future"] }
+moka = { workspace = true, features = ["sync"] }
 aster_forge_middleware = { workspace = true, features = ["metrics"] }
 aster_forge_observability = { workspace = true, optional = true }
 aster_forge_alloc = { workspace = true }
