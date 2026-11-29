@@ -901,7 +901,7 @@ pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
     texture: &minecraft_texture::Model,
     reason: &str,
 ) where
-    S: DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: DatabaseRuntimeState + TextureStorageRuntimeState + CacheRuntimeState,
 {
     if texture.is_wardrobe_item {
         tracing::debug!(
@@ -922,6 +922,10 @@ pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
             {
                 Ok(_) => {
                     cleanup_texture_blob_if_unreferenced(state, &texture.storage_key, reason).await;
+                    // The hash no longer resolves to a live resource; drop
+                    // the process-local byte cache before it serves the
+                    // deleted asset again.
+                    invalidate_texture_asset_caches(state, texture).await;
                 }
                 Err(error) => {
                     tracing::warn!(
