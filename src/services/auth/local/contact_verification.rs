@@ -20,7 +20,8 @@ use aster_forge_validation::email::normalize_email;
 use aster_yggdrasil_model::entities::{contact_verification_token, user};
 use aster_yggdrasil_model::types::{auth::VerificationChannel, auth::VerificationPurpose};
 use chrono::{Duration, Utc};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait};
+use sea_orm::{ActiveValue::Set, ConnectionTrait};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -122,13 +123,35 @@ where
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let mut active: user::ActiveModel = existing.into();
-        active.pending_email = Set(Some(normalized_email.clone()));
-        active.updated_at = Set(Utc::now());
-        let updated = active
-            .update(txn)
+        // Locked read + targeted update: only the pending-email fields
+        // change; writing the row back from the pre-transaction snapshot
+        // would revert concurrent admin changes (ban/disable/password). The
+        // status check re-runs on the locked row because the outer
+        // eligibility checks read an unlocked snapshot.
+        let updated = user_repo::lock_by_id(txn, existing.id)
+            .await?
+            .filter(|locked| locked.status.is_active())
+            .ok_or_else(|| {
+                AsterError::auth_forbidden_code(
+                    AsterErrorCode::AuthUserDisabled,
+                    "user is disabled",
+                )
+            })?;
+        user::Entity::update_many()
+            .col_expr(
+                user::Column::PendingEmail,
+                sea_orm::sea_query::Expr::value(Some(normalized_email.clone())),
+            )
+            .col_expr(
+                user::Column::UpdatedAt,
+                sea_orm::sea_query::Expr::value(Some(Utc::now())),
+            )
+            .filter(user::Column::Id.eq(existing.id))
+            .exec(txn)
             .await
             .map_aster_err(AsterError::database_operation)?;
+        // Re-read so the response carries the new pending_email.
+        let updated = user_repo::find_by_id(txn, existing.id).await?;
         let token = issue_contact_verification_token(
             txn,
             updated.id,
@@ -292,7 +315,12 @@ where
 
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let existing_user = user_repo::find_by_id(txn, record.user_id).await?;
+        // Locked read: this transaction writes the user row, so the reset
+        // decision serializes against concurrent admin writes and other
+        // confirmations instead of stacking a stale snapshot on top.
+        let existing_user = user_repo::lock_by_id(txn, record.user_id)
+            .await?
+            .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
         if !existing_user.status.is_active() {
             return Err(AsterError::auth_forbidden_code(
                 AsterErrorCode::AuthUserDisabled,
@@ -309,8 +337,10 @@ where
                 "password reset link has already been used",
             ));
         }
-        let updated =
-            update_password_in_connection(state, txn, existing_user, new_password).await?;
+        let updated = {
+            update_password_in_connection(state, txn, existing_user.id, new_password).await?;
+            existing_user
+        };
         enqueue(
             txn,
             &updated.email,
@@ -434,7 +464,13 @@ where
     let purpose = record.purpose;
     let user_id = record.user_id;
     crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let user = user_repo::find_by_id(txn, user_id).await?;
+        // Locked read: both confirmation branches write the user row, so
+        // the decision serializes against concurrent admin writes and the
+        // other confirmation flow instead of stacking stale snapshots
+        // (which would silently revert a concurrent email change).
+        let user = user_repo::lock_by_id(txn, user_id)
+            .await?
+            .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
         if !user.status.is_active() {
             return Err(AsterError::auth_forbidden_code(
                 AsterErrorCode::AuthUserDisabled,
@@ -460,11 +496,18 @@ where
                     ));
                 }
                 if user.email_verified_at.is_none() {
-                    let mut active: user::ActiveModel = user.into();
-                    active.email_verified_at = Set(Some(now));
-                    active.updated_at = Set(now);
-                    active
-                        .update(txn)
+                    // Targeted update: only the verification stamp changes.
+                    user::Entity::update_many()
+                        .col_expr(
+                            user::Column::EmailVerifiedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .col_expr(
+                            user::Column::UpdatedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .filter(user::Column::Id.eq(user.id))
+                        .exec(txn)
                         .await
                         .map_aster_err(AsterError::database_operation)?;
                 }
@@ -481,13 +524,28 @@ where
                     let username = user.username.clone();
                     let site_name =
                         crate::config::branding::title_or_default(state.runtime_config());
-                    let mut active: user::ActiveModel = user.into();
-                    active.email = Set(target.clone());
-                    active.pending_email = Set(None);
-                    active.email_verified_at = Set(Some(now));
-                    active.updated_at = Set(now);
-                    active
-                        .update(txn)
+                    // Targeted update: only the contact fields change; a
+                    // full-row write-back would revert concurrent admin
+                    // changes (role/status/password).
+                    user::Entity::update_many()
+                        .col_expr(
+                            user::Column::Email,
+                            sea_orm::sea_query::Expr::value(target.clone()),
+                        )
+                        .col_expr(
+                            user::Column::PendingEmail,
+                            sea_orm::sea_query::Expr::value::<Option<String>>(None),
+                        )
+                        .col_expr(
+                            user::Column::EmailVerifiedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .col_expr(
+                            user::Column::UpdatedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .filter(user::Column::Id.eq(user.id))
+                        .exec(txn)
                         .await
                         .map_aster_err(AsterError::database_operation)?;
                     enqueue(

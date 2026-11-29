@@ -501,20 +501,17 @@ pub async fn upload_wardrobe_texture(
     cleanup_upload_file(&upload.file_path).await;
     let stored = stored?;
     if let Some(display_name) = upload.display_name {
+        // The rename goes through the wardrobe service (which normalizes
+        // the label and writes it transactionally); the handler must not
+        // touch repositories directly.
+        use aster_forge_api::NullablePatch;
         texture::update_wardrobe_texture_metadata(
             state.get_ref(),
             user.id,
             stored.texture.id,
+            Some(NullablePatch::Value(display_name)),
             None,
             None,
-            None,
-        )
-        .await?;
-        let normalized = texture::normalize_texture_display_name(&display_name)?;
-        crate::db::repository::wardrobe_item_repo::update_display_name(
-            state.reader_db(),
-            stored.texture.id,
-            normalized.as_deref(),
         )
         .await?;
     }

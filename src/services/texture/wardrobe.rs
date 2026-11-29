@@ -449,6 +449,20 @@ where
 /// Binds one of the user's wardrobe textures into a profile's `texture_type`
 /// slot, replacing any previous binding. The texture's type must match the
 /// slot, and caches are invalidated so launchers see the new texture.
+/// Loads a wardrobe texture's display label on the **writer** — this is a
+/// read-after-write for responses that just touched the wardrobe entry, so
+/// a lagging replica must not be consulted.
+pub async fn wardrobe_texture_display_name<S>(state: &S, texture_id: i64) -> Result<Option<String>>
+where
+    S: DatabaseRuntimeState,
+{
+    Ok(
+        wardrobe_item_repo::find_by_texture(state.writer_db(), texture_id)
+            .await?
+            .and_then(|item| item.display_name),
+    )
+}
+
 pub async fn bind_wardrobe_texture_to_profile<S>(
     state: &S,
     user_id: i64,

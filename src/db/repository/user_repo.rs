@@ -456,16 +456,29 @@ pub async fn revoke_sessions_for_user<C: ConnectionTrait>(db: &C, user_id: i64) 
 
 /// Increments a user's `session_version`, invalidating tokens issued against older versions.
 ///
+/// The increment is atomic (`session_version = session_version + 1` in the
+/// UPDATE): two concurrent writers each adding 1 must not stomp each other
+/// back to a stale value — a regressed version would re-validate tokens a
+/// concurrent bump had already invalidated.
+///
 /// Unknown ids are a `record_not_found` error.
 pub async fn bump_session_version<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<()> {
-    let user = find_by_id(db, user_id).await?;
-    let mut active: user::ActiveModel = user.into();
-    active.session_version = Set(active.session_version.unwrap() + 1);
-    active.updated_at = Set(chrono::Utc::now());
-    active
-        .update(db)
+    use sea_orm::sea_query::Expr;
+    let outcome = User::update_many()
+        .col_expr(
+            user::Column::SessionVersion,
+            Expr::col(user::Column::SessionVersion).add(1),
+        )
+        .col_expr(user::Column::UpdatedAt, Expr::value(chrono::Utc::now()))
+        .filter(user::Column::Id.eq(user_id))
+        .filter(user::Column::SessionVersion.gte(0))
+        .filter(user::Column::SessionVersion.lt(i64::MAX))
+        .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Err(AsterError::record_not_found(format!("user #{user_id}")));
+    }
     Ok(())
 }
 

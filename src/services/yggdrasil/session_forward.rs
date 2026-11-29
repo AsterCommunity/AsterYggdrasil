@@ -154,14 +154,6 @@ pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<
     .await
 }
 
-/// Runtime startup hook that guarantees the built-in forward servers exist
-/// before session forwarding is first used.
-pub async fn prepare_runtime_session_forward_servers(
-    db: &sea_orm::DatabaseConnection,
-) -> Result<usize> {
-    ensure_builtin_servers(db).await
-}
-
 /// Admin cursor listing of forward servers, ordered either by call order
 /// (enabled/priority/id) or by id; `limit` is clamped to 1-100.
 pub async fn list_servers<S>(

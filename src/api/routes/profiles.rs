@@ -126,12 +126,8 @@ pub async fn bind_minecraft_profile_texture(
         texture_type = ?texture_type,
         "current user minecraft profile texture bound"
     );
-    let wardrobe_display_name = crate::db::repository::wardrobe_item_repo::find_by_texture(
-        state.reader_db(),
-        stored.texture.texture.id,
-    )
-    .await?
-    .and_then(|item| item.display_name);
+    let wardrobe_display_name =
+        texture::wardrobe_texture_display_name(state.get_ref(), stored.texture.texture.id).await?;
     Ok(
         HttpResponse::Ok().json(ApiResponse::ok(texture::texture_metadata(
             state.get_ref(),

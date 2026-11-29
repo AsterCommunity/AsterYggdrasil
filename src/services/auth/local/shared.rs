@@ -14,7 +14,9 @@ use aster_yggdrasil_model::types::{
     permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
 };
 use chrono::Utc;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait, IntoActiveModel};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
+};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -376,33 +378,49 @@ pub(super) fn validate_identity_input(
 
 /// Sets a new password inside an existing transaction: validates the policy,
 /// stores a fresh Argon2 hash, clears `must_change_password`, and bumps the
-/// session version so previously issued tokens become stale.
+/// session version so previously issued tokens become stale. The write is a
+/// targeted UPDATE with an **atomic** version increment — a full-row
+/// write-back from a snapshot would silently revert concurrent admin
+/// changes (role/status/email) committed while Argon2 was running, and a
+/// snapshot-based version increment would let two concurrent bumps stomp
+/// each other back to a stale value.
 pub(super) async fn update_password_in_connection<C, S>(
     state: &S,
     db: &C,
-    user: user::Model,
+    user_id: i64,
     new_password: &str,
-) -> Result<user::Model>
+) -> Result<()>
 where
     C: ConnectionTrait,
     S: RuntimeConfigRuntimeState + ?Sized,
 {
+    use sea_orm::sea_query::Expr;
+    use sea_orm::sea_query::ExprTrait;
     validate_password(new_password)?;
-    let mut active = user.into_active_model();
     let runtimes = state.runtime_config().auth_runtimes()?;
     let new_hash = runtimes
         .password_hash_runtime()
         .hash_password(new_password)
         .await
         .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))?;
-    active.password_hash = Set(new_hash);
-    active.must_change_password = Set(false);
-    active.session_version = Set(active.session_version.unwrap().saturating_add(1));
-    active.updated_at = Set(Utc::now());
-    active
-        .update(db)
+    let outcome = user::Entity::update_many()
+        .col_expr(user::Column::PasswordHash, Expr::value(new_hash))
+        .col_expr(user::Column::MustChangePassword, Expr::value(false))
+        .col_expr(
+            user::Column::SessionVersion,
+            Expr::col(user::Column::SessionVersion).add(1),
+        )
+        .col_expr(user::Column::UpdatedAt, Expr::value(Utc::now()))
+        .filter(user::Column::Id.eq(user_id))
+        .filter(user::Column::SessionVersion.gte(0))
+        .filter(user::Column::SessionVersion.lt(i64::MAX))
+        .exec(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Err(AsterError::record_not_found(format!("user #{user_id}")));
+    }
+    Ok(())
 }
 
 /// Rejects an email that another account already uses as its address or as a

@@ -10,8 +10,8 @@ use aster_yggdrasil_model::types::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set,
 };
 
 /// Input for submitting a report against a public texture library entry.
@@ -193,37 +193,61 @@ pub async fn handle<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Resolves every pending report against a texture at once, returning the updated rows.
+/// Resolves every pending report against a texture at once, returning the
+/// updated rows.
 ///
-/// Used when a texture decision (e.g. removal) closes all open reports. Not transactional —
-/// each row updates in its own statement, so wrap in a transaction when atomicity matters.
+/// Used when a texture decision (e.g. removal) closes all open reports. The
+/// resolution is a single conditional `UPDATE` (`status = pending`), so a
+/// concurrent per-report resolution that landed between the caller's read
+/// and this write keeps its decision and audit fields instead of being
+/// overwritten by a stale loop; only rows this call actually resolved are
+/// returned. Not transactional — wrap in a transaction when atomicity
+/// matters.
 pub async fn handle_pending_for_texture<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     input: HandleTextureReport,
 ) -> Result<Vec<minecraft_texture_report::Model>> {
-    let reports = MinecraftTextureReport::find()
+    use sea_orm::sea_query::Expr;
+    let now = Utc::now();
+    let outcome = MinecraftTextureReport::update_many()
+        .col_expr(
+            minecraft_texture_report::Column::Status,
+            Expr::value(input.status.as_str()),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::AdminNote,
+            Expr::value(input.admin_note),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledByUserId,
+            Expr::value(Some(input.handled_by_user_id)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledAt,
+            Expr::value(Some(input.handled_at)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::UpdatedAt,
+            Expr::value(Some(now)),
+        )
         .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Ok(Vec::new());
+    }
+    // Re-read the rows this call resolved: a concurrent resolution's rows
+    // are no longer pending and are correctly absent from the result.
+    let updated = MinecraftTextureReport::find()
+        .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
+        .filter(minecraft_texture_report::Column::Status.eq(input.status))
+        .filter(minecraft_texture_report::Column::HandledAt.gte(input.handled_at))
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let mut updated = Vec::with_capacity(reports.len());
-    let now = Utc::now();
-    for report in reports {
-        let mut active = report.into_active_model();
-        active.status = Set(input.status);
-        active.admin_note = Set(input.admin_note.clone());
-        active.handled_by_user_id = Set(Some(input.handled_by_user_id));
-        active.handled_at = Set(Some(input.handled_at));
-        active.updated_at = Set(now);
-        updated.push(
-            active
-                .update(db)
-                .await
-                .map_aster_err(AsterError::database_operation)?,
-        );
-    }
     Ok(updated)
 }
 

@@ -57,12 +57,9 @@ async fn prepare_state(
     crate::services::ops::config::ensure_defaults(db_handles.writer()).await?;
     let runtime_config =
         crate::config::runtime::prepare_runtime_config(db_handles.reader(), &config.auth).await?;
-    crate::services::yggdrasil::session_forward::prepare_runtime_session_forward_servers(
-        db_handles.writer(),
-    )
-    .await?;
-    crate::services::yggdrasil::signature::prepare_runtime_signature_key(db_handles.writer())
+    crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
+    crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
     let cache = create_runtime_cache(config.as_ref()).await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 

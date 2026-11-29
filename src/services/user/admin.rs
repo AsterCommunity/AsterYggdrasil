@@ -647,8 +647,11 @@ where
     let profile_counts = user_repo::count_profiles_by_user_ids(state.reader_db(), &ids).await?;
     let active_session_counts =
         user_repo::count_active_sessions_by_user_ids(state.reader_db(), &ids).await?;
+    // Operator scopes decide the create/update response right after a
+    // scope write, so they come from the writer; a lagging replica would
+    // render a freshly created operator with empty scopes.
     let operator_scope_map =
-        user_operator_scope_repo::list_for_user_ids(state.reader_db(), &ids).await?;
+        user_operator_scope_repo::list_for_user_ids(state.writer_db(), &ids).await?;
     let profile_infos =
         profile::get_profile_info_map(state, &users, AvatarAudience::AdminUser).await?;
     Ok(users
