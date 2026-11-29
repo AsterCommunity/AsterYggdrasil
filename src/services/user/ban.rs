@@ -319,9 +319,11 @@ where
         // scope serialize here instead of both passing the duplicate-scope
         // check and stacking two effective bans the revoke path cannot
         // fully lift.
-        user_repo::lock_by_id(txn, input.target_user_id).await?.ok_or_else(|| {
-            AsterError::record_not_found(format!("user #{}", input.target_user_id))
-        })?;
+        user_repo::lock_by_id(txn, input.target_user_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found(format!("user #{}", input.target_user_id))
+            })?;
         let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
         reject_duplicate_effective_scopes(txn, input.target_user_id, scopes.as_slice(), None)
             .await?;
