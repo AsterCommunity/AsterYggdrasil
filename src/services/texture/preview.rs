@@ -458,6 +458,14 @@ mod task_and_lookup_tests {
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
     use sea_orm::EntityTrait;
 
+    /// Serializes the miss/Ready/failure cases below for their whole
+    /// lifetime: they share `default_skin::STEVE_HASH`'s preview key, and
+    /// `cargo test --lib` runs cases in parallel threads of one process, so
+    /// a case that seeds the cache would satisfy another case that needs a
+    /// miss or a failure path. nextest (per-case processes, as in CI) does
+    /// not share this hazard.
+    static PREVIEW_LRU_ISOLATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// Isolated state: each test gets its own temp storage root so preview
     /// objects never leak between tests or into the repository's data dir.
     async fn test_state() -> crate::runtime::AppState {
@@ -578,6 +586,8 @@ mod task_and_lookup_tests {
 
     #[tokio::test]
     async fn lookup_accepts_on_miss_and_ready_after_worker_generation() {
+        let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
+        preview_cache::clear_for_tests();
         let state = test_state().await;
         let model = MinecraftTextureModel::Default;
         let file_name = expected_file_name(&state, model);
@@ -624,6 +634,8 @@ mod task_and_lookup_tests {
 
     #[tokio::test]
     async fn ensure_is_idempotent_and_refuses_after_failure() {
+        let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
+        preview_cache::clear_for_tests();
         let state = test_state().await;
         let model = MinecraftTextureModel::Default;
         let file_name = expected_file_name(&state, model);

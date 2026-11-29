@@ -62,6 +62,13 @@ pub(super) fn store_texture_bytes(hash: &str, bytes: Bytes, content_type: &str) 
     );
 }
 
+/// Drops the cached blob for `hash` when the texture row is deleted or
+/// unbound: the bytes are immutable while the row exists, but the *resource
+/// itself* can disappear, and a cached entry must not outlive it.
+pub(super) fn delete_texture_bytes(hash: &str) {
+    TEXTURE_BYTES.invalidate(&hash.to_owned());
+}
+
 /// Drops every cached entry; test isolation only.
 pub(super) fn clear_for_tests() {
     TEXTURE_BYTES.invalidate_all();
@@ -81,6 +88,19 @@ mod tests {
         let cached = get_texture_bytes(&hash).expect("entry should be cached right after store");
         assert_eq!(&cached.bytes[..], &[7, 8, 9]);
         assert_eq!(cached.content_type, "image/png");
+    }
+
+    #[test]
+    fn delete_drops_the_cached_entry() {
+        let hash = "c".repeat(64);
+        store_texture_bytes(&hash, Bytes::from_static(&[1]), "image/png");
+        assert!(get_texture_bytes(&hash).is_some());
+
+        delete_texture_bytes(&hash);
+        assert!(
+            get_texture_bytes(&hash).is_none(),
+            "deleted texture must not be served from the byte cache"
+        );
     }
 
     #[test]
