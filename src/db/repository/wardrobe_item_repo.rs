@@ -51,13 +51,17 @@ pub async fn find_by_texture<C: ConnectionTrait>(
 }
 
 /// Replaces or clears the wardrobe display name.
+/// Updates a wardrobe entry's display label (`None` clears it). Returns
+/// `false` when no entry exists for the texture — callers that require
+/// membership should treat that as `NotFound` inside their transaction
+/// instead of committing a partial update.
 pub async fn update_display_name<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     display_name: Option<&str>,
-) -> Result<()> {
+) -> Result<bool> {
     let Some(entry) = find_by_texture(db, texture_id).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let mut entry: wardrobe_item::ActiveModel = entry.into();
     entry.display_name = sea_orm::Set(display_name.map(str::to_string));
@@ -65,7 +69,7 @@ pub async fn update_display_name<C: ConnectionTrait>(
         .update(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(())
+    Ok(true)
 }
 
 /// Removes a wardrobe entry (the texture asset itself is unaffected).

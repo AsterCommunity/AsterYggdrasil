@@ -1,10 +1,8 @@
 use crate::config::operations;
-use crate::db::{
-    repository::{background_task_repo, system_config_repo},
-    transaction,
-};
+use crate::db::repository::{background_task_repo, system_config_repo};
 use crate::errors::Result;
 use crate::runtime::DatabaseRuntimeState;
+use aster_forge_db::transaction;
 use aster_forge_tasks::TaskLease;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::BackgroundTaskKind;

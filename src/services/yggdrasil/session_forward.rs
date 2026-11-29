@@ -127,7 +127,7 @@ pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<
     // instead of duplicating; the local row has no unique backstop (NULL
     // base_url), which is acceptable under the single-writer deployment
     // model — a multi-instance first boot must seed exactly once.
-    crate::db::transaction::with_transaction(db, async |txn| -> crate::errors::Result<usize> {
+    aster_forge_db::transaction::with_transaction(db, async |txn| -> crate::errors::Result<usize> {
         let mut inserted = 0;
 
         if yggdrasil_session_forward_server_repo::find_local(txn)

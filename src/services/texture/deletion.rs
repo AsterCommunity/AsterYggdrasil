@@ -97,7 +97,7 @@ where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     let Some((deleted, deleted_bindings)) =
-        crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, user_id).await
         })
         .await
@@ -126,49 +126,41 @@ pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let deleted = crate::db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<
-            Option<(
-                minecraft_texture::Model,
-                Vec<minecraft_profile_texture_repo::ProfileTexture>,
-            )>,
-        > {
-            // Lock the asset row before the reference checks: a concurrent
-            // wardrobe insert's FK check must wait on this lock, so it can
-            // no longer commit a new entry between our checks and the
-            // deletion (which would silently swallow the fresh entry).
-            if minecraft_texture_repo::lock_by_id(txn, texture.id)
-                .await?
-                .is_none()
-            {
-                return Ok(None);
-            }
-            if wardrobe_item_repo::find_by_texture(txn, texture.id)
-                .await?
-                .is_some()
-            {
-                tracing::debug!(
-                    texture_id = texture.id,
-                    reason,
-                    "skipping wardrobe texture asset cleanup"
-                );
-                return Ok(None);
-            }
-            let binding_count =
-                minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await?;
-            if binding_count != 0 {
-                tracing::debug!(
-                    texture_id = texture.id,
-                    ref_count = binding_count,
-                    reason,
-                    "skipping texture asset cleanup because it is still bound"
-                );
-                return Ok(None);
-            }
-            delete_texture_asset_by_id_for_user_in_txn(txn, texture.id, texture.user_id).await
-        },
-    )
+    let deleted = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Lock the asset row before the reference checks: a concurrent
+        // wardrobe insert's FK check must wait on this lock, so it can
+        // no longer commit a new entry between our checks and the
+        // deletion (which would silently swallow the fresh entry).
+        if minecraft_texture_repo::lock_by_id(txn, texture.id)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        if wardrobe_item_repo::find_by_texture(txn, texture.id)
+            .await?
+            .is_some()
+        {
+            tracing::debug!(
+                texture_id = texture.id,
+                reason,
+                "skipping wardrobe texture asset cleanup"
+            );
+            return Ok(None);
+        }
+        let binding_count =
+            minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await?;
+        if binding_count != 0 {
+            tracing::debug!(
+                texture_id = texture.id,
+                ref_count = binding_count,
+                reason,
+                "skipping texture asset cleanup because it is still bound"
+            );
+            return Ok(None);
+        }
+        delete_texture_asset_by_id_for_user_in_txn(txn, texture.id, texture.user_id).await
+    })
     .await
     .map_err(TextureError::from)?;
     if let Some((deleted, deleted_bindings)) = deleted {
@@ -177,6 +169,54 @@ where
         invalidate_texture_asset_caches(state, &deleted).await;
     }
     Ok(())
+}
+
+/// Maintenance variant of the user gateway: deletes the texture asset row
+/// **only if it has no profile bindings**, checked on the locked row inside
+/// the transaction. Used by the legacy registration sweep so a binding that
+/// committed while the outer caller was deciding can never be silently
+/// cascade-deleted with the asset. Returns `None` when the texture does not
+/// exist, and `Some(false)` when it is still bound (nothing was deleted).
+pub(super) async fn delete_texture_asset_if_unbound<S>(
+    state: &S,
+    texture_id: i64,
+    reason: &'static str,
+) -> std::result::Result<Option<bool>, TextureError>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let outcome = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
+            return Ok::<_, AsterError>(None);
+        };
+        if minecraft_profile_texture_repo::count_by_texture_id(txn, texture_id).await? != 0 {
+            return Ok(Some(false));
+        }
+        // No profile bindings: clear the referencing rows and the asset
+        // row itself (same order and side effects as the user gateway).
+        delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, texture.user_id).await?;
+        Ok(Some(true))
+    })
+    .await
+    .map_err(TextureError::from)?;
+    match outcome {
+        Some(true) => {
+            tracing::debug!(
+                texture_id,
+                reason,
+                "removed unbound duplicate texture asset"
+            );
+        }
+        _ => {
+            tracing::debug!(
+                texture_id,
+                reason,
+                deleted = outcome.unwrap_or_default(),
+                "skipped duplicate texture asset removal"
+            );
+        }
+    }
+    Ok(outcome)
 }
 
 /// Admin gateway: deletes a texture asset row together with its wardrobe
@@ -192,7 +232,7 @@ pub(super) async fn delete_texture_asset_admin<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let Some((deleted, deleted_bindings)) = crate::db::transaction::with_transaction(
+    let Some((deleted, deleted_bindings)) = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
         async |txn| -> crate::errors::Result<
             Option<(
@@ -200,7 +240,12 @@ where
                 Vec<minecraft_profile_texture_repo::ProfileTexture>,
             )>,
         > {
-            if minecraft_texture_repo::find_by_id(txn, texture_id)
+            // Lock the asset row before snapshotting the bindings: a
+            // concurrent binding insert waits on this row's FK check, so it
+            // can no longer commit a binding that the asset-row cascade
+            // would silently destroy while the returned count and cache
+            // invalidation only cover the snapshot.
+            if minecraft_texture_repo::lock_by_id(txn, texture_id)
                 .await?
                 .is_none()
             {
@@ -411,7 +456,7 @@ where
     // Drop the explicit rows referencing the remaining asset rows (library
     // copies: wardrobe entries, library entries) before the asset rows, in
     // one transaction: both FKs on texture_id are restrictive.
-    let deleted_assets = crate::db::transaction::with_transaction(
+    let deleted_assets = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
         async |txn| -> crate::errors::Result<Vec<minecraft_texture::Model>> {
             wardrobe_item_repo::delete_all_for_hash(txn, hash).await?;

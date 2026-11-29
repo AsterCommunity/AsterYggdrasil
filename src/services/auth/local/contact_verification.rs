@@ -122,13 +122,13 @@ where
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Locked read + targeted update: only the pending-email fields
         // change; writing the row back from the pre-transaction snapshot
         // would revert concurrent admin changes (ban/disable/password). The
         // status check re-runs on the locked row because the outer
         // eligibility checks read an unlocked snapshot.
-        let updated = user_repo::lock_by_id(txn, existing.id)
+        let locked = user_repo::lock_by_id(txn, existing.id)
             .await?
             .filter(|locked| locked.status.is_active())
             .ok_or_else(|| {
@@ -160,14 +160,16 @@ where
             policy.contact_change_ttl_secs,
         )
         .await?;
+        // The tail expression is a concrete `Result`: it anchors the
+        // closure's inferred error type (same shape as AsterDrive).
         enqueue(
             txn,
             &normalized_email,
             Some(&updated.username),
             MailTemplatePayload::contact_change_confirmation(&updated.username, &token, &site_name),
         )
-        .await?;
-        Ok(updated)
+        .await
+        .map(|_| updated)
     })
     .await?;
     auth_user_info(state, user).await
@@ -209,7 +211,7 @@ where
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let token = issue_contact_verification_token(
             txn,
             user.id,
@@ -224,8 +226,7 @@ where
             Some(&user.username),
             MailTemplatePayload::contact_change_confirmation(&user.username, &token, &site_name),
         )
-        .await?;
-        Ok(())
+        .await
     })
     .await?;
     auth_user_info(state, user).await.map(Some)
@@ -254,7 +255,7 @@ where
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let token = issue_contact_verification_token(
             txn,
             user.id,
@@ -269,8 +270,7 @@ where
             Some(&user.username),
             MailTemplatePayload::password_reset(&user.username, &token, &site_name),
         )
-        .await?;
-        Ok(())
+        .await
     })
     .await?;
     Ok(PasswordResetRequestResult {
@@ -314,7 +314,7 @@ where
     }
 
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Locked read: this transaction writes the user row, so the reset
         // decision serializes against concurrent admin writes and other
         // confirmations instead of stacking a stale snapshot on top.
@@ -332,23 +332,31 @@ where
                 "password reset request no longer exists",
             ));
         }
+        // Re-check the expiry after the user-row lock: the wait for the
+        // lock can outlive the token, and the consume CAS only guards
+        // consumption, not validity.
+        if record.expires_at <= Utc::now() {
+            return Err(AsterError::contact_verification_expired(
+                "password reset link has expired",
+            ));
+        }
         if !contact_verification_token_repo::mark_consumed_if_unused(txn, record.id).await? {
             return Err(AsterError::contact_verification_invalid(
                 "password reset link has already been used",
             ));
         }
-        let updated = {
-            update_password_in_connection(state, txn, existing_user.id, new_password).await?;
-            existing_user
-        };
+        update_password_in_connection(state, txn, existing_user.id, new_password).await?;
+        // Re-read so the response carries the post-write
+        // must_change_password=false.
+        let updated = user_repo::find_by_id(txn, existing_user.id).await?;
         enqueue(
             txn,
             &updated.email,
             Some(&updated.username),
             MailTemplatePayload::password_reset_notice(&updated.username, &site_name),
         )
-        .await?;
-        Ok(updated)
+        .await
+        .map(|_| updated)
     })
     .await?;
     auth_user_info(state, updated).await
@@ -408,7 +416,7 @@ where
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let token = issue_contact_verification_token(
             txn,
             user.id,
@@ -423,8 +431,7 @@ where
             Some(&user.username),
             MailTemplatePayload::register_activation(&user.username, &token, &site_name),
         )
-        .await?;
-        Ok(())
+        .await
     })
     .await?;
     Ok(RegisterActivationResendOutcome::Sent(AuthUserInfo::from(
@@ -463,7 +470,7 @@ where
     let target = record.target.clone();
     let purpose = record.purpose;
     let user_id = record.user_id;
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Locked read: both confirmation branches write the user row, so
         // the decision serializes against concurrent admin writes and the
         // other confirmation flow instead of stacking stale snapshots
@@ -568,7 +575,12 @@ where
                 ));
             }
         }
-        Ok(())
+        // A no-op success: the branch above already wrote the row (or
+        // needed no write). The typed binding anchors the closure's error
+        // type to AsterError instead of leaving it to inference from an
+        // untyped `Ok(())` tail (same shape as AsterDrive).
+        let completed: Result<()> = Ok(());
+        completed
     })
     .await?;
 

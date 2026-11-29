@@ -169,7 +169,7 @@ where
     C: sea_orm::TransactionTrait,
 {
     tracing::debug!("ensuring persistent yggdrasil signature key");
-    crate::db::transaction::with_transaction(db, async |txn| -> Result<Option<String>> {
+    aster_forge_db::transaction::with_transaction(db, async |txn| {
         system_config_repo::lock_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
         let existing =
             system_config_repo::find_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;

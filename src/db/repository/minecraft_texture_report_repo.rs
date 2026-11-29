@@ -193,21 +193,20 @@ pub async fn handle<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Resolves every pending report against a texture at once, returning the
-/// updated rows.
+/// Resolves every pending report against a texture at once, returning how
+/// many rows this call resolved.
 ///
 /// Used when a texture decision (e.g. removal) closes all open reports. The
 /// resolution is a single conditional `UPDATE` (`status = pending`), so a
 /// concurrent per-report resolution that landed between the caller's read
 /// and this write keeps its decision and audit fields instead of being
-/// overwritten by a stale loop; only rows this call actually resolved are
-/// returned. Not transactional — wrap in a transaction when atomicity
-/// matters.
+/// overwritten by a stale loop. Not transactional — wrap in a transaction
+/// when atomicity matters.
 pub async fn handle_pending_for_texture<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     input: HandleTextureReport,
-) -> Result<Vec<minecraft_texture_report::Model>> {
+) -> Result<u64> {
     use sea_orm::sea_query::Expr;
     let now = Utc::now();
     let outcome = MinecraftTextureReport::update_many()
@@ -236,19 +235,7 @@ pub async fn handle_pending_for_texture<C: ConnectionTrait>(
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if outcome.rows_affected == 0 {
-        return Ok(Vec::new());
-    }
-    // Re-read the rows this call resolved: a concurrent resolution's rows
-    // are no longer pending and are correctly absent from the result.
-    let updated = MinecraftTextureReport::find()
-        .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
-        .filter(minecraft_texture_report::Column::Status.eq(input.status))
-        .filter(minecraft_texture_report::Column::HandledAt.gte(input.handled_at))
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    Ok(updated)
+    Ok(outcome.rows_affected)
 }
 
 fn filtered_query(

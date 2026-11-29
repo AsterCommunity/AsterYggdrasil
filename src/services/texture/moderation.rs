@@ -2,7 +2,6 @@
 //! wardrobe moderation flows.
 
 use super::deletion;
-use super::query::wardrobe_texture_metadata_with_tags_overriding_entry;
 use super::shared::{object_storage_key, temporary_processed_path};
 use crate::db::repository::wardrobe_item_repo;
 use aster_forge_utils::text::char_count;
@@ -164,31 +163,6 @@ where
         ));
     }
     Ok(report)
-}
-
-/// Builds wardrobe metadata with the texture's tags and library entry.
-/// `library_entry_override` (`Some(Some(entry))` / `Some(None)`) replaces the
-/// replica-derived entry — responses that follow a just-committed library
-/// write (submit/withdraw) use it because a read replica may not show the
-/// new entry state yet.
-pub(super) async fn wardrobe_texture_with_current_tags<S>(
-    state: &S,
-    texture: &minecraft_texture::Model,
-    library_entry_override: Option<
-        Option<&aster_yggdrasil_model::entities::texture_library_entry::Model>,
-    >,
-) -> Result<MinecraftWardrobeTextureMetadata>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), texture.id).await?;
-    wardrobe_texture_metadata_with_tags_overriding_entry(
-        state,
-        texture,
-        tags,
-        library_entry_override,
-    )
-    .await
 }
 
 /// Replaces the library tags of a texture on the given connection so the
@@ -828,14 +802,17 @@ where
             );
             continue;
         }
-        let duplicate_removed = deletion::delete_texture_asset_by_id_for_user(
+        // Re-checked on the locked row inside the deletion transaction: a
+        // binding that committed after the outer count is spared (the
+        // profile-texture FK would otherwise cascade-destroy it), and the
+        // caller retries it on the next scan run.
+        let duplicate_removed = deletion::delete_texture_asset_if_unbound(
             state,
             binding.texture.id,
-            binding.texture.user_id,
             "wardrobe registration duplicate texture",
         )
         .await?
-        .is_some();
+            == Some(true);
         if duplicate_removed {
             result.removed_duplicate_textures += 1;
         }
@@ -961,7 +938,7 @@ where
     // The asset row and its wardrobe entry commit together; on failure the
     // transaction rolls back and the blob cleanup sees a fully unreferenced
     // storage key.
-    let texture = crate::db::transaction::with_transaction(
+    let texture = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
         async |txn| -> crate::errors::Result<minecraft_texture::Model> {
             let texture = minecraft_texture_repo::create(

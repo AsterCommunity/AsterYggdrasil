@@ -121,12 +121,8 @@ where
     // create — two concurrent setups cannot both create an admin. The
     // `public_site_url` seed joins the same transaction so a failed seed
     // rolls the whole bootstrap back.
-    let (user, saved_site_url) = crate::db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<(
-            aster_yggdrasil_model::entities::user::Model,
-            Option<aster_forge_db::system_config::Model>,
-        )> {
+    let (user, saved_site_url) =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
             if user_repo::count_all(txn).await? > 0 {
                 return Err(AsterError::validation_error_code(
@@ -149,9 +145,8 @@ where
                 None => None,
             };
             Ok((user, saved_site_url))
-        },
-    )
-    .await?;
+        })
+        .await?;
     if let Some(saved) = saved_site_url {
         state.runtime_config().apply(saved);
     }
@@ -208,9 +203,8 @@ where
     // user count under the lock, then create — two concurrent
     // registrations cannot both land on the count-is-zero window and
     // become Admin.
-    let user = crate::db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<aster_yggdrasil_model::entities::user::Model> {
+    let user =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
             let is_first_user = user_repo::count_all(txn).await? == 0;
             let role = if is_first_user {
@@ -255,9 +249,8 @@ where
                 return Ok(user);
             }
             create_user(state, txn, username, email, password, role).await
-        },
-    )
-    .await?;
+        })
+        .await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(
         state,

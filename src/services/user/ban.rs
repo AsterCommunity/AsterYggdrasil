@@ -314,7 +314,7 @@ where
         "ban admin note",
     )?;
 
-    let ban = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let ban = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Decision reads run on the writer inside the insert transaction:
         // the duplicate-scope check must see a concurrent ban to reject a
         // second overlapping one; on a replica both could pass.
@@ -351,8 +351,8 @@ where
                 note: Some(ban.reason.clone()),
             },
         )
-        .await?;
-        Ok(ban)
+        .await
+        .map(|_| ban)
     })
     .await?;
 
@@ -371,7 +371,7 @@ pub async fn update_user_ban<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Decision reads (the ban row and the duplicate-scope check) run on
         // the writer inside the update transaction: a replica snapshot could
         // miss a concurrent revoke or a concurrently created overlapping
@@ -486,7 +486,7 @@ where
         "ban revoke note",
     )?;
     let revoked_at = Utc::now();
-    let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // The ban row is read on the writer inside the transaction, and the
         // revoke itself is a conditional UPDATE: two operators acting on the
         // same ban serialize on the row instead of stacking audit trails.

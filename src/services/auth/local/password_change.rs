@@ -5,13 +5,14 @@ use sea_orm::ConnectionTrait;
 
 use super::shared::{is_email_verified, update_password_in_connection};
 use crate::api::error_code::AsterErrorCode;
-use crate::db::{repository::user_repo, transaction};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
     SharedRuntimeState,
 };
 use crate::services::{auth::local, ops::audit};
+use aster_forge_db::transaction;
 use aster_yggdrasil_model::entities::user;
 
 async fn verify_change_password_input<S>(
@@ -70,8 +71,11 @@ where
             verify_change_password_input(state, txn, user_id, current_password, new_password)
                 .await?;
         update_password_in_connection(state, txn, user.id, new_password).await?;
-        user_repo::revoke_sessions_for_user(txn, user.id).await?;
-        Ok(user)
+        // The tail expression is a concrete `Result`, anchoring the
+        // closure's inferred error type (same shape as AsterDrive).
+        user_repo::revoke_sessions_for_user(txn, user.id)
+            .await
+            .map(|_| user)
     })
     .await?;
     local::auth_user_info(state, user).await

@@ -397,7 +397,7 @@ where
         generated_password.is_some() || must_change_password.unwrap_or(false);
     let (role, operator_scopes) =
         normalize_role_and_scopes(state.permission_registry(), role, operator_scopes)?;
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let user = user_repo::create_with_options(
             txn,
             username.trim(),
@@ -411,7 +411,10 @@ where
         if role == UserRole::Operator {
             user_operator_scope_repo::replace_for_user(txn, user.id, &operator_scopes).await?;
         }
-        Ok(user)
+        // The typed binding anchors the closure's inferred error type
+        // (same shape as AsterDrive).
+        let created: Result<user::Model> = Ok(user);
+        created
     })
     .await?;
     let users = hydrate_users(state, vec![user]).await?;
@@ -473,7 +476,7 @@ where
     let bump_session_version = password_hash.is_some()
         || status == Some(UserStatus::Disabled)
         || must_change_password.is_some();
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // The decision reads (current role/scopes) run on a **locked** user
         // row inside the transaction: two concurrent admin writes to the
         // same account serialize on the row instead of stacking lost
@@ -541,12 +544,11 @@ where
     // The version bump and the revocation commit together: a partial
     // failure must not leave sessions listing as active while every
     // refresh is already rejected by the bumped version.
-    let removed =
-        crate::db::transaction::with_transaction(state.writer_db(), async |txn| -> Result<u64> {
-            user_repo::bump_session_version(txn, user_id).await?;
-            user_repo::revoke_sessions_for_user(txn, user_id).await
-        })
-        .await?;
+    let removed = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        user_repo::bump_session_version(txn, user_id).await?;
+        user_repo::revoke_sessions_for_user(txn, user_id).await
+    })
+    .await?;
     tracing::debug!(user_id, removed, "admin user sessions revoked");
     Ok(removed)
 }
@@ -603,18 +605,14 @@ where
     // missed on a replica) and invalidated from cache after commit; a
     // stale cache entry only costs a re-read.
     let (revoked_session_count, revoked_token_rows, token_hashes) =
-        crate::db::transaction::with_transaction(
-            state.writer_db(),
-            async |txn| -> Result<(u64, u64, Vec<String>)> {
-                let revoked_session_count =
-                    user_repo::revoke_sessions_for_user(txn, user_id).await?;
-                let (revoked_token_rows, token_hashes) =
-                    yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id)
-                        .await?;
-                user_repo::delete_by_id(txn, user_id).await?;
-                Ok((revoked_session_count, revoked_token_rows, token_hashes))
-            },
-        )
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
+            let (revoked_token_rows, token_hashes) =
+                yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
+            user_repo::delete_by_id(txn, user_id)
+                .await
+                .map(|_| (revoked_session_count, revoked_token_rows, token_hashes))
+        })
         .await?;
     revoked_yggdrasil_token_count += revoked_token_rows;
     session_flow::invalidate_token_cache_hashes(state, &token_hashes).await;

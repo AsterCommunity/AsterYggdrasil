@@ -353,39 +353,25 @@ where
     ))
 }
 
-/// Same as [`wardrobe_texture_metadata_with_tags`], but
-/// `library_entry_override` replaces the replica-derived entry when `Some`:
-/// `Some(Some(entry))` marks the texture as holding `entry`, `Some(None)`
-/// marks it as never-submitted. Responses that follow a just-committed
-/// library write (submit/withdraw) use it because a read replica may not
-/// show the new entry state yet.
-pub async fn wardrobe_texture_metadata_with_tags_overriding_entry<S>(
+/// Wardrobe metadata assembled entirely from caller-provided rows, for
+/// responses that follow a write: every row was carried out of the write
+/// transaction, so no post-commit query (replica or writer) can turn the
+/// committed write into an error or a stale view.
+pub async fn wardrobe_texture_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture::Model,
+    wardrobe: Option<&wardrobe_item::Model>,
+    library_entry: Option<&texture_library_entry::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
-    library_entry_override: Option<Option<&texture_library_entry::Model>>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState,
 {
-    let wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id).await?;
-    // When an override decides the entry, skip the replica query entirely:
-    // the write already committed, and a failing replica read must not turn
-    // that into an error response.
-    let entry_from_replica;
-    let entry = match library_entry_override {
-        Some(override_entry) => override_entry,
-        None => {
-            entry_from_replica =
-                texture_library_entry_repo::find_by_texture(state.reader_db(), texture.id).await?;
-            entry_from_replica.as_ref()
-        }
-    };
     Ok(wardrobe_texture_metadata_from_parts(
         state,
         texture,
-        wardrobe.as_ref(),
-        entry,
+        wardrobe,
+        library_entry,
         tags,
     ))
 }
@@ -612,6 +598,37 @@ where
         Some(AvatarAudience::AdminUser),
     )
     .await
+}
+
+/// Admin projection assembled from the review transaction's own rows: the
+/// reviewed entry and tags are carried out of the transaction, so a
+/// concurrent withdrawal or replica lag cannot flip the response back to
+/// the pre-decision state.
+pub async fn admin_texture_library_metadata_with_review<S>(
+    state: &S,
+    texture: &minecraft_texture::Model,
+    review_entry: &texture_library_entry::Model,
+    review_tags: Vec<minecraft_texture_tag::Model>,
+) -> Result<PublicTextureLibraryTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    let wardrobe = wardrobe_item_repo::find_by_texture(state.writer_db(), texture.id).await?;
+    let uploader = user_repo::find_by_id(state.writer_db(), texture.user_id).await?;
+    let uploader_profile =
+        user_profile_repo::find_by_user_id(state.writer_db(), texture.user_id).await?;
+    Ok(public_texture_library_metadata_with_tags(
+        state,
+        texture,
+        TextureDerivedRefs {
+            wardrobe: wardrobe.as_ref(),
+            library_entry: Some(review_entry),
+        },
+        review_tags,
+        Some(&uploader),
+        uploader_profile.as_ref(),
+        Some(AvatarAudience::AdminUser),
+    ))
 }
 
 async fn texture_library_metadata<S>(

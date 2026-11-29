@@ -3,7 +3,7 @@ use chrono::{Duration, Utc};
 
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_token_repo};
-use crate::errors::Result;
+use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
 use crate::services::user;
 use aster_forge_crypto::sha256_hex;
@@ -92,7 +92,7 @@ where
         "issuing yggdrasil token"
     );
     let (issued, pruned_hashes) =
-        crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             issue_token_in_connection(
                 txn,
                 user_id,
@@ -135,8 +135,9 @@ where
     // authlib-injector/Yggdrasil refresh requires failure to leave the
     // original token valid, so revocation and replacement issuance must commit
     // or roll back together.
-    let txn = crate::db::transaction::begin(state.writer_db())
+    let txn = aster_forge_db::transaction::begin(state.writer_db())
         .await
+        .map_err(AsterError::from)
         .map_err(YggdrasilError::from)?;
 
     let result = async {
@@ -163,8 +164,9 @@ where
 
     match result {
         Ok((issued, pruned_hashes)) => {
-            crate::db::transaction::commit(txn)
+            aster_forge_db::transaction::commit(txn)
                 .await
+                .map_err(AsterError::from)
                 .map_err(YggdrasilError::from)?;
             let mut hashes = pruned_hashes;
             hashes.push(old_access_token_hash);
@@ -178,7 +180,7 @@ where
             Ok(issued)
         }
         Err(error) => {
-            if let Err(rollback_error) = crate::db::transaction::rollback(txn).await {
+            if let Err(rollback_error) = aster_forge_db::transaction::rollback(txn).await {
                 tracing::error!(
                     error = %error.protocol_message(),
                     rollback_error = %rollback_error,

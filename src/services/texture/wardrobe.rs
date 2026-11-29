@@ -88,7 +88,7 @@ where
     // visibility switch to `Private` also removes the library entry inside
     // `update_wardrobe_metadata_for_user`, so a partial failure must not
     // leave a public texture without its moderation history.
-    let updated = crate::db::transaction::with_transaction(
+    let updated = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
         async move |txn| -> Result<Option<minecraft_texture::Model>> {
             let updated = minecraft_texture_repo::update_wardrobe_metadata_for_user(
@@ -104,12 +104,23 @@ where
             .await?;
             // `display_name` is `Option<NullablePatch<String>>`: a present
             // patch (value or null) updates or clears the wardrobe label; an
-            // absent patch leaves it untouched.
+            // absent patch leaves it untouched. A missed update means the
+            // entry vanished between the outer check and this transaction —
+            // fail loudly instead of committing a renamed asset without its
+            // label.
             if let Some(updated) = updated.as_ref()
                 && let Some(display_name) = display_name.as_ref()
+                && !wardrobe_item_repo::update_display_name(
+                    txn,
+                    updated.id,
+                    display_name.as_deref(),
+                )
+                .await?
             {
-                wardrobe_item_repo::update_display_name(txn, updated.id, display_name.as_deref())
-                    .await?;
+                return Err(AsterError::record_not_found_code(
+                    crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                    format!("wardrobe texture '{texture_id}'"),
+                ));
             }
             Ok(updated)
         },
@@ -336,12 +347,8 @@ where
     // The copied asset, its wardrobe membership, and the inherited tags
     // commit together: a partial failure must not leave an unreferenced
     // private asset that a later fingerprint lookup cannot re-adopt.
-    let (copied, source_tags) = crate::db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<(
-            minecraft_texture::Model,
-            Vec<aster_yggdrasil_model::entities::minecraft_texture_tag::Model>,
-        )> {
+    let (copied, source_tags) =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             let copied = minecraft_texture_repo::create_wardrobe_copy(
                 txn,
                 &source,
@@ -355,10 +362,12 @@ where
             if !tag_ids.is_empty() {
                 minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids).await?;
             }
-            Ok((copied, source_tags))
-        },
-    )
-    .await?;
+            // The typed binding anchors the closure's inferred error type
+            // without a bare `Ok(...)` tail (same shape as AsterDrive).
+            let copied_pair: Result<(minecraft_texture::Model, _)> = Ok((copied, source_tags));
+            copied_pair
+        })
+        .await?;
     tracing::debug!(
         user_id,
         source_texture_id = source.id,
