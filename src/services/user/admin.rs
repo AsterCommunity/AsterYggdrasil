@@ -610,24 +610,31 @@ where
     // leave a half-deleted account. The revoked token hashes are collected
     // on the transaction connection (freshly issued tokens cannot be
     // missed on a replica).
-    let (revoked_session_count, revoked_token_rows, token_hashes) =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
-            let (revoked_token_rows, token_hashes) =
-                yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
-            user_repo::delete_by_id(txn, user_id)
-                .await
-                .map(|_| (revoked_session_count, revoked_token_rows, token_hashes))
-        })
-        .await?;
-    revoked_yggdrasil_token_count += revoked_token_rows;
-    let mut invalidated = token_hashes;
-    for hash in pre_teardown_hashes {
-        if !invalidated.contains(&hash) {
-            invalidated.push(hash);
+    let teardown = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
+        let (revoked_token_rows, token_hashes) =
+            yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
+        user_repo::delete_by_id(txn, user_id)
+            .await
+            .map(|_| (revoked_session_count, revoked_token_rows, token_hashes))
+    })
+    .await;
+    // Cache invalidation runs BEFORE the transaction error is propagated:
+    // when the commit outcome is unknown but the teardown actually
+    // committed, a returned error must not skip the invalidation — cached
+    // tokens for the deleted account would otherwise stay acceptable until
+    // their TTL lapses. The pre-teardown hashes cover exactly that case.
+    let mut invalidated = pre_teardown_hashes;
+    if let Ok((_, _, token_hashes)) = &teardown {
+        for hash in token_hashes {
+            if !invalidated.contains(hash) {
+                invalidated.push(hash.clone());
+            }
         }
     }
     session_flow::invalidate_token_cache_hashes(state, &invalidated).await;
+    let (revoked_session_count, revoked_token_rows, _) = teardown?;
+    revoked_yggdrasil_token_count += revoked_token_rows;
 
     tracing::debug!(
         user_id,

@@ -140,12 +140,18 @@ pub async fn delete_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Re
     // recreated for the same texture between the read and this delete must
     // survive (the doc promise: entries created after the read are left
     // alone and not reported as removed).
-    let entry_ids: Vec<i64> = entries.iter().map(|entry| entry.id).collect();
-    let texture_ids: Vec<i64> = entries.iter().map(|entry| entry.texture_id).collect();
-    wardrobe_item::Entity::delete_many()
-        .filter(wardrobe_item::Column::Id.is_in(entry_ids))
-        .exec(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    // Delete row-by-row so the returned texture ids reflect what this call
+    // actually removed: an entry deleted (and possibly recreated for the
+    // same texture) by a concurrent transaction is not reported.
+    let mut texture_ids = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let outcome = wardrobe_item::Entity::delete_by_id(entry.id)
+            .exec(db)
+            .await
+            .map_aster_err(AsterError::database_operation)?;
+        if outcome.rows_affected > 0 {
+            texture_ids.push(entry.texture_id);
+        }
+    }
     Ok(texture_ids)
 }

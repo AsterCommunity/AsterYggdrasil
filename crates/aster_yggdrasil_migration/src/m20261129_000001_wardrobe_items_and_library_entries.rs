@@ -58,12 +58,13 @@ impl MigrationTrait for Migration {
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-        Err(DbErr::Migration(
-            "m20261129_000001 is irreversible: wardrobe membership and library \
-             moderation history cannot be re-folded into the dropped columns; \
-             restore from a pre-migration backup"
-                .to_string(),
-        ))
+        // Deliberate no-op, AsterDrive style: wardrobe membership and
+        // library moderation history cannot be re-folded into the dropped
+        // columns without data loss, and an Err here would permanently
+        // wedge the whole downgrade chain for every later migration.
+        // Rolling back past this migration requires restoring from a
+        // pre-migration backup.
+        Ok(())
     }
 }
 
@@ -246,26 +247,23 @@ async fn minecraft_textures_has_column(
     manager: &SchemaManager<'_>,
     column: &str,
 ) -> Result<bool, DbErr> {
+    // sea-orm consults the backend catalog with the correct schema
+    // qualification on every database (a hand-rolled information_schema
+    // query missed the schema filter on PostgreSQL).
+    manager.has_column("minecraft_textures", column).await
+}
+
+/// Whether the table currently holds any rows. Used to reject an
+/// unrecognized resumption stage: the source columns being gone proves the
+/// copy completed *only if* the target tables actually hold the copied rows.
+async fn table_has_rows(manager: &SchemaManager<'_>, table: &str) -> Result<bool, DbErr> {
     let db = manager.get_connection();
     let backend = manager.get_database_backend();
-    let statement = match backend {
-        DatabaseBackend::MySql => format!(
-            "SELECT COUNT(*) AS found FROM information_schema.columns \
-             WHERE table_schema = DATABASE() AND table_name = 'minecraft_textures' \
-             AND column_name = '{column}'"
-        ),
-        DatabaseBackend::Postgres => format!(
-            "SELECT COUNT(*) AS found FROM information_schema.columns \
-             WHERE table_catalog = current_database() \
-             AND table_name = 'minecraft_textures' AND column_name = '{column}'"
-        ),
-        _ => format!(
-            "SELECT COUNT(*) AS found FROM pragma_table_info('minecraft_textures') \
-             WHERE name = '{column}'"
-        ),
-    };
     let row = db
-        .query_one_raw(Statement::from_string(backend, statement))
+        .query_one_raw(Statement::from_string(
+            backend,
+            format!("SELECT COUNT(*) AS found FROM {table}"),
+        ))
         .await?;
     let found: i64 = row
         .and_then(|row| row.try_get_by_index(0).ok())
@@ -351,9 +349,17 @@ async fn create_round_status_index(manager: &SchemaManager<'_>) -> Result<(), Db
 /// tinyint, PostgreSQL boolean).
 async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if !minecraft_textures_has_column(manager, "is_wardrobe_item").await? {
-        eprintln!(
-            "skipping wardrobe row backfill: is_wardrobe_item already dropped (data copy completed)"
-        );
+        // The source column is gone, so a previous attempt completed the
+        // copy — unless the target is empty, which is an unrecognized state
+        // (drive-style schema-shape check: refuse instead of guessing).
+        if !table_has_rows(manager, "wardrobe_items").await? {
+            return Err(DbErr::Migration(
+                "m20261129_000001 cannot resume: is_wardrobe_item is dropped \
+                 but wardrobe_items holds no copied rows; restore from a \
+                 pre-migration backup"
+                    .to_string(),
+            ));
+        }
         return Ok(());
     }
     let db = manager.get_connection();
@@ -375,9 +381,15 @@ async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr>
 /// participating), private textures without one never joined and get no row.
 async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if !minecraft_textures_has_column(manager, "library_status").await? {
-        eprintln!(
-            "skipping library row backfill: library_status already dropped (data copy completed)"
-        );
+        // See the wardrobe branch: refuse the unrecognized resumption stage.
+        if !table_has_rows(manager, "texture_library_rounds").await? {
+            return Err(DbErr::Migration(
+                "m20261129_000001 cannot resume: library_status is dropped \
+                 but texture_library_rounds holds no copied rows; restore \
+                 from a pre-migration backup"
+                    .to_string(),
+            ));
+        }
         return Ok(());
     }
     let db = manager.get_connection();
@@ -412,74 +424,38 @@ async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
 }
 
 async fn drop_dropped_indexes(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
-    let db = manager.get_connection();
-    let backend = manager.get_database_backend();
-    if backend == DatabaseBackend::MySql {
-        // MySQL has no DROP INDEX IF EXISTS (and sea-query refuses to build
-        // one): use ALTER TABLE ... DROP INDEX and tolerate "missing index"
-        // errors from a retried run.
-        for name in DROPPED_INDEXES {
-            let outcome = db
-                .execute_raw(Statement::from_string(
-                    backend,
-                    format!("ALTER TABLE minecraft_textures DROP INDEX {name}"),
-                ))
-                .await;
-            if let Err(error) = outcome {
-                let message = error.to_string();
-                let already_gone = message.contains("doesn't exist")
-                    || message.contains("Doesn't exist")
-                    || message.contains("check that column")
-                    || message.contains("not exist");
-                if !already_gone {
-                    return Err(error);
-                }
-                eprintln!("index {name} already dropped in a previous attempt");
-            }
-        }
-        return Ok(());
-    }
-    // SQLite and PostgreSQL both support DROP INDEX IF EXISTS.
+    // Existence is checked *before* the DDL is issued, so no error message
+    // ever has to be parsed (localized MySQL messages would defeat that).
     for name in DROPPED_INDEXES {
-        manager
-            .drop_index(
-                Index::drop()
-                    .name(*name)
-                    .table(MinecraftTextures::Table)
-                    .if_exists()
-                    .to_owned(),
-            )
-            .await?;
+        if !manager.has_index("minecraft_textures", name).await? {
+            continue;
+        }
+        aster_forge_db_migration::drop_index_if_exists(
+            manager.get_connection(),
+            "minecraft_textures",
+            name,
+        )
+        .await?;
     }
     Ok(())
 }
 
 async fn drop_dropped_columns(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     // One column per statement: SQLite only supports single-column drops.
-    let db = manager.get_connection();
-    let backend = manager.get_database_backend();
+    // Each drop is guarded by a pre-check, so a retried run skips columns it
+    // already dropped without parsing any (possibly localized) error text.
     for column in DROPPED_COLUMNS {
-        // Resumability: a retried run may have already dropped some columns.
-        // Ignore backend-specific "column missing" errors and continue.
-        let outcome = db
-            .execute_raw(Statement::from_string(
-                backend,
-                format!("ALTER TABLE minecraft_textures DROP COLUMN {column}"),
-            ))
-            .await;
-        if let Err(error) = outcome {
-            let message = error.to_string();
-            let already_gone = message.contains("no such column")
-                || message.contains("Doesn't exist")
-                || message.contains("doesn't exist")
-                || message.contains("does not exist")
-                || message.contains("check that column")
-                || message.contains("unknown column");
-            if !already_gone {
-                return Err(error);
-            }
-            eprintln!("column {column} already dropped in a previous attempt");
+        if !minecraft_textures_has_column(manager, column).await? {
+            continue;
         }
+        manager
+            .alter_table(
+                Table::alter()
+                    .table(MinecraftTextures::Table)
+                    .drop_column(Alias::new(*column))
+                    .to_owned(),
+            )
+            .await?;
     }
     Ok(())
 }

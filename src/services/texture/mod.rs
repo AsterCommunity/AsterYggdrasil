@@ -86,5 +86,5 @@ pub use wardrobe::{
     delete_all_wardrobe_textures_for_user, delete_wardrobe_texture,
     get_public_texture_library_texture, list_public_texture_library_cursor,
     list_wardrobe_textures_cursor, replace_wardrobe_texture_tags, update_wardrobe_texture_metadata,
-    wardrobe_texture_display_name,
+    wardrobe_texture_display_name, wardrobe_texture_metadata_from_writer,
 };

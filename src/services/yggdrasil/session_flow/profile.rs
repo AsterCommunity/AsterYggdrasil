@@ -167,7 +167,6 @@ where
         return Ok(None);
     };
 
-    super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
     let deleted_textures = texture::delete_all_textures_for_profile(state, &profile)
         .await
         .map_err(|error| {
@@ -181,19 +180,28 @@ where
     // failure must not leave a live profile with revoked tokens (or vice
     // versa). The texture cleanup ran first as its own gateway
     // transaction; if this teardown fails, the profile row survives and
-    // the account stays consistent.
-    let (revoked_token_count, deleted_profile) = aster_forge_db::transaction::with_transaction(
-        state.writer_db(),
-        async move |txn| -> Result<(u64, minecraft_profile::Model)> {
-            let revoked_token_count =
-                yggdrasil_token_repo::revoke_all_for_selected_profile(txn, profile.id).await?;
-            let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
-                .await?
-                .unwrap_or_else(|| profile.clone());
-            Ok((revoked_token_count, deleted_profile))
-        },
-    )
-    .await?;
+    // the account stays consistent. The revoked hashes are collected on
+    // the transaction connection and the cache is invalidated **after**
+    // the commit — invalidating before it would let a concurrent
+    // authentication that misses the cache read the not-yet-revoked row
+    // and re-fill the cache.
+    let (revoked_token_count, token_hashes, deleted_profile) =
+        aster_forge_db::transaction::with_transaction(
+            state.writer_db(),
+            async move |txn| -> Result<(u64, Vec<String>, minecraft_profile::Model)> {
+                let (revoked_token_count, token_hashes) =
+                    yggdrasil_token_repo::revoke_all_for_selected_profile_returning_hashes(
+                        txn, profile.id,
+                    )
+                    .await?;
+                let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
+                    .await?
+                    .unwrap_or_else(|| profile.clone());
+                Ok((revoked_token_count, token_hashes, deleted_profile))
+            },
+        )
+        .await?;
+    super::token::invalidate_token_cache_hashes(state, &token_hashes).await;
 
     tracing::debug!(
         user_id,

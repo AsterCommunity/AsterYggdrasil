@@ -643,6 +643,11 @@ pub(super) async fn issue_contact_verification_token<C: ConnectionTrait>(
     let now = Utc::now();
     let token = mail::sender::build_verification_token();
     let token_hash = sha256_hex(token.as_bytes());
+    // Lock the user row FIRST (inside the caller's transaction): the insert
+    // below takes a foreign-key share lock on it, and taking it up front
+    // keeps the same user-row -> token-row order the confirmation flow
+    // uses, so an issuance racing a confirmation cannot deadlock.
+    user_repo::lock_by_id(db, user_id).await?;
     contact_verification_token_repo::delete_active_for_user(
         db,
         user_id,

@@ -685,6 +685,13 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
         return Ok(None);
     }
     let now = chrono::Utc::now();
+    // Lock the asset row before touching referencing rows: under PostgreSQL
+    // READ COMMITTED a concurrent submission that inserted an uncommitted
+    // published round is invisible to the DELETE below until this lock
+    // waits for it — after the wait, the delete sees the new round and the
+    // visibility switch withdraws it instead of orphaning a published round
+    // on a private texture.
+    lock_by_id(db, texture.id).await?;
     let mut active: minecraft_texture::ActiveModel = texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);

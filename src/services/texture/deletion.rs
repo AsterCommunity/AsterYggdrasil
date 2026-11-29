@@ -483,23 +483,46 @@ where
             profile,
         });
     }
-    // Drop the explicit rows referencing the remaining asset rows (library
-    // copies: wardrobe entries, library entries) before the asset rows, in
-    // one transaction: both FKs on texture_id are restrictive.
-    let deleted_assets = aster_forge_db::transaction::with_transaction(
+    // Drop the referencing rows (wardrobe entries, rounds, profile
+    // bindings) and the asset rows in one transaction. Every asset row is
+    // locked BEFORE its bindings are snapshotted, so a binding committed
+    // after the outer replica read is either visible in this transaction's
+    // snapshot (and its caches get invalidated) or — if it commits after
+    // the lock — fails loudly on the foreign key instead of being silently
+    // cascade-deleted.
+    let (deleted_assets, late_bindings) = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
-        async |txn| -> crate::errors::Result<Vec<minecraft_texture::Model>> {
+        async |txn| -> crate::errors::Result<(
+            Vec<minecraft_texture::Model>,
+            Vec<minecraft_profile_texture_repo::ProfileTexture>,
+        )> {
+            let rows = minecraft_texture_repo::list_by_hash(txn, hash).await?;
+            let mut texture_ids = Vec::with_capacity(rows.len());
+            for texture in &rows {
+                minecraft_texture_repo::lock_by_id(txn, texture.id).await?;
+                texture_ids.push(texture.id);
+            }
+            let mut late_bindings = Vec::new();
+            for texture_id in &texture_ids {
+                late_bindings.extend(
+                    minecraft_profile_texture_repo::list_by_texture_id(txn, *texture_id).await?,
+                );
+            }
             wardrobe_item_repo::delete_all_for_hash(txn, hash).await?;
             texture_library_round_repo::delete_all_for_hash(txn, hash).await?;
-            minecraft_texture_repo::delete_by_hash(txn, hash).await
+            let deleted_assets = minecraft_texture_repo::delete_by_hash(txn, hash).await?;
+            Ok((deleted_assets, late_bindings))
         },
     )
     .await
     .map_err(TextureError::from)?;
-    for texture in deleted_assets {
+    for texture in &deleted_assets {
         cleanup_texture_blob_if_unreferenced(state, &texture.storage_key, "hash texture delete")
             .await;
-        invalidate_texture_asset_caches(state, &texture).await;
+        invalidate_texture_asset_caches(state, texture).await;
+    }
+    for binding in late_bindings {
+        invalidate_profile_texture_caches_for_bindings(state, &[binding]).await;
     }
     tracing::debug!(
         hash,

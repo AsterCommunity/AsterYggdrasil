@@ -292,7 +292,6 @@ pub async fn create_user_ban<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    user_repo::find_by_id(state.reader_db(), input.target_user_id).await?;
     let starts_at = input.starts_at.unwrap_or_else(Utc::now);
     validate_time_range(starts_at, input.expires_at)?;
     let reason = normalize_required_text(
@@ -462,6 +461,19 @@ where
             },
         )
         .await?;
+        // Interval re-validation on the **post-write** row: the effective
+        // window can race with a concurrent patch of the other timestamp
+        // field, and the stale-snapshot validation above cannot see that.
+        // A violation fails the transaction, rolling the patch back.
+        if updated
+            .expires_at
+            .is_some_and(|expires| expires <= updated.starts_at)
+        {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserBanDurationInvalid,
+                "ban expiry must be after its start",
+            ));
+        }
         Ok(updated)
     })
     .await?;

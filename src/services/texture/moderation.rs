@@ -925,8 +925,20 @@ where
             )
             .await?;
             // Uploads enter the wardrobe immediately (the old
-            // `is_wardrobe_item = true` default).
-            wardrobe_item_repo::create(txn, input.user_id, texture.id, input.display_name).await?;
+            // `is_wardrobe_item = true` default). The label is normalized
+            // here so the upload is complete in one step and the handler
+            // never needs a follow-up rename through a replica read.
+            let normalized_display_name = match input.display_name {
+                Some(name) => normalize_texture_display_name(name)?,
+                None => None,
+            };
+            wardrobe_item_repo::create(
+                txn,
+                input.user_id,
+                texture.id,
+                normalized_display_name.as_deref(),
+            )
+            .await?;
             Ok(texture)
         },
     )
