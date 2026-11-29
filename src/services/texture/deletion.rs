@@ -186,6 +186,16 @@ where
             {
                 return Ok(None);
             };
+            // The admin library view only hard-deletes wardrobe-collected
+            // assets: require wardrobe membership so a profile-only texture
+            // surfaces as NotFound instead of being deleted along with its
+            // bindings.
+            if wardrobe_item_repo::find_by_texture(txn, texture_id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
             // Explicit rows referencing the asset (wardrobe entry, library
             // entry) and the profile bindings must go before the asset row:
             // the wardrobe/library FKs on texture_id are restrictive.

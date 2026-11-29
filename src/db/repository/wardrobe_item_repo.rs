@@ -120,7 +120,9 @@ pub async fn delete_all_for_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Resu
 }
 
 /// Removes every wardrobe entry owned by `user_id`; returns the texture ids
-/// that had entries.
+/// whose entries were read and removed. The delete targets exactly the ids
+/// read in this call, so a concurrent entry created between the read and the
+/// delete is left alone — and correctly not reported as removed.
 pub async fn delete_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Vec<i64>> {
     let entries = wardrobe_item::Entity::find()
         .filter(wardrobe_item::Column::UserId.eq(user_id))
@@ -128,8 +130,11 @@ pub async fn delete_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Re
         .await
         .map_aster_err(AsterError::database_operation)?;
     let texture_ids: Vec<i64> = entries.iter().map(|entry| entry.texture_id).collect();
+    if texture_ids.is_empty() {
+        return Ok(Vec::new());
+    }
     wardrobe_item::Entity::delete_many()
-        .filter(wardrobe_item::Column::UserId.eq(user_id))
+        .filter(wardrobe_item::Column::TextureId.is_in(texture_ids.clone()))
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

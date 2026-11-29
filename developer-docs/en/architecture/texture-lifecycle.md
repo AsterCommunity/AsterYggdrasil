@@ -93,5 +93,7 @@ The previous model carried `is_wardrobe_item` (a boolean that had no path
 to `false`) and five `library_*` columns on the asset row, making "what is
 this texture" a combination of flags. Rows make membership and moderation
 history first-class data: uniqueness is a DB constraint, moderation history
-survives withdrawal, and future wardrobe features (ordering, grouping,
-sharing) are new columns on `wardrobe_items` — not new flag combinations.
+survives an admin takedown or report disposition (the `Withdrawn` entry is
+kept; a user withdrawal deletes the entry entirely), and future wardrobe
+features (ordering, grouping, sharing) are new columns on `wardrobe_items`
+— not new flag combinations.

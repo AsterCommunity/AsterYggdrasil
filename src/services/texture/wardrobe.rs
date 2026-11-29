@@ -72,15 +72,6 @@ where
             format!("wardrobe texture '{texture_id}'"),
         ));
     }
-    if wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id)
-        .await?
-        .is_none()
-    {
-        return Err(AsterError::record_not_found_code(
-            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-            format!("wardrobe texture '{texture_id}'"),
-        ));
-    }
     let display_name = display_name
         .map(normalize_texture_display_name_patch)
         .transpose()?;
@@ -93,14 +84,34 @@ where
     });
     let texture_model_changed =
         texture_model.is_some_and(|texture_model| texture_model != texture.texture_model);
-    let updated = minecraft_texture_repo::update_wardrobe_metadata_for_user(
+    // The asset update and the wardrobe-label update commit together: the
+    // visibility switch to `Private` also removes the library entry inside
+    // `update_wardrobe_metadata_for_user`, so a partial failure must not
+    // leave a public texture without its moderation history.
+    let updated = crate::db::transaction::with_transaction(
         state.writer_db(),
-        texture,
-        user_id,
-        minecraft_texture_repo::UpdateWardrobeTextureMetadata {
-            display_name: display_name.clone(),
-            texture_model,
-            visibility,
+        async move |txn| -> Result<Option<minecraft_texture::Model>> {
+            let updated = minecraft_texture_repo::update_wardrobe_metadata_for_user(
+                txn,
+                texture,
+                user_id,
+                minecraft_texture_repo::UpdateWardrobeTextureMetadata {
+                    display_name: display_name.clone(),
+                    texture_model,
+                    visibility,
+                },
+            )
+            .await?;
+            // `display_name` is `Option<NullablePatch<String>>`: a present
+            // patch (value or null) updates or clears the wardrobe label; an
+            // absent patch leaves it untouched.
+            if let Some(updated) = updated.as_ref()
+                && let Some(display_name) = display_name.as_ref()
+            {
+                wardrobe_item_repo::update_display_name(txn, updated.id, display_name.as_deref())
+                    .await?;
+            }
+            Ok(updated)
         },
     )
     .await?
@@ -110,17 +121,6 @@ where
             format!("wardrobe texture '{texture_id}'"),
         )
     })?;
-    // `display_name` is `Option<NullablePatch<String>>`: a present patch
-    // (value or null) updates or clears the wardrobe label; an absent patch
-    // leaves it untouched.
-    if let Some(display_name) = display_name {
-        wardrobe_item_repo::update_display_name(
-            state.writer_db(),
-            updated.id,
-            display_name.as_deref(),
-        )
-        .await?;
-    }
     if texture_model_changed {
         let bindings =
             minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), texture_id)

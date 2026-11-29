@@ -10,7 +10,7 @@ use aster_yggdrasil_model::entities::{minecraft_texture, texture_library_entry};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, Statement,
 };
 
 /// The `texture_id IN (SELECT ...)` subquery for library-published textures.
@@ -111,37 +111,65 @@ pub async fn upsert_submission<C: ConnectionTrait>(
     .map_aster_err(AsterError::database_operation)
 }
 
-/// Applies an admin review decision to the entry. Returns the updated row;
-/// `None` when the entry's `submitted_at` no longer matches
-/// `expected_submitted_at` (the owner withdrew and resubmitted while the
-/// review was in flight) or the entry is gone. Also touches the texture row
-/// so library listings ordered by `updated_at` reflect the review.
+/// Applies an admin review decision to the entry in a single conditional
+/// `UPDATE`: the statement matches the texture id **and** the expected
+/// `submitted_at` (NULL-aware), so a withdrawal + resubmission that lands
+/// between the caller's read and this write can never be overwritten by a
+/// stale review, and two concurrent reviewers serialize on the row instead
+/// of stacking decisions. Returns the updated row, or `None` when zero rows
+/// matched (the entry is gone or moved on). Also touches the texture row so
+/// library listings ordered by `updated_at` reflect the review — the caller
+/// must run both writes inside one transaction.
 pub async fn update_review<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     status: MinecraftTextureLibraryEntryStatus,
-    expected_submitted_at: DateTime<Utc>,
+    expected_submitted_at: Option<DateTime<Utc>>,
     reviewed_at: DateTime<Utc>,
     reviewer_user_id: Option<i64>,
     review_note: Option<&str>,
 ) -> Result<Option<texture_library_entry::Model>> {
-    let existing = find_by_texture(db, texture_id).await?;
-    let Some(existing) = existing.filter(|entry| entry.submitted_at == Some(expected_submitted_at))
-    else {
-        return Ok(None);
+    use sea_orm::QueryTrait;
+    use sea_orm::sea_query::Expr;
+    let mut filter = texture_library_entry::Column::TextureId.eq(texture_id);
+    filter = match expected_submitted_at {
+        Some(submitted_at) => {
+            filter.and(texture_library_entry::Column::SubmittedAt.eq(submitted_at))
+        }
+        // Historical backfilled rows may carry a NULL `submitted_at`.
+        None => filter.and(texture_library_entry::Column::SubmittedAt.is_null()),
     };
-    let mut entry: texture_library_entry::ActiveModel = existing.into();
-    entry.status = sea_orm::Set(status);
-    entry.reviewed_at = sea_orm::Set(Some(reviewed_at));
-    entry.reviewer_user_id = sea_orm::Set(reviewer_user_id);
-    entry.review_note = sea_orm::Set(review_note.map(str::to_string));
-    entry.updated_at = sea_orm::Set(reviewed_at);
-    let updated = entry
-        .update(db)
+    let outcome = texture_library_entry::Entity::update_many()
+        .col_expr(
+            texture_library_entry::Column::Status,
+            Expr::value(status.as_str()),
+        )
+        .col_expr(
+            texture_library_entry::Column::ReviewedAt,
+            Expr::value(Some(reviewed_at)),
+        )
+        .col_expr(
+            texture_library_entry::Column::ReviewerUserId,
+            Expr::value(reviewer_user_id),
+        )
+        .col_expr(
+            texture_library_entry::Column::ReviewNote,
+            Expr::value(review_note.map(str::to_string)),
+        )
+        .col_expr(
+            texture_library_entry::Column::UpdatedAt,
+            Expr::value(Some(reviewed_at)),
+        )
+        .filter(filter)
+        .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Ok(None);
+    }
+    let updated = find_by_texture(db, texture_id).await?;
     crate::db::repository::minecraft_texture_repo::touch_by_id(db, texture_id).await?;
-    Ok(Some(updated))
+    Ok(updated)
 }
 
 /// Removes an entry entirely: the texture returns to the never-submitted

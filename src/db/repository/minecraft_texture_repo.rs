@@ -46,7 +46,9 @@ fn library_published_condition() -> Condition {
 }
 
 /// "The texture's library entry has exactly this status" filter; `Private`
-/// means the texture has no library entry at all.
+/// means the texture is not publicly listed: it either never joined the
+/// library (no entry) or left it (a `Withdrawn` entry, which the metadata
+/// projection also renders as `Private`).
 fn library_status_condition(status: MinecraftTextureLibraryStatus) -> Condition {
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
     let entries = || {
@@ -56,8 +58,15 @@ fn library_status_condition(status: MinecraftTextureLibraryStatus) -> Condition 
             .to_owned()
     };
     match status {
-        MinecraftTextureLibraryStatus::Private => minecraft_texture::Column::Id
-            .not_in_subquery(entries().to_owned())
+        MinecraftTextureLibraryStatus::Private => Condition::any()
+            .add(minecraft_texture::Column::Id.not_in_subquery(entries().to_owned()))
+            .add(minecraft_texture::Column::Id.in_subquery(
+                entries()
+                    .and_where(texture_library_entry::Column::Status.eq(
+                        MinecraftTextureLibraryEntryStatus::Withdrawn,
+                    ))
+                    .to_owned(),
+            ))
             .into(),
         MinecraftTextureLibraryStatus::PendingReview => minecraft_texture::Column::Id
             .in_subquery(

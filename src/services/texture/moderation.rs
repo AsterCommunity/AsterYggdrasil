@@ -2,6 +2,7 @@
 //! wardrobe moderation flows.
 
 use super::deletion;
+use super::query::wardrobe_texture_metadata_with_tags_overriding_entry;
 use super::shared::{object_storage_key, temporary_processed_path};
 use crate::db::repository::wardrobe_item_repo;
 use aster_forge_utils::text::char_count;
@@ -165,15 +166,27 @@ where
     Ok(report)
 }
 
+/// Builds wardrobe metadata with the texture's tags and library entry.
+/// `library_entry_override` (`Some(Some(entry))` / `Some(None)`) replaces the
+/// replica-derived entry — responses that follow a just-committed library
+/// write (submit/withdraw) use it because a read replica may not show the
+/// new entry state yet.
 pub(super) async fn wardrobe_texture_with_current_tags<S>(
     state: &S,
     texture: &minecraft_texture::Model,
+    library_entry_override: Option<Option<&aster_yggdrasil_model::entities::texture_library_entry::Model>>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), texture.id).await?;
-    wardrobe_texture_metadata_with_tags(state, texture, tags).await
+    wardrobe_texture_metadata_with_tags_overriding_entry(
+        state,
+        texture,
+        tags,
+        library_entry_override,
+    )
+    .await
 }
 
 pub(super) async fn replace_library_texture_tags_for_admin<S>(
@@ -739,7 +752,11 @@ where
     tracing::debug!(scanned_bindings, "registering bound textures in wardrobe");
 
     for binding in bindings {
-        if wardrobe_item_repo::find_by_texture(state.reader_db(), binding.texture.id)
+        // Membership is checked on the writer: an earlier iteration of this
+        // loop may have just created the entry, and a read replica could
+        // still miss it — a duplicate insert would then hit the unique
+        // constraint and abort the whole scan.
+        if wardrobe_item_repo::find_by_texture(state.writer_db(), binding.texture.id)
             .await?
             .is_some()
         {
@@ -919,34 +936,43 @@ where
     let height = aster_forge_utils::numbers::u32_to_i32(processing.height, "texture height")
         .map_err(AsterError::from)
         .map_err(TextureError::from)?;
-    let texture = minecraft_texture_repo::create(
+    // The asset row and its wardrobe entry commit together; on failure the
+    // transaction rolls back and the blob cleanup sees a fully unreferenced
+    // storage key.
+    let texture = crate::db::transaction::with_transaction(
         state.writer_db(),
-        minecraft_texture_repo::CreateMinecraftTexture {
-            user_id,
-            texture_type,
-            hash: &processing.hash,
-            storage_key: &storage_key,
-            mime_type: PNG_CONTENT_TYPE,
-            file_size,
-            width,
-            height,
-            texture_model,
-            visibility,
+        async |txn| -> crate::errors::Result<minecraft_texture::Model> {
+            let texture = minecraft_texture_repo::create(
+                txn,
+                minecraft_texture_repo::CreateMinecraftTexture {
+                    user_id,
+                    texture_type,
+                    hash: &processing.hash,
+                    storage_key: &storage_key,
+                    mime_type: PNG_CONTENT_TYPE,
+                    file_size,
+                    width,
+                    height,
+                    texture_model,
+                    visibility,
+                },
+            )
+            .await?;
+            // Uploads enter the wardrobe immediately (the old
+            // `is_wardrobe_item = true` default).
+            wardrobe_item_repo::create(
+                txn,
+                input.user_id,
+                texture.id,
+                input.display_name,
+            )
+            .await?;
+            Ok(texture)
         },
     )
     .await;
     match texture {
         Ok(texture) => {
-            // Uploads enter the wardrobe immediately (the old
-            // `is_wardrobe_item = true` default).
-            wardrobe_item_repo::create(
-                state.writer_db(),
-                input.user_id,
-                texture.id,
-                input.display_name,
-            )
-            .await
-            .map_err(TextureError::from)?;
             tracing::debug!(
                 user_id,
                 texture_id = texture.id,

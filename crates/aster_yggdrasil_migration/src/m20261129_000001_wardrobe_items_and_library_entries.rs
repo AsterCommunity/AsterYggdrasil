@@ -239,10 +239,52 @@ async fn create_texture_library_entries(manager: &SchemaManager<'_>) -> Result<(
         .await
 }
 
+/// Whether `minecraft_textures` still carries `column`. The backfill stages
+/// consult this so a resumed run (previous attempt died after the column
+/// drop — MySQL DDL commits implicitly, so there is no enclosing transaction
+/// to roll it back) skips the copy instead of failing on a missing source
+/// column: an absent source column proves the copy already completed.
+async fn minecraft_textures_has_column(
+    manager: &SchemaManager<'_>,
+    column: &str,
+) -> Result<bool, DbErr> {
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    let statement = match backend {
+        DatabaseBackend::MySql => format!(
+            "SELECT COUNT(*) AS found FROM information_schema.columns \
+             WHERE table_schema = DATABASE() AND table_name = 'minecraft_textures' \
+             AND column_name = '{column}'"
+        ),
+        DatabaseBackend::Postgres => format!(
+            "SELECT COUNT(*) AS found FROM information_schema.columns \
+             WHERE table_catalog = current_database() \
+             AND table_name = 'minecraft_textures' AND column_name = '{column}'"
+        ),
+        _ => format!(
+            "SELECT COUNT(*) AS found FROM pragma_table_info('minecraft_textures') \
+             WHERE name = '{column}'"
+        ),
+    };
+    let row = db
+        .query_one_raw(Statement::from_string(backend, statement))
+        .await?;
+    let found: i64 = row
+        .and_then(|row| row.try_get_by_index(0).ok())
+        .unwrap_or(0);
+    Ok(found > 0)
+}
+
 /// Wardrobe rows: one per `is_wardrobe_item = true` texture. The bare
 /// truthy comparison works on all three backends (SQLite integer, MySQL
 /// tinyint, PostgreSQL boolean).
 async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    if !minecraft_textures_has_column(manager, "is_wardrobe_item").await? {
+        eprintln!(
+            "skipping wardrobe row backfill: is_wardrobe_item already dropped (data copy completed)"
+        );
+        return Ok(());
+    }
     let db = manager.get_connection();
     let backend = manager.get_database_backend();
     db.execute_raw(Statement::from_string(
@@ -261,6 +303,12 @@ async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr>
 /// a review record become `withdrawn` entries (they left the library after
 /// participating), private textures without one never joined and get no row.
 async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    if !minecraft_textures_has_column(manager, "library_status").await? {
+        eprintln!(
+            "skipping library row backfill: library_status already dropped (data copy completed)"
+        );
+        return Ok(());
+    }
     let db = manager.get_connection();
     let backend = manager.get_database_backend();
     db.execute_raw(Statement::from_string(

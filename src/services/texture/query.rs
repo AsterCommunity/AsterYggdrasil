@@ -337,6 +337,37 @@ where
     ))
 }
 
+/// Same as [`wardrobe_texture_metadata_with_tags`], but
+/// `library_entry_override` replaces the replica-derived entry when `Some`:
+/// `Some(Some(entry))` marks the texture as holding `entry`, `Some(None)`
+/// marks it as never-submitted. Responses that follow a just-committed
+/// library write (submit/withdraw) use it because a read replica may not
+/// show the new entry state yet.
+pub async fn wardrobe_texture_metadata_with_tags_overriding_entry<S>(
+    state: &S,
+    texture: &minecraft_texture::Model,
+    tags: Vec<minecraft_texture_tag::Model>,
+    library_entry_override: Option<Option<&texture_library_entry::Model>>,
+) -> Result<MinecraftWardrobeTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    let mut derived = fetch_derived_rows(state, &[texture.id]).await?;
+    let wardrobe = derived.wardrobe_by_texture.remove(&texture.id);
+    let entry = derived.entry_by_texture.remove(&texture.id);
+    let entry = match library_entry_override {
+        Some(override_entry) => override_entry,
+        None => entry.as_ref(),
+    };
+    Ok(wardrobe_texture_metadata_from_parts(
+        state,
+        texture,
+        wardrobe.as_ref(),
+        entry,
+        tags,
+    ))
+}
+
 /// Shared projection for [`MinecraftWardrobeTextureMetadata`]. `wardrobe` is
 /// the explicit collection row (absent means the texture is not in a
 /// wardrobe); `entry` is the library participation row (absent means never
@@ -565,8 +596,7 @@ where
     let entry = texture_library_entry_repo::find_by_texture(state.reader_db(), texture.id).await?;
     let uploader = user_repo::find_by_id(state.reader_db(), texture.user_id).await?;
     let uploader_profile = user_profile_repo::find_by_user_id(state.reader_db(), texture.user_id)
-        .await
-        .inspect_err(|error| eprintln!("LIB_META_ERR profile: {error}"))?;
+        .await?;
     Ok(public_texture_library_metadata_with_tags(
         state,
         texture,
