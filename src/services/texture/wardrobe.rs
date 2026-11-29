@@ -386,7 +386,7 @@ async fn delete_wardrobe_texture_unchecked<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let Some(deleted) = deletion::delete_texture_asset_by_id_for_user(
+    let Some((deleted, _deleted_bindings)) = deletion::delete_texture_asset_by_id_for_user(
         state,
         wardrobe_texture_id,
         user_id,

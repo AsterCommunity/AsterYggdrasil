@@ -786,17 +786,20 @@ where
         invalidate_texture_asset_caches(state, &binding.texture).await;
         result.rebound_bindings += 1;
 
-        if deletion::delete_texture_asset_by_id_for_user(
-            state,
-            binding.texture.id,
-            binding.texture.user_id,
-            "wardrobe registration duplicate texture",
-        )
-        .await?
-        .is_some()
-        {
+        let (duplicate_removed, _duplicate_bindings) =
+            deletion::delete_texture_asset_by_id_for_user(
+                state,
+                binding.texture.id,
+                binding.texture.user_id,
+                "wardrobe registration duplicate texture",
+            )
+            .await?
+            .map(|(_deleted, bindings)| (true, bindings.len()))
+            .unwrap_or((false, 0));
+        if duplicate_removed {
             result.removed_duplicate_textures += 1;
         }
+        let _ = _duplicate_bindings;
     }
 
     tracing::debug!(

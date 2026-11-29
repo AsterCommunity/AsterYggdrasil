@@ -368,17 +368,6 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
             .into_iter()
             .map(|texture| texture.id)
             .collect();
-    eprintln!(
-        "REGISTER_DEBUG: result={result:?} shared_ids={shared_texture_ids:?} entries={:?}",
-        crate::db::repository::wardrobe_item_repo::list_for_texture_ids(
-            state.writer_db(),
-            &shared_texture_ids,
-        )
-        .await
-        .unwrap()
-        .keys()
-        .collect::<Vec<_>>()
-    );
     let wardrobe_count = crate::db::repository::wardrobe_item_repo::list_for_texture_ids(
         state.writer_db(),
         &shared_texture_ids,

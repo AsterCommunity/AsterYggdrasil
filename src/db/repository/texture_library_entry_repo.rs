@@ -105,7 +105,10 @@ pub async fn upsert_submission<C: ConnectionTrait>(
     .map_aster_err(AsterError::database_operation)
 }
 
-/// Applies an admin review decision to the entry.
+/// Applies an admin review decision to the entry. Returns `false` when the
+/// texture has no entry (e.g. the owner withdrew it while the review was in
+/// flight), so callers can surface a state conflict instead of a false
+/// success.
 pub async fn update_review<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
@@ -113,9 +116,9 @@ pub async fn update_review<C: ConnectionTrait>(
     reviewed_at: DateTime<Utc>,
     reviewer_user_id: Option<i64>,
     review_note: Option<&str>,
-) -> Result<()> {
+) -> Result<bool> {
     let Some(entry) = find_by_texture(db, texture_id).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let mut entry: texture_library_entry::ActiveModel = entry.into();
     entry.status = sea_orm::Set(status);
@@ -127,7 +130,7 @@ pub async fn update_review<C: ConnectionTrait>(
         .update(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(())
+    Ok(true)
 }
 
 /// Removes an entry entirely: the texture returns to the never-submitted

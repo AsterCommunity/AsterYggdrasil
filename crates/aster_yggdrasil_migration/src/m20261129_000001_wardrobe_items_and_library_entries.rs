@@ -249,7 +249,9 @@ async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr>
         backend,
         "INSERT INTO wardrobe_items (user_id, texture_id, display_name, created_at) \
          SELECT user_id, id, display_name, created_at \
-         FROM minecraft_textures WHERE is_wardrobe_item",
+         FROM minecraft_textures \
+         WHERE is_wardrobe_item \
+           AND id NOT IN (SELECT texture_id FROM wardrobe_items)",
     ))
     .await?;
     Ok(())
@@ -268,7 +270,8 @@ async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
          SELECT id, library_status, library_submitted_at, library_reviewed_at, \
                 library_reviewer_user_id, library_review_note, created_at, updated_at \
          FROM minecraft_textures \
-         WHERE library_status <> 'private'",
+         WHERE library_status <> 'private' \
+           AND id NOT IN (SELECT texture_id FROM texture_library_entries)",
     ))
     .await?;
     db.execute_raw(Statement::from_string(
@@ -278,7 +281,8 @@ async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
          SELECT id, 'withdrawn', library_submitted_at, library_reviewed_at, \
                 library_reviewer_user_id, library_review_note, created_at, updated_at \
          FROM minecraft_textures \
-         WHERE library_status = 'private' AND library_reviewed_at IS NOT NULL",
+         WHERE library_status = 'private' AND library_reviewed_at IS NOT NULL \
+           AND id NOT IN (SELECT texture_id FROM texture_library_entries)",
     ))
     .await?;
     Ok(())
@@ -304,11 +308,27 @@ async fn drop_dropped_columns(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
     let db = manager.get_connection();
     let backend = manager.get_database_backend();
     for column in DROPPED_COLUMNS {
-        db.execute_raw(Statement::from_string(
-            backend,
-            format!("ALTER TABLE minecraft_textures DROP COLUMN {column}"),
-        ))
-        .await?;
+        // Resumability: a retried run may have already dropped some columns.
+        // Ignore backend-specific "column missing" errors and continue.
+        let outcome = db
+            .execute_raw(Statement::from_string(
+                backend,
+                format!("ALTER TABLE minecraft_textures DROP COLUMN {column}"),
+            ))
+            .await;
+        if let Err(error) = outcome {
+            let message = error.to_string();
+            let already_gone = message.contains("no such column")
+                || message.contains("Doesn't exist")
+                || message.contains("doesn't exist")
+                || message.contains("does not exist")
+                || message.contains("check that column")
+                || message.contains("unknown column");
+            if !already_gone {
+                return Err(error);
+            }
+            eprintln!("column {column} already dropped in a previous attempt");
+        }
     }
     Ok(())
 }

@@ -370,9 +370,17 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 
     // The reverse path must fold namespaced ids back before narrowing the
     // column, or legacy applications cannot read the rolled-back rows. Only
-    // this migration is rolled back: older SQLite down paths have
-    // pre-existing drop-column quirks outside this change's scope.
+    // this migration is rolled back: the last migration on the ledger
+    // (m20261129_000001) is irreversible by design, does not touch the users
+    // permission columns, and is removed from the ledger below so the
+    // rollback targets the permission-id migration itself.
     use aster_yggdrasil_migration::MigratorTrait;
+    db.execute_unprepared(
+        "DELETE FROM seaql_migrations \
+         WHERE version = 'm20261129_000001_wardrobe_items_and_library_entries'",
+    )
+    .await
+    .expect("irreversible migration should be removed from the ledger");
     aster_yggdrasil_migration::Migrator::down(&db, Some(1))
         .await
         .expect("namespaced permission migration rollback should apply");

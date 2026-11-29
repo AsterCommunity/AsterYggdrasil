@@ -347,10 +347,7 @@ where
             "texture must be public before it can be published",
         ));
     }
-    if let Some(tag_ids) = tag_ids {
-        replace_library_texture_tags_for_admin(state, texture.id, tag_ids).await?;
-    }
-    texture_library_entry_repo::update_review(
+    let review_applied = texture_library_entry_repo::update_review(
         state.writer_db(),
         texture_id,
         MinecraftTextureLibraryEntryStatus::Published,
@@ -359,6 +356,16 @@ where
         normalize_review_note_optional(review_note)?.as_deref(),
     )
     .await?;
+    if !review_applied {
+        // The owner withdrew the submission while the review was in flight.
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+            "texture library entry was withdrawn during review",
+        ));
+    }
+    if let Some(tag_ids) = tag_ids {
+        replace_library_texture_tags_for_admin(state, texture.id, tag_ids).await?;
+    }
     admin_texture_library_metadata(state, &texture).await
 }
 
@@ -382,7 +389,7 @@ where
     )
     .await?;
     let note = normalize_review_note_required(review_note)?;
-    texture_library_entry_repo::update_review(
+    let review_applied = texture_library_entry_repo::update_review(
         state.writer_db(),
         texture_id,
         MinecraftTextureLibraryEntryStatus::Rejected,
@@ -391,6 +398,12 @@ where
         Some(note.as_str()),
     )
     .await?;
+    if !review_applied {
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+            "texture library entry was withdrawn during review",
+        ));
+    }
     admin_texture_library_metadata(state, &texture).await
 }
 
@@ -415,7 +428,7 @@ where
     .await?;
     let note = normalize_review_note_optional(review_note)?;
     let now = chrono::Utc::now();
-    texture_library_entry_repo::update_review(
+    let review_applied = texture_library_entry_repo::update_review(
         state.writer_db(),
         texture_id,
         MinecraftTextureLibraryEntryStatus::Withdrawn,
@@ -424,6 +437,12 @@ where
         note.as_deref(),
     )
     .await?;
+    if !review_applied {
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
+            "texture library entry was withdrawn during review",
+        ));
+    }
     minecraft_texture_report_repo::handle_pending_for_texture(
         state.writer_db(),
         texture_id,
@@ -467,11 +486,9 @@ where
                 format!("texture library texture #{texture_id}"),
             )
         })?;
-    eprintln!("LIB_DELETE_STEP: texture found");
     let metadata = admin_texture_library_metadata(state, &texture)
         .await
         .map_err(TextureError::from)?;
-    eprintln!("LIB_DELETE_STEP: metadata done");
     let Some((deleted_texture, deleted_bindings)) = deletion::delete_texture_asset_admin(
         state,
         texture_id,
@@ -479,7 +496,6 @@ where
     )
     .await?
     else {
-        eprintln!("LIB_DELETE_STEP: gateway returned None");
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
             format!("texture library texture #{texture_id}"),

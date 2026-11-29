@@ -36,30 +36,54 @@ pub(super) async fn delete_texture_asset_by_id_for_user<S>(
     texture_id: i64,
     user_id: i64,
     reason: &'static str,
-) -> std::result::Result<Option<minecraft_texture::Model>, TextureError>
+) -> std::result::Result<
+    Option<(
+        minecraft_texture::Model,
+        Vec<minecraft_profile_texture_repo::ProfileTexture>,
+    )>,
+    TextureError,
+>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    // The wardrobe entry row references this asset; drop it before the row
-    // so the restrictive FK cannot fail the delete on a forgotten entry.
-    crate::db::repository::wardrobe_item_repo::delete_for_texture(state.writer_db(), texture_id)
-        .await
-        .map_err(TextureError::from)?;
-    let deleted_bindings =
-        minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), texture_id)
-            .await
-            .map_err(TextureError::from)?;
-    let Some(deleted) =
-        minecraft_texture_repo::delete_by_id_for_user(state.writer_db(), texture_id, user_id)
-            .await
-            .map_err(TextureError::from)?
+    // Single transaction: ownership validation, wardrobe entry, profile
+    // bindings, and the asset row all commit or roll back together, so a
+    // failure can never leave a half-deleted asset (and no mutation ever
+    // happens for another user's asset — ownership is checked first).
+    let Some((deleted, deleted_bindings)) = crate::db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> crate::errors::Result<
+            Option<(
+                minecraft_texture::Model,
+                Vec<minecraft_profile_texture_repo::ProfileTexture>,
+            )>,
+        > {
+            let Some(texture) =
+                minecraft_texture_repo::find_by_id_for_user(txn, texture_id, user_id).await?
+            else {
+                return Ok(None);
+            };
+            crate::db::repository::wardrobe_item_repo::delete_for_texture(txn, texture.id).await?;
+            let deleted_bindings =
+                minecraft_profile_texture_repo::list_by_texture_id(txn, texture.id).await?;
+            let Some(deleted) =
+                minecraft_texture_repo::delete_by_id_for_user(txn, texture.id, user_id).await?
+            else {
+                // Unreachable after the ownership check; kept for safety.
+                return Ok(None);
+            };
+            Ok(Some((deleted, deleted_bindings)))
+        },
+    )
+    .await
+    .map_err(TextureError::from)?
     else {
         return Ok(None);
     };
     cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
     invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
     invalidate_texture_asset_caches(state, &deleted).await;
-    Ok(Some(deleted))
+    Ok(Some((deleted, deleted_bindings)))
 }
 
 /// Deletes an unreferenced texture asset row when its last profile binding is
