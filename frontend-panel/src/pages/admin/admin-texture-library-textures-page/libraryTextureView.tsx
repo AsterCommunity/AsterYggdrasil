@@ -17,7 +17,10 @@ export type ReviewAction = "approve" | "reject" | "unpublish";
 
 export type ReviewDialogState = {
 	action: ReviewAction;
-	texture: LibraryTexture;
+	/** The texture's id; the dialog resolves the texture live from the page
+	 * state on every render, so a background reload refreshes (or closes)
+	 * the dialog instead of reviewing a stale snapshot. */
+	textureId: number;
 };
 
 export type DeleteDialogState = {

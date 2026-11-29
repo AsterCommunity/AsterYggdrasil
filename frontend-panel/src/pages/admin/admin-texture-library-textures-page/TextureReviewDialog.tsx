@@ -11,10 +11,8 @@ import {
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Textarea } from "@/components/ui/textarea";
-import {
-	type ReviewDialogState,
-	textureDisplayName,
-} from "./libraryTextureView";
+import type { LibraryTexture, ReviewDialogState } from "./libraryTextureView";
+import { textureDisplayName } from "./libraryTextureView";
 
 export function TextureReviewDialog({
 	onClose,
@@ -23,6 +21,7 @@ export function TextureReviewDialog({
 	open,
 	reviewDialog,
 	reviewNote,
+	resolveTexture,
 	submitting,
 }: {
 	onClose: () => void;
@@ -31,9 +30,15 @@ export function TextureReviewDialog({
 	open: boolean;
 	reviewDialog: ReviewDialogState | null;
 	reviewNote: string;
+	/** Resolves the dialog's texture id against the live page state; `null`
+	 * means the texture left the page (filter change/reload) and the dialog
+	 * renders its closed state. */
+	resolveTexture: (textureId: number) => LibraryTexture | null;
 	submitting: boolean;
 }) {
 	const { t } = useTranslation();
+	const texture =
+		reviewDialog === null ? null : resolveTexture(reviewDialog.textureId);
 
 	return (
 		<Dialog open={open} onOpenChange={onClose}>
@@ -52,7 +57,7 @@ export function TextureReviewDialog({
 								? t(
 										`admin.textureLibraryTexturesPage.${reviewDialog.action}Description`,
 										{
-											name: textureDisplayName(reviewDialog.texture),
+											name: texture === null ? "" : textureDisplayName(texture),
 										},
 									)
 								: t("admin.textureLibraryTexturesPage.reviewDescription")}
