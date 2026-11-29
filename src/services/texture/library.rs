@@ -177,18 +177,20 @@ pub async fn delete_texture_library_tag<S: DatabaseRuntimeState>(
 
 /// Guards that the texture's library entry currently holds `expected`; the
 /// explicit entry row replaced the old `library_status` column read.
+/// Validates the entry holds `expected` and returns its `submitted_at` (the
+/// stamp that identifies "this round" of submission, so admin review writes
+/// only apply to the round that was actually inspected).
 async fn ensure_library_entry_status<S>(
     state: &S,
     texture_id: i64,
     expected: MinecraftTextureLibraryEntryStatus,
-) -> Result<()>
+) -> Result<chrono::DateTime<chrono::Utc>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus as EntryStatus;
     let entry = texture_library_entry_repo::find_by_texture(state.writer_db(), texture_id).await?;
-    let actual = entry.map(|entry| entry.status);
-    if actual != Some(expected) {
+    let Some(entry) = entry.filter(|entry| entry.status == expected) else {
         let code = match expected {
             EntryStatus::Published => {
                 crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished
@@ -199,8 +201,8 @@ where
             code,
             "texture library entry is not in the expected state",
         ));
-    }
-    Ok(())
+    };
+    Ok(entry.submitted_at.unwrap_or_else(chrono::Utc::now))
 }
 
 /// Submits a user's public wardrobe texture to the public texture library.
@@ -235,20 +237,21 @@ where
     } else {
         MinecraftTextureLibraryEntryStatus::Published
     };
-    texture_library_entry_repo::upsert_submission(state.writer_db(), texture.id, entry_status, now)
-        .await?;
-    if !policy.review_required {
-        // Review-free submissions are published at submission time.
-        texture_library_entry_repo::update_review(
-            state.writer_db(),
-            texture.id,
-            MinecraftTextureLibraryEntryStatus::Published,
-            now,
-            None,
-            None,
-        )
-        .await?;
-    }
+    let reviewed_at = if policy.review_required {
+        None
+    } else {
+        Some(now)
+    };
+    // Single write: status and reviewed_at land together, so a review-free
+    // submission can never be left published with an empty review stamp.
+    texture_library_entry_repo::upsert_submission(
+        state.writer_db(),
+        texture.id,
+        entry_status,
+        now,
+        reviewed_at,
+    )
+    .await?;
     wardrobe_texture_with_current_tags(state, &texture).await
 }
 
@@ -335,28 +338,29 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let texture = admin_wardrobe_texture(state, texture_id).await?;
-    ensure_library_entry_status(
-        state,
-        texture_id,
-        MinecraftTextureLibraryEntryStatus::PendingReview,
-    )
-    .await?;
     if texture.visibility != MinecraftTextureVisibility::Public {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
             "texture must be public before it can be published",
         ));
     }
-    let review_applied = texture_library_entry_repo::update_review(
+    let entry_submitted_at = ensure_library_entry_status(
+        state,
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::PendingReview,
+    )
+    .await?;
+    let reviewed_entry = texture_library_entry_repo::update_review(
         state.writer_db(),
         texture_id,
         MinecraftTextureLibraryEntryStatus::Published,
+        entry_submitted_at,
         chrono::Utc::now(),
         Some(reviewer_user_id),
         normalize_review_note_optional(review_note)?.as_deref(),
     )
     .await?;
-    if !review_applied {
+    if reviewed_entry.is_none() {
         // The owner withdrew the submission while the review was in flight.
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
@@ -382,23 +386,24 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let texture = admin_wardrobe_texture(state, texture_id).await?;
-    ensure_library_entry_status(
+    let entry_submitted_at = ensure_library_entry_status(
         state,
         texture_id,
         MinecraftTextureLibraryEntryStatus::PendingReview,
     )
     .await?;
     let note = normalize_review_note_required(review_note)?;
-    let review_applied = texture_library_entry_repo::update_review(
+    let reviewed_entry = texture_library_entry_repo::update_review(
         state.writer_db(),
         texture_id,
         MinecraftTextureLibraryEntryStatus::Rejected,
+        entry_submitted_at,
         chrono::Utc::now(),
         Some(reviewer_user_id),
         Some(note.as_str()),
     )
     .await?;
-    if !review_applied {
+    if reviewed_entry.is_none() {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
             "texture library entry was withdrawn during review",
@@ -420,7 +425,7 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let texture = admin_wardrobe_texture(state, texture_id).await?;
-    ensure_library_entry_status(
+    let entry_submitted_at = ensure_library_entry_status(
         state,
         texture_id,
         MinecraftTextureLibraryEntryStatus::Published,
@@ -428,16 +433,17 @@ where
     .await?;
     let note = normalize_review_note_optional(review_note)?;
     let now = chrono::Utc::now();
-    let review_applied = texture_library_entry_repo::update_review(
+    let reviewed_entry = texture_library_entry_repo::update_review(
         state.writer_db(),
         texture_id,
         MinecraftTextureLibraryEntryStatus::Withdrawn,
+        entry_submitted_at,
         now,
         Some(reviewer_user_id),
         note.as_deref(),
     )
     .await?;
-    if !review_applied {
+    if reviewed_entry.is_none() {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
             "texture library entry was withdrawn during review",
@@ -630,10 +636,16 @@ where
     let report = pending_admin_texture_report(state, report_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
     let now = chrono::Utc::now();
+    let entry_submitted_at =
+        texture_library_entry_repo::find_by_texture(state.reader_db(), report.texture_id)
+            .await?
+            .map(|entry| entry.submitted_at)
+            .unwrap_or_else(|| Some(now));
     texture_library_entry_repo::update_review(
         state.writer_db(),
         report.texture_id,
         MinecraftTextureLibraryEntryStatus::Withdrawn,
+        entry_submitted_at.unwrap_or_else(chrono::Utc::now),
         now,
         Some(handler_user_id),
         note.as_deref(),

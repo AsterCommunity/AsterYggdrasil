@@ -64,6 +64,7 @@ where
                 return Ok(None);
             };
             crate::db::repository::wardrobe_item_repo::delete_for_texture(txn, texture.id).await?;
+            texture_library_entry_repo::delete_for_texture(txn, texture.id).await?;
             let deleted_bindings =
                 minecraft_profile_texture_repo::list_by_texture_id(txn, texture.id).await?;
             let Some(deleted) =

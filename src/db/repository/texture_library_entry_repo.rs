@@ -68,69 +68,80 @@ pub async fn find_by_texture<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Upserts the entry for a (re)submission: re-submissions after rejection or
-/// withdrawal reuse the row and restart the moderation cycle.
+/// Upserts the entry for a (re)submission. Atomic (native ON CONFLICT), so
+/// two concurrent first submissions cannot collide on the unique
+/// `texture_id`. Re-submissions after rejection or withdrawal reuse the row
+/// and restart the moderation cycle; `reviewed_at` is written in the same
+/// statement (`Some(now)` for review-free publishes, `None` for
+/// `PendingReview`).
 pub async fn upsert_submission<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     status: MinecraftTextureLibraryEntryStatus,
     submitted_at: DateTime<Utc>,
+    reviewed_at: Option<DateTime<Utc>>,
 ) -> Result<texture_library_entry::Model> {
-    if let Some(existing) = find_by_texture(db, texture_id).await? {
-        let mut existing: texture_library_entry::ActiveModel = existing.into();
-        existing.status = sea_orm::Set(status);
-        existing.submitted_at = sea_orm::Set(Some(submitted_at));
-        existing.reviewed_at = sea_orm::Set(None);
-        existing.reviewer_user_id = sea_orm::Set(None);
-        existing.review_note = sea_orm::Set(None);
-        existing.updated_at = sea_orm::Set(submitted_at);
-        return existing
-            .update(db)
-            .await
-            .map_aster_err(AsterError::database_operation);
-    }
-    texture_library_entry::ActiveModel {
+    use sea_orm::sea_query::OnConflict;
+
+    texture_library_entry::Entity::insert(texture_library_entry::ActiveModel {
         texture_id: sea_orm::Set(texture_id),
         status: sea_orm::Set(status),
         submitted_at: sea_orm::Set(Some(submitted_at)),
-        reviewed_at: sea_orm::Set(None),
+        reviewed_at: sea_orm::Set(reviewed_at),
         reviewer_user_id: sea_orm::Set(None),
         review_note: sea_orm::Set(None),
         created_at: sea_orm::Set(submitted_at),
         updated_at: sea_orm::Set(submitted_at),
         ..Default::default()
-    }
-    .insert(db)
+    })
+    .on_conflict(
+        OnConflict::column(texture_library_entry::Column::TextureId)
+            .update_columns([
+                texture_library_entry::Column::Status,
+                texture_library_entry::Column::SubmittedAt,
+                texture_library_entry::Column::ReviewedAt,
+                texture_library_entry::Column::ReviewerUserId,
+                texture_library_entry::Column::ReviewNote,
+                texture_library_entry::Column::UpdatedAt,
+            ])
+            .to_owned(),
+    )
+    .exec_with_returning(db)
     .await
     .map_aster_err(AsterError::database_operation)
 }
 
-/// Applies an admin review decision to the entry. Returns `false` when the
-/// texture has no entry (e.g. the owner withdrew it while the review was in
-/// flight), so callers can surface a state conflict instead of a false
-/// success.
+/// Applies an admin review decision to the entry. Returns the updated row;
+/// `None` when the entry's `submitted_at` no longer matches
+/// `expected_submitted_at` (the owner withdrew and resubmitted while the
+/// review was in flight) or the entry is gone. Also touches the texture row
+/// so library listings ordered by `updated_at` reflect the review.
 pub async fn update_review<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     status: MinecraftTextureLibraryEntryStatus,
+    expected_submitted_at: DateTime<Utc>,
     reviewed_at: DateTime<Utc>,
     reviewer_user_id: Option<i64>,
     review_note: Option<&str>,
-) -> Result<bool> {
-    let Some(entry) = find_by_texture(db, texture_id).await? else {
-        return Ok(false);
+) -> Result<Option<texture_library_entry::Model>> {
+    let existing = find_by_texture(db, texture_id).await?;
+    let Some(existing) = existing.filter(|entry| entry.submitted_at == Some(expected_submitted_at))
+    else {
+        return Ok(None);
     };
-    let mut entry: texture_library_entry::ActiveModel = entry.into();
+    let mut entry: texture_library_entry::ActiveModel = existing.into();
     entry.status = sea_orm::Set(status);
     entry.reviewed_at = sea_orm::Set(Some(reviewed_at));
     entry.reviewer_user_id = sea_orm::Set(reviewer_user_id);
     entry.review_note = sea_orm::Set(review_note.map(str::to_string));
     entry.updated_at = sea_orm::Set(reviewed_at);
-    entry
+    let updated = entry
         .update(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(true)
+    crate::db::repository::minecraft_texture_repo::touch_by_id(db, texture_id).await?;
+    Ok(Some(updated))
 }
 
 /// Removes an entry entirely: the texture returns to the never-submitted

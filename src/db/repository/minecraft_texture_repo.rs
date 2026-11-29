@@ -191,6 +191,24 @@ pub async fn create<C: ConnectionTrait>(
     .map_aster_err(AsterError::database_operation)
 }
 
+/// Stamps `updated_at` on a texture row (used by review flows so library
+/// listings ordered by `updated_at` reflect the change).
+pub async fn touch_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> {
+    let now = chrono::Utc::now();
+    let mut active: minecraft_texture::ActiveModel = minecraft_texture::Entity::find_by_id(id)
+        .one(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?
+        .ok_or_else(|| AsterError::record_not_found(format!("texture #{id}")))?
+        .into();
+    active.updated_at = Set(now);
+    active
+        .update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(())
+}
+
 /// Counts all texture records.
 pub async fn count_all<C: ConnectionTrait>(db: &C) -> Result<u64> {
     MinecraftTexture::find()
