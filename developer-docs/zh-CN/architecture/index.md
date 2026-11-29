@@ -60,6 +60,10 @@ wire 形状：
 
 身份链、角色、operator 区域授权和玩家能力封禁见 [auth-model.md](auth-model.md)。
 
+## 材质生命周期
+
+材质生命周期状态机(`is_wardrobe_item`、`library_status`、profile 绑定)与转移规则见 [texture-lifecycle.md](texture-lifecycle.md)。
+
 ## 缓存与失效
 
 进程内缓存的清单、键、TTL 与写路径失效清单见 [caching.md](caching.md)。
@@ -70,3 +74,4 @@ wire 形状：
 - [配置模型](config-model.md)
 - [认证模型](auth-model.md)
 - [缓存与失效](caching.md)
+- [材质生命周期](texture-lifecycle.md)

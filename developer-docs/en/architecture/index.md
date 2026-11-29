@@ -60,6 +60,10 @@ Wire shape:
 
 See [auth-model.md](auth-model.md) for the identity chain, roles, operator area grants, and player capability bans.
 
+## Texture Lifecycle
+
+The material lifecycle state machine (`is_wardrobe_item`, `library_status`, profile bindings) and its transition rules live in [texture-lifecycle.md](texture-lifecycle.md).
+
 ## Caching and Invalidation
 
 The process-local cache inventory and the write-path invalidation checklist live in [caching.md](caching.md).
@@ -70,3 +74,4 @@ The process-local cache inventory and the write-path invalidation checklist live
 - [config model](config-model.md)
 - [auth model](auth-model.md)
 - [caching and invalidation](caching.md)
+- [texture lifecycle](texture-lifecycle.md)
