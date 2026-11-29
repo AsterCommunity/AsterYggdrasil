@@ -3,6 +3,7 @@
 
 use super::deletion;
 use super::shared::{object_storage_key, temporary_processed_path};
+use crate::db::repository::wardrobe_item_repo;
 use aster_forge_utils::text::char_count;
 
 use super::shared::{
@@ -49,15 +50,23 @@ where
             "invalid wardrobe texture id",
         ));
     }
-    minecraft_texture_repo::find_by_id_for_user(state.reader_db(), texture_id, user_id)
-        .await?
-        .filter(|texture| texture.is_wardrobe_item)
-        .ok_or_else(|| {
-            AsterError::record_not_found_code(
-                crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-                format!("wardrobe texture '{texture_id}'"),
-            )
-        })
+    let texture =
+        minecraft_texture_repo::find_by_id_for_user(state.reader_db(), texture_id, user_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found_code(
+                    crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                    format!("wardrobe texture '{texture_id}'"),
+                )
+            })?;
+    let wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id).await?;
+    if wardrobe.is_none() {
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+            format!("wardrobe texture '{texture_id}'"),
+        ));
+    }
+    Ok(texture)
 }
 
 pub(super) async fn admin_wardrobe_texture<S>(
@@ -73,15 +82,24 @@ where
             "invalid texture library texture id",
         ));
     }
-    minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
+    let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
         .await?
-        .filter(|texture| texture.is_wardrobe_item)
         .ok_or_else(|| {
             AsterError::record_not_found_code(
                 crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
                 format!("texture library texture '{texture_id}'"),
             )
-        })
+        })?;
+    if wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id)
+        .await?
+        .is_none()
+    {
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+            format!("texture library texture '{texture_id}'"),
+        ));
+    }
+    Ok(texture)
 }
 
 pub(super) async fn public_reportable_texture<S>(
@@ -155,7 +173,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), texture.id).await?;
-    Ok(wardrobe_texture_metadata_with_tags(state, texture, tags))
+    wardrobe_texture_metadata_with_tags(state, texture, tags).await
 }
 
 pub(super) async fn replace_library_texture_tags_for_admin<S>(
@@ -372,7 +390,9 @@ pub(super) fn normalize_texture_display_name_patch(
     }
 }
 
-fn normalize_texture_display_name(value: &str) -> Result<Option<String>> {
+/// Normalizes a wardrobe display name: trims whitespace, maps blank values
+/// to `None`, and enforces the 96-character limit.
+pub fn normalize_texture_display_name(value: &str) -> Result<Option<String>> {
     let value = value.trim();
     if value.is_empty() {
         return Ok(None);
@@ -577,6 +597,7 @@ where
             texture_model,
             source_path,
             visibility: MinecraftTextureVisibility::Private,
+            display_name: None,
             cleanup_reason: "launcher texture wardrobe registration failure",
         },
     )
@@ -601,25 +622,29 @@ where
     let texture = match texture {
         Ok(texture) => texture,
         Err(error) => {
-            deletion::cleanup_texture_asset_if_unreferenced(
+            if let Err(cleanup_error) = deletion::cleanup_texture_asset_if_unreferenced(
                 state,
                 &wardrobe_texture,
                 "texture bind failure",
             )
-            .await;
+            .await
+            {
+                tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
+            }
             return Err(TextureError::from(error));
         }
     };
 
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
-    {
-        deletion::cleanup_texture_asset_if_unreferenced(
+        && let Err(cleanup_error) = deletion::cleanup_texture_asset_if_unreferenced(
             state,
             &previous.texture,
             "texture reupload",
         )
-        .await;
+        .await
+    {
+        tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
     }
     invalidate_profile_texture_caches(state, profile.id).await;
     invalidate_texture_asset_caches(state, &texture.texture).await;
@@ -651,6 +676,7 @@ pub async fn store_wardrobe_texture<S>(
     texture_type: MinecraftTextureType,
     texture_model: MinecraftTextureModel,
     visibility: MinecraftTextureVisibility,
+    display_name: Option<&str>,
     source_path: PathBuf,
 ) -> std::result::Result<StoredWardrobeTexture, TextureError>
 where
@@ -674,6 +700,7 @@ where
             texture_model,
             source_path,
             visibility,
+            display_name,
             cleanup_reason: "wardrobe texture insert failure",
         },
     )
@@ -712,11 +739,14 @@ where
     tracing::debug!(scanned_bindings, "registering bound textures in wardrobe");
 
     for binding in bindings {
-        if binding.texture.is_wardrobe_item {
+        if wardrobe_item_repo::find_by_texture(state.reader_db(), binding.texture.id)
+            .await?
+            .is_some()
+        {
             continue;
         }
 
-        let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
+        let fingerprint_hit = minecraft_texture_repo::find_wardrobe_by_fingerprint(
             state.reader_db(),
             binding.texture.user_id,
             binding.texture.texture_type,
@@ -724,11 +754,18 @@ where
             binding.texture.texture_model,
         )
         .await
-        .map_err(TextureError::from)?
-        else {
-            minecraft_texture_repo::mark_as_wardrobe_item(state.writer_db(), binding.texture)
-                .await
-                .map_err(TextureError::from)?;
+        .map_err(TextureError::from)?;
+        let Some(existing) = fingerprint_hit else {
+            // First time this fingerprint is seen: bring the texture into the
+            // owner's wardrobe.
+            wardrobe_item_repo::create(
+                state.writer_db(),
+                binding.texture.user_id,
+                binding.texture.id,
+                None,
+            )
+            .await
+            .map_err(TextureError::from)?;
             invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
             result.converted_textures += 1;
             continue;
@@ -778,6 +815,7 @@ struct StoreTextureAssetInput<'a> {
     texture_model: MinecraftTextureModel,
     source_path: PathBuf,
     visibility: MinecraftTextureVisibility,
+    display_name: Option<&'a str>,
     cleanup_reason: &'a str,
 }
 
@@ -795,6 +833,7 @@ where
         source_path,
         visibility,
         cleanup_reason,
+        ..
     } = input;
     let policy = crate::config::yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(
         state.runtime_config(),
@@ -838,6 +877,18 @@ where
     .map_err(TextureError::from)?
     {
         aster_forge_utils::fs::cleanup_temp_file(&processed_path).await;
+        // A reused asset row must still carry its wardrobe entry (the old
+        // `is_wardrobe_item = true` semantics); backfill it when the row
+        // predates the explicit wardrobe_items table.
+        if wardrobe_item_repo::find_by_texture(state.writer_db(), existing.id)
+            .await
+            .map_err(TextureError::from)?
+            .is_none()
+        {
+            wardrobe_item_repo::create(state.writer_db(), existing.user_id, existing.id, None)
+                .await
+                .map_err(TextureError::from)?;
+        }
         tracing::debug!(
             user_id,
             texture_id = existing.id,
@@ -878,13 +929,21 @@ where
             height,
             texture_model,
             visibility,
-            is_wardrobe_item: true,
-            display_name: None,
         },
     )
     .await;
     match texture {
         Ok(texture) => {
+            // Uploads enter the wardrobe immediately (the old
+            // `is_wardrobe_item = true` default).
+            wardrobe_item_repo::create(
+                state.writer_db(),
+                input.user_id,
+                texture.id,
+                input.display_name,
+            )
+            .await
+            .map_err(TextureError::from)?;
             tracing::debug!(
                 user_id,
                 texture_id = texture.id,

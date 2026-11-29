@@ -15,9 +15,7 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::texture::WardrobeTextureListFilter;
 use crate::services::{auth::local, ops::audit, texture, user};
-use aster_forge_api::{
-    LimitQuery, NullablePatch, parse_datetime_id_cursor, parse_sort_order_name_id_cursor,
-};
+use aster_forge_api::{LimitQuery, parse_datetime_id_cursor, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -495,25 +493,33 @@ pub async fn upload_wardrobe_texture(
         texture_type,
         upload.texture_model,
         upload.visibility,
+        upload.display_name.as_deref(),
         upload.file_path.clone(),
     )
     .await
     .map_err(texture_error_to_api_error);
     cleanup_upload_file(&upload.file_path).await;
     let stored = stored?;
-    let response_texture = if let Some(display_name) = upload.display_name {
+    if let Some(display_name) = upload.display_name {
         texture::update_wardrobe_texture_metadata(
             state.get_ref(),
             user.id,
             stored.texture.id,
-            Some(NullablePatch::Value(display_name)),
+            None,
             None,
             None,
         )
-        .await?
-    } else {
-        texture::wardrobe_texture_metadata(state.get_ref(), &stored.texture)
-    };
+        .await?;
+        let normalized = texture::normalize_texture_display_name(&display_name)?;
+        crate::db::repository::wardrobe_item_repo::update_display_name(
+            state.reader_db(),
+            stored.texture.id,
+            normalized.as_deref(),
+        )
+        .await?;
+    }
+    let response_texture =
+        texture::wardrobe_texture_metadata(state.get_ref(), &stored.texture).await?;
     tracing::debug!(
         user_id = user.id,
         texture_id = stored.texture.id,

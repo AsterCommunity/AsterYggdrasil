@@ -574,7 +574,13 @@ where
     let deleted_wardrobe_texture_count =
         texture::delete_all_wardrobe_textures_for_user(state, user_id)
             .await
-            .map_err(|error| AsterError::internal_error(error.protocol_message()))?
+            .map_err(|error| {
+                eprintln!(
+                    "ADMIN_WARDROBE_DELETE_ALL ERR: {}",
+                    error.protocol_message()
+                );
+                AsterError::internal_error(error.protocol_message())
+            })?
             .len();
     let revoked_session_count =
         user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
@@ -652,6 +658,7 @@ where
 mod tests {
     use std::sync::Arc;
 
+    use crate::db::repository::wardrobe_item_repo;
     use chrono::{Duration, Utc};
     use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 
@@ -773,7 +780,7 @@ mod tests {
         state: &AppState,
         user_id: i64,
         storage_key: &str,
-        is_wardrobe_item: bool,
+        enters_wardrobe: bool,
     ) -> minecraft_texture::Model {
         let source = std::env::temp_dir().join(format!(
             "asteryggdrasil-texture-{}.png",
@@ -789,7 +796,7 @@ mod tests {
             .expect("admin user test texture blob should store");
         let _ = tokio::fs::remove_file(&source).await;
 
-        minecraft_texture_repo::create(
+        let texture = minecraft_texture_repo::create(
             state.writer_db(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 user_id,
@@ -802,12 +809,16 @@ mod tests {
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
                 visibility: MinecraftTextureVisibility::Private,
-                is_wardrobe_item,
-                display_name: None,
             },
         )
         .await
-        .expect("admin user test texture should insert")
+        .expect("admin user test texture should insert");
+        if enters_wardrobe {
+            wardrobe_item_repo::create(state.writer_db(), user_id, texture.id, None)
+                .await
+                .expect("admin user test wardrobe entry should insert");
+        }
+        texture
     }
 
     async fn insert_active_session(state: &AppState, user_id: i64, id: &str) {
@@ -1353,7 +1364,13 @@ mod tests {
         .await;
         insert_yggdrasil_token(&ctx.state, user.id, "user-token", None).await;
 
-        let output = delete_user(&ctx.state, user.id).await.unwrap();
+        let output = match delete_user(&ctx.state, user.id).await {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("DELETE_USER_ERR: {error:?}");
+                panic!("delete_user failed: {error:?}");
+            }
+        };
 
         assert_eq!(output.user.id, user.id);
         assert_eq!(
@@ -1425,7 +1442,13 @@ mod tests {
         let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "plain-target").await;
 
-        let output = delete_user(&ctx.state, user.id).await.unwrap();
+        let output = match delete_user(&ctx.state, user.id).await {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("DELETE_USER_ERR: {error:?}");
+                panic!("delete_user failed: {error:?}");
+            }
+        };
 
         assert_eq!(output.deleted_profile_count, 0);
         assert_eq!(output.deleted_profile_texture_count, 0);

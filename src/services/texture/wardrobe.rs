@@ -16,6 +16,7 @@ use super::shared::{
 };
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
+    wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -56,13 +57,30 @@ where
     let texture =
         minecraft_texture_repo::find_by_id_for_user(state.reader_db(), texture_id, user_id)
             .await?
-            .filter(|texture| texture.is_wardrobe_item)
             .ok_or_else(|| {
                 AsterError::record_not_found_code(
                     crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
                     format!("wardrobe texture '{texture_id}'"),
                 )
             })?;
+    if wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id)
+        .await?
+        .is_none()
+    {
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+            format!("wardrobe texture '{texture_id}'"),
+        ));
+    }
+    if wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id)
+        .await?
+        .is_none()
+    {
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+            format!("wardrobe texture '{texture_id}'"),
+        ));
+    }
     let display_name = display_name
         .map(normalize_texture_display_name_patch)
         .transpose()?;
@@ -80,7 +98,7 @@ where
         texture,
         user_id,
         minecraft_texture_repo::UpdateWardrobeTextureMetadata {
-            display_name,
+            display_name: display_name.clone(),
             texture_model,
             visibility,
         },
@@ -92,6 +110,17 @@ where
             format!("wardrobe texture '{texture_id}'"),
         )
     })?;
+    // `display_name` is `Option<NullablePatch<String>>`: a present patch
+    // (value or null) updates or clears the wardrobe label; an absent patch
+    // leaves it untouched.
+    if let Some(display_name) = display_name {
+        wardrobe_item_repo::update_display_name(
+            state.writer_db(),
+            updated.id,
+            display_name.as_deref(),
+        )
+        .await?;
+    }
     if texture_model_changed {
         let bindings =
             minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), texture_id)
@@ -99,7 +128,7 @@ where
         invalidate_profile_texture_caches_for_bindings(state, &bindings).await;
     }
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), updated.id).await?;
-    Ok(wardrobe_texture_metadata_with_tags(state, &updated, tags))
+    wardrobe_texture_metadata_with_tags(state, &updated, tags).await
 }
 
 /// Replaces the full set of library tags on a wardrobe texture with the given
@@ -123,13 +152,21 @@ where
     let texture =
         minecraft_texture_repo::find_by_id_for_user(state.reader_db(), texture_id, user_id)
             .await?
-            .filter(|texture| texture.is_wardrobe_item)
             .ok_or_else(|| {
                 AsterError::record_not_found_code(
                     crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
                     format!("wardrobe texture '{texture_id}'"),
                 )
             })?;
+    if wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id)
+        .await?
+        .is_none()
+    {
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+            format!("wardrobe texture '{texture_id}'"),
+        ));
+    }
     let unique_tag_ids = normalize_texture_tag_ids(tag_ids)?;
     let tags = minecraft_texture_tag_repo::find_by_ids(state.reader_db(), &unique_tag_ids).await?;
     if tags.len() != unique_tag_ids.len() {
@@ -144,7 +181,7 @@ where
         &unique_tag_ids,
     )
     .await?;
-    Ok(wardrobe_texture_metadata_with_tags(state, &texture, tags))
+    wardrobe_texture_metadata_with_tags(state, &texture, tags).await
 }
 
 /// Cursor page over one user's wardrobe textures with tags included;
@@ -266,12 +303,13 @@ where
     {
         let tags =
             minecraft_texture_tag_repo::list_for_texture(state.reader_db(), existing.id).await?;
-        return Ok(wardrobe_texture_metadata_with_tags(state, &existing, tags));
+        return wardrobe_texture_metadata_with_tags(state, &existing, tags).await;
     }
 
+    let source_wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), source.id).await?;
     let display_name = match display_name {
         Some(value) => normalize_texture_display_name_patch(value)?,
-        None => source.display_name.clone(),
+        None => source_wardrobe.and_then(|item| item.display_name.clone()),
     };
     if let Some(display_name) = display_name.as_deref()
         && minecraft_texture_repo::find_wardrobe_by_display_name(
@@ -293,6 +331,12 @@ where
         &source,
         user_id,
         MinecraftTextureVisibility::Private,
+    )
+    .await?;
+    wardrobe_item_repo::create(
+        state.writer_db(),
+        user_id,
+        copied.id,
         display_name.as_deref(),
     )
     .await?;
@@ -309,11 +353,7 @@ where
         copied_texture_id = copied.id,
         "copied public texture to current user wardrobe"
     );
-    Ok(wardrobe_texture_metadata_with_tags(
-        state,
-        &copied,
-        source_tags,
-    ))
+    wardrobe_texture_metadata_with_tags(state, &copied, source_tags).await
 }
 
 /// Deletes one of the user's wardrobe textures (with blob cleanup when
@@ -460,8 +500,10 @@ where
 
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
+        && let Err(error) =
+            cleanup_texture_asset_if_unreferenced(state, &previous.texture, "wardrobe bind").await
     {
-        cleanup_texture_asset_if_unreferenced(state, &previous.texture, "wardrobe bind").await;
+        tracing::warn!(?error, "unreferenced texture asset cleanup failed");
     }
     invalidate_profile_texture_caches(state, profile.id).await;
     invalidate_texture_asset_caches(state, &texture.texture).await;

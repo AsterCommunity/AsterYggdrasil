@@ -18,6 +18,7 @@ use super::moderation::{
 };
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
+    texture_library_entry_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -28,7 +29,7 @@ use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrderNameIdCursor};
 use aster_yggdrasil_model::entities::minecraft_texture;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
-    yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureReportReason,
+    yggdrasil::MinecraftTextureLibraryEntryStatus, yggdrasil::MinecraftTextureReportReason,
     yggdrasil::MinecraftTextureReportStatus, yggdrasil::MinecraftTextureVisibility,
 };
 use chrono::{DateTime, Utc};
@@ -174,6 +175,34 @@ pub async fn delete_texture_library_tag<S: DatabaseRuntimeState>(
     Ok(())
 }
 
+/// Guards that the texture's library entry currently holds `expected`; the
+/// explicit entry row replaced the old `library_status` column read.
+async fn ensure_library_entry_status<S>(
+    state: &S,
+    texture_id: i64,
+    expected: MinecraftTextureLibraryEntryStatus,
+) -> Result<()>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus as EntryStatus;
+    let entry = texture_library_entry_repo::find_by_texture(state.writer_db(), texture_id).await?;
+    let actual = entry.map(|entry| entry.status);
+    if actual != Some(expected) {
+        let code = match expected {
+            EntryStatus::Published => {
+                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished
+            }
+            _ => crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+        };
+        return Err(AsterError::validation_error_code(
+            code,
+            "texture library entry is not in the expected state",
+        ));
+    }
+    Ok(())
+}
+
 /// Submits a user's public wardrobe texture to the public texture library.
 /// Requires the library feature and a public-visibility texture; the entry
 /// enters `PendingReview` when runtime policy requires review, otherwise it
@@ -201,28 +230,26 @@ where
     let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
         state.runtime_config(),
     );
-    let next_status = if policy.review_required {
-        MinecraftTextureLibraryStatus::PendingReview
+    let entry_status = if policy.review_required {
+        MinecraftTextureLibraryEntryStatus::PendingReview
     } else {
-        MinecraftTextureLibraryStatus::Published
+        MinecraftTextureLibraryEntryStatus::Published
     };
-    let updated = minecraft_texture_repo::update_library_review(
-        state.writer_db(),
-        texture,
-        minecraft_texture_repo::UpdateTextureLibraryReview {
-            library_status: next_status,
-            library_submitted_at: Some(Some(now)),
-            library_reviewed_at: Some(if policy.review_required {
-                None
-            } else {
-                Some(now)
-            }),
-            library_reviewer_user_id: Some(None),
-            library_review_note: Some(None),
-        },
-    )
-    .await?;
-    wardrobe_texture_with_current_tags(state, &updated).await
+    texture_library_entry_repo::upsert_submission(state.writer_db(), texture.id, entry_status, now)
+        .await?;
+    if !policy.review_required {
+        // Review-free submissions are published at submission time.
+        texture_library_entry_repo::update_review(
+            state.writer_db(),
+            texture.id,
+            MinecraftTextureLibraryEntryStatus::Published,
+            now,
+            None,
+            None,
+        )
+        .await?;
+    }
+    wardrobe_texture_with_current_tags(state, &texture).await
 }
 
 /// Pulls a submitted texture back out of the public library, resetting its
@@ -239,19 +266,9 @@ where
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
     let texture = user_wardrobe_texture(state, user_id, texture_id).await?;
-    let updated = minecraft_texture_repo::update_library_review(
-        state.writer_db(),
-        texture,
-        minecraft_texture_repo::UpdateTextureLibraryReview {
-            library_status: MinecraftTextureLibraryStatus::Private,
-            library_submitted_at: Some(None),
-            library_reviewed_at: Some(None),
-            library_reviewer_user_id: Some(None),
-            library_review_note: Some(None),
-        },
-    )
-    .await?;
-    wardrobe_texture_with_current_tags(state, &updated).await
+    // Withdrawing returns the texture to the never-submitted state.
+    texture_library_entry_repo::delete_for_texture(state.writer_db(), texture_id).await?;
+    wardrobe_texture_with_current_tags(state, &texture).await
 }
 
 /// Admin cursor listing over library texture submissions, filtered by the
@@ -318,12 +335,12 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let texture = admin_wardrobe_texture(state, texture_id).await?;
-    if texture.library_status != MinecraftTextureLibraryStatus::PendingReview {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-            "only pending texture library submissions can be approved",
-        ));
-    }
+    ensure_library_entry_status(
+        state,
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::PendingReview,
+    )
+    .await?;
     if texture.visibility != MinecraftTextureVisibility::Public {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
@@ -333,19 +350,16 @@ where
     if let Some(tag_ids) = tag_ids {
         replace_library_texture_tags_for_admin(state, texture.id, tag_ids).await?;
     }
-    let updated = minecraft_texture_repo::update_library_review(
+    texture_library_entry_repo::update_review(
         state.writer_db(),
-        texture,
-        minecraft_texture_repo::UpdateTextureLibraryReview {
-            library_status: MinecraftTextureLibraryStatus::Published,
-            library_submitted_at: None,
-            library_reviewed_at: Some(Some(chrono::Utc::now())),
-            library_reviewer_user_id: Some(Some(reviewer_user_id)),
-            library_review_note: Some(normalize_review_note_optional(review_note)?),
-        },
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::Published,
+        chrono::Utc::now(),
+        Some(reviewer_user_id),
+        normalize_review_note_optional(review_note)?.as_deref(),
     )
     .await?;
-    admin_texture_library_metadata(state, &updated).await
+    admin_texture_library_metadata(state, &texture).await
 }
 
 /// Rejects a pending library submission with a required review note; the
@@ -361,26 +375,23 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let texture = admin_wardrobe_texture(state, texture_id).await?;
-    if texture.library_status != MinecraftTextureLibraryStatus::PendingReview {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-            "only pending texture library submissions can be rejected",
-        ));
-    }
-    let note = normalize_review_note_required(review_note)?;
-    let updated = minecraft_texture_repo::update_library_review(
-        state.writer_db(),
-        texture,
-        minecraft_texture_repo::UpdateTextureLibraryReview {
-            library_status: MinecraftTextureLibraryStatus::Rejected,
-            library_submitted_at: None,
-            library_reviewed_at: Some(Some(chrono::Utc::now())),
-            library_reviewer_user_id: Some(Some(reviewer_user_id)),
-            library_review_note: Some(Some(note)),
-        },
+    ensure_library_entry_status(
+        state,
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::PendingReview,
     )
     .await?;
-    admin_texture_library_metadata(state, &updated).await
+    let note = normalize_review_note_required(review_note)?;
+    texture_library_entry_repo::update_review(
+        state.writer_db(),
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::Rejected,
+        chrono::Utc::now(),
+        Some(reviewer_user_id),
+        Some(note.as_str()),
+    )
+    .await?;
+    admin_texture_library_metadata(state, &texture).await
 }
 
 /// Takes a published library entry down: resets it to private, records the
@@ -396,24 +407,21 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let texture = admin_wardrobe_texture(state, texture_id).await?;
-    if texture.library_status != MinecraftTextureLibraryStatus::Published {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
-            "only published texture library entries can be unpublished",
-        ));
-    }
+    ensure_library_entry_status(
+        state,
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::Published,
+    )
+    .await?;
     let note = normalize_review_note_optional(review_note)?;
     let now = chrono::Utc::now();
-    let updated = minecraft_texture_repo::update_library_review(
+    texture_library_entry_repo::update_review(
         state.writer_db(),
-        texture,
-        minecraft_texture_repo::UpdateTextureLibraryReview {
-            library_status: MinecraftTextureLibraryStatus::Private,
-            library_submitted_at: Some(None),
-            library_reviewed_at: Some(Some(now)),
-            library_reviewer_user_id: Some(Some(reviewer_user_id)),
-            library_review_note: Some(note.clone()),
-        },
+        texture_id,
+        MinecraftTextureLibraryEntryStatus::Withdrawn,
+        now,
+        Some(reviewer_user_id),
+        note.as_deref(),
     )
     .await?;
     minecraft_texture_report_repo::handle_pending_for_texture(
@@ -427,7 +435,7 @@ where
         },
     )
     .await?;
-    admin_texture_library_metadata(state, &updated).await
+    admin_texture_library_metadata(state, &texture).await
 }
 
 /// Hard-deletes a wardrobe texture from the admin library view along with all
@@ -453,16 +461,17 @@ where
     let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
         .await
         .map_err(TextureError::from)?
-        .filter(|texture| texture.is_wardrobe_item)
         .ok_or_else(|| {
             TextureError::with_detail(
                 TextureErrorKind::NotFound,
                 format!("texture library texture #{texture_id}"),
             )
         })?;
+    eprintln!("LIB_DELETE_STEP: texture found");
     let metadata = admin_texture_library_metadata(state, &texture)
         .await
         .map_err(TextureError::from)?;
+    eprintln!("LIB_DELETE_STEP: metadata done");
     let Some((deleted_texture, deleted_bindings)) = deletion::delete_texture_asset_admin(
         state,
         texture_id,
@@ -470,6 +479,7 @@ where
     )
     .await?
     else {
+        eprintln!("LIB_DELETE_STEP: gateway returned None");
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
             format!("texture library texture #{texture_id}"),
@@ -602,19 +612,15 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
-    let texture = admin_wardrobe_texture(state, report.texture_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
     let now = chrono::Utc::now();
-    minecraft_texture_repo::update_library_review(
+    texture_library_entry_repo::update_review(
         state.writer_db(),
-        texture,
-        minecraft_texture_repo::UpdateTextureLibraryReview {
-            library_status: MinecraftTextureLibraryStatus::Private,
-            library_submitted_at: Some(None),
-            library_reviewed_at: Some(Some(now)),
-            library_reviewer_user_id: Some(Some(handler_user_id)),
-            library_review_note: Some(note.clone()),
-        },
+        report.texture_id,
+        MinecraftTextureLibraryEntryStatus::Withdrawn,
+        now,
+        Some(handler_user_id),
+        note.as_deref(),
     )
     .await?;
     let report = minecraft_texture_report_repo::handle(

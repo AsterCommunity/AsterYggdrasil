@@ -163,7 +163,10 @@ where
     super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
     let deleted_textures = texture::delete_all_textures_for_profile(state, &profile)
         .await
-        .map_err(|error| AsterError::internal_error(error.protocol_message()))?;
+        .map_err(|error| {
+            eprintln!("PROFILE_DELETE_ALL ERR: {}", error.protocol_message());
+            AsterError::internal_error(error.protocol_message())
+        })?;
     let revoked_token_count =
         yggdrasil_token_repo::revoke_all_for_selected_profile(state.writer_db(), profile.id)
             .await?;

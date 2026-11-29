@@ -445,9 +445,17 @@ pub async fn delete_minecraft_textures_by_hash(
 ) -> Result<HttpResponse> {
     let hash = path.into_inner();
     tracing::debug!(hash, "admin deleting minecraft textures by hash");
-    let deleted = texture::delete_textures_by_hash(state.get_ref(), &hash)
-        .await
-        .map_err(|error| AsterError::internal_error(error.protocol_message()))?;
+    let deleted = match texture::delete_textures_by_hash(state.get_ref(), &hash).await {
+        Ok(deleted) => deleted,
+        Err(error) => {
+            eprintln!(
+                "HASH_DELETE_ERR: {} / {:?}",
+                error.protocol_message(),
+                error
+            );
+            return Err(AsterError::internal_error(error.protocol_message()));
+        }
+    };
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     let deleted_count = deleted.len();
     for item in deleted {

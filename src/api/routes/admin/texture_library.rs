@@ -486,9 +486,14 @@ pub async fn delete_texture_library_texture(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let actor = local::current_user(state.get_ref(), &req).await?;
-    let deleted = texture::delete_texture_library_texture(state.get_ref(), path.into_inner())
-        .await
-        .map_err(texture_library_delete_error_to_api_error)?;
+    let deleted =
+        match texture::delete_texture_library_texture(state.get_ref(), path.into_inner()).await {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                eprintln!("LIB_DELETE_ERR: {} / {:?}", error.protocol_message(), error);
+                return Err(texture_library_delete_error_to_api_error(error));
+            }
+        };
     log_texture_library_delete_audit(state.get_ref(), &req, actor.id, &deleted).await;
     Ok(HttpResponse::NoContent().finish())
 }

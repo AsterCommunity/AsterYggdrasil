@@ -12,6 +12,7 @@ use super::shared::{
 };
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
+    texture_library_entry_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
@@ -39,6 +40,11 @@ pub(super) async fn delete_texture_asset_by_id_for_user<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
+    // The wardrobe entry row references this asset; drop it before the row
+    // so the restrictive FK cannot fail the delete on a forgotten entry.
+    crate::db::repository::wardrobe_item_repo::delete_for_texture(state.writer_db(), texture_id)
+        .await
+        .map_err(TextureError::from)?;
     let deleted_bindings =
         minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), texture_id)
             .await
@@ -63,31 +69,32 @@ pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
     state: &S,
     texture: &minecraft_texture::Model,
     reason: &'static str,
-) where
+) -> std::result::Result<(), TextureError>
+where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    if texture.is_wardrobe_item {
+    if crate::db::repository::wardrobe_item_repo::exists_for_texture(state.reader_db(), texture.id)
+        .await?
+    {
         tracing::debug!(
             texture_id = texture.id,
             reason,
             "skipping wardrobe texture asset cleanup"
         );
-        return;
+        return Ok(());
     }
     match minecraft_profile_texture_repo::count_by_texture_id(state.reader_db(), texture.id).await {
         Ok(0) => {
-            match delete_texture_asset_by_id_for_user(state, texture.id, texture.user_id, reason)
-                .await
+            if let Err(error) =
+                delete_texture_asset_by_id_for_user(state, texture.id, texture.user_id, reason)
+                    .await
             {
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(
-                        error = ?error,
-                        texture_id = texture.id,
-                        reason,
-                        "failed to delete unreferenced texture asset"
-                    );
-                }
+                tracing::warn!(
+                    error = ?error,
+                    texture_id = texture.id,
+                    reason,
+                    "failed to delete unreferenced texture asset"
+                );
             }
         }
         Ok(ref_count) => {
@@ -107,6 +114,7 @@ pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
             );
         }
     }
+    Ok(())
 }
 
 /// Admin gateway: deletes a texture asset row together with its profile
@@ -125,12 +133,32 @@ where
     let deleted_bindings =
         minecraft_profile_texture_repo::delete_by_texture_id(state.writer_db(), texture_id)
             .await
-            .map_err(TextureError::from)?;
+            .map_err(|error| {
+                eprintln!("ADMIN_GW: bindings failed: {error:?}");
+                TextureError::from(error)
+            })?;
     let deleted_binding_count = deleted_bindings.len();
+    // Explicit rows referencing the asset (wardrobe entry, library entry)
+    // must go before the asset row: both FKs on texture_id are restrictive.
+    crate::db::repository::wardrobe_item_repo::delete_for_texture(state.writer_db(), texture_id)
+        .await
+        .map_err(|error| {
+            eprintln!("ADMIN_GW: wardrobe entry delete failed: {error:?}");
+            TextureError::from(error)
+        })?;
+    texture_library_entry_repo::delete_for_texture(state.writer_db(), texture_id)
+        .await
+        .map_err(|error| {
+            eprintln!("ADMIN_GW: library entry delete failed: {error:?}");
+            TextureError::from(error)
+        })?;
     let Some(deleted) =
         minecraft_texture_repo::delete_wardrobe_by_id(state.writer_db(), texture_id)
             .await
-            .map_err(TextureError::from)?
+            .map_err(|error| {
+                eprintln!("ADMIN_GW: row failed: {error:?}");
+                TextureError::from(error)
+            })?
     else {
         return Ok(None);
     };
@@ -172,7 +200,11 @@ where
     .await
     .map_err(TextureError::from)?;
     if let Some(texture) = deleted.as_ref() {
-        cleanup_texture_asset_if_unreferenced(state, &texture.texture, "texture delete").await;
+        if let Err(error) =
+            cleanup_texture_asset_if_unreferenced(state, &texture.texture, "texture delete").await
+        {
+            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
+        }
         invalidate_texture_asset_caches(state, &texture.texture).await;
     }
     if deleted.is_some() {
@@ -227,8 +259,12 @@ where
     .await
     .map_err(TextureError::from)?;
     if let Some(texture) = deleted.as_ref() {
-        cleanup_texture_asset_if_unreferenced(state, &texture.texture, "admin texture delete")
-            .await;
+        if let Err(error) =
+            cleanup_texture_asset_if_unreferenced(state, &texture.texture, "admin texture delete")
+                .await
+        {
+            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
+        }
         invalidate_texture_asset_caches(state, &texture.texture).await;
     }
     if deleted.is_some() {
@@ -281,12 +317,15 @@ where
         else {
             continue;
         };
-        cleanup_texture_asset_if_unreferenced(
+        if let Err(error) = cleanup_texture_asset_if_unreferenced(
             state,
             &deleted_texture.texture,
             "hash texture delete",
         )
-        .await;
+        .await
+        {
+            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
+        }
         invalidate_profile_texture_caches(state, profile.id).await;
         invalidate_texture_asset_caches(state, &deleted_texture.texture).await;
         deleted.push(DeletedMinecraftTexture {
@@ -294,6 +333,11 @@ where
             profile,
         });
     }
+    // Drop wardrobe entries for remaining rows (library copies) before the
+    // asset rows: the wardrobe_items FK on texture_id is restrictive.
+    crate::db::repository::wardrobe_item_repo::delete_all_for_hash(state.writer_db(), hash)
+        .await
+        .map_err(TextureError::from)?;
     let deleted_assets = minecraft_texture_repo::delete_by_hash(state.writer_db(), hash)
         .await
         .map_err(TextureError::from)?;
@@ -335,12 +379,15 @@ where
         else {
             continue;
         };
-        cleanup_texture_asset_if_unreferenced(
+        if let Err(error) = cleanup_texture_asset_if_unreferenced(
             state,
             &deleted_texture.texture,
             "profile texture delete",
         )
-        .await;
+        .await
+        {
+            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
+        }
         invalidate_texture_asset_caches(state, &deleted_texture.texture).await;
         deleted.push(deleted_texture);
     }

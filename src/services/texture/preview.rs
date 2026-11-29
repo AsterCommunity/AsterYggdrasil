@@ -967,8 +967,6 @@ mod execution_paths_tests {
                 texture_model: MinecraftTextureModel::Default,
                 visibility:
                     aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Private,
-                is_wardrobe_item: false,
-                display_name: None,
             },
         )
         .await

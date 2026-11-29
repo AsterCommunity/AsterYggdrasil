@@ -1,0 +1,314 @@
+//! Extract wardrobe membership and library moderation into first-class
+//! tables.
+//!
+//! `minecraft_textures` previously carried `is_wardrobe_item`, `display_name`,
+//! and the five `library_*` columns, so "what is this texture" was a
+//! combination of flags instead of data. This migration:
+//!
+//! 1. creates `wardrobe_items` (one row per collected texture) and
+//!    `texture_library_entries` (one row per library participation history),
+//! 2. migrates existing rows — private textures that carry a review record
+//!    become `withdrawn` entries so moderation history survives,
+//! 3. drops the seven absorbed columns and their indexes.
+//!
+//! Irreversible by design: rolling back would require re-folding wardrobe
+//! membership and moderation history into the dropped columns. Restore from
+//! a pre-migration backup instead.
+
+use sea_orm_migration::prelude::*;
+use sea_orm_migration::sea_orm::Statement;
+
+#[derive(DeriveMigrationName)]
+pub struct Migration;
+
+/// Composite indexes on the absorbed columns.
+const DROPPED_INDEXES: &[&str] = &[
+    "idx_minecraft_textures_library_public",
+    "idx_minecraft_textures_library_review_queue",
+    "idx_minecraft_textures_library_status",
+    "idx_minecraft_textures_user_library_status",
+    "idx_minecraft_textures_user_wardrobe_updated",
+    "idx_minecraft_textures_wardrobe_updated",
+    "idx_minecraft_textures_public_library_updated",
+];
+
+/// Columns absorbed by the two new tables (order matters: SQLite can only
+/// drop one column per statement).
+const DROPPED_COLUMNS: &[&str] = &[
+    "is_wardrobe_item",
+    "display_name",
+    "library_status",
+    "library_submitted_at",
+    "library_reviewed_at",
+    "library_reviewer_user_id",
+    "library_review_note",
+];
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        create_wardrobe_items(manager).await?;
+        create_texture_library_entries(manager).await?;
+        migrate_wardrobe_rows(manager).await?;
+        migrate_library_rows(manager).await?;
+        drop_dropped_indexes(manager).await?;
+        drop_dropped_columns(manager).await
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
+        Err(DbErr::Migration(
+            "m20261129_000001 is irreversible: wardrobe membership and library \
+             moderation history cannot be re-folded into the dropped columns; \
+             restore from a pre-migration backup"
+                .to_string(),
+        ))
+    }
+}
+
+#[derive(DeriveIden)]
+enum WardrobeItems {
+    Table,
+    Id,
+    UserId,
+    TextureId,
+    DisplayName,
+    CreatedAt,
+}
+
+#[derive(DeriveIden)]
+enum TextureLibraryEntries {
+    Table,
+    Id,
+    TextureId,
+    Status,
+    SubmittedAt,
+    ReviewedAt,
+    ReviewerUserId,
+    ReviewNote,
+    CreatedAt,
+    UpdatedAt,
+}
+
+#[derive(DeriveIden)]
+enum MinecraftTextures {
+    Table,
+    Id,
+}
+
+#[derive(DeriveIden)]
+enum Users {
+    Table,
+    Id,
+}
+
+fn big_integer_pk<T: IntoIden>(column: T) -> ColumnDef {
+    let mut column = ColumnDef::new(column);
+    column
+        .big_integer()
+        .not_null()
+        .auto_increment()
+        .primary_key();
+    column
+}
+
+fn utc_timestamp<T: IntoIden>(manager: &SchemaManager<'_>, column: T) -> ColumnDef {
+    crate::time::utc_date_time_column(manager, column)
+}
+
+async fn create_wardrobe_items(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    manager
+        .create_table(
+            Table::create()
+                .table(WardrobeItems::Table)
+                .if_not_exists()
+                .col(big_integer_pk(WardrobeItems::Id))
+                .col(
+                    ColumnDef::new(WardrobeItems::UserId)
+                        .big_integer()
+                        .not_null(),
+                )
+                .col(
+                    ColumnDef::new(WardrobeItems::TextureId)
+                        .big_integer()
+                        .not_null()
+                        .unique_key(),
+                )
+                .col(ColumnDef::new(WardrobeItems::DisplayName).text().null())
+                .col(
+                    utc_timestamp(manager, WardrobeItems::CreatedAt)
+                        .not_null()
+                        .to_owned(),
+                )
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk_wardrobe_items_user")
+                        .from(WardrobeItems::Table, WardrobeItems::UserId)
+                        .to(Users::Table, Users::Id),
+                )
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk_wardrobe_items_texture")
+                        .from(WardrobeItems::Table, WardrobeItems::TextureId)
+                        .to(MinecraftTextures::Table, MinecraftTextures::Id),
+                )
+                .to_owned(),
+        )
+        .await?;
+    manager
+        .create_index(
+            Index::create()
+                .name("idx_wardrobe_items_user_id")
+                .table(WardrobeItems::Table)
+                .col(WardrobeItems::UserId)
+                .if_not_exists()
+                .to_owned(),
+        )
+        .await
+}
+
+async fn create_texture_library_entries(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    manager
+        .create_table(
+            Table::create()
+                .table(TextureLibraryEntries::Table)
+                .if_not_exists()
+                .col(big_integer_pk(TextureLibraryEntries::Id))
+                .col(
+                    ColumnDef::new(TextureLibraryEntries::TextureId)
+                        .big_integer()
+                        .not_null()
+                        .unique_key(),
+                )
+                .col(
+                    ColumnDef::new(TextureLibraryEntries::Status)
+                        .string_len(16)
+                        .not_null(),
+                )
+                .col(
+                    utc_timestamp(manager, TextureLibraryEntries::SubmittedAt)
+                        .null()
+                        .to_owned(),
+                )
+                .col(
+                    utc_timestamp(manager, TextureLibraryEntries::ReviewedAt)
+                        .null()
+                        .to_owned(),
+                )
+                .col(
+                    ColumnDef::new(TextureLibraryEntries::ReviewerUserId)
+                        .big_integer()
+                        .null(),
+                )
+                .col(
+                    ColumnDef::new(TextureLibraryEntries::ReviewNote)
+                        .text()
+                        .null(),
+                )
+                .col(
+                    utc_timestamp(manager, TextureLibraryEntries::CreatedAt)
+                        .not_null()
+                        .to_owned(),
+                )
+                .col(
+                    utc_timestamp(manager, TextureLibraryEntries::UpdatedAt)
+                        .not_null()
+                        .to_owned(),
+                )
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk_texture_library_entries_texture")
+                        .from(
+                            TextureLibraryEntries::Table,
+                            TextureLibraryEntries::TextureId,
+                        )
+                        .to(MinecraftTextures::Table, MinecraftTextures::Id),
+                )
+                .to_owned(),
+        )
+        .await?;
+    manager
+        .create_index(
+            Index::create()
+                .name("idx_texture_library_entries_status")
+                .table(TextureLibraryEntries::Table)
+                .col(TextureLibraryEntries::Status)
+                .col(TextureLibraryEntries::TextureId)
+                .if_not_exists()
+                .to_owned(),
+        )
+        .await
+}
+
+/// Wardrobe rows: one per `is_wardrobe_item = true` texture. The bare
+/// truthy comparison works on all three backends (SQLite integer, MySQL
+/// tinyint, PostgreSQL boolean).
+async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    db.execute_raw(Statement::from_string(
+        backend,
+        "INSERT INTO wardrobe_items (user_id, texture_id, display_name, created_at) \
+         SELECT user_id, id, display_name, created_at \
+         FROM minecraft_textures WHERE is_wardrobe_item",
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Library rows: non-private statuses map one-to-one; private textures with
+/// a review record become `withdrawn` entries (they left the library after
+/// participating), private textures without one never joined and get no row.
+async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    db.execute_raw(Statement::from_string(
+        backend,
+        "INSERT INTO texture_library_entries \
+           (texture_id, status, submitted_at, reviewed_at, reviewer_user_id, review_note, created_at, updated_at) \
+         SELECT id, library_status, library_submitted_at, library_reviewed_at, \
+                library_reviewer_user_id, library_review_note, created_at, updated_at \
+         FROM minecraft_textures \
+         WHERE library_status <> 'private'",
+    ))
+    .await?;
+    db.execute_raw(Statement::from_string(
+        backend,
+        "INSERT INTO texture_library_entries \
+           (texture_id, status, submitted_at, reviewed_at, reviewer_user_id, review_note, created_at, updated_at) \
+         SELECT id, 'withdrawn', library_submitted_at, library_reviewed_at, \
+                library_reviewer_user_id, library_review_note, created_at, updated_at \
+         FROM minecraft_textures \
+         WHERE library_status = 'private' AND library_reviewed_at IS NOT NULL",
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn drop_dropped_indexes(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    for name in DROPPED_INDEXES {
+        manager
+            .drop_index(
+                Index::drop()
+                    .name(*name)
+                    .table(MinecraftTextures::Table)
+                    .if_exists()
+                    .to_owned(),
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+async fn drop_dropped_columns(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    // One column per statement: SQLite only supports single-column drops.
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    for column in DROPPED_COLUMNS {
+        db.execute_raw(Statement::from_string(
+            backend,
+            format!("ALTER TABLE minecraft_textures DROP COLUMN {column}"),
+        ))
+        .await?;
+    }
+    Ok(())
+}

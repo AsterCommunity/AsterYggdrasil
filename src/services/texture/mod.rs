@@ -30,6 +30,7 @@ pub use maintenance::{
     OrphanTextureCleanupResult, TextureStoreConsistencyIssue, TextureStoreConsistencyIssueKind,
     TextureStoreConsistencyReport, check_texture_storage_consistency, cleanup_orphan_texture_blobs,
 };
+pub use moderation::normalize_texture_display_name;
 pub(crate) use preview::generate_preview_object;
 pub use preview::{
     TEXTURE_PREVIEW_CACHE_CONTROL, TexturePreviewBytes, TexturePreviewLookup,

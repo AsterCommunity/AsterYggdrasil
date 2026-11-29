@@ -21,8 +21,8 @@ use aster_yggdrasil::config::yggdrasil::{
 use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
 use aster_yggdrasil::db::repository::{minecraft_profile_repo, system_config_repo, user_repo};
 use aster_yggdrasil::entities::{
-    audit_log, minecraft_profile_texture, minecraft_texture, yggdrasil_session_forward_server,
-    yggdrasil_token,
+    audit_log, minecraft_profile_texture, minecraft_texture, wardrobe_item,
+    yggdrasil_session_forward_server, yggdrasil_token,
 };
 use aster_yggdrasil::services::{ops::audit, user};
 use aster_yggdrasil::texture_storage::TextureStore;
@@ -3898,14 +3898,28 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
 
     let non_wardrobe_texture_count = minecraft_texture::Entity::find()
         .filter(minecraft_texture::Column::UserId.is_not_null())
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(false))
+        .filter(
+            minecraft_texture::Column::Id.not_in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(wardrobe_item::Column::TextureId)
+                    .from(wardrobe_item::Entity)
+                    .to_owned(),
+            ),
+        )
         .count(state.writer_db())
         .await
         .unwrap();
     assert_eq!(non_wardrobe_texture_count, 0);
     let wardrobe_texture_count = minecraft_texture::Entity::find()
         .filter(minecraft_texture::Column::UserId.is_not_null())
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(
+            minecraft_texture::Column::Id.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(wardrobe_item::Column::TextureId)
+                    .from(wardrobe_item::Entity)
+                    .to_owned(),
+            ),
+        )
         .count(state.writer_db())
         .await
         .unwrap();
@@ -4130,7 +4144,14 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
 
     let texture_rows = minecraft_texture::Entity::find()
         .filter(minecraft_texture::Column::Hash.eq(&wardrobe_hash))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(
+            minecraft_texture::Column::Id.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(wardrobe_item::Column::TextureId)
+                    .from(wardrobe_item::Entity)
+                    .to_owned(),
+            ),
+        )
         .count(state.writer_db())
         .await
         .unwrap();
@@ -4291,7 +4312,14 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
 
     let all_wardrobe_rows = minecraft_texture::Entity::find()
         .filter(minecraft_texture::Column::Hash.eq(&shared_hash))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(
+            minecraft_texture::Column::Id.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(wardrobe_item::Column::TextureId)
+                    .from(wardrobe_item::Entity)
+                    .to_owned(),
+            ),
+        )
         .count(state.writer_db())
         .await
         .unwrap();
@@ -8613,6 +8641,17 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
     let public_list: Value = test::read_body_json(resp).await;
     assert_eq!(public_list["data"]["total"], 1);
 
+    let all_items = wardrobe_item::Entity::find()
+        .all(state.writer_db())
+        .await
+        .unwrap();
+    eprintln!(
+        "PRE_DELETE_DEBUG: texture_id={texture_id} items={:?}",
+        all_items
+            .iter()
+            .map(|item| item.texture_id)
+            .collect::<Vec<_>>()
+    );
     let req = test::TestRequest::delete()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures/{texture_id}"
