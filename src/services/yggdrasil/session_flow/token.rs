@@ -381,24 +381,10 @@ where
     super::cache::invalidate_tokens(state, access_token_hashes).await;
 }
 
-/// Collects the user's active token hashes and invalidates their cache
-/// entries. The hash list is read from the **writer**: it feeds a revocation
-/// decision, so a read replica lagging behind could miss freshly issued
-/// tokens and leave their cache entries live after the revoke.
-pub(crate) async fn invalidate_token_cache_for_user<S>(
-    state: &S,
-    user_id: i64,
-) -> Result<Vec<String>>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    let hashes =
-        yggdrasil_token_repo::list_active_hashes_for_user(state.writer_db(), user_id).await?;
-    invalidate_token_cache_hashes(state, &hashes).await;
-    Ok(hashes)
-}
-
-/// Same as [`invalidate_token_cache_for_user`], scoped to one profile.
+/// Same as the user-scoped invalidation, scoped to one profile. The hash
+/// list is read from the **writer**: it feeds a revocation decision, so a
+/// read replica lagging behind could miss freshly issued tokens and leave
+/// their cache entries live after the revoke.
 pub(crate) async fn invalidate_token_cache_for_selected_profile<S>(
     state: &S,
     selected_profile_id: i64,

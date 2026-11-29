@@ -12,9 +12,9 @@ use super::moderation::{
 use super::moderation::{
     admin_wardrobe_texture, ensure_texture_library_enabled, normalize_admin_report_note,
     normalize_report_message, normalize_review_note_optional, normalize_review_note_required,
-    pending_admin_texture_report, public_reportable_texture,
-    replace_library_texture_tags_for_admin, texture_report_info, texture_report_infos_by_reports,
-    user_wardrobe_texture, wardrobe_texture_with_current_tags,
+    pending_admin_texture_report, public_reportable_texture, replace_library_texture_tags_on,
+    texture_report_info, texture_report_infos_by_reports, user_wardrobe_texture,
+    wardrobe_texture_with_current_tags,
 };
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
@@ -360,42 +360,43 @@ where
     .await?;
     let reviewed_at = chrono::Utc::now();
     let note = normalize_review_note_optional(review_note)?;
-    // The review decision and the listing-order touch commit together, and
-    // the response is built from the post-write asset row so `updated_at`
-    // reflects the review even when a read replica lags behind.
-    let (reviewed_entry, texture) = crate::db::transaction::with_transaction(
+    // The review decision, the tag replacement, and the listing-order touch
+    // commit together: a failed tag write rolls the publication back instead
+    // of leaving a published texture without its tags. The response is built
+    // from the post-write asset row so `updated_at` reflects the review even
+    // when a read replica lags behind.
+    let texture = crate::db::transaction::with_transaction(
         state.writer_db(),
-        async |txn| -> Result<(
-            Option<aster_yggdrasil_model::entities::texture_library_entry::Model>,
-            minecraft_texture::Model,
-        )> {
+        async |txn| -> Result<minecraft_texture::Model> {
             let reviewed_entry = texture_library_entry_repo::update_review(
                 txn,
                 texture_id,
                 MinecraftTextureLibraryEntryStatus::Published,
+                MinecraftTextureLibraryEntryStatus::PendingReview,
                 entry_submitted_at,
                 reviewed_at,
                 Some(reviewer_user_id),
                 note.as_deref(),
             )
             .await?;
-            let texture = minecraft_texture_repo::find_by_id(txn, texture_id)
+            if reviewed_entry.is_none() {
+                // The owner withdrew or a concurrent reviewer decided first;
+                // fail inside the transaction so nothing below can join a
+                // review that did not land.
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+                    "texture library entry was withdrawn during review",
+                ));
+            }
+            if let Some(tag_ids) = tag_ids {
+                replace_library_texture_tags_on(txn, texture_id, tag_ids).await?;
+            }
+            minecraft_texture_repo::find_by_id(txn, texture_id)
                 .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            Ok((reviewed_entry, texture))
+                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))
         },
     )
     .await?;
-    if reviewed_entry.is_none() {
-        // The owner withdrew the submission while the review was in flight.
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-            "texture library entry was withdrawn during review",
-        ));
-    }
-    if let Some(tag_ids) = tag_ids {
-        replace_library_texture_tags_for_admin(state, texture.id, tag_ids).await?;
-    }
     admin_texture_library_metadata(state, &texture).await
 }
 
@@ -432,6 +433,7 @@ where
                 txn,
                 texture_id,
                 MinecraftTextureLibraryEntryStatus::Rejected,
+                MinecraftTextureLibraryEntryStatus::PendingReview,
                 entry_submitted_at,
                 reviewed_at,
                 Some(reviewer_user_id),
@@ -476,24 +478,30 @@ where
     let note = normalize_review_note_optional(review_note)?;
     let now = chrono::Utc::now();
     // The takedown and the auto-acceptance of the texture's pending reports
-    // commit together: a failed report disposition rolls the takedown back,
-    // and the response is built from the post-write asset row.
-    let (reviewed_entry, texture) = crate::db::transaction::with_transaction(
+    // commit together — and the report disposition only runs after the
+    // conditional review update is confirmed to have landed, so a miss
+    // fails the transaction (reports stay pending, texture stays
+    // published). The response is built from the post-write asset row.
+    let texture = crate::db::transaction::with_transaction(
         state.writer_db(),
-        async |txn| -> Result<(
-            Option<aster_yggdrasil_model::entities::texture_library_entry::Model>,
-            minecraft_texture::Model,
-        )> {
+        async |txn| -> Result<minecraft_texture::Model> {
             let reviewed_entry = texture_library_entry_repo::update_review(
                 txn,
                 texture_id,
                 MinecraftTextureLibraryEntryStatus::Withdrawn,
+                MinecraftTextureLibraryEntryStatus::Published,
                 entry_submitted_at,
                 now,
                 Some(reviewer_user_id),
                 note.as_deref(),
             )
             .await?;
+            if reviewed_entry.is_none() {
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
+                    "texture library entry was withdrawn during review",
+                ));
+            }
             minecraft_texture_report_repo::handle_pending_for_texture(
                 txn,
                 texture_id,
@@ -508,16 +516,10 @@ where
             let texture = minecraft_texture_repo::find_by_id(txn, texture_id)
                 .await?
                 .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            Ok((reviewed_entry, texture))
+            Ok(texture)
         },
     )
     .await?;
-    if reviewed_entry.is_none() {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
-            "texture library entry was withdrawn during review",
-        ));
-    }
     admin_texture_library_metadata(state, &texture).await
 }
 
@@ -713,6 +715,7 @@ where
                     txn,
                     report.texture_id,
                     MinecraftTextureLibraryEntryStatus::Withdrawn,
+                    MinecraftTextureLibraryEntryStatus::Published,
                     entry_submitted_at,
                     now,
                     Some(handler_user_id),
@@ -720,7 +723,13 @@ where
                 )
                 .await?;
                 if applied.is_none() {
-                    let still_published = current.is_some_and(|entry| {
+                    // Re-read inside the transaction: `current` predates the
+                    // conditional update, so a free-review resubmit committed
+                    // since would still read as not-published there. The
+                    // fresh read decides.
+                    let fresh =
+                        texture_library_entry_repo::find_by_texture(txn, report.texture_id).await?;
+                    let still_published = fresh.is_some_and(|entry| {
                         entry.status == MinecraftTextureLibraryEntryStatus::Published
                     });
                     if still_published {

@@ -154,16 +154,7 @@ async fn create_wardrobe_items(manager: &SchemaManager<'_>) -> Result<(), DbErr>
                 .to_owned(),
         )
         .await?;
-    manager
-        .create_index(
-            Index::create()
-                .name("idx_wardrobe_items_user_id")
-                .table(WardrobeItems::Table)
-                .col(WardrobeItems::UserId)
-                .if_not_exists()
-                .to_owned(),
-        )
-        .await
+    create_wardrobe_user_index(manager).await
 }
 
 async fn create_texture_library_entries(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
@@ -226,17 +217,7 @@ async fn create_texture_library_entries(manager: &SchemaManager<'_>) -> Result<(
                 .to_owned(),
         )
         .await?;
-    manager
-        .create_index(
-            Index::create()
-                .name("idx_texture_library_entries_status")
-                .table(TextureLibraryEntries::Table)
-                .col(TextureLibraryEntries::Status)
-                .col(TextureLibraryEntries::TextureId)
-                .if_not_exists()
-                .to_owned(),
-        )
-        .await
+    create_library_status_index(manager).await
 }
 
 /// Whether `minecraft_textures` still carries `column`. The backfill stages
@@ -273,6 +254,79 @@ async fn minecraft_textures_has_column(
         .and_then(|row| row.try_get_by_index(0).ok())
         .unwrap_or(0);
     Ok(found > 0)
+}
+
+/// Whether `index_name` already exists on `table_name` (MySQL only; the
+/// other backends use `CREATE INDEX IF NOT EXISTS`, which MySQL lacks and
+/// sea-query silently builds without). Keeps a resumed run past the index
+/// creation from failing on `CREATE INDEX` for an index that already exists.
+async fn mysql_index_exists(
+    manager: &SchemaManager<'_>,
+    table_name: &str,
+    index_name: &str,
+) -> Result<bool, DbErr> {
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    let row = db
+        .query_one_raw(Statement::from_string(
+            backend,
+            format!(
+                "SELECT COUNT(*) AS found FROM information_schema.statistics \
+                 WHERE table_schema = DATABASE() AND table_name = '{table_name}' \
+                 AND index_name = '{index_name}'"
+            ),
+        ))
+        .await?;
+    let found: i64 = row
+        .and_then(|row| row.try_get_by_index(0).ok())
+        .unwrap_or(0);
+    Ok(found > 0)
+}
+
+/// Creates `idx_wardrobe_items_user_id` unless it already exists (MySQL
+/// lacks `IF NOT EXISTS` for index creation).
+async fn create_wardrobe_user_index(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    if manager.get_database_backend() == DatabaseBackend::MySql
+        && mysql_index_exists(manager, "wardrobe_items", "idx_wardrobe_items_user_id").await?
+    {
+        return Ok(());
+    }
+    manager
+        .create_index(
+            Index::create()
+                .name("idx_wardrobe_items_user_id")
+                .table(WardrobeItems::Table)
+                .col(WardrobeItems::UserId)
+                .if_not_exists()
+                .to_owned(),
+        )
+        .await
+}
+
+/// Creates `idx_texture_library_entries_status` unless it already exists
+/// (MySQL lacks `IF NOT EXISTS` for index creation).
+async fn create_library_status_index(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    if manager.get_database_backend() == DatabaseBackend::MySql
+        && mysql_index_exists(
+            manager,
+            "texture_library_entries",
+            "idx_texture_library_entries_status",
+        )
+        .await?
+    {
+        return Ok(());
+    }
+    manager
+        .create_index(
+            Index::create()
+                .name("idx_texture_library_entries_status")
+                .table(TextureLibraryEntries::Table)
+                .col(TextureLibraryEntries::Status)
+                .col(TextureLibraryEntries::TextureId)
+                .if_not_exists()
+                .to_owned(),
+        )
+        .await
 }
 
 /// Wardrobe rows: one per `is_wardrobe_item = true` texture. The bare

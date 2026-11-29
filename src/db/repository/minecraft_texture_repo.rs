@@ -721,6 +721,27 @@ pub async fn count_by_storage_key<C: ConnectionTrait>(db: &C, storage_key: &str)
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Locks the texture row for the rest of the caller's transaction
+/// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite,
+/// where the single-writer model provides the same serialization). Blocks
+/// concurrent rows referencing this asset via foreign-key checks (e.g. a
+/// wardrobe entry insert) until the transaction commits. Returns `None`
+/// when the id is unknown.
+pub async fn lock_by_id<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+) -> Result<Option<minecraft_texture::Model>> {
+    let query = MinecraftTexture::find().filter(minecraft_texture::Column::Id.eq(id));
+    let texture = match db.get_database_backend() {
+        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
+            query.lock_exclusive().one(db).await
+        }
+        _ => query.one(db).await,
+    }
+    .map_aster_err(AsterError::database_operation)?;
+    Ok(texture)
+}
+
 /// Deletes every texture record sharing a content hash, returning the removed records.
 ///
 /// Callers must check [`count_by_storage_key`] afterwards before removing the stored file.

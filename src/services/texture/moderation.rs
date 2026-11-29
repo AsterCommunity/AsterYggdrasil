@@ -191,24 +191,23 @@ where
     .await
 }
 
-pub(super) async fn replace_library_texture_tags_for_admin<S>(
-    state: &S,
+/// Replaces the library tags of a texture on the given connection so the
+/// write can join the caller's review transaction: a failed tag write then
+/// rolls the review back instead of landing after a committed decision.
+pub(super) async fn replace_library_texture_tags_on<C: sea_orm::ConnectionTrait>(
+    db: &C,
     texture_id: i64,
     tag_ids: &[i64],
-) -> Result<()>
-where
-    S: DatabaseRuntimeState,
-{
+) -> Result<()> {
     let unique_tag_ids = normalize_texture_tag_ids(tag_ids)?;
-    let tags = minecraft_texture_tag_repo::find_by_ids(state.reader_db(), &unique_tag_ids).await?;
+    let tags = minecraft_texture_tag_repo::find_by_ids(db, &unique_tag_ids).await?;
     if tags.len() != unique_tag_ids.len() {
         return Err(AsterError::record_not_found_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTagNotFound,
             "one or more texture library tags were not found",
         ));
     }
-    minecraft_texture_tag_repo::replace_texture_tags(state.writer_db(), texture_id, &unique_tag_ids)
-        .await
+    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids).await
 }
 
 pub(super) async fn texture_report_info<S>(

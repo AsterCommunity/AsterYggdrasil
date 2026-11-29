@@ -326,27 +326,32 @@ where
         ));
     }
 
-    let copied = minecraft_texture_repo::create_wardrobe_copy(
+    // The copied asset, its wardrobe membership, and the inherited tags
+    // commit together: a partial failure must not leave an unreferenced
+    // private asset that a later fingerprint lookup cannot re-adopt.
+    let (copied, source_tags) = crate::db::transaction::with_transaction(
         state.writer_db(),
-        &source,
-        user_id,
-        MinecraftTextureVisibility::Private,
-    )
-    .await?;
-    wardrobe_item_repo::create(
-        state.writer_db(),
-        user_id,
-        copied.id,
-        display_name.as_deref(),
-    )
-    .await?;
-    let source_tags =
-        minecraft_texture_tag_repo::list_for_texture(state.reader_db(), source.id).await?;
-    let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
-    if !tag_ids.is_empty() {
-        minecraft_texture_tag_repo::replace_texture_tags(state.writer_db(), copied.id, &tag_ids)
+        async |txn| -> Result<(
+            minecraft_texture::Model,
+            Vec<aster_yggdrasil_model::entities::minecraft_texture_tag::Model>,
+        )> {
+            let copied = minecraft_texture_repo::create_wardrobe_copy(
+                txn,
+                &source,
+                user_id,
+                MinecraftTextureVisibility::Private,
+            )
             .await?;
-    }
+            wardrobe_item_repo::create(txn, user_id, copied.id, display_name.as_deref()).await?;
+            let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
+            let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
+            if !tag_ids.is_empty() {
+                minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids).await?;
+            }
+            Ok((copied, source_tags))
+        },
+    )
+    .await?;
     tracing::debug!(
         user_id,
         source_texture_id = source.id,

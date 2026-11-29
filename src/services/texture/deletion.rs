@@ -124,6 +124,16 @@ where
                 Vec<minecraft_profile_texture_repo::ProfileTexture>,
             )>,
         > {
+            // Lock the asset row before the reference checks: a concurrent
+            // wardrobe insert's FK check must wait on this lock, so it can
+            // no longer commit a new entry between our checks and the
+            // deletion (which would silently swallow the fresh entry).
+            if minecraft_texture_repo::lock_by_id(txn, texture.id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
             if wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .is_some()

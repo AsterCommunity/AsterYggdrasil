@@ -71,6 +71,23 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::Mod
         .ok_or_else(|| AsterError::record_not_found(format!("user #{id}")))
 }
 
+/// Locks the user row for the rest of the caller's transaction
+/// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite,
+/// where the single-writer model provides the same serialization), so two
+/// concurrent admin writes to the same account serialize on the row instead
+/// of stacking lost updates. Returns `None` when the id is unknown.
+pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<user::Model>> {
+    let query = User::find().filter(user::Column::Id.eq(id));
+    let row = match db.get_database_backend() {
+        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
+            query.lock_exclusive().one(db).await
+        }
+        _ => query.one(db).await,
+    }
+    .map_aster_err(AsterError::database_operation)?;
+    Ok(row)
+}
+
 /// Batch-loads users by id, ordered by id ascending.
 ///
 /// An empty `ids` slice returns an empty list without querying; unknown ids are simply absent.

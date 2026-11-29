@@ -474,12 +474,15 @@ where
         || status == Some(UserStatus::Disabled)
         || must_change_password.is_some();
     let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        // The decision reads (current role/scopes) happen on the writer
-        // inside the transaction: they decide what is written back, so a
-        // replica snapshot here would silently overwrite concurrent admin
-        // changes. The expensive Argon2 hashing stays outside the
-        // transaction.
-        let existing = user_repo::find_by_id(txn, id).await?;
+        // The decision reads (current role/scopes) run on a **locked** user
+        // row inside the transaction: two concurrent admin writes to the
+        // same account serialize on the row instead of stacking lost
+        // updates — a plain read under READ COMMITTED would still let the
+        // second writer overwrite the first. The expensive Argon2 hashing
+        // stays outside the transaction.
+        let existing = user_repo::lock_by_id(txn, id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("admin user #{id}")))?;
         if id == SUPER_ADMIN_USER_ID
             && (role.is_some() || status.is_some() || operator_scopes.is_some())
         {

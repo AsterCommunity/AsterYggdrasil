@@ -9,9 +9,7 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_model::entities::{minecraft_texture, texture_library_entry};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
 use chrono::{DateTime, Utc};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, Statement,
-};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, Statement};
 
 /// The `texture_id IN (SELECT ...)` subquery for library-published textures.
 pub fn published_subquery(db: &impl ConnectionTrait) -> Statement {
@@ -112,18 +110,21 @@ pub async fn upsert_submission<C: ConnectionTrait>(
 }
 
 /// Applies an admin review decision to the entry in a single conditional
-/// `UPDATE`: the statement matches the texture id **and** the expected
-/// `submitted_at` (NULL-aware), so a withdrawal + resubmission that lands
-/// between the caller's read and this write can never be overwritten by a
-/// stale review, and two concurrent reviewers serialize on the row instead
-/// of stacking decisions. Returns the updated row, or `None` when zero rows
-/// matched (the entry is gone or moved on). Also touches the texture row so
-/// library listings ordered by `updated_at` reflect the review — the caller
-/// must run both writes inside one transaction.
+/// `UPDATE`: the statement matches the texture id, the expected current
+/// status, **and** the expected `submitted_at` (NULL-aware), so a withdrawal
+/// + resubmission that lands between the caller's read and this write can
+/// never be overwritten by a stale review, and two concurrent reviewers
+/// (e.g. one approving, one rejecting the same round) serialize on the row
+/// instead of stacking decisions. Returns the updated row, or `None` when
+/// zero rows matched (the entry is gone, in another state, or moved on).
+/// Also touches the texture row so library listings ordered by `updated_at`
+/// reflect the review — the caller must run both writes inside one
+/// transaction.
 pub async fn update_review<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
     status: MinecraftTextureLibraryEntryStatus,
+    expected_status: MinecraftTextureLibraryEntryStatus,
     expected_submitted_at: Option<DateTime<Utc>>,
     reviewed_at: DateTime<Utc>,
     reviewer_user_id: Option<i64>,
@@ -131,6 +132,7 @@ pub async fn update_review<C: ConnectionTrait>(
 ) -> Result<Option<texture_library_entry::Model>> {
     use sea_orm::sea_query::Expr;
     let mut filter = texture_library_entry::Column::TextureId.eq(texture_id);
+    filter = filter.and(texture_library_entry::Column::Status.eq(expected_status));
     filter = match expected_submitted_at {
         Some(submitted_at) => {
             filter.and(texture_library_entry::Column::SubmittedAt.eq(submitted_at))
