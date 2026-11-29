@@ -133,12 +133,17 @@ pub async fn delete_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Re
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let texture_ids: Vec<i64> = entries.iter().map(|entry| entry.texture_id).collect();
-    if texture_ids.is_empty() {
+    if entries.is_empty() {
         return Ok(Vec::new());
     }
+    // Delete by the read row ids, not by `texture_id`: an entry deleted and
+    // recreated for the same texture between the read and this delete must
+    // survive (the doc promise: entries created after the read are left
+    // alone and not reported as removed).
+    let entry_ids: Vec<i64> = entries.iter().map(|entry| entry.id).collect();
+    let texture_ids: Vec<i64> = entries.iter().map(|entry| entry.texture_id).collect();
     wardrobe_item::Entity::delete_many()
-        .filter(wardrobe_item::Column::TextureId.is_in(texture_ids.clone()))
+        .filter(wardrobe_item::Column::Id.is_in(entry_ids))
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

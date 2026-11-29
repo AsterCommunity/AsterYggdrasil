@@ -71,46 +71,6 @@ async fn delete_texture_asset_by_id_for_user_in_txn<C: ConnectionTrait>(
     Ok(Some((deleted, deleted_bindings)))
 }
 
-/// The single gateway for deleting a texture asset row by id on behalf of a
-/// user: the whole deletion runs in one transaction on the writer, so
-/// ownership validation, wardrobe entry, library entry, and the asset row
-/// commit or roll back together (no mutation ever happens for another user's
-/// asset — ownership is checked first). Afterwards the storage blob is
-/// cleaned up when the storage key loses its last reference and both cache
-/// layers are invalidated. Every texture deletion route must go through
-/// here (or the admin gateways) so cache invalidation cannot be forgotten on
-/// a new path. Returns `None` when the texture does not exist or belongs to
-/// a different user.
-pub(super) async fn delete_texture_asset_by_id_for_user<S>(
-    state: &S,
-    texture_id: i64,
-    user_id: i64,
-    reason: &'static str,
-) -> std::result::Result<
-    Option<(
-        minecraft_texture::Model,
-        Vec<minecraft_profile_texture_repo::ProfileTexture>,
-    )>,
-    TextureError,
->
-where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
-{
-    let Some((deleted, deleted_bindings)) =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, user_id).await
-        })
-        .await
-        .map_err(TextureError::from)?
-    else {
-        return Ok(None);
-    };
-    cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
-    invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
-    invalidate_texture_asset_caches(state, &deleted).await;
-    Ok(Some((deleted, deleted_bindings)))
-}
-
 /// Deletes an unreferenced texture asset row when its last profile binding is
 /// gone. Wardrobe items are exempt: they are user collections, not profile
 /// state, and are removed only through explicit wardrobe deletion. The
@@ -185,38 +145,108 @@ pub(super) async fn delete_texture_asset_if_unbound<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let outcome = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
-            return Ok::<_, AsterError>(None);
-        };
-        if minecraft_profile_texture_repo::count_by_texture_id(txn, texture_id).await? != 0 {
-            return Ok(Some(false));
-        }
-        // No profile bindings: clear the referencing rows and the asset
-        // row itself (same order and side effects as the user gateway).
-        delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, texture.user_id).await?;
-        Ok(Some(true))
-    })
+    let outcome = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<
+            Option<(
+                minecraft_texture::Model,
+                Vec<minecraft_profile_texture_repo::ProfileTexture>,
+            )>,
+        > {
+            let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
+                return Ok(None);
+            };
+            if minecraft_profile_texture_repo::count_by_texture_id(txn, texture_id).await? != 0 {
+                return Ok(None);
+            }
+            // No profile bindings: clear the referencing rows and the asset
+            // row itself (same order and side effects as the user gateway).
+            delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, texture.user_id).await
+        },
+    )
     .await
     .map_err(TextureError::from)?;
-    match outcome {
-        Some(true) => {
-            tracing::debug!(
-                texture_id,
-                reason,
-                "removed unbound duplicate texture asset"
-            );
-        }
-        _ => {
-            tracing::debug!(
-                texture_id,
-                reason,
-                deleted = outcome.unwrap_or_default(),
-                "skipped duplicate texture asset removal"
-            );
-        }
-    }
-    Ok(outcome)
+    let Some((deleted, bindings)) = outcome else {
+        tracing::debug!(
+            texture_id,
+            reason,
+            "skipped duplicate texture asset removal"
+        );
+        return Ok(Some(false));
+    };
+    // Post-commit cleanup for the removal this call actually committed: a
+    // read request between the sweep and this point may have re-filled the
+    // caches with the now-deleted asset.
+    cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
+    invalidate_profile_texture_caches_for_bindings(state, &bindings).await;
+    invalidate_texture_asset_caches(state, &deleted).await;
+    tracing::debug!(
+        texture_id,
+        reason,
+        "removed unbound duplicate texture asset"
+    );
+    Ok(Some(true))
+}
+
+/// Wardrobe-entry variant of the user gateway: additionally requires
+/// wardrobe membership, checked on the **locked** asset row inside the
+/// transaction. The wardrobe delete endpoint must not hard-delete an asset
+/// that is only profile-bound (the generic gateway's cascade would destroy
+/// those bindings); maintenance sweeps that must remove unregistered
+/// duplicates use [`delete_texture_asset_if_unbound`] instead. Returns
+/// `None` when the texture does not exist, belongs to a different user, or
+/// has no wardrobe entry (no mutation in any of those cases).
+pub(super) async fn delete_wardrobe_texture_asset_by_id_for_user<S>(
+    state: &S,
+    texture_id: i64,
+    user_id: i64,
+    reason: &'static str,
+) -> std::result::Result<
+    Option<(
+        minecraft_texture::Model,
+        Vec<minecraft_profile_texture_repo::ProfileTexture>,
+    )>,
+    TextureError,
+>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let Some((deleted, deleted_bindings)) = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<
+            Option<(
+                minecraft_texture::Model,
+                Vec<minecraft_profile_texture_repo::ProfileTexture>,
+            )>,
+        > {
+            // Membership is required on the locked row: a legacy
+            // profile-only texture surfaces as NotFound here instead of
+            // being cascade-deleted with its bindings.
+            if minecraft_texture_repo::lock_by_id(txn, texture_id)
+                .await?
+                .filter(|texture| texture.user_id == user_id)
+                .is_none()
+            {
+                return Ok(None);
+            };
+            if wardrobe_item_repo::find_by_texture(txn, texture_id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            };
+            delete_texture_asset_by_id_for_user_in_txn(txn, texture_id, user_id).await
+        },
+    )
+    .await
+    .map_err(TextureError::from)?
+    else {
+        return Ok(None);
+    };
+    cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
+    invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
+    invalidate_texture_asset_caches(state, &deleted).await;
+    Ok(Some((deleted, deleted_bindings)))
 }
 
 /// Admin gateway: deletes a texture asset row together with its wardrobe

@@ -600,33 +600,34 @@ where
     .await
 }
 
-/// Admin projection assembled from the review transaction's own rows: the
-/// reviewed entry and tags are carried out of the transaction, so a
-/// concurrent withdrawal or replica lag cannot flip the response back to
-/// the pre-decision state.
-pub async fn admin_texture_library_metadata_with_review<S>(
+/// Admin projection assembled entirely from rows carried out of the review
+/// transaction (asset, wardrobe entry, library entry, tags, uploader,
+/// uploader profile): a failed post-commit query can no longer turn a
+/// committed review decision into an error, and a concurrent withdrawal or
+/// replica lag cannot flip the response to the pre-decision state.
+#[expect(clippy::too_many_arguments, reason = "review rows carried out of the transaction")]
+pub async fn admin_texture_library_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture::Model,
+    wardrobe: Option<&wardrobe_item::Model>,
     review_entry: &texture_library_entry::Model,
     review_tags: Vec<minecraft_texture_tag::Model>,
+    uploader: &user::Model,
+    uploader_profile: Option<&user_profile::Model>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState,
 {
-    let wardrobe = wardrobe_item_repo::find_by_texture(state.writer_db(), texture.id).await?;
-    let uploader = user_repo::find_by_id(state.writer_db(), texture.user_id).await?;
-    let uploader_profile =
-        user_profile_repo::find_by_user_id(state.writer_db(), texture.user_id).await?;
     Ok(public_texture_library_metadata_with_tags(
         state,
         texture,
         TextureDerivedRefs {
-            wardrobe: wardrobe.as_ref(),
+            wardrobe,
             library_entry: Some(review_entry),
         },
         review_tags,
-        Some(&uploader),
-        uploader_profile.as_ref(),
+        Some(uploader),
+        uploader_profile,
         Some(AvatarAudience::AdminUser),
     ))
 }

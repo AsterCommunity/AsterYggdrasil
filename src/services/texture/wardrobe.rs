@@ -346,9 +346,18 @@ where
 
     // The copied asset, its wardrobe membership, and the inherited tags
     // commit together: a partial failure must not leave an unreferenced
-    // private asset that a later fingerprint lookup cannot re-adopt.
+    // private asset that a later fingerprint lookup cannot re-adopt. The
+    // source row is locked inside the transaction: a concurrent deletion of
+    // the source (which may drop the blob when it was the last reference)
+    // then serializes after this copy commits, and the reference count
+    // still sees the copy — the blob survives for both.
     let (copied, source_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            minecraft_texture_repo::lock_by_id(txn, source.id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("source texture #{texture_id}"))
+                })?;
             let copied = minecraft_texture_repo::create_wardrobe_copy(
                 txn,
                 &source,
@@ -408,13 +417,14 @@ async fn delete_wardrobe_texture_unchecked<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let Some((deleted, _deleted_bindings)) = deletion::delete_texture_asset_by_id_for_user(
-        state,
-        wardrobe_texture_id,
-        user_id,
-        "wardrobe texture delete",
-    )
-    .await?
+    let Some((deleted, _deleted_bindings)) =
+        deletion::delete_wardrobe_texture_asset_by_id_for_user(
+            state,
+            wardrobe_texture_id,
+            user_id,
+            "wardrobe texture delete",
+        )
+        .await?
     else {
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,

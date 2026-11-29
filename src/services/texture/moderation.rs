@@ -36,39 +36,6 @@ use self::maintenance::cleanup_texture_blob_if_unreferenced;
 
 use super::*;
 
-pub(super) async fn user_wardrobe_texture<S>(
-    state: &S,
-    user_id: i64,
-    texture_id: i64,
-) -> Result<minecraft_texture::Model>
-where
-    S: DatabaseRuntimeState,
-{
-    if texture_id <= 0 {
-        return Err(AsterError::record_not_found_code(
-            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-            "invalid wardrobe texture id",
-        ));
-    }
-    let texture =
-        minecraft_texture_repo::find_by_id_for_user(state.reader_db(), texture_id, user_id)
-            .await?
-            .ok_or_else(|| {
-                AsterError::record_not_found_code(
-                    crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-                    format!("wardrobe texture '{texture_id}'"),
-                )
-            })?;
-    let wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id).await?;
-    if wardrobe.is_none() {
-        return Err(AsterError::record_not_found_code(
-            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-            format!("wardrobe texture '{texture_id}'"),
-        ));
-    }
-    Ok(texture)
-}
-
 pub(super) async fn admin_wardrobe_texture<S>(
     state: &S,
     texture_id: i64,

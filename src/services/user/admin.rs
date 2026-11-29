@@ -598,12 +598,18 @@ where
                 AsterError::internal_error(error.protocol_message())
             })?
             .len();
+    // Snapshot the active token hashes before the teardown: they must be
+    // available for cache invalidation even when the transaction reports an
+    // unknown commit outcome (a committed-but-unreported teardown must not
+    // leave live cached tokens for a deleted account). The invalidation
+    // below therefore runs unconditionally and is idempotent.
+    let pre_teardown_hashes =
+        yggdrasil_token_repo::list_active_hashes_for_user(state.writer_db(), user_id).await?;
     // The final teardown commits together: session revocation, token
     // revocation, and the user row itself — a partial failure must not
     // leave a half-deleted account. The revoked token hashes are collected
     // on the transaction connection (freshly issued tokens cannot be
-    // missed on a replica) and invalidated from cache after commit; a
-    // stale cache entry only costs a re-read.
+    // missed on a replica).
     let (revoked_session_count, revoked_token_rows, token_hashes) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
@@ -615,7 +621,13 @@ where
         })
         .await?;
     revoked_yggdrasil_token_count += revoked_token_rows;
-    session_flow::invalidate_token_cache_hashes(state, &token_hashes).await;
+    let mut invalidated = token_hashes;
+    for hash in pre_teardown_hashes {
+        if !invalidated.contains(&hash) {
+            invalidated.push(hash);
+        }
+    }
+    session_flow::invalidate_token_cache_hashes(state, &invalidated).await;
 
     tracing::debug!(
         user_id,

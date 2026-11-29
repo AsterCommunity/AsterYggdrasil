@@ -13,11 +13,11 @@ use super::moderation::{
     admin_wardrobe_texture, ensure_texture_library_enabled, normalize_admin_report_note,
     normalize_report_message, normalize_review_note_optional, normalize_review_note_required,
     pending_admin_texture_report, public_reportable_texture, replace_library_texture_tags_on,
-    texture_report_info, texture_report_infos_by_reports, user_wardrobe_texture,
+    texture_report_info, texture_report_infos_by_reports,
 };
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
-    texture_library_entry_repo, wardrobe_item_repo,
+    texture_library_entry_repo, user_profile_repo, user_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -26,7 +26,6 @@ use crate::runtime::{
 use crate::services::user;
 use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrderNameIdCursor};
 use aster_yggdrasil_model::entities::minecraft_texture;
-use aster_yggdrasil_model::entities::{minecraft_texture_tag, wardrobe_item};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryEntryStatus, yggdrasil::MinecraftTextureReportReason,
@@ -316,25 +315,41 @@ where
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
-    let texture = user_wardrobe_texture(state, user_id, texture_id).await?;
-    // Withdrawing returns the texture to the never-submitted state. The
-    // response rows (wardrobe label, tags) come from the write transaction;
-    // the entry is explicitly marked gone so no post-commit query can
-    // render the withdrawal as `Published`.
-    let (wardrobe, withdraw_tags) =
+    // Ownership, wardrobe membership, and the entry deletion all run on the
+    // locked asset row inside the transaction, and the response rows
+    // (asset, wardrobe label, tags) are carried out of it: the response
+    // describes the asset exactly as it exists after this transaction
+    // commits, and no post-commit query can turn the committed withdrawal
+    // into an error or a stale view.
+    let (texture, wardrobe, withdraw_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            let texture = minecraft_texture_repo::lock_by_id(txn, texture_id)
+                .await?
+                .filter(|texture| texture.user_id == user_id)
+                .ok_or_else(|| {
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                        format!("wardrobe texture '{texture_id}'"),
+                    )
+                })?;
+            let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                        format!("wardrobe texture '{texture_id}'"),
+                    )
+                })?;
             // Withdrawing returns the texture to the never-submitted state.
             texture_library_entry_repo::delete_for_texture(txn, texture.id).await?;
-            let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
             // The tail expression is a concrete `Result`, anchoring the
             // closure's inferred error type (same shape as AsterDrive).
             minecraft_texture_tag_repo::list_for_texture(txn, texture.id)
                 .await
-                .map(|tags| (wardrobe, tags))
+                .map(|tags| (texture, wardrobe, tags))
         })
         .await?;
-    wardrobe_texture_metadata_from_rows(state, &texture, wardrobe.as_ref(), None, withdraw_tags)
-        .await
+    wardrobe_texture_metadata_from_rows(state, &texture, Some(&wardrobe), None, withdraw_tags).await
 }
 
 pub async fn list_admin_texture_library_textures_cursor<S>(
@@ -416,50 +431,75 @@ where
     // on is the round that gets written), and the reviewed entry + tags are
     // carried out of the transaction so the response cannot be flipped back
     // by a read replica or a concurrent withdrawal.
-    let (texture, review_entry, review_tags) =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            minecraft_texture_repo::lock_by_id(txn, texture_id)
-                .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            let entry_submitted_at = require_library_entry_status_locked(
-                txn,
-                texture_id,
-                MinecraftTextureLibraryEntryStatus::PendingReview,
-            )
-            .await?;
-            let reviewed_entry = texture_library_entry_repo::update_review(
-                txn,
-                texture_id,
-                MinecraftTextureLibraryEntryStatus::Published,
-                MinecraftTextureLibraryEntryStatus::PendingReview,
-                entry_submitted_at,
-                reviewed_at,
-                Some(reviewer_user_id),
-                note.as_deref(),
-            )
-            .await?;
-            let reviewed_entry = reviewed_entry.ok_or_else(|| {
-                AsterError::validation_error_code(
-                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-                    "texture library entry was withdrawn during review",
-                )
-            })?;
-            if let Some(tag_ids) = tag_ids {
-                replace_library_texture_tags_on(txn, texture_id, tag_ids).await?;
-            }
-            let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture_id).await?;
-            let texture = minecraft_texture_repo::find_by_id(txn, texture_id)
-                .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            let review_result: Result<(
-                minecraft_texture::Model,
-                aster_yggdrasil_model::entities::texture_library_entry::Model,
-                Vec<minecraft_texture_tag::Model>,
-            )> = Ok((texture, reviewed_entry, review_tags));
-            review_result
-        })
+    let (
+        texture,
+        review_entry,
+        review_tags,
+        review_wardrobe,
+        review_uploader,
+        review_uploader_profile,
+    ) = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        minecraft_texture_repo::lock_by_id(txn, texture_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
+        let entry_submitted_at = require_library_entry_status_locked(
+            txn,
+            texture_id,
+            MinecraftTextureLibraryEntryStatus::PendingReview,
+        )
         .await?;
-    admin_texture_library_metadata_with_review(state, &texture, &review_entry, review_tags).await
+        let reviewed_entry = texture_library_entry_repo::update_review(
+            txn,
+            texture_id,
+            MinecraftTextureLibraryEntryStatus::Published,
+            MinecraftTextureLibraryEntryStatus::PendingReview,
+            entry_submitted_at,
+            reviewed_at,
+            Some(reviewer_user_id),
+            note.as_deref(),
+        )
+        .await?;
+        let reviewed_entry = reviewed_entry.ok_or_else(|| {
+            AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+                "texture library entry was withdrawn during review",
+            )
+        })?;
+        if let Some(tag_ids) = tag_ids {
+            replace_library_texture_tags_on(txn, texture_id, tag_ids).await?;
+        }
+        let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture_id).await?;
+        let review_texture = minecraft_texture_repo::find_by_id(txn, texture_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
+        let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture_id).await?;
+        let review_uploader = user_repo::find_by_id(txn, review_texture.user_id).await?;
+        // The tail expression is a concrete `Result`, anchoring the
+        // closure's inferred error type (same shape as AsterDrive).
+        user_profile_repo::find_by_user_id(txn, review_texture.user_id)
+            .await
+            .map(|profile| {
+                (
+                    review_texture,
+                    reviewed_entry,
+                    review_tags,
+                    review_wardrobe,
+                    review_uploader,
+                    profile,
+                )
+            })
+    })
+    .await?;
+    admin_texture_library_metadata_from_rows(
+        state,
+        &texture,
+        review_wardrobe.as_ref(),
+        &review_entry,
+        review_tags,
+        &review_uploader,
+        review_uploader_profile.as_ref(),
+    )
+    .await
 }
 
 /// Rejects a pending library submission with a required review note; the
@@ -479,47 +519,72 @@ where
     // Same shape as the approve path: asset row locked first, entry check
     // and decision atomic in one transaction, reviewed entry and tags
     // carried out for the response.
-    let (texture, review_entry, review_tags) =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            minecraft_texture_repo::lock_by_id(txn, texture_id)
-                .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            let entry_submitted_at = require_library_entry_status_locked(
-                txn,
-                texture_id,
-                MinecraftTextureLibraryEntryStatus::PendingReview,
-            )
-            .await?;
-            let reviewed_entry = texture_library_entry_repo::update_review(
-                txn,
-                texture_id,
-                MinecraftTextureLibraryEntryStatus::Rejected,
-                MinecraftTextureLibraryEntryStatus::PendingReview,
-                entry_submitted_at,
-                reviewed_at,
-                Some(reviewer_user_id),
-                Some(note.as_str()),
-            )
-            .await?;
-            let reviewed_entry = reviewed_entry.ok_or_else(|| {
-                AsterError::validation_error_code(
-                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-                    "texture library entry was withdrawn during review",
-                )
-            })?;
-            let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture_id).await?;
-            let texture = minecraft_texture_repo::find_by_id(txn, texture_id)
-                .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            let review_result: Result<(
-                minecraft_texture::Model,
-                aster_yggdrasil_model::entities::texture_library_entry::Model,
-                Vec<minecraft_texture_tag::Model>,
-            )> = Ok((texture, reviewed_entry, review_tags));
-            review_result
-        })
+    let (
+        texture,
+        review_entry,
+        review_tags,
+        review_wardrobe,
+        review_uploader,
+        review_uploader_profile,
+    ) = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        minecraft_texture_repo::lock_by_id(txn, texture_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
+        let entry_submitted_at = require_library_entry_status_locked(
+            txn,
+            texture_id,
+            MinecraftTextureLibraryEntryStatus::PendingReview,
+        )
         .await?;
-    admin_texture_library_metadata_with_review(state, &texture, &review_entry, review_tags).await
+        let reviewed_entry = texture_library_entry_repo::update_review(
+            txn,
+            texture_id,
+            MinecraftTextureLibraryEntryStatus::Rejected,
+            MinecraftTextureLibraryEntryStatus::PendingReview,
+            entry_submitted_at,
+            reviewed_at,
+            Some(reviewer_user_id),
+            Some(note.as_str()),
+        )
+        .await?;
+        let reviewed_entry = reviewed_entry.ok_or_else(|| {
+            AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+                "texture library entry was withdrawn during review",
+            )
+        })?;
+        let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture_id).await?;
+        let review_texture = minecraft_texture_repo::find_by_id(txn, texture_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
+        let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture_id).await?;
+        let review_uploader = user_repo::find_by_id(txn, review_texture.user_id).await?;
+        // The tail expression is a concrete `Result`, anchoring the
+        // closure's inferred error type (same shape as AsterDrive).
+        user_profile_repo::find_by_user_id(txn, review_texture.user_id)
+            .await
+            .map(|profile| {
+                (
+                    review_texture,
+                    reviewed_entry,
+                    review_tags,
+                    review_wardrobe,
+                    review_uploader,
+                    profile,
+                )
+            })
+    })
+    .await?;
+    admin_texture_library_metadata_from_rows(
+        state,
+        &texture,
+        review_wardrobe.as_ref(),
+        &review_entry,
+        review_tags,
+        &review_uploader,
+        review_uploader_profile.as_ref(),
+    )
+    .await
 }
 
 /// Takes a published library entry down: resets it to private, records the
@@ -544,58 +609,83 @@ where
     // submission path), the entry check is a locked read inside this
     // transaction, and the withdrawn entry + tags are carried out for the
     // response.
-    let (texture, review_entry, review_tags) =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            minecraft_texture_repo::lock_by_id(txn, texture_id)
-                .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            let entry_submitted_at = require_library_entry_status_locked(
-                txn,
-                texture_id,
-                MinecraftTextureLibraryEntryStatus::Published,
-            )
-            .await?;
-            let reviewed_entry = texture_library_entry_repo::update_review(
-                txn,
-                texture_id,
-                MinecraftTextureLibraryEntryStatus::Withdrawn,
-                MinecraftTextureLibraryEntryStatus::Published,
-                entry_submitted_at,
-                now,
-                Some(reviewer_user_id),
-                note.as_deref(),
-            )
-            .await?;
-            let reviewed_entry = reviewed_entry.ok_or_else(|| {
-                AsterError::validation_error_code(
-                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
-                    "texture library entry was withdrawn during review",
-                )
-            })?;
-            minecraft_texture_report_repo::handle_pending_for_texture(
-                txn,
-                texture_id,
-                minecraft_texture_report_repo::HandleTextureReport {
-                    status: MinecraftTextureReportStatus::Accepted,
-                    admin_note: note,
-                    handled_by_user_id: reviewer_user_id,
-                    handled_at: now,
-                },
-            )
-            .await?;
-            let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture_id).await?;
-            let texture = minecraft_texture_repo::find_by_id(txn, texture_id)
-                .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
-            let review_result: Result<(
-                minecraft_texture::Model,
-                aster_yggdrasil_model::entities::texture_library_entry::Model,
-                Vec<minecraft_texture_tag::Model>,
-            )> = Ok((texture, reviewed_entry, review_tags));
-            review_result
-        })
+    let (
+        texture,
+        review_entry,
+        review_tags,
+        review_wardrobe,
+        review_uploader,
+        review_uploader_profile,
+    ) = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        minecraft_texture_repo::lock_by_id(txn, texture_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
+        let entry_submitted_at = require_library_entry_status_locked(
+            txn,
+            texture_id,
+            MinecraftTextureLibraryEntryStatus::Published,
+        )
         .await?;
-    admin_texture_library_metadata_with_review(state, &texture, &review_entry, review_tags).await
+        let reviewed_entry = texture_library_entry_repo::update_review(
+            txn,
+            texture_id,
+            MinecraftTextureLibraryEntryStatus::Withdrawn,
+            MinecraftTextureLibraryEntryStatus::Published,
+            entry_submitted_at,
+            now,
+            Some(reviewer_user_id),
+            note.as_deref(),
+        )
+        .await?;
+        let reviewed_entry = reviewed_entry.ok_or_else(|| {
+            AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
+                "texture library entry was withdrawn during review",
+            )
+        })?;
+        minecraft_texture_report_repo::handle_pending_for_texture(
+            txn,
+            texture_id,
+            minecraft_texture_report_repo::HandleTextureReport {
+                status: MinecraftTextureReportStatus::Accepted,
+                admin_note: note,
+                handled_by_user_id: reviewer_user_id,
+                handled_at: now,
+            },
+        )
+        .await?;
+        let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture_id).await?;
+        let review_texture = minecraft_texture_repo::find_by_id(txn, texture_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
+        let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture_id).await?;
+        let review_uploader = user_repo::find_by_id(txn, review_texture.user_id).await?;
+        // The tail expression is a concrete `Result`, anchoring the
+        // closure's inferred error type (same shape as AsterDrive).
+        user_profile_repo::find_by_user_id(txn, review_texture.user_id)
+            .await
+            .map(|profile| {
+                (
+                    review_texture,
+                    reviewed_entry,
+                    review_tags,
+                    review_wardrobe,
+                    review_uploader,
+                    profile,
+                )
+            })
+    })
+    .await?;
+    admin_texture_library_metadata_from_rows(
+        state,
+        &texture,
+        review_wardrobe.as_ref(),
+        &review_entry,
+        review_tags,
+        &review_uploader,
+        review_uploader_profile.as_ref(),
+    )
+    .await
 }
 
 /// Hard-deletes a wardrobe texture from the admin library view along with all

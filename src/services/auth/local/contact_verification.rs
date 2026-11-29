@@ -128,15 +128,16 @@ where
         // would revert concurrent admin changes (ban/disable/password). The
         // status check re-runs on the locked row because the outer
         // eligibility checks read an unlocked snapshot.
-        let locked = user_repo::lock_by_id(txn, existing.id)
+        if user_repo::lock_by_id(txn, existing.id)
             .await?
             .filter(|locked| locked.status.is_active())
-            .ok_or_else(|| {
-                AsterError::auth_forbidden_code(
-                    AsterErrorCode::AuthUserDisabled,
-                    "user is disabled",
-                )
-            })?;
+            .is_none()
+        {
+            return Err(AsterError::auth_forbidden_code(
+                AsterErrorCode::AuthUserDisabled,
+                "user is disabled",
+            ));
+        }
         user::Entity::update_many()
             .col_expr(
                 user::Column::PendingEmail,
@@ -487,6 +488,14 @@ where
         if purpose == VerificationPurpose::PasswordReset {
             return Err(AsterError::contact_verification_invalid(
                 "password reset token cannot be confirmed from this endpoint",
+            ));
+        }
+        // Re-check the expiry after the user-row lock: the wait for the
+        // lock can outlive the token, and the consume CAS only guards
+        // double-consumption, not validity.
+        if record.expires_at <= Utc::now() {
+            return Err(AsterError::contact_verification_expired(
+                "contact verification link has expired",
             ));
         }
         if !contact_verification_token_repo::mark_consumed_if_unused(txn, record.id).await? {
