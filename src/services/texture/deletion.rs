@@ -1,8 +1,14 @@
 //! Texture deletion across wardrobe, profiles, and hash-level admin cleanup.
+//!
+//! This module is the only place that executes `minecraft_texture_repo`
+//! deletion statements; every route (profile unbind, wardrobe delete,
+//! library delete, moderation reject, unreferenced-asset cleanup, admin
+//! hash cleanup) funnels through the functions here so the storage and
+//! cache invalidation side effects cannot be forgotten on a new path.
 
-use super::moderation::cleanup_texture_asset_if_unreferenced;
 use super::shared::{
-    invalidate_profile_texture_caches, invalidate_texture_asset_caches, is_valid_texture_hash,
+    invalidate_profile_texture_caches, invalidate_profile_texture_caches_for_bindings,
+    invalidate_texture_asset_caches, is_valid_texture_hash,
 };
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
@@ -10,12 +16,129 @@ use crate::db::repository::{
 use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::user;
-use aster_yggdrasil_model::entities::minecraft_profile;
+use aster_yggdrasil_model::entities::{minecraft_profile, minecraft_texture};
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
 
 use self::maintenance::cleanup_texture_blob_if_unreferenced;
 
 use super::*;
+
+/// The single gateway for deleting a texture asset row by id on behalf of a
+/// user: snapshots the profile bindings, removes the row, cleans up the
+/// storage blob when the storage key loses its last reference, and
+/// invalidates both cache layers. Every texture deletion route must go
+/// through here (or the hash-level admin cleanup) so cache invalidation
+/// cannot be forgotten on a new path. Returns `None` when the texture does
+/// not exist or belongs to a different user.
+pub(super) async fn delete_texture_asset_by_id_for_user<S>(
+    state: &S,
+    texture_id: i64,
+    user_id: i64,
+    reason: &'static str,
+) -> std::result::Result<Option<minecraft_texture::Model>, TextureError>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let deleted_bindings =
+        minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), texture_id)
+            .await
+            .map_err(TextureError::from)?;
+    let Some(deleted) =
+        minecraft_texture_repo::delete_by_id_for_user(state.writer_db(), texture_id, user_id)
+            .await
+            .map_err(TextureError::from)?
+    else {
+        return Ok(None);
+    };
+    cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
+    invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
+    invalidate_texture_asset_caches(state, &deleted).await;
+    Ok(Some(deleted))
+}
+
+/// Deletes an unreferenced texture asset row when its last profile binding is
+/// gone. Wardrobe items are exempt: they are user collections, not profile
+/// state, and are removed only through explicit wardrobe deletion.
+pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
+    state: &S,
+    texture: &minecraft_texture::Model,
+    reason: &'static str,
+) where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    if texture.is_wardrobe_item {
+        tracing::debug!(
+            texture_id = texture.id,
+            reason,
+            "skipping wardrobe texture asset cleanup"
+        );
+        return;
+    }
+    match minecraft_profile_texture_repo::count_by_texture_id(state.reader_db(), texture.id).await {
+        Ok(0) => {
+            match delete_texture_asset_by_id_for_user(state, texture.id, texture.user_id, reason)
+                .await
+            {
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        error = ?error,
+                        texture_id = texture.id,
+                        reason,
+                        "failed to delete unreferenced texture asset"
+                    );
+                }
+            }
+        }
+        Ok(ref_count) => {
+            tracing::debug!(
+                texture_id = texture.id,
+                ref_count,
+                reason,
+                "skipping texture asset cleanup because it is still bound"
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                texture_id = texture.id,
+                reason,
+                "failed to count profile texture bindings before cleanup"
+            );
+        }
+    }
+}
+
+/// Admin gateway: deletes a texture asset row together with its profile
+/// bindings, then cleans up the storage blob when the storage key loses its
+/// last reference and invalidates both cache layers. Returns `None` when the
+/// row does not exist or is not a deletable wardrobe item, together with the
+/// number of profile bindings that were removed with it.
+pub(super) async fn delete_texture_asset_admin<S>(
+    state: &S,
+    texture_id: i64,
+    reason: &'static str,
+) -> std::result::Result<Option<(minecraft_texture::Model, usize)>, TextureError>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let deleted_bindings =
+        minecraft_profile_texture_repo::delete_by_texture_id(state.writer_db(), texture_id)
+            .await
+            .map_err(TextureError::from)?;
+    let deleted_binding_count = deleted_bindings.len();
+    let Some(deleted) =
+        minecraft_texture_repo::delete_wardrobe_by_id(state.writer_db(), texture_id)
+            .await
+            .map_err(TextureError::from)?
+    else {
+        return Ok(None);
+    };
+    cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, reason).await;
+    invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
+    invalidate_texture_asset_caches(state, &deleted).await;
+    Ok(Some((deleted, deleted_binding_count)))
+}
 
 /// Removes a texture binding of `texture_type` from the profile after checking
 /// the user's ban status and the profile's `uploadable_textures` allowlist.

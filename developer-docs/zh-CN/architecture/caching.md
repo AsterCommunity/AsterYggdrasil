@@ -1,0 +1,34 @@
+# 缓存与失效
+
+进程内缓存服务于热点读。本页是变更路径清单:新增或修改写路径时,逐项核对下表的失效机制,避免陈旧条目存活超过其描述的资源。
+
+## 缓存清单
+
+| 缓存 | 键 | TTL | 失效机制 |
+| --- | --- | --- | --- |
+| 材质字节 LRU(`texture_bytes_cache`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_asset_caches`(删除/解绑/审核拒绝/unreferenced 清理) |
+| 材质预览 LRU(`preview_cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,已删材质无论如何都 404 |
+| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_asset_caches` |
+| profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
+| profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名流程同清旧名与新名 |
+| Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | 轮换、注销、改名、管理员删用户 |
+| session 转发服务器 | 配置摘要 | 60s | 管理端配置变更 |
+| join session | `yggdrasil:join:{...}` | 30s | 短 TTL 自过期 |
+| 验证码挑战 | `auth:captcha:{id}` | 策略 TTL | 自过期 |
+
+头像不做服务端缓存:URL 内嵌头像版本号,更新时递增(URL cache busting)。
+
+## 变更路径清单
+
+- **删除材质行** —— 删除必须走 `services::texture::deletion`(CI 护栏 `Guard texture deletion gateway` 强制;repo 层的 `minecraft_texture_repo::delete_*` 函数为 `pub(crate)`,只允许在该模块调用)。删除汇入 `invalidate_texture_asset_caches`,同时清掉该 hash 的 blob 反查条目和字节 LRU 条目。
+- **修改 profile 材质绑定**(装备/解绑/重绑/上传到角色)—— 调用 `invalidate_profile_texture_caches`;它清 properties 缓存并 touch `profile.updated_at`,使版本戳键变化。
+- **改名 profile** —— 事务提交后同清**旧名与新名**的名字摘要。
+- **轮换或撤销 Yggdrasil token** —— 按 access-token 哈希调用对应的 `invalidate_token*` 变体。
+- **修改 session 转发服务器配置** —— 调用 `invalidate_session_forward_servers`。
+- **公开库发布/下架** —— 今日无需缓存操作:公开库列表经 DB 游标分页直读。
+
+## 结构化模式
+
+- **失效 + 版本戳**(profile properties):显式失效调用之外,touch `profile.updated_at` 使缓存键版本变化——即使漏调显式失效也有兜底。
+- **版本化 URL**(头像):URL 内嵌版本,更新自然 miss 旧条目。
+- **内容寻址 LRU**(材质字节):行存在期间条目不可变,只有**资源消失**(删除)时才需要失效——保持这些路径经过删除网关。

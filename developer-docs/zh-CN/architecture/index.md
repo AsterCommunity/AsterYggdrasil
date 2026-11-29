@@ -60,8 +60,13 @@ wire 形状：
 
 身份链、角色、operator 区域授权和玩家能力封禁见 [auth-model.md](auth-model.md)。
 
+## 缓存与失效
+
+进程内缓存的清单、键、TTL 与写路径失效清单见 [caching.md](caching.md)。
+
 ## 相关文档
 
 - [服务模块所有权](service-ownership.md)
 - [配置模型](config-model.md)
 - [认证模型](auth-model.md)
+- [缓存与失效](caching.md)

@@ -60,8 +60,13 @@ Wire shape:
 
 See [auth-model.md](auth-model.md) for the identity chain, roles, operator area grants, and player capability bans.
 
+## Caching and Invalidation
+
+The process-local cache inventory and the write-path invalidation checklist live in [caching.md](caching.md).
+
 ## Related
 
 - [service ownership](service-ownership.md)
 - [config model](config-model.md)
 - [auth model](auth-model.md)
+- [caching and invalidation](caching.md)

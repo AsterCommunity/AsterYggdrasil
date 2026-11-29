@@ -679,7 +679,7 @@ pub async fn count_by_storage_key<C: ConnectionTrait>(db: &C, storage_key: &str)
 /// Deletes every texture record sharing a content hash, returning the removed records.
 ///
 /// Callers must check [`count_by_storage_key`] afterwards before removing the stored file.
-pub async fn delete_by_hash<C: ConnectionTrait>(
+pub(crate) async fn delete_by_hash<C: ConnectionTrait>(
     db: &C,
     hash: &str,
 ) -> Result<Vec<minecraft_texture::Model>> {
@@ -697,7 +697,9 @@ pub async fn delete_by_hash<C: ConnectionTrait>(
 /// Deletes a texture owned by `user_id`, returning the removed record.
 ///
 /// Returns `None` when the texture does not exist or belongs to a different user.
-pub async fn delete_by_id_for_user<C: ConnectionTrait>(
+/// Deletion gateway: call this only from `services::texture::deletion` (the CI
+/// guardrail enforces it), which owns the cache invalidation side effects.
+pub(crate) async fn delete_by_id_for_user<C: ConnectionTrait>(
     db: &C,
     id: i64,
     user_id: i64,
@@ -717,7 +719,9 @@ pub async fn delete_by_id_for_user<C: ConnectionTrait>(
 ///
 /// Returns `None` when the id is unknown or the texture is not a wardrobe item (profile-bound
 /// textures are protected from this path).
-pub async fn delete_wardrobe_by_id<C: ConnectionTrait>(
+/// Deletion gateway: call this only from `services::texture::deletion` (the CI
+/// guardrail enforces it), which owns the cache invalidation side effects.
+pub(crate) async fn delete_wardrobe_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
 ) -> Result<Option<minecraft_texture::Model>> {

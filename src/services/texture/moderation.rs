@@ -1,6 +1,7 @@
 //! Cross-flow query and normalization helpers shared by library, report, and
 //! wardrobe moderation flows.
 
+use super::deletion;
 use super::shared::{object_storage_key, temporary_processed_path};
 use aster_forge_utils::text::char_count;
 
@@ -600,8 +601,12 @@ where
     let texture = match texture {
         Ok(texture) => texture,
         Err(error) => {
-            cleanup_texture_asset_if_unreferenced(state, &wardrobe_texture, "texture bind failure")
-                .await;
+            deletion::cleanup_texture_asset_if_unreferenced(
+                state,
+                &wardrobe_texture,
+                "texture bind failure",
+            )
+            .await;
             return Err(TextureError::from(error));
         }
     };
@@ -609,7 +614,12 @@ where
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
     {
-        cleanup_texture_asset_if_unreferenced(state, &previous.texture, "texture reupload").await;
+        deletion::cleanup_texture_asset_if_unreferenced(
+            state,
+            &previous.texture,
+            "texture reupload",
+        )
+        .await;
     }
     invalidate_profile_texture_caches(state, profile.id).await;
     invalidate_texture_asset_caches(state, &texture.texture).await;
@@ -739,21 +749,15 @@ where
         invalidate_texture_asset_caches(state, &binding.texture).await;
         result.rebound_bindings += 1;
 
-        if let Some(deleted) = minecraft_texture_repo::delete_by_id_for_user(
-            state.writer_db(),
+        if deletion::delete_texture_asset_by_id_for_user(
+            state,
             binding.texture.id,
             binding.texture.user_id,
+            "wardrobe registration duplicate texture",
         )
-        .await
-        .map_err(TextureError::from)?
+        .await?
+        .is_some()
         {
-            cleanup_texture_blob_if_unreferenced(
-                state,
-                &deleted.storage_key,
-                "wardrobe registration duplicate texture",
-            )
-            .await;
-            invalidate_texture_asset_caches(state, &deleted).await;
             result.removed_duplicate_textures += 1;
         }
     }
@@ -892,66 +896,6 @@ where
         Err(error) => {
             cleanup_texture_blob_if_unreferenced(state, &storage_key, cleanup_reason).await;
             Err(TextureError::from(error))
-        }
-    }
-}
-
-pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
-    state: &S,
-    texture: &minecraft_texture::Model,
-    reason: &str,
-) where
-    S: DatabaseRuntimeState + TextureStorageRuntimeState + CacheRuntimeState,
-{
-    if texture.is_wardrobe_item {
-        tracing::debug!(
-            texture_id = texture.id,
-            reason,
-            "skipping wardrobe texture asset cleanup"
-        );
-        return;
-    }
-    match minecraft_profile_texture_repo::count_by_texture_id(state.reader_db(), texture.id).await {
-        Ok(0) => {
-            match minecraft_texture_repo::delete_by_id_for_user(
-                state.writer_db(),
-                texture.id,
-                texture.user_id,
-            )
-            .await
-            {
-                Ok(_) => {
-                    cleanup_texture_blob_if_unreferenced(state, &texture.storage_key, reason).await;
-                    // The hash no longer resolves to a live resource; drop
-                    // the process-local byte cache before it serves the
-                    // deleted asset again.
-                    invalidate_texture_asset_caches(state, texture).await;
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        error = %error,
-                        texture_id = texture.id,
-                        reason,
-                        "failed to delete unreferenced texture asset"
-                    );
-                }
-            }
-        }
-        Ok(ref_count) => {
-            tracing::debug!(
-                texture_id = texture.id,
-                ref_count,
-                reason,
-                "skipping texture asset cleanup because it is still bound"
-            );
-        }
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                texture_id = texture.id,
-                reason,
-                "failed to count profile texture bindings before cleanup"
-            );
         }
     }
 }

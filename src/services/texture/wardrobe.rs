@@ -5,10 +5,10 @@
 /// repository directly.
 pub use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
 
+use super::deletion::cleanup_texture_asset_if_unreferenced;
 use super::library::texture_next_cursor;
 use super::moderation::{
-    cleanup_texture_asset_if_unreferenced, ensure_texture_library_enabled,
-    normalize_texture_display_name_patch, normalize_texture_tag_ids,
+    ensure_texture_library_enabled, normalize_texture_display_name_patch, normalize_texture_tag_ids,
 };
 use super::shared::{
     invalidate_profile_texture_caches, invalidate_profile_texture_caches_for_bindings,
@@ -29,8 +29,6 @@ use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
     yggdrasil::MinecraftTextureVisibility,
 };
-
-use self::maintenance::cleanup_texture_blob_if_unreferenced;
 
 use super::*;
 
@@ -348,17 +346,13 @@ async fn delete_wardrobe_texture_unchecked<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let deleted_bindings =
-        minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), wardrobe_texture_id)
-            .await
-            .map_err(TextureError::from)?;
-    let Some(deleted) = minecraft_texture_repo::delete_by_id_for_user(
-        state.writer_db(),
+    let Some(deleted) = deletion::delete_texture_asset_by_id_for_user(
+        state,
         wardrobe_texture_id,
         user_id,
+        "wardrobe texture delete",
     )
-    .await
-    .map_err(TextureError::from)?
+    .await?
     else {
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
@@ -366,10 +360,6 @@ where
         ));
     };
 
-    cleanup_texture_blob_if_unreferenced(state, &deleted.storage_key, "wardrobe texture delete")
-        .await;
-    invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
-    invalidate_texture_asset_caches(state, &deleted).await;
     tracing::debug!(
         user_id,
         texture_id = deleted.id,

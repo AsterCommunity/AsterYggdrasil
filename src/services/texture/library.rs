@@ -16,12 +16,8 @@ use super::moderation::{
     replace_library_texture_tags_for_admin, texture_report_info, texture_report_infos_by_reports,
     user_wardrobe_texture, wardrobe_texture_with_current_tags,
 };
-use super::shared::{
-    invalidate_profile_texture_caches_for_bindings, invalidate_texture_asset_caches,
-};
 use crate::db::repository::{
-    minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_report_repo,
-    minecraft_texture_tag_repo,
+    minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -36,8 +32,6 @@ use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureReportStatus, yggdrasil::MinecraftTextureVisibility,
 };
 use chrono::{DateTime, Utc};
-
-use self::maintenance::cleanup_texture_blob_if_unreferenced;
 
 use super::*;
 
@@ -469,39 +463,28 @@ where
     let metadata = admin_texture_library_metadata(state, &texture)
         .await
         .map_err(TextureError::from)?;
-    let deleted_bindings =
-        minecraft_profile_texture_repo::delete_by_texture_id(state.writer_db(), texture_id)
-            .await
-            .map_err(TextureError::from)?;
-    let Some(deleted_texture) =
-        minecraft_texture_repo::delete_wardrobe_by_id(state.writer_db(), texture_id)
-            .await
-            .map_err(TextureError::from)?
+    let Some((deleted_texture, deleted_bindings)) = deletion::delete_texture_asset_admin(
+        state,
+        texture_id,
+        "admin texture library texture delete",
+    )
+    .await?
     else {
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
             format!("texture library texture #{texture_id}"),
         ));
     };
-
-    cleanup_texture_blob_if_unreferenced(
-        state,
-        &deleted_texture.storage_key,
-        "admin texture library texture delete",
-    )
-    .await;
-    invalidate_profile_texture_caches_for_bindings(state, &deleted_bindings).await;
-    invalidate_texture_asset_caches(state, &deleted_texture).await;
     tracing::debug!(
         texture_id = deleted_texture.id,
         hash = %deleted_texture.hash,
-        deleted_profile_binding_count = deleted_bindings.len(),
+        deleted_profile_binding_count = deleted_bindings,
         "deleted admin texture library texture"
     );
     Ok(DeletedTextureLibraryTexture {
         texture: metadata,
         deleted_profile_binding_count: aster_forge_utils::numbers::usize_to_u64(
-            deleted_bindings.len(),
+            deleted_bindings,
             "deleted profile texture binding count",
         )
         .map_err(AsterError::from)
