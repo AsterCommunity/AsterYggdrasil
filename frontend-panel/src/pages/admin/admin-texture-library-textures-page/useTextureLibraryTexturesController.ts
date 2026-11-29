@@ -266,6 +266,15 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		}
 
 		const actionTextureId = reviewDialog.texture.id;
+		// Review decisions target the texture's current review round. Textures
+		// that never joined the library have no round to act on; the row and
+		// detail actions disable themselves in that case, so this guard only
+		// fires on stale dialog state.
+		const actionRoundId = reviewDialog.texture.library_round_id;
+		if (actionRoundId == null) {
+			toast.error(t("admin.textureLibraryTexturesPage.reviewUnavailable"));
+			return;
+		}
 		const payload: ReviewTextureLibraryTextureRequest = {
 			review_note: reviewNote.trim() || null,
 		};
@@ -274,16 +283,16 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				const updated =
 					reviewDialog.action === "approve"
 						? await adminTextureLibraryService.approveTexture(
-								actionTextureId,
+								actionRoundId,
 								payload,
 							)
 						: reviewDialog.action === "reject"
 							? await adminTextureLibraryService.rejectTexture(
-									actionTextureId,
+									actionRoundId,
 									payload,
 								)
 							: await adminTextureLibraryService.unpublishTexture(
-									actionTextureId,
+									actionRoundId,
 									payload,
 								);
 				list.setItems((current) =>

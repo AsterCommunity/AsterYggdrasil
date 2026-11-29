@@ -620,6 +620,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/texture-library/rounds/{round_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves a library texture with an optional review note and tag
+         *     assignments, recording the reviewer decision in the audit log.
+         */
+        post: operations["admin_approve_texture_library_texture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/texture-library/rounds/{round_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejects a library texture with a required review note, recording the
+         *     reviewer decision in the audit log.
+         */
+        post: operations["admin_reject_texture_library_texture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/texture-library/rounds/{round_id}/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraws an already published library texture from public availability
+         *     with a review note, recording the action in the audit log.
+         */
+        post: operations["admin_unpublish_texture_library_texture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/texture-library/tags": {
         parameters: {
             query?: never;
@@ -704,66 +764,6 @@ export interface paths {
          *     the removed binding count in the audit log.
          */
         delete: operations["admin_delete_texture_library_texture"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/texture-library/textures/{texture_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approves a library texture with an optional review note and tag
-         *     assignments, recording the reviewer decision in the audit log.
-         */
-        post: operations["admin_approve_texture_library_texture"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/texture-library/textures/{texture_id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Rejects a library texture with a required review note, recording the
-         *     reviewer decision in the audit log.
-         */
-        post: operations["admin_reject_texture_library_texture"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/texture-library/textures/{texture_id}/unpublish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Withdraws an already published library texture from public availability
-         *     with a review note, recording the action in the audit log.
-         */
-        post: operations["admin_unpublish_texture_library_texture"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3310,6 +3310,9 @@ export interface components {
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
+         *
+         *     The name doubles as the database value and the wire value served to
+         *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
         AuditEntityType: "system" | "system_config" | "user" | "invitation" | "auth_session" | "passkey" | "external_auth_provider" | "external_auth_identity" | "api_token" | "mail" | "task" | "user_ban" | "minecraft_profile" | "minecraft_texture" | "yggdrasil_token" | "yggdrasil_session";
@@ -3396,8 +3399,8 @@ export interface components {
             entity_id?: number | null;
             /** @description Human-readable name of the targeted object captured at action time. */
             entity_name?: string | null;
-            /** @description Kind of object the action targeted (for example `user` or `minecraft_texture`). */
-            entity_type: string;
+            /** @description Kind of object the action targeted. */
+            entity_type: components["schemas"]["AuditEntityType"];
             /**
              * Format: int64
              * @description Auto-incrementing primary key.
@@ -4669,6 +4672,12 @@ export interface components {
                 library_review_note?: string | null;
                 /** @description When a moderator decided on the library submission, if one has. */
                 library_reviewed_at: string;
+                /**
+                 * Format: int64
+                 * @description Latest review round for this texture; review decisions address this
+                 *     id (`None` when the texture never joined the library).
+                 */
+                library_round_id?: number | null;
                 /** @description Lifecycle state of the asset's submission to the public texture library. */
                 library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                 /** @description When the asset was submitted to the library, if it was. */
@@ -4800,6 +4809,12 @@ export interface components {
                 library_review_note?: string | null;
                 /** @description When a moderator decided on the library submission, if one has. */
                 library_reviewed_at: string;
+                /**
+                 * Format: int64
+                 * @description Latest review round for this texture; review decisions address this
+                 *     id (`None` when the texture never joined the library).
+                 */
+                library_round_id?: number | null;
                 /** @description Lifecycle state of the asset's submission to the public texture library. */
                 library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                 /** @description When the asset was submitted to the library, if it was. */
@@ -5870,8 +5885,6 @@ export interface components {
         MinecraftTextureModelEntity: {
             /** @description When the texture was uploaded. */
             created_at: string;
-            /** @description Owner-chosen label shown in their texture list. */
-            display_name?: string | null;
             /**
              * Format: int64
              * @description File size in bytes.
@@ -5889,27 +5902,6 @@ export interface components {
              * @description Auto-incrementing primary key.
              */
             id: number;
-            /**
-             * @description Marks the asset as a wardrobe entry that can be browsed and re-equipped,
-             *     distinct from textures currently bound to profiles.
-             */
-            is_wardrobe_item: boolean;
-            /** @description Note the reviewer recorded alongside the decision. */
-            library_review_note?: string | null;
-            /** @description When the library review was completed. */
-            library_reviewed_at: string;
-            /**
-             * Format: int64
-             * @description Admin who performed the library review.
-             */
-            library_reviewer_user_id?: number | null;
-            /**
-             * @description Moderation state in the public texture library (`private`, `pending_review`,
-             *     `published`, or `rejected`).
-             */
-            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
-            /** @description When the texture was submitted for library review. */
-            library_submitted_at: string;
             /** @description MIME type of the stored file (PNG for accepted uploads). */
             mime_type: string;
             /** @description Storage object key the texture bytes live under. */
@@ -6072,6 +6064,12 @@ export interface components {
             library_review_note?: string | null;
             /** @description When a moderator decided on the library submission, if one has. */
             library_reviewed_at: string;
+            /**
+             * Format: int64
+             * @description Latest review round for this texture; review decisions address this
+             *     id (`None` when the texture never joined the library).
+             */
+            library_round_id?: number | null;
             /** @description Lifecycle state of the asset's submission to the public texture library. */
             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
             /** @description When the asset was submitted to the library, if it was. */
@@ -6408,6 +6406,12 @@ export interface components {
             library_review_note?: string | null;
             /** @description When a moderator decided on the library submission, if one has. */
             library_reviewed_at: string;
+            /**
+             * Format: int64
+             * @description Latest review round for this texture; review decisions address this
+             *     id (`None` when the texture never joined the library).
+             */
+            library_round_id?: number | null;
             /** @description Lifecycle state of the asset's submission to the public texture library. */
             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
             /** @description When the asset was submitted to the library, if it was. */
@@ -6870,7 +6874,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
+        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.
@@ -10196,6 +10200,378 @@ export interface operations {
             };
         };
     };
+    admin_approve_texture_library_texture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Review round ID */
+                round_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewTextureLibraryTextureReq"];
+            };
+        };
+        responses: {
+            /** @description Approved texture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Metadata for a texture listed in the public texture library. */
+                        data?: {
+                            /** @description When the asset was uploaded (UTC). */
+                            created_at: string;
+                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
+                            display_name?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Encoded PNG size in bytes.
+                             */
+                            file_size: number;
+                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
+                            hash: string;
+                            /**
+                             * Format: int32
+                             * @description Image height in pixels.
+                             */
+                            height: number;
+                            /**
+                             * Format: int64
+                             * @description Wardrobe texture asset row id.
+                             */
+                            id: number;
+                            /**
+                             * @description Reviewer note attached when the library submission was approved or
+                             *     rejected; `None` while unreviewed.
+                             */
+                            library_review_note?: string | null;
+                            /** @description When a moderator decided on the library submission, if one has. */
+                            library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
+                            /** @description Lifecycle state of the asset's submission to the public texture library. */
+                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
+                            /** @description When the asset was submitted to the library, if it was. */
+                            library_submitted_at: string;
+                            /** @description MIME type; always `image/png` for accepted uploads. */
+                            mime_type: string;
+                            /** @description Internal asset name assigned at upload time. */
+                            name: string;
+                            /** @description Rendered preview image URL, if a preview has been generated. */
+                            preview_url?: string | null;
+                            /** @description Library tags attached to this texture. */
+                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
+                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
+                            texture_model: components["schemas"]["MinecraftTextureModel"];
+                            /** @description Which body slot this texture fills (skin or cape). */
+                            texture_type: components["schemas"]["MinecraftTextureType"];
+                            /** @description When the asset was last updated (UTC). */
+                            updated_at: string;
+                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
+                            /** @description Public URL the texture bytes can be fetched from. */
+                            url: string;
+                            /** @description Whether the asset is private to the owner or publicly visible. */
+                            visibility: components["schemas"]["MinecraftTextureVisibility"];
+                            /**
+                             * Format: int32
+                             * @description Image width in pixels.
+                             */
+                            width: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid texture state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Texture not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_reject_texture_library_texture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Review round ID */
+                round_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewTextureLibraryTextureReq"];
+            };
+        };
+        responses: {
+            /** @description Rejected texture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Metadata for a texture listed in the public texture library. */
+                        data?: {
+                            /** @description When the asset was uploaded (UTC). */
+                            created_at: string;
+                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
+                            display_name?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Encoded PNG size in bytes.
+                             */
+                            file_size: number;
+                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
+                            hash: string;
+                            /**
+                             * Format: int32
+                             * @description Image height in pixels.
+                             */
+                            height: number;
+                            /**
+                             * Format: int64
+                             * @description Wardrobe texture asset row id.
+                             */
+                            id: number;
+                            /**
+                             * @description Reviewer note attached when the library submission was approved or
+                             *     rejected; `None` while unreviewed.
+                             */
+                            library_review_note?: string | null;
+                            /** @description When a moderator decided on the library submission, if one has. */
+                            library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
+                            /** @description Lifecycle state of the asset's submission to the public texture library. */
+                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
+                            /** @description When the asset was submitted to the library, if it was. */
+                            library_submitted_at: string;
+                            /** @description MIME type; always `image/png` for accepted uploads. */
+                            mime_type: string;
+                            /** @description Internal asset name assigned at upload time. */
+                            name: string;
+                            /** @description Rendered preview image URL, if a preview has been generated. */
+                            preview_url?: string | null;
+                            /** @description Library tags attached to this texture. */
+                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
+                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
+                            texture_model: components["schemas"]["MinecraftTextureModel"];
+                            /** @description Which body slot this texture fills (skin or cape). */
+                            texture_type: components["schemas"]["MinecraftTextureType"];
+                            /** @description When the asset was last updated (UTC). */
+                            updated_at: string;
+                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
+                            /** @description Public URL the texture bytes can be fetched from. */
+                            url: string;
+                            /** @description Whether the asset is private to the owner or publicly visible. */
+                            visibility: components["schemas"]["MinecraftTextureVisibility"];
+                            /**
+                             * Format: int32
+                             * @description Image width in pixels.
+                             */
+                            width: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid texture state or review note */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Texture not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_unpublish_texture_library_texture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Review round ID */
+                round_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewTextureLibraryTextureReq"];
+            };
+        };
+        responses: {
+            /** @description Unpublished texture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Metadata for a texture listed in the public texture library. */
+                        data?: {
+                            /** @description When the asset was uploaded (UTC). */
+                            created_at: string;
+                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
+                            display_name?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Encoded PNG size in bytes.
+                             */
+                            file_size: number;
+                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
+                            hash: string;
+                            /**
+                             * Format: int32
+                             * @description Image height in pixels.
+                             */
+                            height: number;
+                            /**
+                             * Format: int64
+                             * @description Wardrobe texture asset row id.
+                             */
+                            id: number;
+                            /**
+                             * @description Reviewer note attached when the library submission was approved or
+                             *     rejected; `None` while unreviewed.
+                             */
+                            library_review_note?: string | null;
+                            /** @description When a moderator decided on the library submission, if one has. */
+                            library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
+                            /** @description Lifecycle state of the asset's submission to the public texture library. */
+                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
+                            /** @description When the asset was submitted to the library, if it was. */
+                            library_submitted_at: string;
+                            /** @description MIME type; always `image/png` for accepted uploads. */
+                            mime_type: string;
+                            /** @description Internal asset name assigned at upload time. */
+                            name: string;
+                            /** @description Rendered preview image URL, if a preview has been generated. */
+                            preview_url?: string | null;
+                            /** @description Library tags attached to this texture. */
+                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
+                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
+                            texture_model: components["schemas"]["MinecraftTextureModel"];
+                            /** @description Which body slot this texture fills (skin or cape). */
+                            texture_type: components["schemas"]["MinecraftTextureType"];
+                            /** @description When the asset was last updated (UTC). */
+                            updated_at: string;
+                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
+                            /** @description Public URL the texture bytes can be fetched from. */
+                            url: string;
+                            /** @description Whether the asset is private to the owner or publicly visible. */
+                            visibility: components["schemas"]["MinecraftTextureVisibility"];
+                            /**
+                             * Format: int32
+                             * @description Image width in pixels.
+                             */
+                            width: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid texture state */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Texture not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     admin_list_texture_library_tags: {
         parameters: {
             query?: {
@@ -10576,6 +10952,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -10647,360 +11029,6 @@ export interface operations {
         responses: {
             /** @description Deleted texture library texture */
             204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Texture not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    admin_approve_texture_library_texture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Texture ID */
-                texture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewTextureLibraryTextureReq"];
-            };
-        };
-        responses: {
-            /** @description Approved texture */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description Metadata for a texture listed in the public texture library. */
-                        data?: {
-                            /** @description When the asset was uploaded (UTC). */
-                            created_at: string;
-                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
-                            display_name?: string | null;
-                            /**
-                             * Format: int64
-                             * @description Encoded PNG size in bytes.
-                             */
-                            file_size: number;
-                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
-                            hash: string;
-                            /**
-                             * Format: int32
-                             * @description Image height in pixels.
-                             */
-                            height: number;
-                            /**
-                             * Format: int64
-                             * @description Wardrobe texture asset row id.
-                             */
-                            id: number;
-                            /**
-                             * @description Reviewer note attached when the library submission was approved or
-                             *     rejected; `None` while unreviewed.
-                             */
-                            library_review_note?: string | null;
-                            /** @description When a moderator decided on the library submission, if one has. */
-                            library_reviewed_at: string;
-                            /** @description Lifecycle state of the asset's submission to the public texture library. */
-                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
-                            /** @description When the asset was submitted to the library, if it was. */
-                            library_submitted_at: string;
-                            /** @description MIME type; always `image/png` for accepted uploads. */
-                            mime_type: string;
-                            /** @description Internal asset name assigned at upload time. */
-                            name: string;
-                            /** @description Rendered preview image URL, if a preview has been generated. */
-                            preview_url?: string | null;
-                            /** @description Library tags attached to this texture. */
-                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
-                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
-                            /** @description Which body slot this texture fills (skin or cape). */
-                            texture_type: components["schemas"]["MinecraftTextureType"];
-                            /** @description When the asset was last updated (UTC). */
-                            updated_at: string;
-                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
-                            url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
-                            /**
-                             * Format: int32
-                             * @description Image width in pixels.
-                             */
-                            width: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Invalid texture state */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Texture not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    admin_reject_texture_library_texture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Texture ID */
-                texture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewTextureLibraryTextureReq"];
-            };
-        };
-        responses: {
-            /** @description Rejected texture */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description Metadata for a texture listed in the public texture library. */
-                        data?: {
-                            /** @description When the asset was uploaded (UTC). */
-                            created_at: string;
-                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
-                            display_name?: string | null;
-                            /**
-                             * Format: int64
-                             * @description Encoded PNG size in bytes.
-                             */
-                            file_size: number;
-                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
-                            hash: string;
-                            /**
-                             * Format: int32
-                             * @description Image height in pixels.
-                             */
-                            height: number;
-                            /**
-                             * Format: int64
-                             * @description Wardrobe texture asset row id.
-                             */
-                            id: number;
-                            /**
-                             * @description Reviewer note attached when the library submission was approved or
-                             *     rejected; `None` while unreviewed.
-                             */
-                            library_review_note?: string | null;
-                            /** @description When a moderator decided on the library submission, if one has. */
-                            library_reviewed_at: string;
-                            /** @description Lifecycle state of the asset's submission to the public texture library. */
-                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
-                            /** @description When the asset was submitted to the library, if it was. */
-                            library_submitted_at: string;
-                            /** @description MIME type; always `image/png` for accepted uploads. */
-                            mime_type: string;
-                            /** @description Internal asset name assigned at upload time. */
-                            name: string;
-                            /** @description Rendered preview image URL, if a preview has been generated. */
-                            preview_url?: string | null;
-                            /** @description Library tags attached to this texture. */
-                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
-                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
-                            /** @description Which body slot this texture fills (skin or cape). */
-                            texture_type: components["schemas"]["MinecraftTextureType"];
-                            /** @description When the asset was last updated (UTC). */
-                            updated_at: string;
-                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
-                            url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
-                            /**
-                             * Format: int32
-                             * @description Image width in pixels.
-                             */
-                            width: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Invalid texture state or review note */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Texture not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    admin_unpublish_texture_library_texture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Texture ID */
-                texture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewTextureLibraryTextureReq"];
-            };
-        };
-        responses: {
-            /** @description Unpublished texture */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description Metadata for a texture listed in the public texture library. */
-                        data?: {
-                            /** @description When the asset was uploaded (UTC). */
-                            created_at: string;
-                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
-                            display_name?: string | null;
-                            /**
-                             * Format: int64
-                             * @description Encoded PNG size in bytes.
-                             */
-                            file_size: number;
-                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
-                            hash: string;
-                            /**
-                             * Format: int32
-                             * @description Image height in pixels.
-                             */
-                            height: number;
-                            /**
-                             * Format: int64
-                             * @description Wardrobe texture asset row id.
-                             */
-                            id: number;
-                            /**
-                             * @description Reviewer note attached when the library submission was approved or
-                             *     rejected; `None` while unreviewed.
-                             */
-                            library_review_note?: string | null;
-                            /** @description When a moderator decided on the library submission, if one has. */
-                            library_reviewed_at: string;
-                            /** @description Lifecycle state of the asset's submission to the public texture library. */
-                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
-                            /** @description When the asset was submitted to the library, if it was. */
-                            library_submitted_at: string;
-                            /** @description MIME type; always `image/png` for accepted uploads. */
-                            mime_type: string;
-                            /** @description Internal asset name assigned at upload time. */
-                            name: string;
-                            /** @description Rendered preview image URL, if a preview has been generated. */
-                            preview_url?: string | null;
-                            /** @description Library tags attached to this texture. */
-                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
-                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
-                            /** @description Which body slot this texture fills (skin or cape). */
-                            texture_type: components["schemas"]["MinecraftTextureType"];
-                            /** @description When the asset was last updated (UTC). */
-                            updated_at: string;
-                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
-                            url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
-                            /**
-                             * Format: int32
-                             * @description Image width in pixels.
-                             */
-                            width: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Invalid texture state */
-            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15622,6 +15650,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -15722,6 +15756,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -16121,6 +16161,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -16230,6 +16276,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -16339,6 +16391,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -16445,6 +16503,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */
@@ -16559,6 +16623,12 @@ export interface operations {
                             library_review_note?: string | null;
                             /** @description When a moderator decided on the library submission, if one has. */
                             library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
                             /** @description Lifecycle state of the asset's submission to the public texture library. */
                             library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
                             /** @description When the asset was submitted to the library, if it was. */

@@ -115,6 +115,7 @@ function texture(
 		id: 12,
 		library_review_note: null,
 		library_reviewed_at: "2026-06-15T01:00:00Z",
+		library_round_id: 34,
 		library_status: "pending_review",
 		library_submitted_at: "2026-06-15T00:30:00Z",
 		mime_type: "image/png",
@@ -484,5 +485,89 @@ describe("AdminTextureLibraryTexturesPage", () => {
 			"admin.textureLibraryTexturesPage.reviewNoteRequired",
 		);
 		expect(adminTextureLibraryServiceMock.rejectTexture).not.toHaveBeenCalled();
+	});
+
+	it("approves a texture through its library round id", async () => {
+		renderPage("reviews");
+		await screen.findByText("Review Skin");
+
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.approveAction",
+			}),
+		);
+		fireEvent.click(
+			within(topDialog()).getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.approveAction",
+			}),
+		);
+
+		await waitFor(() => {
+			expect(
+				adminTextureLibraryServiceMock.approveTexture,
+			).toHaveBeenCalledWith(34, { review_note: null });
+		});
+		expect(toastMock.success).toHaveBeenCalledWith(
+			"admin.textureLibraryTexturesPage.approveSuccess",
+		);
+	});
+
+	it("rejects a texture through its library round id", async () => {
+		renderPage("reviews");
+		await screen.findByText("Review Skin");
+
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.rejectAction",
+			}),
+		);
+		const dialog = topDialog();
+		fireEvent.change(
+			within(dialog).getByLabelText(
+				"admin.textureLibraryTexturesPage.reviewNote",
+			),
+			{ target: { value: "bad dimensions" } },
+		);
+		fireEvent.click(
+			within(dialog).getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.rejectAction",
+			}),
+		);
+
+		await waitFor(() => {
+			expect(adminTextureLibraryServiceMock.rejectTexture).toHaveBeenCalledWith(
+				34,
+				{ review_note: "bad dimensions" },
+			);
+		});
+		expect(toastMock.success).toHaveBeenCalledWith(
+			"admin.textureLibraryTexturesPage.rejectSuccess",
+		);
+	});
+
+	it("disables review actions for textures without a library round", async () => {
+		adminTextureLibraryServiceMock.listTextures.mockResolvedValue(
+			texturePage([texture({ library_round_id: null })]),
+		);
+
+		renderPage("reviews");
+		await screen.findByText("Review Skin");
+
+		expect(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.approveAction",
+			}),
+		).toBeDisabled();
+		expect(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.rejectAction",
+			}),
+		).toBeDisabled();
+		expect(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.unpublishAction",
+			}),
+		).toBeDisabled();
+		expect(screen.getByRole("button", { name: "common.delete" })).toBeEnabled();
 	});
 });

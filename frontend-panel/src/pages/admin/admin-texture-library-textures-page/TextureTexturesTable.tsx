@@ -65,10 +65,14 @@ export function TextureTableRow({
 	texture: LibraryTexture;
 }) {
 	const { t } = useTranslation();
+	// Review decisions are issued against the texture's current review round;
+	// a texture that never joined the library has no round to act on.
+	const hasReviewRound = texture.library_round_id != null;
 	const canApprove =
 		texture.visibility === "public" &&
-		texture.library_status === "pending_review";
-	const canUnpublish = texture.library_status === "published";
+		texture.library_status === "pending_review" &&
+		hasReviewRound;
+	const canUnpublish = texture.library_status === "published" && hasReviewRound;
 	const handleRowKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
 		if (event.defaultPrevented) return;
 		if (event.key === "Enter" || event.key === " ") {
