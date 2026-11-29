@@ -49,6 +49,13 @@ pub(super) struct InitializedCheckpoint {
     pub(super) resumed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum VerifyCheckpointState {
+    None,
+    Incomplete,
+    Superseded,
+}
+
 /// Creates the checkpoint table in the target database when it does not exist.
 pub(super) async fn ensure_checkpoint_table(target: &DatabaseConnection) -> Result<()> {
     let backend = target.get_database_backend();
@@ -89,24 +96,34 @@ pub(super) async fn ensure_checkpoint_table(target: &DatabaseConnection) -> Resu
     Ok(())
 }
 
-pub(super) async fn has_incomplete_checkpoint(
+pub(super) async fn verify_checkpoint_state(
     target: &DatabaseConnection,
     migration_key: &str,
-) -> Result<bool> {
+) -> Result<VerifyCheckpointState> {
     let backend = target.get_database_backend();
     if !source_table_names(target, backend)
         .await?
         .iter()
         .any(|name| name == CHECKPOINT_TABLE)
     {
-        return Ok(false);
+        return Ok(VerifyCheckpointState::None);
     }
-    // A failed attempt that never committed data may be superseded on an empty
-    // target. A checkpoint with durable copied rows still owns the target.
-    Ok(scalar_i64(target, backend, &format!(
+    if let Some(checkpoint) = load_checkpoint(target, migration_key).await?
+        && checkpoint.status == "superseded"
+    {
+        return Ok(VerifyCheckpointState::Superseded);
+    }
+    // Other attempts with durable copied rows still block verification, even
+    // when this source has no checkpoint or its own attempt completed.
+    let incomplete = scalar_i64(target, backend, &format!(
         "SELECT COUNT(*) FROM {} WHERE status NOT IN ('completed', 'attention') AND (migration_key = {} OR copied_rows > 0)",
         quote_ident(backend, CHECKPOINT_TABLE), quote_literal(migration_key)
-    )).await? > 0)
+    )).await? > 0;
+    Ok(if incomplete {
+        VerifyCheckpointState::Incomplete
+    } else {
+        VerifyCheckpointState::None
+    })
 }
 
 /// Check existing rows before any target schema migrations can mutate them.
@@ -626,7 +643,19 @@ mod tests {
     #[tokio::test]
     async fn checkpoint_insert_update_bind_values_without_sql_literal_concatenation() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
+        assert_eq!(
+            verify_checkpoint_state(&db, "checkpoint-key")
+                .await
+                .unwrap(),
+            VerifyCheckpointState::None
+        );
         ensure_checkpoint_table(&db).await.unwrap();
+        assert_eq!(
+            verify_checkpoint_state(&db, "checkpoint-key")
+                .await
+                .unwrap(),
+            VerifyCheckpointState::None
+        );
 
         let mut checkpoint = MigrationCheckpoint {
             migration_key: "checkpoint-key".to_string(),
@@ -717,6 +746,44 @@ mod tests {
         assert_eq!(completed.status, "completed");
         assert_eq!(completed.copied_rows, 12);
         assert_eq!(completed.last_error, None);
+
+        for (status, expected) in [
+            ("running", VerifyCheckpointState::Incomplete),
+            ("failed", VerifyCheckpointState::Incomplete),
+            ("superseded", VerifyCheckpointState::Superseded),
+            ("attention", VerifyCheckpointState::None),
+            ("completed", VerifyCheckpointState::None),
+        ] {
+            checkpoint.status = status.into();
+            update_checkpoint(&db, &checkpoint).await.unwrap();
+            assert_eq!(
+                verify_checkpoint_state(&db, &checkpoint.migration_key)
+                    .await
+                    .unwrap(),
+                expected,
+                "{status}"
+            );
+        }
+        checkpoint.migration_key = "other-source".into();
+        checkpoint.status = "failed".into();
+        checkpoint.copied_rows = 1;
+        insert_checkpoint(&db, &checkpoint).await.unwrap();
+        for key in ["checkpoint-key", "unknown-source"] {
+            assert_eq!(
+                verify_checkpoint_state(&db, key).await.unwrap(),
+                VerifyCheckpointState::Incomplete,
+                "another data-bearing failed attempt must block {key}"
+            );
+        }
+        checkpoint.copied_rows = 0;
+        update_checkpoint(&db, &checkpoint).await.unwrap();
+        assert_eq!(
+            verify_checkpoint_state(&db, "checkpoint-key")
+                .await
+                .unwrap(),
+            VerifyCheckpointState::None,
+            "another zero-progress attempt must not block a completed migration"
+        );
 
         assert_eq!(db.get_database_backend(), DbBackend::Sqlite);
     }

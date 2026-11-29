@@ -358,6 +358,7 @@ fn assert_ready_report(output: &Output) -> Value {
     assert_eq!(data["ready_to_cutover"], true);
     assert_eq!(data["totals"]["tables"], TABLES.len());
     assert_eq!(data["verification"]["checked"], true);
+    assert_eq!(data["verification"]["constraint_checks_performed"], true);
     assert!(
         data["verification"]["checked_unique_constraints"]
             .as_u64()
@@ -505,6 +506,14 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
             "{key}: {report}"
         );
     }
+    let mut human_args = args;
+    *human_args.last_mut().unwrap() = "human";
+    let human = run_cli(&human_args, &[]);
+    assert!(human.status.success(), "{human:?}");
+    let text = String::from_utf8(human.stdout).unwrap();
+    assert!(text.contains("1 count mismatch(es)"), "{text}");
+    assert!(text.contains("1 foreign-key violation(s)"), "{text}");
+    assert!(!text.contains("not checked"), "{text}");
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
         .await
@@ -2134,7 +2143,36 @@ async fn superseded_zero_progress_checkpoint_does_not_block_current_verification
         ],
         &[],
     ));
-    // The old attempt itself still has an incomplete checkpoint.
+    // Identical rows must not make a superseded source look resumable.
+    for format in ["json", "human"] {
+        let output = run_cli(
+            &[
+                "database-migrate",
+                "--source-database-url",
+                &source,
+                "--target-database-url",
+                &target,
+                "--verify-only",
+                "--output-format",
+                format,
+            ],
+            &[],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("superseded"), "{text}");
+        assert!(text.contains("fresh empty target"), "{text}");
+        assert!(!text.contains("rerun apply"), "{text}");
+        if format == "json" {
+            let report: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(report["data"]["ready_to_cutover"], false);
+            assert_eq!(
+                report["data"]["verification"]["count_mismatches"],
+                serde_json::json!([])
+            );
+        }
+    }
+    // The old attempt remains blocked even with nonconflicting user IDs.
     let source_db = Database::connect(&source).await.unwrap();
     source_db
         .execute_unprepared("PRAGMA foreign_keys=OFF")
@@ -3077,12 +3115,33 @@ async fn postgres_nan_cannot_silently_become_sqlite_null() {
 async fn target_connection_error_redacts_credentials_after_source_preflight_succeeds() {
     let (_guard, source) = temp_sqlite_url("migration-target-error");
     seed_database(&source, 1).await.close().await.unwrap();
-    let output = run_migration(
-        &source,
-        "mysql://private-user:target-password-canary@127.0.0.1:1/target",
-        &[],
-    )
-    .await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let reject_connection = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match listener.accept() {
+                Ok((connection, _)) => {
+                    drop(connection);
+                    return true;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if std::time::Instant::now() >= deadline {
+                        return false;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(error) => panic!("fixture listener failed: {error}"),
+            }
+        }
+    });
+    let target = format!("mysql://private-user:target-password-canary@{address}/target");
+    let output = run_migration(&source, &target, &[]).await;
+    assert!(
+        reject_connection.join().unwrap(),
+        "CLI must reach the target"
+    );
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
@@ -3130,15 +3189,34 @@ async fn verify_only_blocks_missing_required_columns_in_json_and_human_reports()
         if format == "json" {
             let report: Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(report["data"]["ready_to_cutover"], false);
+            assert_eq!(report["data"]["verification"]["checked"], true);
+            assert_eq!(
+                report["data"]["verification"]["constraint_checks_performed"],
+                false
+            );
             assert_eq!(
                 report["data"]["verification"]["missing_columns"],
                 serde_json::json!(["users.password_hash"])
             );
         } else {
+            let text = String::from_utf8_lossy(&output.stdout);
             assert!(
-                String::from_utf8_lossy(&output.stdout)
-                    .contains("missing required column: users.password_hash")
+                text.contains("missing required column: users.password_hash"),
+                "{text}"
             );
+            assert!(text.contains("0 count mismatch(es)"), "{text}");
+            assert!(text.contains("unique constraints not checked"), "{text}");
+            assert!(text.contains("foreign keys not checked"), "{text}");
+            for misleading in [
+                "0 unique conflict(s)",
+                "0 foreign-key violation(s)",
+                "foreign keys checked=0/0",
+                "unique_conflicts=0",
+                "foreign_key_violations=0",
+                "foreign_keys_checked=0/0",
+            ] {
+                assert!(!text.contains(misleading), "{text}");
+            }
         }
     }
 }
@@ -3270,12 +3348,19 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
             db.execute_unprepared(sql).await.unwrap();
         }
     }
-    source_db.execute_unprepared("ALTER TABLE user_profiles ADD CONSTRAINT fk_user_profiles_user FOREIGN KEY(user_id,fixture_child_version) REFERENCES users(id,session_version) ON DELETE SET NULL").await.unwrap();
-    for (action, ready) in [
-        ("SET NULL(user_id)", false),
-        ("SET NULL(fixture_child_version,user_id)", true),
+    for (source_action, target_action, ready) in [
+        ("SET NULL", "SET NULL(user_id)", false),
+        ("SET NULL", "SET NULL(fixture_child_version,user_id)", true),
+        (
+            "SET NULL(user_id)",
+            "SET NULL(fixture_child_version)",
+            false,
+        ),
+        ("SET NULL(user_id)", "SET NULL(user_id)", true),
     ] {
-        target_db.execute_unprepared(&format!("ALTER TABLE user_profiles ADD CONSTRAINT fk_user_profiles_user FOREIGN KEY(user_id,fixture_child_version) REFERENCES users(id,session_version) ON DELETE {action}")).await.unwrap();
+        for (db, action) in [(&source_db, source_action), (&target_db, target_action)] {
+            db.execute_unprepared(&format!("ALTER TABLE user_profiles ADD CONSTRAINT fk_user_profiles_user FOREIGN KEY(user_id,fixture_child_version) REFERENCES users(id,session_version) ON DELETE {action}")).await.unwrap();
+        }
         let output = run_cli(
             &[
                 "database-migrate",
@@ -3295,11 +3380,25 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
             String::from_utf8_lossy(&output.stderr)
         );
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["data"]["ready_to_cutover"], ready, "{report}");
-        target_db
-            .execute_unprepared("ALTER TABLE user_profiles DROP CONSTRAINT fk_user_profiles_user")
+        assert_eq!(
+            report["data"]["ready_to_cutover"], ready,
+            "source={source_action} target={target_action}: {report}"
+        );
+        assert_eq!(
+            report["data"]["verification"]["missing_foreign_keys"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            ready,
+            "{report}"
+        );
+        for db in [&source_db, &target_db] {
+            db.execute_unprepared(
+                "ALTER TABLE user_profiles DROP CONSTRAINT fk_user_profiles_user",
+            )
             .await
             .unwrap();
+        }
     }
     source_db.close().await.unwrap();
     target_db.close().await.unwrap();

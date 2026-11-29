@@ -44,6 +44,14 @@ fn verification_summary(report: &DatabaseMigrationReport, palette: &CliTerminalP
     if !report.verification.checked {
         return "not performed (dry-run)".to_string();
     }
+    if !report.verification.constraint_checks_performed {
+        return format!(
+            "{} {} count mismatch(es), {} missing required column(s); unique constraints not checked; foreign keys not checked",
+            migration_status_badge(palette, "attention"),
+            report.verification.count_mismatches.len(),
+            report.verification.missing_columns.len()
+        );
+    }
     if super::verify::verification_ready(&report.verification) {
         return format!(
             "{} row counts, {} unique constraints and {} foreign keys checked; field values not compared",
@@ -114,8 +122,8 @@ fn render_database_migration_human(report: &DatabaseMigrationReport) -> String {
                 "not evaluated (verification not performed)"
             } else if report.ready_to_cutover {
                 "ready"
-            } else if super::verify::verification_ready(&report.verification) {
-                "blocked: rerun apply to finish sequence reset and checkpoint finalization"
+            } else if let Some(stage) = report.stages.iter().find(|stage| stage.name == "resume") {
+                &stage.message
             } else {
                 "blocked by verification issues"
             }

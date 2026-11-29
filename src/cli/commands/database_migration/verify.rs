@@ -203,6 +203,7 @@ where
         }
     }
 
+    verification.constraint_checks_performed = true;
     Ok(verification)
 }
 
@@ -221,7 +222,9 @@ pub(super) fn populate_report_counts(
 }
 
 pub(super) fn verification_ready(verification: &VerificationReport) -> bool {
-    verification.missing_columns.is_empty()
+    verification.checked
+        && verification.constraint_checks_performed
+        && verification.missing_columns.is_empty()
         && verification.missing_unique_constraints.is_empty()
         && verification.missing_foreign_keys.is_empty()
         && verification.checked_foreign_keys == verification.expected_foreign_keys
@@ -231,6 +234,13 @@ pub(super) fn verification_ready(verification: &VerificationReport) -> bool {
 }
 
 pub(super) fn verification_message(verification: &VerificationReport, ready: bool) -> String {
+    if !verification.constraint_checks_performed {
+        return format!(
+            "missing_columns={} counts={} unique and foreign-key constraint checks not performed",
+            verification.missing_columns.len(),
+            verification.count_mismatches.len()
+        );
+    }
     if ready {
         return format!(
             "row counts matched; checked {} unique constraints and {} foreign keys",
@@ -1299,11 +1309,20 @@ mod tests {
                 .unwrap(),
             1
         );
-        let verification = VerificationReport {
+        let mut verification = VerificationReport {
+            checked: true,
+            constraint_checks_performed: true,
             expected_foreign_keys: 2,
             checked_foreign_keys: 1,
             ..Default::default()
         };
+        assert!(!verification_ready(&verification));
+        verification.checked_foreign_keys = 2;
+        assert!(verification_ready(&verification));
+        verification.constraint_checks_performed = false;
+        assert!(!verification_ready(&verification));
+        verification.constraint_checks_performed = true;
+        verification.checked = false;
         assert!(!verification_ready(&verification));
     }
 }

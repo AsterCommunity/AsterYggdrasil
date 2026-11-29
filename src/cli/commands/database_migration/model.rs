@@ -65,6 +65,7 @@ pub(super) struct ConstraintCheck {
 #[derive(Debug, Clone, Default, Serialize)]
 pub(super) struct VerificationReport {
     pub(super) checked: bool,
+    pub(super) constraint_checks_performed: bool,
     #[serde(skip)]
     pub(super) target_row_counts: std::collections::BTreeMap<String, i64>,
     pub(super) missing_columns: Vec<String>,

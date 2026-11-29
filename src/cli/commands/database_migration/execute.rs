@@ -193,9 +193,24 @@ pub async fn execute_database_migration(
 
                 verification = verify_target(&source_db, target_db, &source_plans).await?;
                 ready_to_cutover = verification_ready(&verification);
-                if super::checkpoint::has_incomplete_checkpoint(target_db, &migration_key).await? {
-                    ready_to_cutover = false;
-                    stages.push(StageReport { name: "resume", status: "attention", message: "incomplete migration checkpoint; rerun apply to finish sequence reset and finalization".into() });
+                match super::checkpoint::verify_checkpoint_state(target_db, &migration_key).await? {
+                    super::checkpoint::VerifyCheckpointState::None => {}
+                    super::checkpoint::VerifyCheckpointState::Incomplete => {
+                        ready_to_cutover = false;
+                        stages.push(StageReport {
+                            name: "resume",
+                            status: "attention",
+                            message: "incomplete migration checkpoint; rerun apply to finish sequence reset and checkpoint finalization".into(),
+                        });
+                    }
+                    super::checkpoint::VerifyCheckpointState::Superseded => {
+                        ready_to_cutover = false;
+                        stages.push(StageReport {
+                            name: "resume",
+                            status: "attention",
+                            message: "migration checkpoint was superseded; this source cannot resume against the same target; use a fresh empty target to migrate it".into(),
+                        });
+                    }
                 }
                 super::verify::populate_report_counts(&verification, &mut table_reports)?;
                 ready_to_cutover &= verification_ready(&verification);
