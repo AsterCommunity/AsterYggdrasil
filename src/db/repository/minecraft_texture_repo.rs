@@ -3,16 +3,104 @@
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
+use aster_yggdrasil_model::entities::texture_library_round;
+use aster_yggdrasil_model::entities::wardrobe_item;
 use aster_yggdrasil_model::types::{
-    yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
-    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
-    yggdrasil::TextureTagSearchMethod,
+    yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureLibraryStatus,
+    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
+    yggdrasil::MinecraftTextureVisibility, yggdrasil::TextureTagSearchMethod,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ModelTrait,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
 };
+
+/// "The texture is a wardrobe entry" filter: its id appears in
+/// `wardrobe_items`.
+fn wardrobe_membership_condition() -> Condition {
+    minecraft_texture::Column::Id
+        .in_subquery(
+            sea_orm::sea_query::Query::select()
+                .column(wardrobe_item::Column::TextureId)
+                .from(wardrobe_item::Entity)
+                .to_owned(),
+        )
+        .into()
+}
+
+/// "The texture is publicly published in the library" filter.
+fn library_published_condition() -> Condition {
+    minecraft_texture::Column::Id
+        .in_subquery(
+            sea_orm::sea_query::Query::select()
+                .column(texture_library_round::Column::TextureId)
+                .from(texture_library_round::Entity)
+                .and_where(
+                    texture_library_round::Column::Status
+                        .eq(MinecraftTextureLibraryRoundStatus::Published),
+                )
+                .to_owned(),
+        )
+        .into()
+}
+
+/// "The texture's library entry has exactly this status" filter; `Private`
+/// means the texture is not publicly listed: it either never joined the
+/// library (no entry) or left it (a `Withdrawn` entry, which the metadata
+/// projection also renders as `Private`).
+fn library_status_condition(status: MinecraftTextureLibraryStatus) -> Condition {
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
+    // Rounds whose status is still active (in flight or publicly listed).
+    let active = || {
+        sea_orm::sea_query::Query::select()
+            .column(texture_library_round::Column::TextureId)
+            .from(texture_library_round::Entity)
+            .and_where(texture_library_round::Column::Status.is_in([
+                MinecraftTextureLibraryRoundStatus::PendingReview,
+                MinecraftTextureLibraryRoundStatus::Published,
+            ]))
+            .to_owned()
+    };
+    match status {
+        // With multi-round history a texture is "private" whenever it has
+        // no active round: never submitted, or every round has reached a
+        // terminal status (rejected / withdrawn).
+        MinecraftTextureLibraryStatus::Private => minecraft_texture::Column::Id
+            .not_in_subquery(active())
+            .into(),
+        MinecraftTextureLibraryStatus::PendingReview => minecraft_texture::Column::Id
+            .in_subquery(
+                active()
+                    .and_where(
+                        texture_library_round::Column::Status
+                            .eq(MinecraftTextureLibraryRoundStatus::PendingReview),
+                    )
+                    .to_owned(),
+            )
+            .into(),
+        MinecraftTextureLibraryStatus::Published => minecraft_texture::Column::Id
+            .in_subquery(
+                active()
+                    .and_where(
+                        texture_library_round::Column::Status
+                            .eq(MinecraftTextureLibraryRoundStatus::Published),
+                    )
+                    .to_owned(),
+            )
+            .into(),
+        MinecraftTextureLibraryStatus::Rejected => minecraft_texture::Column::Id
+            .in_subquery(
+                active()
+                    .and_where(
+                        texture_library_round::Column::Status
+                            .eq(MinecraftTextureLibraryRoundStatus::Rejected),
+                    )
+                    .to_owned(),
+            )
+            .into(),
+    }
+}
 
 /// Input for registering an uploaded texture file as a texture record.
 #[derive(Debug, Clone)]
@@ -37,10 +125,6 @@ pub struct CreateMinecraftTexture<'a> {
     pub texture_model: MinecraftTextureModel,
     /// Who may read the texture.
     pub visibility: MinecraftTextureVisibility,
-    /// Whether the texture participates in the wardrobe/library flows.
-    pub is_wardrobe_item: bool,
-    /// Optional user-facing name for wardrobe display.
-    pub display_name: Option<&'a str>,
 }
 
 /// Optional filters for wardrobe texture listings; all set filters combine with AND.
@@ -91,21 +175,6 @@ pub struct UpdateWardrobeTextureMetadata {
     pub visibility: Option<MinecraftTextureVisibility>,
 }
 
-/// Library review decision applied by an admin.
-#[derive(Debug, Clone)]
-pub struct UpdateTextureLibraryReview {
-    /// New library review status.
-    pub library_status: MinecraftTextureLibraryStatus,
-    /// Replaces or clears the submission timestamp when set.
-    pub library_submitted_at: Option<Option<DateTime<Utc>>>,
-    /// Replaces or clears the review timestamp when set.
-    pub library_reviewed_at: Option<Option<DateTime<Utc>>>,
-    /// Replaces or clears the reviewing admin when set.
-    pub library_reviewer_user_id: Option<Option<i64>>,
-    /// Replaces or clears the review note when set.
-    pub library_review_note: Option<Option<String>>,
-}
-
 /// Inserts a new texture record with `Private` library status.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
@@ -123,9 +192,6 @@ pub async fn create<C: ConnectionTrait>(
         height: Set(input.height),
         texture_model: Set(input.texture_model),
         visibility: Set(input.visibility),
-        is_wardrobe_item: Set(input.is_wardrobe_item),
-        display_name: Set(input.display_name.map(str::to_string)),
-        library_status: Set(MinecraftTextureLibraryStatus::Private),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
@@ -133,6 +199,24 @@ pub async fn create<C: ConnectionTrait>(
     .insert(db)
     .await
     .map_aster_err(AsterError::database_operation)
+}
+
+/// Stamps `updated_at` on a texture row (used by review flows so library
+/// listings ordered by `updated_at` reflect the change).
+pub async fn touch_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> {
+    let now = chrono::Utc::now();
+    let mut active: minecraft_texture::ActiveModel = minecraft_texture::Entity::find_by_id(id)
+        .one(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?
+        .ok_or_else(|| AsterError::record_not_found(format!("texture #{id}")))?
+        .into();
+    active.updated_at = Set(now);
+    active
+        .update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(())
 }
 
 /// Counts all texture records.
@@ -214,11 +298,9 @@ pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
 ) -> Result<Option<minecraft_texture::Model>> {
     MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(wardrobe_membership_condition())
         .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public))
-        .filter(
-            minecraft_texture::Column::LibraryStatus.eq(MinecraftTextureLibraryStatus::Published),
-        )
+        .filter(library_published_condition())
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
@@ -231,7 +313,7 @@ pub async fn list_by_user<C: ConnectionTrait>(
 ) -> Result<Vec<minecraft_texture::Model>> {
     MinecraftTexture::find()
         .filter(minecraft_texture::Column::UserId.eq(user_id))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(wardrobe_membership_condition())
         .order_by_desc(minecraft_texture::Column::UpdatedAt)
         .order_by_desc(minecraft_texture::Column::Id)
         .all(db)
@@ -285,23 +367,20 @@ fn current_user_wardrobe_query(
 ) -> Select<MinecraftTexture> {
     let query = MinecraftTexture::find()
         .filter(minecraft_texture::Column::UserId.eq(user_id))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true));
+        .filter(wardrobe_membership_condition());
     apply_wardrobe_filter(query, filter)
 }
 
 fn public_wardrobe_query(filter: WardrobeTextureListFilter) -> Select<MinecraftTexture> {
     let query = MinecraftTexture::find()
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(wardrobe_membership_condition())
         .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public))
-        .filter(
-            minecraft_texture::Column::LibraryStatus.eq(MinecraftTextureLibraryStatus::Published),
-        );
+        .filter(library_published_condition());
     apply_wardrobe_filter(query, filter)
 }
 
 fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<MinecraftTexture> {
-    let mut query =
-        MinecraftTexture::find().filter(minecraft_texture::Column::IsWardrobeItem.eq(true));
+    let mut query = MinecraftTexture::find().filter(wardrobe_membership_condition());
 
     if let Some(texture_type) = filter.texture_type {
         query = query.filter(minecraft_texture::Column::TextureType.eq(texture_type));
@@ -310,7 +389,7 @@ fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<Minecraf
         query = query.filter(minecraft_texture::Column::Visibility.eq(visibility));
     }
     if let Some(library_status) = filter.library_status {
-        query = query.filter(minecraft_texture::Column::LibraryStatus.eq(library_status));
+        query = query.filter(library_status_condition(library_status));
     }
     if let Some(published) = filter.published {
         if published {
@@ -318,10 +397,7 @@ fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<Minecraf
                 .filter(
                     minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public),
                 )
-                .filter(
-                    minecraft_texture::Column::LibraryStatus
-                        .eq(MinecraftTextureLibraryStatus::Published),
-                );
+                .filter(library_published_condition());
         } else {
             query = query.filter(
                 Condition::any()
@@ -330,8 +406,16 @@ fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<Minecraf
                             .ne(MinecraftTextureVisibility::Public),
                     )
                     .add(
-                        minecraft_texture::Column::LibraryStatus
-                            .ne(MinecraftTextureLibraryStatus::Published),
+                        minecraft_texture::Column::Id.not_in_subquery(
+                            sea_orm::sea_query::Query::select()
+                                .column(texture_library_round::Column::TextureId)
+                                .from(texture_library_round::Entity)
+                                .and_where(
+                                    texture_library_round::Column::Status
+                                        .eq(MinecraftTextureLibraryRoundStatus::Published),
+                                )
+                                .to_owned(),
+                        ),
                     ),
             );
         }
@@ -479,7 +563,7 @@ pub async fn find_wardrobe_by_fingerprint<C: ConnectionTrait>(
         .filter(minecraft_texture::Column::TextureType.eq(texture_type))
         .filter(minecraft_texture::Column::Hash.eq(hash))
         .filter(minecraft_texture::Column::TextureModel.eq(texture_model))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(wardrobe_membership_condition())
         .order_by_asc(minecraft_texture::Column::Id)
         .one(db)
         .await
@@ -497,8 +581,17 @@ pub async fn find_wardrobe_by_display_name<C: ConnectionTrait>(
 ) -> Result<Option<minecraft_texture::Model>> {
     MinecraftTexture::find()
         .filter(minecraft_texture::Column::UserId.eq(user_id))
-        .filter(minecraft_texture::Column::DisplayName.eq(display_name))
-        .filter(minecraft_texture::Column::IsWardrobeItem.eq(true))
+        .filter(wardrobe_membership_condition())
+        .filter(
+            minecraft_texture::Column::Id.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(wardrobe_item::Column::TextureId)
+                    .from(wardrobe_item::Entity)
+                    .and_where(wardrobe_item::Column::UserId.eq(user_id))
+                    .and_where(wardrobe_item::Column::DisplayName.eq(display_name))
+                    .to_owned(),
+            ),
+        )
         .order_by_asc(minecraft_texture::Column::Id)
         .one(db)
         .await
@@ -517,6 +610,17 @@ pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<minecraft_textur
 /// Lists every texture record sharing a content hash, ordered by id ascending.
 ///
 /// Multiple records can share one stored file when users upload identical content.
+/// Loads the ids of every texture row carrying `hash` (claim helper for
+/// blob-cleanup locking).
+pub async fn list_ids_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<i64>> {
+    let rows = MinecraftTexture::find()
+        .filter(minecraft_texture::Column::Hash.eq(hash))
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
 pub async fn list_by_hash<C: ConnectionTrait>(
     db: &C,
     hash: &str,
@@ -544,32 +648,17 @@ pub async fn find_by_hash<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Flags a texture as a wardrobe item, stamping `updated_at`.
-pub async fn mark_as_wardrobe_item<C: ConnectionTrait>(
-    db: &C,
-    texture: minecraft_texture::Model,
-) -> Result<minecraft_texture::Model> {
-    let now = chrono::Utc::now();
-    let mut active: minecraft_texture::ActiveModel = texture.into();
-    active.is_wardrobe_item = Set(true);
-    active.updated_at = Set(now);
-    active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
-}
-
-/// Creates a wardrobe record for another user pointing at the same stored file.
+/// Creates a texture asset row for another user pointing at the same stored file.
 ///
 /// Copies file metadata (hash, storage key, size, dimensions) from the source texture while
-/// giving the copy its own owner, visibility, name, and `Private` library status. Used when a
-/// user picks a public library texture into their own wardrobe.
+/// giving the copy its own owner and visibility. The caller inserts the wardrobe entry (and
+/// library entry where applicable). Used when a user picks a public library texture into
+/// their own wardrobe.
 pub async fn create_wardrobe_copy<C: ConnectionTrait>(
     db: &C,
     texture: &minecraft_texture::Model,
     user_id: i64,
     visibility: MinecraftTextureVisibility,
-    display_name: Option<&str>,
 ) -> Result<minecraft_texture::Model> {
     let now = chrono::Utc::now();
     minecraft_texture::ActiveModel {
@@ -583,9 +672,6 @@ pub async fn create_wardrobe_copy<C: ConnectionTrait>(
         height: Set(texture.height),
         texture_model: Set(texture.texture_model),
         visibility: Set(visibility),
-        is_wardrobe_item: Set(true),
-        display_name: Set(display_name.map(str::to_string)),
-        library_status: Set(MinecraftTextureLibraryStatus::Private),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
@@ -606,25 +692,31 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
     user_id: i64,
     input: UpdateWardrobeTextureMetadata,
 ) -> Result<Option<minecraft_texture::Model>> {
-    if texture.user_id != user_id || !texture.is_wardrobe_item {
+    if texture.user_id != user_id {
         return Ok(None);
     }
     let now = chrono::Utc::now();
+    // Lock the asset row before touching referencing rows: under PostgreSQL
+    // READ COMMITTED a concurrent submission that inserted an uncommitted
+    // published round is invisible to the DELETE below until this lock
+    // waits for it — after the wait, the delete sees the new round and the
+    // visibility switch withdraws it instead of orphaning a published round
+    // on a private texture.
+    lock_by_id(db, texture.id).await?;
     let mut active: minecraft_texture::ActiveModel = texture.into();
-    if let Some(display_name) = input.display_name {
-        active.display_name = Set(display_name);
-    }
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
     }
     if let Some(visibility) = input.visibility {
         active.visibility = Set(visibility);
         if visibility == MinecraftTextureVisibility::Private {
-            active.library_status = Set(MinecraftTextureLibraryStatus::Private);
-            active.library_submitted_at = Set(None);
-            active.library_reviewed_at = Set(None);
-            active.library_reviewer_user_id = Set(None);
-            active.library_review_note = Set(None);
+            // Leaving the wardrobe's public surface also withdraws the
+            // library entry (resetting to the never-submitted state).
+            texture_library_round::Entity::delete_many()
+                .filter(texture_library_round::Column::TextureId.eq(active.id.clone().unwrap()))
+                .exec(db)
+                .await
+                .map_aster_err(AsterError::database_operation)?;
         }
     }
     active.updated_at = Set(now);
@@ -632,37 +724,6 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
         .update(db)
         .await
         .map(Some)
-        .map_aster_err(AsterError::database_operation)
-}
-
-/// Applies a library review decision to a texture, stamping `updated_at`.
-///
-/// Double-`Option` fields in [`UpdateTextureLibraryReview`] control whether review timestamps,
-/// reviewer, and note are kept, replaced, or cleared.
-pub async fn update_library_review<C: ConnectionTrait>(
-    db: &C,
-    texture: minecraft_texture::Model,
-    input: UpdateTextureLibraryReview,
-) -> Result<minecraft_texture::Model> {
-    let now = chrono::Utc::now();
-    let mut active: minecraft_texture::ActiveModel = texture.into();
-    active.library_status = Set(input.library_status);
-    if let Some(submitted_at) = input.library_submitted_at {
-        active.library_submitted_at = Set(submitted_at);
-    }
-    if let Some(reviewed_at) = input.library_reviewed_at {
-        active.library_reviewed_at = Set(reviewed_at);
-    }
-    if let Some(reviewer_user_id) = input.library_reviewer_user_id {
-        active.library_reviewer_user_id = Set(reviewer_user_id);
-    }
-    if let Some(review_note) = input.library_review_note {
-        active.library_review_note = Set(review_note);
-    }
-    active.updated_at = Set(now);
-    active
-        .update(db)
-        .await
         .map_aster_err(AsterError::database_operation)
 }
 
@@ -676,10 +737,31 @@ pub async fn count_by_storage_key<C: ConnectionTrait>(db: &C, storage_key: &str)
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Locks the texture row for the rest of the caller's transaction
+/// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite,
+/// where the single-writer model provides the same serialization). Blocks
+/// concurrent rows referencing this asset via foreign-key checks (e.g. a
+/// wardrobe entry insert) until the transaction commits. Returns `None`
+/// when the id is unknown.
+pub async fn lock_by_id<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+) -> Result<Option<minecraft_texture::Model>> {
+    let query = MinecraftTexture::find().filter(minecraft_texture::Column::Id.eq(id));
+    let texture = match db.get_database_backend() {
+        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
+            query.lock_exclusive().one(db).await
+        }
+        _ => query.one(db).await,
+    }
+    .map_aster_err(AsterError::database_operation)?;
+    Ok(texture)
+}
+
 /// Deletes every texture record sharing a content hash, returning the removed records.
 ///
 /// Callers must check [`count_by_storage_key`] afterwards before removing the stored file.
-pub async fn delete_by_hash<C: ConnectionTrait>(
+pub(crate) async fn delete_by_hash<C: ConnectionTrait>(
     db: &C,
     hash: &str,
 ) -> Result<Vec<minecraft_texture::Model>> {
@@ -697,7 +779,9 @@ pub async fn delete_by_hash<C: ConnectionTrait>(
 /// Deletes a texture owned by `user_id`, returning the removed record.
 ///
 /// Returns `None` when the texture does not exist or belongs to a different user.
-pub async fn delete_by_id_for_user<C: ConnectionTrait>(
+/// Deletion gateway: call this only from `services::texture::deletion` (the CI
+/// guardrail enforces it), which owns the cache invalidation side effects.
+pub(crate) async fn delete_by_id_for_user<C: ConnectionTrait>(
     db: &C,
     id: i64,
     user_id: i64,
@@ -713,20 +797,22 @@ pub async fn delete_by_id_for_user<C: ConnectionTrait>(
     Ok(Some(texture))
 }
 
-/// Deletes a wardrobe texture by id, returning the removed record.
+/// Deletes any texture asset row by id for administrative cleanup, returning
+/// the removed record.
 ///
-/// Returns `None` when the id is unknown or the texture is not a wardrobe item (profile-bound
-/// textures are protected from this path).
-pub async fn delete_wardrobe_by_id<C: ConnectionTrait>(
+/// Returns `None` when the id is unknown. Does not check ownership: callers
+/// must first remove every row referencing the asset (wardrobe entry,
+/// library entry, profile bindings).
+/// Deletion gateway: call this only from `services::texture::deletion` (the CI
+/// guardrail enforces it), which owns the referencing-row cleanup and cache
+/// invalidation side effects.
+pub(crate) async fn delete_by_id_admin<C: ConnectionTrait>(
     db: &C,
     id: i64,
 ) -> Result<Option<minecraft_texture::Model>> {
     let Some(texture) = find_by_id(db, id).await? else {
         return Ok(None);
     };
-    if !texture.is_wardrobe_item {
-        return Ok(None);
-    }
     texture
         .clone()
         .delete(db)
@@ -740,7 +826,15 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
     let mut condition = Condition::any()
         .add(minecraft_texture::Column::Hash.contains(keyword))
         .add(minecraft_texture::Column::MimeType.contains(keyword))
-        .add(minecraft_texture::Column::DisplayName.contains(keyword));
+        .add(
+            minecraft_texture::Column::Id.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(wardrobe_item::Column::TextureId)
+                    .from(wardrobe_item::Entity)
+                    .and_where(wardrobe_item::Column::DisplayName.contains(keyword))
+                    .to_owned(),
+            ),
+        );
 
     if normalized == MinecraftTextureType::Skin.as_str() {
         condition =

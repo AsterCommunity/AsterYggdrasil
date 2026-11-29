@@ -111,6 +111,9 @@ pub struct MinecraftWardrobeTextureMetadata {
     pub visibility: MinecraftTextureVisibility,
     /// Lifecycle state of the asset's submission to the public texture library.
     pub library_status: MinecraftTextureLibraryStatus,
+    /// Latest review round for this texture; review decisions address this
+    /// id (`None` when the texture never joined the library).
+    pub library_round_id: Option<i64>,
     /// Reviewer note attached when the library submission was approved or
     /// rejected; `None` while unreviewed.
     pub library_review_note: Option<String>,
@@ -180,6 +183,9 @@ pub struct PublicTextureLibraryTextureMetadata {
     pub visibility: MinecraftTextureVisibility,
     /// Lifecycle state of the asset's submission to the public texture library.
     pub library_status: MinecraftTextureLibraryStatus,
+    /// Latest review round for this texture; review decisions address this
+    /// id (`None` when the texture never joined the library).
+    pub library_round_id: Option<i64>,
     /// Reviewer note attached when the library submission was approved or
     /// rejected; `None` while unreviewed.
     pub library_review_note: Option<String>,

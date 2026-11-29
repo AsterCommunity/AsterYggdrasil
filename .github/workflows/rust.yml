@@ -69,6 +69,22 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      - name: Guard texture deletion gateway
+        # Cache invalidation for texture deletions lives in deletion.rs; a
+        # repo-level delete called anywhere else would skip it (see #87).
+        # Matches both qualified (minecraft_texture_repo::delete_*) and
+        # bare/aliased calls (grouped `use` imports expose the bare names);
+        # definition and gateway files are the only allowed locations.
+        run: |
+          violations=$(grep -rnE "minecraft_texture_repo::delete_|delete_by_id_for_user\(|delete_by_hash\(|delete_by_id_admin\(" src/ --include="*.rs" \
+            | grep -v "^src/db/repository/minecraft_texture_repo.rs" \
+            | grep -v "^src/services/texture/deletion.rs" || true)
+          if [ -n "$violations" ]; then
+            echo "Texture deletions must go through services::texture::deletion:" >&2
+            echo "$violations" >&2
+            exit 1
+          fi
+
   cli-feature-matrix:
     name: CLI (${{ matrix.name }})
     runs-on: ubuntu-latest

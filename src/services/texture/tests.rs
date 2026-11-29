@@ -77,7 +77,7 @@ async fn create_profile_texture_asset(
     texture_type: MinecraftTextureType,
     hash: &str,
     storage_key: &str,
-    is_wardrobe_item: bool,
+    enters_wardrobe: bool,
 ) {
     let texture = minecraft_texture_repo::create(
         state.writer_db(),
@@ -92,12 +92,20 @@ async fn create_profile_texture_asset(
             height: 64,
             texture_model: MinecraftTextureModel::Default,
             visibility: MinecraftTextureVisibility::Private,
-            is_wardrobe_item,
-            display_name: None,
         },
     )
     .await
     .unwrap();
+    if enters_wardrobe {
+        crate::db::repository::wardrobe_item_repo::create(
+            state.writer_db(),
+            user_id,
+            texture.id,
+            None,
+        )
+        .await
+        .unwrap();
+    }
     minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
         minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
@@ -353,18 +361,37 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     assert_eq!(result.rebound_bindings, 1);
     assert_eq!(result.removed_duplicate_textures, 1);
 
-    let wardrobe_count = minecraft_texture_repo::list_by_hash(state.writer_db(), shared_hash)
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|texture| texture.is_wardrobe_item)
-        .count();
+    let shared_texture_ids: Vec<i64> =
+        minecraft_texture_repo::list_by_hash(state.writer_db(), shared_hash)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|texture| texture.id)
+            .collect();
+    let wardrobe_count = crate::db::repository::wardrobe_item_repo::list_for_texture_ids(
+        state.writer_db(),
+        &shared_texture_ids,
+    )
+    .await
+    .unwrap()
+    .len();
     assert_eq!(wardrobe_count, 1);
     let bindings = minecraft_profile_texture_repo::list_by_hash(state.reader_db(), shared_hash)
         .await
         .unwrap();
     assert_eq!(bindings.len(), 2);
-    assert!(bindings.iter().all(|item| item.texture.is_wardrobe_item));
+    for binding in &bindings {
+        assert!(
+            crate::db::repository::wardrobe_item_repo::find_by_texture(
+                state.reader_db(),
+                binding.texture.id,
+            )
+            .await
+            .unwrap()
+            .is_some(),
+            "rebound bindings must have wardrobe entries"
+        );
+    }
     if let Err(error) = tokio::fs::remove_dir_all(root).await {
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }

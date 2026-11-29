@@ -5,13 +5,14 @@ use sea_orm::ConnectionTrait;
 
 use super::shared::{is_email_verified, update_password_in_connection};
 use crate::api::error_code::AsterErrorCode;
-use crate::db::{repository::user_repo, transaction};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
     SharedRuntimeState,
 };
 use crate::services::{auth::local, ops::audit};
+use aster_forge_db::transaction;
 use aster_yggdrasil_model::entities::user;
 
 async fn verify_change_password_input<S>(
@@ -24,7 +25,12 @@ async fn verify_change_password_input<S>(
 where
     S: RuntimeConfigRuntimeState,
 {
-    let user = user_repo::find_by_id(db, user_id).await?;
+    // Locked read: the caller writes the user row in the same transaction,
+    // so the password decision must serialize against concurrent admin
+    // writes instead of stacking a stale snapshot on top of them.
+    let user = user_repo::lock_by_id(db, user_id)
+        .await?
+        .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
     if !user.status.is_active() {
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthUserDisabled,
@@ -60,16 +66,19 @@ pub async fn change_password<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let updated = transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = transaction::with_transaction(state.writer_db(), async |txn| {
         let user =
             verify_change_password_input(state, txn, user_id, current_password, new_password)
                 .await?;
-        let updated = update_password_in_connection(state, txn, user, new_password).await?;
-        user_repo::revoke_sessions_for_user(txn, updated.id).await?;
-        Ok(updated)
+        update_password_in_connection(state, txn, user.id, new_password).await?;
+        // The tail expression is a concrete `Result`, anchoring the
+        // closure's inferred error type (same shape as AsterDrive).
+        user_repo::revoke_sessions_for_user(txn, user.id)
+            .await
+            .map(|_| user)
     })
     .await?;
-    local::auth_user_info(state, updated).await
+    local::auth_user_info(state, user).await
 }
 
 /// [`change_password`] plus a user audit entry attributed to the request.

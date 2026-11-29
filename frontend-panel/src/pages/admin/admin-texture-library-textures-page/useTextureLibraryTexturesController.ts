@@ -242,7 +242,11 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	}, [modeDefaults, setQuery]);
 
 	function openReviewDialog(action: ReviewAction, texture: LibraryTexture) {
-		setReviewDialog({ action, texture });
+		// The dialog holds the texture id and resolves the texture live from
+		// the page state on every render: a background reload immediately
+		// refreshes (or invalidates) the dialog instead of reviewing a stale
+		// snapshot (AsterDrive's confirm-dialog pattern).
+		setReviewDialog({ action, textureId: texture.id });
 		setReviewNote(texture.library_review_note ?? "");
 	}
 
@@ -250,6 +254,13 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		if (submittingTextureId !== null) return;
 		setReviewDialog(null);
 		setReviewNote("");
+	}
+
+	function resolveReviewTexture(textureId: number): LibraryTexture | null {
+		return (
+			list.items.find((candidate) => candidate.id === textureId) ??
+			(detailTexture?.id === textureId ? detailTexture : null)
+		);
 	}
 
 	function closeDeleteDialog(open: boolean) {
@@ -265,7 +276,28 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 			return;
 		}
 
-		const actionTextureId = reviewDialog.texture.id;
+		// The dialog resolves the texture live from the list/detail state: a
+		// background reload refreshes the dialog's data, so the decision
+		// always carries the round id the admin is actually looking at.
+		const actionTexture = resolveReviewTexture(reviewDialog.textureId);
+		if (actionTexture === null) {
+			// The texture left the current page state (filter change, reload);
+			// the server may still know an active round, so ask for a reload
+			// rather than guessing.
+			toast.error(t("admin.textureLibraryTexturesPage.reviewUnavailable"));
+			return;
+		}
+		const actionTextureId = actionTexture.id;
+		// Review decisions target the texture's current review round.
+		// Textures that never joined the library have no round to act on;
+		// the row and detail actions disable themselves in that case, so
+		// this guard only fires on a round that vanished between render and
+		// submit.
+		const actionRoundId = actionTexture.library_round_id;
+		if (actionRoundId == null) {
+			toast.error(t("admin.textureLibraryTexturesPage.reviewUnavailable"));
+			return;
+		}
 		const payload: ReviewTextureLibraryTextureRequest = {
 			review_note: reviewNote.trim() || null,
 		};
@@ -274,16 +306,16 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				const updated =
 					reviewDialog.action === "approve"
 						? await adminTextureLibraryService.approveTexture(
-								actionTextureId,
+								actionRoundId,
 								payload,
 							)
 						: reviewDialog.action === "reject"
 							? await adminTextureLibraryService.rejectTexture(
-									actionTextureId,
+									actionRoundId,
 									payload,
 								)
 							: await adminTextureLibraryService.unpublishTexture(
-									actionTextureId,
+									actionRoundId,
 									payload,
 								);
 				list.setItems((current) =>
@@ -354,6 +386,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		loadDetailTexture,
 		openReviewDialog,
 		resetFilters,
+		resolveReviewTexture,
 		reviewDialog,
 		reviewNote,
 		setDeleteDialog,

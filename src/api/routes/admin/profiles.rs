@@ -447,6 +447,7 @@ pub async fn delete_minecraft_textures_by_hash(
     tracing::debug!(hash, "admin deleting minecraft textures by hash");
     let deleted = texture::delete_textures_by_hash(state.get_ref(), &hash)
         .await
+        .inspect_err(|error| tracing::warn!(?error, hash, "admin hash texture delete failed"))
         .map_err(|error| AsterError::internal_error(error.protocol_message()))?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     let deleted_count = deleted.len();

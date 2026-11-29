@@ -229,7 +229,10 @@ async fn audit_log_persists_external_auth_provider_entry() {
         .expect("audit log should persist");
 
     assert_eq!(entry.user_id, 42);
-    assert_eq!(entry.entity_type, "external_auth_provider");
+    assert_eq!(
+        entry.entity_type,
+        audit::AuditEntityType::ExternalAuthProvider
+    );
     assert_eq!(entry.entity_name.as_deref(), Some("draft"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["provider_kind"], "oidc");
@@ -902,7 +905,7 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(stats.sent, 1);
     let sent_entry = latest_audit_entry(&state, audit::AuditAction::MailSend).await;
     assert_eq!(sent_entry.user_id, 0);
-    assert_eq!(sent_entry.entity_type, "mail");
+    assert_eq!(sent_entry.entity_type, audit::AuditEntityType::Mail);
     assert_eq!(sent_entry.entity_id, Some(sent_row.id));
     assert_eq!(sent_entry.entity_name.as_deref(), Some("mail"));
     let sent_details: Value = serde_json::from_str(sent_entry.details.as_deref().unwrap()).unwrap();
@@ -932,7 +935,7 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(stats.failed, 1);
     let failed_entry = latest_audit_entry(&state, audit::AuditAction::MailDeliveryFailed).await;
     assert_eq!(failed_entry.user_id, 0);
-    assert_eq!(failed_entry.entity_type, "mail");
+    assert_eq!(failed_entry.entity_type, audit::AuditEntityType::Mail);
     assert_eq!(failed_entry.entity_id, Some(failed_row.id));
     let failed_details: Value =
         serde_json::from_str(failed_entry.details.as_deref().unwrap()).unwrap();

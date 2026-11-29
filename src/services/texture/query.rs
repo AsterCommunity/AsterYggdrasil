@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
-    user_profile_repo, user_repo,
+    texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
@@ -14,8 +14,19 @@ use crate::runtime::{
 };
 use crate::services::user::profile::{self, AvatarAudience};
 use aster_yggdrasil_model::entities::{
-    minecraft_profile, minecraft_texture, minecraft_texture_tag, user, user_profile,
+    minecraft_profile, minecraft_texture, minecraft_texture_tag, texture_library_round, user,
+    user_profile, wardrobe_item,
 };
+use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryStatus;
+
+/// Explicit derived state for one texture: the wardrobe membership row and
+/// the library participation row (replacements for the old
+/// `is_wardrobe_item`/`library_status` columns).
+#[derive(Copy, Clone)]
+struct TextureDerivedRefs<'a> {
+    wardrobe: Option<&'a wardrobe_item::Model>,
+    library_entry: Option<&'a texture_library_round::Model>,
+}
 
 use super::{
     MinecraftTextureMetadata, MinecraftTextureMetadataSource, MinecraftTextureTagInfo,
@@ -157,9 +168,20 @@ where
         count = textures.len(),
         "building texture metadata for profile"
     );
+    let texture_ids = textures
+        .iter()
+        .map(|texture| texture.texture.id)
+        .collect::<Vec<_>>();
+    let wardrobe_by_texture =
+        wardrobe_item_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
     let mut metadata = textures
         .iter()
-        .map(|texture| texture_metadata(state, profile, texture))
+        .map(|texture| {
+            let display_name = wardrobe_by_texture
+                .get(&texture.texture.id)
+                .and_then(|item| item.display_name.clone());
+            texture_metadata(state, profile, texture, display_name.as_deref())
+        })
         .collect::<Vec<_>>();
     if !metadata.iter().any(|texture| {
         texture.texture_type == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin
@@ -176,6 +198,7 @@ pub fn texture_metadata<S>(
     state: &S,
     profile: &minecraft_profile::Model,
     texture: &minecraft_profile_texture_repo::ProfileTexture,
+    display_name: Option<&str>,
 ) -> MinecraftTextureMetadata
 where
     S: RuntimeConfigRuntimeState,
@@ -184,8 +207,8 @@ where
     MinecraftTextureMetadata {
         id: texture.binding.id,
         texture_id: texture.texture.id,
-        name: texture_display_name(&texture.texture),
-        display_name: texture.texture.display_name.clone(),
+        name: texture_display_name(display_name, &texture.texture),
+        display_name: display_name.map(str::to_string),
         profile_id: profile.id,
         profile_uuid: profile.uuid.clone(),
         profile_name: profile.name.clone(),
@@ -254,41 +277,161 @@ where
     })
 }
 
+/// Batch-fetched derived rows for a set of textures: the explicit wardrobe
+/// membership and library entry rows that replaced the old
+/// `is_wardrobe_item`/`library_status` columns.
+struct DerivedTextureRows {
+    wardrobe_by_texture: HashMap<i64, wardrobe_item::Model>,
+    entry_by_texture: HashMap<i64, texture_library_round::Model>,
+}
+
+async fn fetch_derived_rows<S: DatabaseRuntimeState>(
+    state: &S,
+    texture_ids: &[i64],
+) -> Result<DerivedTextureRows> {
+    Ok(DerivedTextureRows {
+        wardrobe_by_texture: wardrobe_item_repo::list_for_texture_ids(
+            state.reader_db(),
+            texture_ids,
+        )
+        .await?,
+        entry_by_texture: texture_library_round_repo::list_latest_for_texture_ids(
+            state.reader_db(),
+            texture_ids,
+        )
+        .await?,
+    })
+}
+
 /// Maps a wardrobe texture asset into [`MinecraftWardrobeTextureMetadata`]
 /// with no library tags attached.
-pub fn wardrobe_texture_metadata<S>(
+pub async fn wardrobe_texture_metadata<S>(
     state: &S,
     texture: &minecraft_texture::Model,
-) -> MinecraftWardrobeTextureMetadata
+) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    wardrobe_texture_metadata_with_tags(state, texture, Vec::new())
+    wardrobe_texture_metadata_with_tags(state, texture, Vec::new()).await
 }
 
 /// Same as [`wardrobe_texture_metadata`], with the texture's library tags
 /// rendered into the output.
-pub fn wardrobe_texture_metadata_with_tags<S>(
+pub async fn wardrobe_texture_metadata_with_tags<S>(
     state: &S,
     texture: &minecraft_texture::Model,
+    tags: Vec<minecraft_texture_tag::Model>,
+) -> Result<MinecraftWardrobeTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    wardrobe_texture_metadata_with_tags_on(state, state.reader_db(), texture, tags).await
+}
+
+/// Same as [`wardrobe_texture_metadata_with_tags`], but the derived rows
+/// (wardrobe entry, library entry) are read from the given connection:
+/// post-write responses pass `writer_db()` so a lagging replica cannot
+/// render the pre-write state.
+pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
+    state: &S,
+    db: &C,
+    texture: &minecraft_texture::Model,
+    tags: Vec<minecraft_texture_tag::Model>,
+) -> Result<MinecraftWardrobeTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
+{
+    let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
+    let entry = texture_library_round_repo::find_latest_by_texture(db, texture.id).await?;
+    Ok(wardrobe_texture_metadata_from_parts(
+        state,
+        texture,
+        wardrobe.as_ref(),
+        entry.as_ref(),
+        tags,
+    ))
+}
+
+/// Wardrobe metadata assembled entirely from caller-provided rows, for
+/// responses that follow a write: every row was carried out of the write
+/// transaction, so no post-commit query (replica or writer) can turn the
+/// committed write into an error or a stale view.
+pub async fn wardrobe_texture_metadata_from_rows<S>(
+    state: &S,
+    texture: &minecraft_texture::Model,
+    wardrobe: Option<&wardrobe_item::Model>,
+    library_entry: Option<&texture_library_round::Model>,
+    tags: Vec<minecraft_texture_tag::Model>,
+) -> Result<MinecraftWardrobeTextureMetadata>
+where
+    S: RuntimeConfigRuntimeState,
+{
+    Ok(wardrobe_texture_metadata_from_parts(
+        state,
+        texture,
+        wardrobe,
+        library_entry,
+        tags,
+    ))
+}
+
+/// Shared projection for [`MinecraftWardrobeTextureMetadata`]. `wardrobe` is
+/// the explicit collection row (absent means the texture is not in a
+/// wardrobe); `entry` is the library participation row (absent means never
+/// submitted, `Withdrawn` records a prior departure).
+fn wardrobe_texture_metadata_from_parts<S>(
+    state: &S,
+    texture: &minecraft_texture::Model,
+    wardrobe: Option<&wardrobe_item::Model>,
+    entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> MinecraftWardrobeTextureMetadata
 where
     S: RuntimeConfigRuntimeState,
 {
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let library_status = match entry {
+        Some(entry) => match entry.status {
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::PendingReview => {
+                MinecraftTextureLibraryStatus::PendingReview
+            }
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Published => {
+                MinecraftTextureLibraryStatus::Published
+            }
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Rejected => {
+                MinecraftTextureLibraryStatus::Rejected
+            }
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Withdrawn => {
+                MinecraftTextureLibraryStatus::Private
+            }
+        },
+        None => MinecraftTextureLibraryStatus::Private,
+    };
+    let (library_round_id, library_submitted_at, library_reviewed_at, library_review_note) = entry
+        .map(|entry| {
+            (
+                Some(entry.id),
+                entry.submitted_at,
+                entry.reviewed_at,
+                entry.review_note.clone(),
+            )
+        })
+        .unwrap_or((None, None, None, None));
+    let display_name = wardrobe.and_then(|item| item.display_name.clone());
     MinecraftWardrobeTextureMetadata {
         id: texture.id,
-        name: texture_display_name(texture),
-        display_name: texture.display_name.clone(),
+        name: texture_display_name(display_name.as_deref(), texture),
+        display_name: display_name.clone(),
         hash: texture.hash.clone(),
         texture_type: texture.texture_type,
         texture_model: texture.texture_model,
         visibility: texture.visibility,
-        library_status: texture.library_status,
-        library_review_note: texture.library_review_note.clone(),
-        library_submitted_at: texture.library_submitted_at,
-        library_reviewed_at: texture.library_reviewed_at,
+        library_status,
+        library_round_id,
+        library_review_note,
+        library_submitted_at,
+        library_reviewed_at,
         tags: tags.into_iter().map(texture_tag_info).collect(),
         width: texture.width,
         height: texture.height,
@@ -310,18 +453,17 @@ where
     }
 }
 
-fn texture_display_name(texture: &minecraft_texture::Model) -> String {
-    texture
-        .display_name
-        .as_deref()
+fn texture_display_name(display_name: Option<&str>, texture: &minecraft_texture::Model) -> String {
+    display_name
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| texture.hash.chars().take(16).collect())
 }
 
-/// Batch variant of [`wardrobe_texture_metadata_with_tags`]: fetches tags for
-/// all given textures in one query before projecting each one.
+/// Batch variant of [`wardrobe_texture_metadata_with_tags`]: fetches tags,
+/// wardrobe entries, and library entries for all given textures in batched
+/// queries before projecting each one.
 pub async fn wardrobe_texture_metadata_by_texture_ids<S>(
     state: &S,
     textures: &[minecraft_texture::Model],
@@ -335,12 +477,17 @@ where
         .collect::<Vec<_>>();
     let mut tags_by_texture =
         minecraft_texture_tag_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
+    let derived = fetch_derived_rows(state, &texture_ids).await?;
     Ok(textures
         .iter()
         .map(|texture| {
-            wardrobe_texture_metadata_with_tags(
+            let wardrobe = derived.wardrobe_by_texture.get(&texture.id);
+            let entry = derived.entry_by_texture.get(&texture.id);
+            wardrobe_texture_metadata_from_parts(
                 state,
                 texture,
+                wardrobe,
+                entry,
                 tags_by_texture.remove(&texture.id).unwrap_or_default(),
             )
         })
@@ -391,6 +538,11 @@ where
         .collect::<Vec<_>>();
     let mut tags_by_texture =
         minecraft_texture_tag_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
+    let entries_by_texture =
+        texture_library_round_repo::list_latest_for_texture_ids(state.reader_db(), &texture_ids)
+            .await?;
+    let wardrobe_by_texture =
+        wardrobe_item_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
     let users = user_repo::find_by_ids(state.reader_db(), &user_ids).await?;
     let profiles = user_profile_repo::find_by_user_ids(state.reader_db(), &user_ids).await?;
     let users_by_id = users
@@ -404,6 +556,10 @@ where
             public_texture_library_metadata_with_tags(
                 state,
                 texture,
+                TextureDerivedRefs {
+                    wardrobe: wardrobe_by_texture.get(&texture.id),
+                    library_entry: entries_by_texture.get(&texture.id),
+                },
                 tags_by_texture.remove(&texture.id).unwrap_or_default(),
                 users_by_id.get(&texture.user_id),
                 profiles.get(&texture.user_id),
@@ -427,7 +583,10 @@ where
 
 /// Like [`public_texture_library_metadata`], but uploader avatars point at
 /// the admin avatar API path (`/admin/avatars/...`) instead of the
-/// self-service profile path.
+/// self-service profile path. The derived rows (tags, wardrobe entry,
+/// library entry) are read from the **writer**: this projection also builds
+/// review/delete responses that follow a just-committed decision, and a
+/// lagging replica would render the pre-decision state.
 pub async fn admin_texture_library_metadata<S>(
     state: &S,
     texture: &minecraft_texture::Model,
@@ -435,7 +594,48 @@ pub async fn admin_texture_library_metadata<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    texture_library_metadata(state, texture, Some(AvatarAudience::AdminUser)).await
+    texture_library_metadata_on(
+        state,
+        state.writer_db(),
+        texture,
+        Some(AvatarAudience::AdminUser),
+    )
+    .await
+}
+
+/// Admin projection assembled entirely from rows carried out of the review
+/// transaction (asset, wardrobe entry, library entry, tags, uploader,
+/// uploader profile): a failed post-commit query can no longer turn a
+/// committed review decision into an error, and a concurrent withdrawal or
+/// replica lag cannot flip the response to the pre-decision state.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "review rows carried out of the transaction"
+)]
+pub async fn admin_texture_library_metadata_from_rows<S>(
+    state: &S,
+    texture: &minecraft_texture::Model,
+    wardrobe: Option<&wardrobe_item::Model>,
+    review_entry: &texture_library_round::Model,
+    review_tags: Vec<minecraft_texture_tag::Model>,
+    uploader: &user::Model,
+    uploader_profile: Option<&user_profile::Model>,
+) -> Result<PublicTextureLibraryTextureMetadata>
+where
+    S: RuntimeConfigRuntimeState,
+{
+    Ok(public_texture_library_metadata_with_tags(
+        state,
+        texture,
+        TextureDerivedRefs {
+            wardrobe,
+            library_entry: Some(review_entry),
+        },
+        review_tags,
+        Some(uploader),
+        uploader_profile,
+        Some(AvatarAudience::AdminUser),
+    ))
 }
 
 async fn texture_library_metadata<S>(
@@ -446,13 +646,31 @@ async fn texture_library_metadata<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), texture.id).await?;
-    let uploader = user_repo::find_by_id(state.reader_db(), texture.user_id).await?;
-    let uploader_profile =
-        user_profile_repo::find_by_user_id(state.reader_db(), texture.user_id).await?;
+    texture_library_metadata_on(state, state.reader_db(), texture, avatar_audience).await
+}
+
+async fn texture_library_metadata_on<S, C>(
+    state: &S,
+    db: &C,
+    texture: &minecraft_texture::Model,
+    avatar_audience: Option<AvatarAudience>,
+) -> Result<PublicTextureLibraryTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
+{
+    let tags = minecraft_texture_tag_repo::list_for_texture(db, texture.id).await?;
+    let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
+    let entry = texture_library_round_repo::find_latest_by_texture(db, texture.id).await?;
+    let uploader = user_repo::find_by_id(db, texture.user_id).await?;
+    let uploader_profile = user_profile_repo::find_by_user_id(db, texture.user_id).await?;
     Ok(public_texture_library_metadata_with_tags(
         state,
         texture,
+        TextureDerivedRefs {
+            wardrobe: wardrobe.as_ref(),
+            library_entry: entry.as_ref(),
+        },
         tags,
         Some(&uploader),
         uploader_profile.as_ref(),
@@ -463,6 +681,7 @@ where
 fn public_texture_library_metadata_with_tags<S>(
     state: &S,
     texture: &minecraft_texture::Model,
+    derived: TextureDerivedRefs<'_>,
     tags: Vec<minecraft_texture_tag::Model>,
     uploader: Option<&user::Model>,
     uploader_profile: Option<&user_profile::Model>,
@@ -471,19 +690,49 @@ fn public_texture_library_metadata_with_tags<S>(
 where
     S: RuntimeConfigRuntimeState,
 {
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
+    let wardrobe = derived.wardrobe;
+    let entry = derived.library_entry;
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let library_status = match entry {
+        Some(entry) => match entry.status {
+            MinecraftTextureLibraryRoundStatus::PendingReview => {
+                MinecraftTextureLibraryStatus::PendingReview
+            }
+            MinecraftTextureLibraryRoundStatus::Published => {
+                MinecraftTextureLibraryStatus::Published
+            }
+            MinecraftTextureLibraryRoundStatus::Rejected => MinecraftTextureLibraryStatus::Rejected,
+            MinecraftTextureLibraryRoundStatus::Withdrawn => MinecraftTextureLibraryStatus::Private,
+        },
+        None => MinecraftTextureLibraryStatus::Private,
+    };
+    let (library_round_id, library_submitted_at, library_reviewed_at, library_review_note) = entry
+        .map(|entry| {
+            (
+                Some(entry.id),
+                entry.submitted_at,
+                entry.reviewed_at,
+                entry.review_note.clone(),
+            )
+        })
+        .unwrap_or((None, None, None, None));
+    // The publicly shown display name is the uploader's wardrobe label for
+    // this texture (the explicit replacement for the old row-level column).
+    let display_name = wardrobe.and_then(|item| item.display_name.clone());
     PublicTextureLibraryTextureMetadata {
         id: texture.id,
-        name: texture_display_name(texture),
-        display_name: texture.display_name.clone(),
+        name: texture_display_name(display_name.as_deref(), texture),
+        display_name,
         hash: texture.hash.clone(),
         texture_type: texture.texture_type,
         texture_model: texture.texture_model,
         visibility: texture.visibility,
-        library_status: texture.library_status,
-        library_review_note: texture.library_review_note.clone(),
-        library_submitted_at: texture.library_submitted_at,
-        library_reviewed_at: texture.library_reviewed_at,
+        library_status,
+        library_round_id,
+        library_review_note,
+        library_submitted_at,
+        library_reviewed_at,
         tags: tags.into_iter().map(texture_tag_info).collect(),
         uploader: uploader
             .map(|user| texture_uploader_info(state, user, uploader_profile, avatar_audience)),

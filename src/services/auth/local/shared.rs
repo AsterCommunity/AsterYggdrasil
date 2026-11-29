@@ -14,7 +14,9 @@ use aster_yggdrasil_model::types::{
     permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
 };
 use chrono::Utc;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait, IntoActiveModel};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
+};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -139,12 +141,33 @@ where
     Ok(scopes)
 }
 
+/// Hashes the password through the runtime worker and creates the account.
 pub(super) async fn create_user<C, S>(
     state: &S,
     db: &C,
     username: &str,
     email: &str,
     password: &str,
+    role: UserRole,
+) -> Result<user::Model>
+where
+    C: ConnectionTrait,
+    S: RuntimeConfigRuntimeState + Sized,
+{
+    let password_hash = hash_password_with_runtime(state, password).await?;
+    create_user_prehashed(state, db, username, email, password, password_hash, role).await
+}
+
+/// Same as [`create_user`], but takes a pre-computed Argon2 hash so the
+/// expensive hashing can run before the caller acquires a transaction or a
+/// lock (registration/bootstrap hold a sentinel row lock across creation).
+pub(super) async fn create_user_prehashed<C, S>(
+    state: &S,
+    db: &C,
+    username: &str,
+    email: &str,
+    password: &str,
+    password_hash: String,
     role: UserRole,
 ) -> Result<user::Model>
 where
@@ -158,6 +181,7 @@ where
             username,
             email,
             password,
+            password_hash: Some(password_hash),
             role,
             status: UserStatus::Active,
             must_change_password: false,
@@ -170,6 +194,9 @@ struct CreateUserInput<'a> {
     username: &'a str,
     email: &'a str,
     password: &'a str,
+    /// Pre-computed Argon2 hash; when `Some`, `password` is ignored and the
+    /// expensive hashing runs outside any transaction/lock the caller holds.
+    password_hash: Option<String>,
     role: UserRole,
     status: UserStatus,
     must_change_password: bool,
@@ -188,18 +215,26 @@ where
         username,
         email,
         password,
+        password_hash: precomputed_hash,
         role,
         status,
         must_change_password,
     } = input;
     tracing::debug!(username, role = ?role, "creating user record");
     let email = validate_identity_input(username, email, password)?;
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let password_hash = runtimes
-        .password_hash_runtime()
-        .hash_password(password)
-        .await
-        .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))?;
+    let password_hash = match precomputed_hash {
+        Some(hash) => hash,
+        None => {
+            let runtimes = state.runtime_config().auth_runtimes()?;
+            runtimes
+                .password_hash_runtime()
+                .hash_password(password)
+                .await
+                .map_err(|error| {
+                    AsterError::internal_error(format!("password hashing failed: {error}"))
+                })?
+        }
+    };
     let user = user_repo::create_with_options(
         db,
         username,
@@ -273,8 +308,12 @@ pub struct CreateUserWithRoleInput<'a> {
     pub username: &'a str,
     /// Email; normalized and checked against active and pending uniqueness.
     pub email: &'a str,
-    /// Plaintext password; hashed through the runtime Argon2 worker.
+    /// Plaintext password; hashed through the runtime Argon2 worker unless a
+    /// [`Self::password_hash`] is supplied.
     pub password: &'a str,
+    /// Pre-computed Argon2 hash; when `Some`, `password` is ignored and no
+    /// hashing runs inside the caller's transaction or lock.
+    pub password_hash: Option<String>,
     /// Role assigned to the new account.
     pub role: UserRole,
     /// Initial account status.
@@ -339,15 +378,18 @@ where
         public_uuid: Set(public_uuid),
         username: Set(input.username.to_string()),
         email: Set(email),
-        password_hash: Set(state
-            .runtime_config()
-            .auth_runtimes()?
-            .password_hash_runtime()
-            .hash_password(input.password)
-            .await
-            .map_err(|error| {
-                AsterError::internal_error(format!("password hashing failed: {error}"))
-            })?),
+        password_hash: Set(match input.password_hash {
+            Some(hash) => hash,
+            None => state
+                .runtime_config()
+                .auth_runtimes()?
+                .password_hash_runtime()
+                .hash_password(input.password)
+                .await
+                .map_err(|error| {
+                    AsterError::internal_error(format!("password hashing failed: {error}"))
+                })?,
+        }),
         role: Set(input.role),
         status: Set(input.status),
         must_change_password: Set(input.must_change_password),
@@ -376,33 +418,49 @@ pub(super) fn validate_identity_input(
 
 /// Sets a new password inside an existing transaction: validates the policy,
 /// stores a fresh Argon2 hash, clears `must_change_password`, and bumps the
-/// session version so previously issued tokens become stale.
+/// session version so previously issued tokens become stale. The write is a
+/// targeted UPDATE with an **atomic** version increment — a full-row
+/// write-back from a snapshot would silently revert concurrent admin
+/// changes (role/status/email) committed while Argon2 was running, and a
+/// snapshot-based version increment would let two concurrent bumps stomp
+/// each other back to a stale value.
 pub(super) async fn update_password_in_connection<C, S>(
     state: &S,
     db: &C,
-    user: user::Model,
+    user_id: i64,
     new_password: &str,
-) -> Result<user::Model>
+) -> Result<()>
 where
     C: ConnectionTrait,
     S: RuntimeConfigRuntimeState + ?Sized,
 {
+    use sea_orm::sea_query::Expr;
+    use sea_orm::sea_query::ExprTrait;
     validate_password(new_password)?;
-    let mut active = user.into_active_model();
     let runtimes = state.runtime_config().auth_runtimes()?;
     let new_hash = runtimes
         .password_hash_runtime()
         .hash_password(new_password)
         .await
         .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))?;
-    active.password_hash = Set(new_hash);
-    active.must_change_password = Set(false);
-    active.session_version = Set(active.session_version.unwrap().saturating_add(1));
-    active.updated_at = Set(Utc::now());
-    active
-        .update(db)
+    let outcome = user::Entity::update_many()
+        .col_expr(user::Column::PasswordHash, Expr::value(new_hash))
+        .col_expr(user::Column::MustChangePassword, Expr::value(false))
+        .col_expr(
+            user::Column::SessionVersion,
+            Expr::col(user::Column::SessionVersion).add(1),
+        )
+        .col_expr(user::Column::UpdatedAt, Expr::value(Utc::now()))
+        .filter(user::Column::Id.eq(user_id))
+        .filter(user::Column::SessionVersion.gte(0))
+        .filter(user::Column::SessionVersion.lt(i64::MAX))
+        .exec(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Err(AsterError::record_not_found(format!("user #{user_id}")));
+    }
+    Ok(())
 }
 
 /// Rejects an email that another account already uses as its address or as a

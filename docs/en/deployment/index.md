@@ -50,26 +50,6 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 If that address works only from the server host, launchers and Minecraft clients cannot load skins. In that case, check public URL and reverse proxy configuration first.
 
-## Reverse Proxies and Security Response Headers
-
-The app's `DefaultHeaders` middleware adds `X-Frame-Options`, `X-Content-Type-Options`, and `Referrer-Policy` to every response.
-
-If a reverse proxy sets these same headers again with `add_header`, clients receive duplicated response headers. Nearly all Yggdrasil clients are Java-based (HMCL and others), and Java's HTTP implementation throws on **any** duplicated header name, which breaks texture loading entirely (issue #92).
-
-The contract: every response header has exactly one owning layer.
-
-- For headers the app already sets, the proxy should hide the app copies with `proxy_hide_header` and optionally re-add its own version with `add_header ... always`; `always` keeps security headers on proxy-generated error pages that never reach the app.
-- Deployments without a reverse proxy need no extra steps; the app headers take effect directly.
-- Do not reject launcher texture-upload requests at the proxy before they reach the app either. HMCL builds its multipart with a `*****<millis>*****` boundary containing non-standard characters, and strict body validation turns every upload into a proxy-generated 400. Parsing tolerance belongs to the application layer and is pinned by tests.
-
-Verify that no response header is duplicated before launch:
-
-```bash
-curl -sD - -o /dev/null https://your-domain/api/yggdrasil/textures/{hash} | cut -d: -f1 | sort | uniq -d
-```
-
-Any output means a duplicated header that will break Java clients.
-
 ## Multiple Instance Boundary
 
 Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. These docs currently cover single-instance deployments.

@@ -202,6 +202,68 @@ pub enum MinecraftTextureLibraryStatus {
     Rejected,
 }
 
+/// Status of a `texture_library_rounds` row: the library review
+/// history of one texture. `Withdrawn` records an admin unpublish or report
+/// takedown; a texture without an entry row has never joined the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(24))")]
+#[serde(rename_all = "snake_case")]
+pub enum MinecraftTextureLibraryRoundStatus {
+    /// Submitted and waiting for moderator review.
+    #[sea_orm(string_value = "pending_review")]
+    PendingReview,
+    /// Approved and listed in the shared library.
+    #[sea_orm(string_value = "published")]
+    Published,
+    /// Denied during review.
+    #[sea_orm(string_value = "rejected")]
+    Rejected,
+    /// Left the library after an admin unpublish or report takedown.
+    #[sea_orm(string_value = "withdrawn")]
+    Withdrawn,
+}
+
+impl MinecraftTextureLibraryRoundStatus {
+    /// Wire/storage string value (matches the `texture_library_rounds.status`
+    /// column values written by the extraction migration).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PendingReview => "pending_review",
+            Self::Published => "published",
+            Self::Rejected => "rejected",
+            Self::Withdrawn => "withdrawn",
+        }
+    }
+}
+
+/// How a library review round was initiated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(24))")]
+#[serde(rename_all = "snake_case")]
+pub enum MinecraftTextureLibraryRoundOrigin {
+    /// A user submitted the texture from their wardrobe.
+    #[sea_orm(string_value = "user_submission")]
+    UserSubmission,
+    /// Backfilled round that left the library through an admin unpublish or
+    /// report takedown recorded before rounds were first-class rows.
+    #[sea_orm(string_value = "admin_takedown")]
+    AdminTakedown,
+}
+
+impl MinecraftTextureLibraryRoundOrigin {
+    /// Wire/storage string value (matches the
+    /// `texture_library_rounds.origin` column values written by the
+    /// extraction migration).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UserSubmission => "user_submission",
+            Self::AdminTakedown => "admin_takedown",
+        }
+    }
+}
+
 /// Reason a player gave when reporting a library texture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]

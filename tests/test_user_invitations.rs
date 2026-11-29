@@ -7,7 +7,7 @@ use actix_web::test;
 use aster_forge_mail::MailTemplateCode;
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
 use aster_yggdrasil::entities::{audit_log, mail_outbox, user_invitation};
-use aster_yggdrasil::types::audit::AuditAction;
+use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil::types::user::UserInvitationStatus;
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::{
@@ -395,7 +395,7 @@ async fn test_invitation_create_and_revoke_audit_invitation_entity() {
         .iter()
         .find(|entry| entry.action == AuditAction::AdminCreateInvitation)
         .expect("create invitation audit should be recorded");
-    assert_eq!(create.entity_type, "invitation");
+    assert_eq!(create.entity_type, AuditEntityType::Invitation);
     assert_eq!(create.entity_id, Some(invitation_id));
     assert_eq!(
         create.entity_name.as_deref(),
@@ -406,7 +406,7 @@ async fn test_invitation_create_and_revoke_audit_invitation_entity() {
         .iter()
         .find(|entry| entry.action == AuditAction::AdminRevokeInvitation)
         .expect("revoke invitation audit should be recorded");
-    assert_eq!(revoke.entity_type, "invitation");
+    assert_eq!(revoke.entity_type, AuditEntityType::Invitation);
     assert_eq!(revoke.entity_id, Some(invitation_id));
     assert_eq!(
         revoke.entity_name.as_deref(),

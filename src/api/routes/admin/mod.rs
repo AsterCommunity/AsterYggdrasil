@@ -137,15 +137,15 @@ pub fn routes(
                             web::delete().to(delete_texture_library_texture),
                         )
                         .route(
-                            "/textures/{texture_id}/approve",
+                            "/rounds/{round_id}/approve",
                             web::post().to(approve_texture_library_texture),
                         )
                         .route(
-                            "/textures/{texture_id}/reject",
+                            "/rounds/{round_id}/reject",
                             web::post().to(reject_texture_library_texture),
                         )
                         .route(
-                            "/textures/{texture_id}/unpublish",
+                            "/rounds/{round_id}/unpublish",
                             web::post().to(unpublish_texture_library_texture),
                         )
                         .route(

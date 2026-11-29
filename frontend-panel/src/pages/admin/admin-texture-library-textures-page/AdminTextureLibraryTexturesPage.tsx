@@ -57,6 +57,7 @@ export default function AdminTextureLibraryTexturesPage({
 		detailLoading,
 		detailMode,
 		detailTexture,
+		resolveReviewTexture,
 		filtered,
 		filters,
 		list,
@@ -144,6 +145,7 @@ export default function AdminTextureLibraryTexturesPage({
 					open={reviewDialog !== null}
 					reviewDialog={reviewDialog}
 					reviewNote={reviewNote}
+					resolveTexture={resolveReviewTexture}
 					submitting={submittingTextureId !== null}
 					onClose={closeReviewDialog}
 					onNoteChange={setReviewNote}
@@ -323,6 +325,7 @@ export default function AdminTextureLibraryTexturesPage({
 				open={reviewDialog !== null}
 				reviewDialog={reviewDialog}
 				reviewNote={reviewNote}
+				resolveTexture={resolveReviewTexture}
 				submitting={submittingTextureId !== null}
 				onClose={closeReviewDialog}
 				onNoteChange={setReviewNote}

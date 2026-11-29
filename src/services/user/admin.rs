@@ -397,7 +397,7 @@ where
         generated_password.is_some() || must_change_password.unwrap_or(false);
     let (role, operator_scopes) =
         normalize_role_and_scopes(state.permission_registry(), role, operator_scopes)?;
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let user = user_repo::create_with_options(
             txn,
             username.trim(),
@@ -411,7 +411,10 @@ where
         if role == UserRole::Operator {
             user_operator_scope_repo::replace_for_user(txn, user.id, &operator_scopes).await?;
         }
-        Ok(user)
+        // The typed binding anchors the closure's inferred error type
+        // (same shape as AsterDrive).
+        let created: Result<user::Model> = Ok(user);
+        created
     })
     .await?;
     let users = hydrate_users(state, vec![user]).await?;
@@ -456,27 +459,6 @@ where
         must_change_password_changed = must_change_password.is_some(),
         "updating admin user"
     );
-    let existing = user_repo::find_by_id(state.reader_db(), id).await?;
-    if id == SUPER_ADMIN_USER_ID
-        && (role.is_some() || status.is_some() || operator_scopes.is_some())
-    {
-        let role_changed = role.is_some_and(|next| next != existing.role);
-        let status_changed = status.is_some_and(|next| next != existing.status);
-        if role_changed || status_changed || operator_scopes.is_some() {
-            return Err(AsterError::auth_forbidden(
-                "super administrator role, status, and permissions cannot be changed",
-            ));
-        }
-    }
-    let existing_scopes = user_operator_scope_repo::list_for_user(state.reader_db(), id).await?;
-    let (normalized_role, normalized_operator_scopes) = normalize_update_role_and_scopes(
-        state.permission_registry(),
-        existing.role,
-        role,
-        operator_scopes,
-        existing_scopes,
-    )?;
-
     let normalized_username = username
         .map(|value| {
             local::validate_username(&value)?;
@@ -494,7 +476,35 @@ where
     let bump_session_version = password_hash.is_some()
         || status == Some(UserStatus::Disabled)
         || must_change_password.is_some();
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // The decision reads (current role/scopes) run on a **locked** user
+        // row inside the transaction: two concurrent admin writes to the
+        // same account serialize on the row instead of stacking lost
+        // updates — a plain read under READ COMMITTED would still let the
+        // second writer overwrite the first. The expensive Argon2 hashing
+        // stays outside the transaction.
+        let existing = user_repo::lock_by_id(txn, id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("admin user #{id}")))?;
+        if id == SUPER_ADMIN_USER_ID
+            && (role.is_some() || status.is_some() || operator_scopes.is_some())
+        {
+            let role_changed = role.is_some_and(|next| next != existing.role);
+            let status_changed = status.is_some_and(|next| next != existing.status);
+            if role_changed || status_changed || operator_scopes.is_some() {
+                return Err(AsterError::auth_forbidden(
+                    "super administrator role, status, and permissions cannot be changed",
+                ));
+            }
+        }
+        let existing_scopes = user_operator_scope_repo::list_for_user(txn, id).await?;
+        let (normalized_role, normalized_operator_scopes) = normalize_update_role_and_scopes(
+            state.permission_registry(),
+            existing.role,
+            role,
+            operator_scopes,
+            existing_scopes,
+        )?;
         let user = user_repo::update_admin(
             txn,
             id,
@@ -531,8 +541,14 @@ where
 {
     tracing::debug!(user_id, "revoking admin user sessions");
     user_repo::find_by_id(state.reader_db(), user_id).await?;
-    user_repo::bump_session_version(state.writer_db(), user_id).await?;
-    let removed = user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
+    // The version bump and the revocation commit together: a partial
+    // failure must not leave sessions listing as active while every
+    // refresh is already rejected by the bumped version.
+    let removed = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        user_repo::bump_session_version(txn, user_id).await?;
+        user_repo::revoke_sessions_for_user(txn, user_id).await
+    })
+    .await?;
     tracing::debug!(user_id, removed, "admin user sessions revoked");
     Ok(removed)
 }
@@ -574,15 +590,51 @@ where
     let deleted_wardrobe_texture_count =
         texture::delete_all_wardrobe_textures_for_user(state, user_id)
             .await
-            .map_err(|error| AsterError::internal_error(error.protocol_message()))?
+            .map_err(|error| {
+                tracing::warn!(
+                    error = %error.protocol_message(),
+                    "wardrobe texture cleanup failed during user deletion"
+                );
+                AsterError::internal_error(error.protocol_message())
+            })?
             .len();
-    let revoked_session_count =
-        user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
-    let token_hashes = session_flow::invalidate_token_cache_for_user(state, user_id).await?;
-    revoked_yggdrasil_token_count +=
-        yggdrasil_token_repo::revoke_all_for_user(state.writer_db(), user_id).await?;
-    session_flow::invalidate_token_cache_hashes(state, &token_hashes).await;
-    user_repo::delete_by_id(state.writer_db(), user_id).await?;
+    // Snapshot the active token hashes before the teardown: they must be
+    // available for cache invalidation even when the transaction reports an
+    // unknown commit outcome (a committed-but-unreported teardown must not
+    // leave live cached tokens for a deleted account). The invalidation
+    // below therefore runs unconditionally and is idempotent.
+    let pre_teardown_hashes =
+        yggdrasil_token_repo::list_active_hashes_for_user(state.writer_db(), user_id).await?;
+    // The final teardown commits together: session revocation, token
+    // revocation, and the user row itself — a partial failure must not
+    // leave a half-deleted account. The revoked token hashes are collected
+    // on the transaction connection (freshly issued tokens cannot be
+    // missed on a replica).
+    let teardown = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
+        let (revoked_token_rows, token_hashes) =
+            yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
+        user_repo::delete_by_id(txn, user_id)
+            .await
+            .map(|_| (revoked_session_count, revoked_token_rows, token_hashes))
+    })
+    .await;
+    // Cache invalidation runs BEFORE the transaction error is propagated:
+    // when the commit outcome is unknown but the teardown actually
+    // committed, a returned error must not skip the invalidation — cached
+    // tokens for the deleted account would otherwise stay acceptable until
+    // their TTL lapses. The pre-teardown hashes cover exactly that case.
+    let mut invalidated = pre_teardown_hashes;
+    if let Ok((_, _, token_hashes)) = &teardown {
+        for hash in token_hashes {
+            if !invalidated.contains(hash) {
+                invalidated.push(hash.clone());
+            }
+        }
+    }
+    session_flow::invalidate_token_cache_hashes(state, &invalidated).await;
+    let (revoked_session_count, revoked_token_rows, _) = teardown?;
+    revoked_yggdrasil_token_count += revoked_token_rows;
 
     tracing::debug!(
         user_id,
@@ -612,8 +664,11 @@ where
     let profile_counts = user_repo::count_profiles_by_user_ids(state.reader_db(), &ids).await?;
     let active_session_counts =
         user_repo::count_active_sessions_by_user_ids(state.reader_db(), &ids).await?;
+    // Operator scopes decide the create/update response right after a
+    // scope write, so they come from the writer; a lagging replica would
+    // render a freshly created operator with empty scopes.
     let operator_scope_map =
-        user_operator_scope_repo::list_for_user_ids(state.reader_db(), &ids).await?;
+        user_operator_scope_repo::list_for_user_ids(state.writer_db(), &ids).await?;
     let profile_infos =
         profile::get_profile_info_map(state, &users, AvatarAudience::AdminUser).await?;
     Ok(users
@@ -652,6 +707,7 @@ where
 mod tests {
     use std::sync::Arc;
 
+    use crate::db::repository::wardrobe_item_repo;
     use chrono::{Duration, Utc};
     use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 
@@ -773,7 +829,7 @@ mod tests {
         state: &AppState,
         user_id: i64,
         storage_key: &str,
-        is_wardrobe_item: bool,
+        enters_wardrobe: bool,
     ) -> minecraft_texture::Model {
         let source = std::env::temp_dir().join(format!(
             "asteryggdrasil-texture-{}.png",
@@ -789,7 +845,7 @@ mod tests {
             .expect("admin user test texture blob should store");
         let _ = tokio::fs::remove_file(&source).await;
 
-        minecraft_texture_repo::create(
+        let texture = minecraft_texture_repo::create(
             state.writer_db(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 user_id,
@@ -802,12 +858,16 @@ mod tests {
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
                 visibility: MinecraftTextureVisibility::Private,
-                is_wardrobe_item,
-                display_name: None,
             },
         )
         .await
-        .expect("admin user test texture should insert")
+        .expect("admin user test texture should insert");
+        if enters_wardrobe {
+            wardrobe_item_repo::create(state.writer_db(), user_id, texture.id, None)
+                .await
+                .expect("admin user test wardrobe entry should insert");
+        }
+        texture
     }
 
     async fn insert_active_session(state: &AppState, user_id: i64, id: &str) {
@@ -1353,7 +1413,13 @@ mod tests {
         .await;
         insert_yggdrasil_token(&ctx.state, user.id, "user-token", None).await;
 
-        let output = delete_user(&ctx.state, user.id).await.unwrap();
+        let output = match delete_user(&ctx.state, user.id).await {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("DELETE_USER_ERR: {error:?}");
+                panic!("delete_user failed: {error:?}");
+            }
+        };
 
         assert_eq!(output.user.id, user.id);
         assert_eq!(
@@ -1425,7 +1491,13 @@ mod tests {
         let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "plain-target").await;
 
-        let output = delete_user(&ctx.state, user.id).await.unwrap();
+        let output = match delete_user(&ctx.state, user.id).await {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("DELETE_USER_ERR: {error:?}");
+                panic!("delete_user failed: {error:?}");
+            }
+        };
 
         assert_eq!(output.deleted_profile_count, 0);
         assert_eq!(output.deleted_profile_texture_count, 0);

@@ -155,8 +155,6 @@ metadata 使用 `Cache-Control: no-cache, no-store, must-revalidate`。签名密
 - 公开读取走 hash URL，带 texture service 给出的 `Cache-Control`、`ETag` 和 `Content-Length`；`If-None-Match` 命中时返回 `304`。
 - `/textures/{hash}` 除了数据库里的材质，也能读取内置 Steve/Alex 默认皮肤 hash。未绑定 skin 的 profile 在 `textures` property 中会自动补一个基于 profile UUID 稳定选择的默认 skin。
 
-HMCL 兼容（issue #92）：HMCL 手写 multipart，boundary 是 `*****<毫秒>*****`（`*` 不是 RFC 2046 合法的 bchars 字符），classic 皮肤也会带一个空值的 `model` 字段，filename 保留用户原名（含空格和括号）。应用层解析必须接受这种形态——`yggdrasil_texture_upload_accepts_hmcl_client_shape` 按字节钉住了它——反向代理/WAF 也不得在请求到达应用层之前拒绝它。
-
 authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `401`。这和普通 Yggdrasil token 错误多用 `403 ForbiddenOperationException` 不一样，别顺手统一掉。
 
 ## Minecraft Services

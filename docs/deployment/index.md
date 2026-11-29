@@ -50,26 +50,6 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 如果这个地址只能在服务器本机访问，启动器和 Minecraft 客户端就无法加载皮肤。此时应优先检查公开 URL 和反向代理配置。
 
-## 反向代理与安全响应头
-
-应用自带的 `DefaultHeaders` 中间件会给所有响应添加 `X-Frame-Options`、`X-Content-Type-Options` 和 `Referrer-Policy`。
-
-反向代理如果对这些头再 `add_header` 一次，客户端会收到重复的响应头。Yggdrasil 客户端几乎全是 Java（HMCL 等），Java 的 HTTP 实现遇到任何重复 header 名都会直接抛异常，皮肤纹理会全部加载失败（issue #92）。
-
-契约：每个响应头只允许有一个负责层。
-
-- 应用层已经设置的安全头，反向代理用 `proxy_hide_header` 隐藏应用副本，再按需用 `add_header ... always` 提供自己的版本；`always` 保证代理自身的错误页也带安全头。
-- 没有反向代理的部署不需要额外动作，应用层头部天然生效。
-- 反向代理/WAF 也不要在应用层之前拒绝启动器的材质上传请求。HMCL 手写的 multipart boundary 是 `*****<毫秒>*****`，含非标准字符，严格的请求体校验会把所有上传变成代理自己返回的 400。解析容忍属于应用层的职责，已有测试钉住。
-
-上线前验证一遍响应头没有重复：
-
-```bash
-curl -sD - -o /dev/null https://your-domain/api/yggdrasil/textures/{hash} | cut -d: -f1 | sort | uniq -d
-```
-
-有任何输出就说明存在重复头，Java 客户端会被破坏。
-
 ## 多实例边界
 
 周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前文档只覆盖单实例部署。

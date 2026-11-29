@@ -78,6 +78,8 @@
 		"wardrobe_texture_not_found": "Wardrobe texture was not found.",
 		"wardrobe_texture_type_mismatch": "Wardrobe texture type does not match the target slot.",
 		"wardrobe_texture_delete_conflict": "Wardrobe texture cannot be deleted right now.",
+		"texture_library_texture_not_pending": "This entry's review state has changed. Refresh the list and review it again.",
+		"texture_library_texture_not_published": "This entry's publication state has changed. Refresh the list and try again.",
 		"avatar_not_found": "Avatar was not found or has been removed.",
 		"avatar_file_required": "Choose an avatar file to upload.",
 		"avatar_upload_read_failed": "Avatar upload could not be read. Choose the file again.",

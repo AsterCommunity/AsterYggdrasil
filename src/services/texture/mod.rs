@@ -30,6 +30,7 @@ pub use maintenance::{
     OrphanTextureCleanupResult, TextureStoreConsistencyIssue, TextureStoreConsistencyIssueKind,
     TextureStoreConsistencyReport, check_texture_storage_consistency, cleanup_orphan_texture_blobs,
 };
+pub use moderation::normalize_texture_display_name;
 pub(crate) use preview::generate_preview_object;
 pub use preview::{
     TEXTURE_PREVIEW_CACHE_CONTROL, TexturePreviewBytes, TexturePreviewLookup,
@@ -38,11 +39,12 @@ pub use preview::{
 pub use processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use query::{
     admin_texture_library_metadata, admin_texture_library_metadata_by_texture_ids,
-    default_skin_metadata, public_texture_library_metadata,
-    public_texture_library_metadata_by_texture_ids, read_texture_blob_bytes, texture_blob_by_hash,
-    texture_by_hash, texture_metadata, texture_metadata_for_profile, texture_tag_info,
-    textures_for_profile, wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
-    wardrobe_texture_metadata_with_tags,
+    admin_texture_library_metadata_from_rows, default_skin_metadata,
+    public_texture_library_metadata, public_texture_library_metadata_by_texture_ids,
+    read_texture_blob_bytes, texture_blob_by_hash, texture_by_hash, texture_metadata,
+    texture_metadata_for_profile, texture_tag_info, textures_for_profile,
+    wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
+    wardrobe_texture_metadata_from_rows, wardrobe_texture_metadata_with_tags_on,
 };
 pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
@@ -84,4 +86,5 @@ pub use wardrobe::{
     delete_all_wardrobe_textures_for_user, delete_wardrobe_texture,
     get_public_texture_library_texture, list_public_texture_library_cursor,
     list_wardrobe_textures_cursor, replace_wardrobe_texture_tags, update_wardrobe_texture_metadata,
+    wardrobe_texture_display_name, wardrobe_texture_metadata_from_writer,
 };

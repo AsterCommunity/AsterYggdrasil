@@ -899,6 +899,7 @@ describe("admin services", () => {
 			id: 12,
 			library_review_note: null,
 			library_reviewed_at: "2026-06-15T01:00:00Z",
+			library_round_id: 34,
 			library_status: "pending_review",
 			library_submitted_at: "2026-06-15T00:30:00Z",
 			mime_type: "image/png",
@@ -932,6 +933,7 @@ describe("admin services", () => {
 			id: 12,
 			library_review_note: "ok",
 			library_reviewed_at: "2026-06-15T01:00:00Z",
+			library_round_id: 34,
 			library_status: "published",
 			library_submitted_at: "2026-06-15T00:30:00Z",
 			mime_type: "image/png",
@@ -972,14 +974,14 @@ describe("admin services", () => {
 		});
 		await adminTextureLibraryService.getTexture(12);
 		await adminTextureLibraryService.deleteTexture(12);
-		await adminTextureLibraryService.approveTexture(12, {
+		await adminTextureLibraryService.approveTexture(34, {
 			review_note: "ok",
 			tag_ids: [3],
 		});
-		await adminTextureLibraryService.rejectTexture(12, {
+		await adminTextureLibraryService.rejectTexture(34, {
 			review_note: "bad dimensions",
 		});
-		await adminTextureLibraryService.unpublishTexture(12, {
+		await adminTextureLibraryService.unpublishTexture(34, {
 			review_note: null,
 		});
 		await adminTextureLibraryService.listReports({
@@ -1019,17 +1021,17 @@ describe("admin services", () => {
 		);
 		expect(apiMock.post).toHaveBeenNthCalledWith(
 			1,
-			"/admin/texture-library/textures/12/approve",
+			"/admin/texture-library/rounds/34/approve",
 			{ review_note: "ok", tag_ids: [3] },
 		);
 		expect(apiMock.post).toHaveBeenNthCalledWith(
 			2,
-			"/admin/texture-library/textures/12/reject",
+			"/admin/texture-library/rounds/34/reject",
 			{ review_note: "bad dimensions" },
 		);
 		expect(apiMock.post).toHaveBeenNthCalledWith(
 			3,
-			"/admin/texture-library/textures/12/unpublish",
+			"/admin/texture-library/rounds/34/unpublish",
 			{ review_note: null },
 		);
 		expect(apiMock.post).toHaveBeenNthCalledWith(

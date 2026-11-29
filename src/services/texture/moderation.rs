@@ -1,7 +1,9 @@
 //! Cross-flow query and normalization helpers shared by library, report, and
 //! wardrobe moderation flows.
 
+use super::deletion;
 use super::shared::{object_storage_key, temporary_processed_path};
+use crate::db::repository::wardrobe_item_repo;
 use aster_forge_utils::text::char_count;
 
 use super::shared::{
@@ -34,31 +36,6 @@ use self::maintenance::cleanup_texture_blob_if_unreferenced;
 
 use super::*;
 
-pub(super) async fn user_wardrobe_texture<S>(
-    state: &S,
-    user_id: i64,
-    texture_id: i64,
-) -> Result<minecraft_texture::Model>
-where
-    S: DatabaseRuntimeState,
-{
-    if texture_id <= 0 {
-        return Err(AsterError::record_not_found_code(
-            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-            "invalid wardrobe texture id",
-        ));
-    }
-    minecraft_texture_repo::find_by_id_for_user(state.reader_db(), texture_id, user_id)
-        .await?
-        .filter(|texture| texture.is_wardrobe_item)
-        .ok_or_else(|| {
-            AsterError::record_not_found_code(
-                crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
-                format!("wardrobe texture '{texture_id}'"),
-            )
-        })
-}
-
 pub(super) async fn admin_wardrobe_texture<S>(
     state: &S,
     texture_id: i64,
@@ -72,15 +49,24 @@ where
             "invalid texture library texture id",
         ));
     }
-    minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
+    let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
         .await?
-        .filter(|texture| texture.is_wardrobe_item)
         .ok_or_else(|| {
             AsterError::record_not_found_code(
                 crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
                 format!("texture library texture '{texture_id}'"),
             )
-        })
+        })?;
+    if wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id)
+        .await?
+        .is_none()
+    {
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+            format!("texture library texture '{texture_id}'"),
+        ));
+    }
+    Ok(texture)
 }
 
 pub(super) async fn public_reportable_texture<S>(
@@ -146,35 +132,23 @@ where
     Ok(report)
 }
 
-pub(super) async fn wardrobe_texture_with_current_tags<S>(
-    state: &S,
-    texture: &minecraft_texture::Model,
-) -> Result<MinecraftWardrobeTextureMetadata>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), texture.id).await?;
-    Ok(wardrobe_texture_metadata_with_tags(state, texture, tags))
-}
-
-pub(super) async fn replace_library_texture_tags_for_admin<S>(
-    state: &S,
+/// Replaces the library tags of a texture on the given connection so the
+/// write can join the caller's review transaction: a failed tag write then
+/// rolls the review back instead of landing after a committed decision.
+pub(super) async fn replace_library_texture_tags_on<C: sea_orm::ConnectionTrait>(
+    db: &C,
     texture_id: i64,
     tag_ids: &[i64],
-) -> Result<()>
-where
-    S: DatabaseRuntimeState,
-{
+) -> Result<()> {
     let unique_tag_ids = normalize_texture_tag_ids(tag_ids)?;
-    let tags = minecraft_texture_tag_repo::find_by_ids(state.reader_db(), &unique_tag_ids).await?;
+    let tags = minecraft_texture_tag_repo::find_by_ids(db, &unique_tag_ids).await?;
     if tags.len() != unique_tag_ids.len() {
         return Err(AsterError::record_not_found_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTagNotFound,
             "one or more texture library tags were not found",
         ));
     }
-    minecraft_texture_tag_repo::replace_texture_tags(state.writer_db(), texture_id, &unique_tag_ids)
-        .await
+    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids).await
 }
 
 pub(super) async fn texture_report_info<S>(
@@ -371,7 +345,9 @@ pub(super) fn normalize_texture_display_name_patch(
     }
 }
 
-fn normalize_texture_display_name(value: &str) -> Result<Option<String>> {
+/// Normalizes a wardrobe display name: trims whitespace, maps blank values
+/// to `None`, and enforces the 96-character limit.
+pub fn normalize_texture_display_name(value: &str) -> Result<Option<String>> {
     let value = value.trim();
     if value.is_empty() {
         return Ok(None);
@@ -576,6 +552,7 @@ where
             texture_model,
             source_path,
             visibility: MinecraftTextureVisibility::Private,
+            display_name: None,
             cleanup_reason: "launcher texture wardrobe registration failure",
         },
     )
@@ -600,16 +577,29 @@ where
     let texture = match texture {
         Ok(texture) => texture,
         Err(error) => {
-            cleanup_texture_asset_if_unreferenced(state, &wardrobe_texture, "texture bind failure")
-                .await;
+            if let Err(cleanup_error) = deletion::cleanup_texture_asset_if_unreferenced(
+                state,
+                &wardrobe_texture,
+                "texture bind failure",
+            )
+            .await
+            {
+                tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
+            }
             return Err(TextureError::from(error));
         }
     };
 
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
+        && let Err(cleanup_error) = deletion::cleanup_texture_asset_if_unreferenced(
+            state,
+            &previous.texture,
+            "texture reupload",
+        )
+        .await
     {
-        cleanup_texture_asset_if_unreferenced(state, &previous.texture, "texture reupload").await;
+        tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
     }
     invalidate_profile_texture_caches(state, profile.id).await;
     invalidate_texture_asset_caches(state, &texture.texture).await;
@@ -641,6 +631,7 @@ pub async fn store_wardrobe_texture<S>(
     texture_type: MinecraftTextureType,
     texture_model: MinecraftTextureModel,
     visibility: MinecraftTextureVisibility,
+    display_name: Option<&str>,
     source_path: PathBuf,
 ) -> std::result::Result<StoredWardrobeTexture, TextureError>
 where
@@ -649,6 +640,15 @@ where
     user_services::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
         .await
         .map_err(TextureError::from)?;
+    // Normalize BEFORE any IO (blob upload included) so an invalid name
+    // fails fast with a validation error. The normalized value is passed
+    // down; the store path no longer validates it, so the error never
+    // travels through the TextureError::From mapping that would degrade it
+    // into a 500 "Object storage failed".
+    let display_name = match display_name {
+        Some(name) => normalize_texture_display_name(name)?,
+        None => None,
+    };
     tracing::debug!(
         user_id,
         texture_type = ?texture_type,
@@ -664,6 +664,7 @@ where
             texture_model,
             source_path,
             visibility,
+            display_name: display_name.as_deref(),
             cleanup_reason: "wardrobe texture insert failure",
         },
     )
@@ -702,23 +703,41 @@ where
     tracing::debug!(scanned_bindings, "registering bound textures in wardrobe");
 
     for binding in bindings {
-        if binding.texture.is_wardrobe_item {
+        // Membership is checked on the writer: an earlier iteration of this
+        // loop may have just created the entry, and a read replica could
+        // still miss it — a duplicate insert would then hit the unique
+        // constraint and abort the whole scan.
+        if wardrobe_item_repo::find_by_texture(state.writer_db(), binding.texture.id)
+            .await?
+            .is_some()
+        {
             continue;
         }
 
-        let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
-            state.reader_db(),
+        // The fingerprint lookup also reads the writer: two bound assets
+        // with the same fingerprint can appear in one scan, and the second
+        // one must see the wardrobe entry the first iteration just created
+        // (a replica could miss it and mint a duplicate entry).
+        let fingerprint_hit = minecraft_texture_repo::find_wardrobe_by_fingerprint(
+            state.writer_db(),
             binding.texture.user_id,
             binding.texture.texture_type,
             &binding.texture.hash,
             binding.texture.texture_model,
         )
         .await
-        .map_err(TextureError::from)?
-        else {
-            minecraft_texture_repo::mark_as_wardrobe_item(state.writer_db(), binding.texture)
-                .await
-                .map_err(TextureError::from)?;
+        .map_err(TextureError::from)?;
+        let Some(existing) = fingerprint_hit else {
+            // First time this fingerprint is seen: bring the texture into the
+            // owner's wardrobe.
+            wardrobe_item_repo::create(
+                state.writer_db(),
+                binding.texture.user_id,
+                binding.texture.id,
+                None,
+            )
+            .await
+            .map_err(TextureError::from)?;
             invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
             result.converted_textures += 1;
             continue;
@@ -739,21 +758,38 @@ where
         invalidate_texture_asset_caches(state, &binding.texture).await;
         result.rebound_bindings += 1;
 
-        if let Some(deleted) = minecraft_texture_repo::delete_by_id_for_user(
+        // Only remove the duplicate asset once every profile binding moved
+        // off it: the profile-texture FK cascades on asset deletion, so
+        // deleting early would silently destroy a later binding from the
+        // snapshot (and the scan would never see it again after an
+        // interruption). Remaining bindings are handled by later iterations
+        // or the next scan run.
+        let remaining_bindings = minecraft_profile_texture_repo::count_by_texture_id(
             state.writer_db(),
             binding.texture.id,
-            binding.texture.user_id,
         )
         .await
-        .map_err(TextureError::from)?
-        {
-            cleanup_texture_blob_if_unreferenced(
-                state,
-                &deleted.storage_key,
-                "wardrobe registration duplicate texture",
-            )
-            .await;
-            invalidate_texture_asset_caches(state, &deleted).await;
+        .map_err(TextureError::from)?;
+        if remaining_bindings != 0 {
+            tracing::debug!(
+                texture_id = binding.texture.id,
+                remaining_bindings,
+                "deferring duplicate texture removal until all bindings migrated"
+            );
+            continue;
+        }
+        // Re-checked on the locked row inside the deletion transaction: a
+        // binding that committed after the outer count is spared (the
+        // profile-texture FK would otherwise cascade-destroy it), and the
+        // caller retries it on the next scan run.
+        let duplicate_removed = deletion::delete_texture_asset_if_unbound(
+            state,
+            binding.texture.id,
+            "wardrobe registration duplicate texture",
+        )
+        .await?
+            == Some(true);
+        if duplicate_removed {
             result.removed_duplicate_textures += 1;
         }
     }
@@ -774,6 +810,7 @@ struct StoreTextureAssetInput<'a> {
     texture_model: MinecraftTextureModel,
     source_path: PathBuf,
     visibility: MinecraftTextureVisibility,
+    display_name: Option<&'a str>,
     cleanup_reason: &'a str,
 }
 
@@ -791,6 +828,7 @@ where
         source_path,
         visibility,
         cleanup_reason,
+        ..
     } = input;
     let policy = crate::config::yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(
         state.runtime_config(),
@@ -834,6 +872,36 @@ where
     .map_err(TextureError::from)?
     {
         aster_forge_utils::fs::cleanup_temp_file(&processed_path).await;
+        // A reused asset row must still carry its wardrobe entry (the old
+        // `is_wardrobe_item = true` semantics): backfill it when the row
+        // predates the explicit wardrobe_items table. A submitted display
+        // name is honored on the reuse path too — backfilled entries take
+        // it, existing entries get it applied.
+        match wardrobe_item_repo::find_by_texture(state.writer_db(), existing.id)
+            .await
+            .map_err(TextureError::from)?
+        {
+            None => {
+                wardrobe_item_repo::create(
+                    state.writer_db(),
+                    existing.user_id,
+                    existing.id,
+                    input.display_name,
+                )
+                .await
+                .map_err(TextureError::from)?;
+            }
+            Some(_) if input.display_name.is_some() => {
+                wardrobe_item_repo::update_display_name(
+                    state.writer_db(),
+                    existing.id,
+                    input.display_name,
+                )
+                .await
+                .map_err(TextureError::from)?;
+            }
+            Some(_) => {}
+        }
         tracing::debug!(
             user_id,
             texture_id = existing.id,
@@ -861,97 +929,89 @@ where
     let height = aster_forge_utils::numbers::u32_to_i32(processing.height, "texture height")
         .map_err(AsterError::from)
         .map_err(TextureError::from)?;
-    let texture = minecraft_texture_repo::create(
+    // The asset row and its wardrobe entry commit together; on failure the
+    // transaction rolls back and the blob cleanup sees a fully unreferenced
+    // storage key.
+    let texture = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
-        minecraft_texture_repo::CreateMinecraftTexture {
-            user_id,
-            texture_type,
-            hash: &processing.hash,
-            storage_key: &storage_key,
-            mime_type: PNG_CONTENT_TYPE,
-            file_size,
-            width,
-            height,
-            texture_model,
-            visibility,
-            is_wardrobe_item: true,
-            display_name: None,
+        async |txn| -> crate::errors::Result<minecraft_texture::Model> {
+            let texture = minecraft_texture_repo::create(
+                txn,
+                minecraft_texture_repo::CreateMinecraftTexture {
+                    user_id,
+                    texture_type,
+                    hash: &processing.hash,
+                    storage_key: &storage_key,
+                    mime_type: PNG_CONTENT_TYPE,
+                    file_size,
+                    width,
+                    height,
+                    texture_model,
+                    visibility,
+                },
+            )
+            .await
+            .map_err(|error| {
+                // The user-content unique index is the race backstop: a
+                // concurrent upload of the same PNG committed between our
+                // fingerprint miss and this insert. Mark the error so the
+                // caller re-resolves into a reuse instead of failing.
+                let message = error.to_string();
+                if message.contains("user_content_unique") {
+                    AsterError::internal_error("texture content race: user_content_unique")
+                } else {
+                    error
+                }
+            })?;
+            // Uploads enter the wardrobe immediately (the old
+            // `is_wardrobe_item = true` default). The label was normalized
+            // before this transaction, so no follow-up rename through a
+            // replica read is needed.
+            let normalized_display_name = match input.display_name {
+                Some(name) => normalize_texture_display_name(name)?,
+                None => None,
+            };
+            wardrobe_item_repo::create(
+                txn,
+                input.user_id,
+                texture.id,
+                normalized_display_name.as_deref(),
+            )
+            .await?;
+            Ok(texture)
         },
     )
     .await;
-    match texture {
-        Ok(texture) => {
-            tracing::debug!(
-                user_id,
-                texture_id = texture.id,
-                hash = %texture.hash,
-                "created wardrobe texture asset record"
-            );
-            Ok(texture)
-        }
-        Err(error) => {
-            cleanup_texture_blob_if_unreferenced(state, &storage_key, cleanup_reason).await;
-            Err(TextureError::from(error))
-        }
-    }
-}
-
-pub(super) async fn cleanup_texture_asset_if_unreferenced<S>(
-    state: &S,
-    texture: &minecraft_texture::Model,
-    reason: &str,
-) where
-    S: DatabaseRuntimeState + TextureStorageRuntimeState + CacheRuntimeState,
-{
-    if texture.is_wardrobe_item {
-        tracing::debug!(
-            texture_id = texture.id,
-            reason,
-            "skipping wardrobe texture asset cleanup"
-        );
-        return;
-    }
-    match minecraft_profile_texture_repo::count_by_texture_id(state.reader_db(), texture.id).await {
-        Ok(0) => {
-            match minecraft_texture_repo::delete_by_id_for_user(
+    let texture = match texture {
+        Ok(texture) => texture,
+        // The racing upload committed its asset row; resolve to it so this
+        // request completes as a reuse instead of an error.
+        Err(error) if error.to_string().contains("user_content_unique") => {
+            minecraft_texture_repo::find_wardrobe_by_fingerprint(
                 state.writer_db(),
-                texture.id,
-                texture.user_id,
+                user_id,
+                texture_type,
+                &processing.hash,
+                texture_model,
             )
             .await
-            {
-                Ok(_) => {
-                    cleanup_texture_blob_if_unreferenced(state, &texture.storage_key, reason).await;
-                    // The hash no longer resolves to a live resource; drop
-                    // the process-local byte cache before it serves the
-                    // deleted asset again.
-                    invalidate_texture_asset_caches(state, texture).await;
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        error = %error,
-                        texture_id = texture.id,
-                        reason,
-                        "failed to delete unreferenced texture asset"
-                    );
-                }
-            }
-        }
-        Ok(ref_count) => {
-            tracing::debug!(
-                texture_id = texture.id,
-                ref_count,
-                reason,
-                "skipping texture asset cleanup because it is still bound"
-            );
+            .map_err(TextureError::from)?
+            .ok_or(error)
+            .map_err(TextureError::from)?
         }
         Err(error) => {
-            tracing::warn!(
-                error = %error,
-                texture_id = texture.id,
-                reason,
-                "failed to count profile texture bindings before cleanup"
-            );
+            // The race path re-resolved to the winner's row; a genuine
+            // failure (non-race DB error) rolls the transaction back and
+            // the blob cleanup sees a fully unreferenced storage key.
+            cleanup_texture_blob_if_unreferenced(state, &storage_key, cleanup_reason).await;
+            return Err(TextureError::from(error));
         }
-    }
+    };
+    tracing::debug!(
+        user_id,
+        texture_id = texture.id,
+        hash = %texture.hash,
+        "created wardrobe texture asset record"
+    );
+    Ok(texture)
 }

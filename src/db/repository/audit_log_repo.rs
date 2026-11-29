@@ -6,7 +6,7 @@ use sea_orm::ConnectionTrait;
 use crate::errors::{AsterError, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::audit_log;
-use aster_yggdrasil_model::types::audit::AuditAction;
+use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 /// Filters for paginated admin audit log queries; all filters combine with AND.
 pub struct AuditLogQuery<'a> {
@@ -14,8 +14,8 @@ pub struct AuditLogQuery<'a> {
     pub user_id: Option<i64>,
     /// Restricts results to this action's wire string when set.
     pub action: Option<&'a str>,
-    /// Restricts results to this entity type string when set.
-    pub entity_type: Option<&'a str>,
+    /// Restricts results to entries targeting this entity type when set.
+    pub entity_type: Option<AuditEntityType>,
     /// Restricts results to entries targeting this entity id when set.
     pub entity_id: Option<i64>,
     /// Excludes entries created at or after this instant when set.
@@ -42,7 +42,7 @@ pub async fn find_with_filters_cursor<C: ConnectionTrait>(
         aster_forge_db::AuditLogQuery {
             user_id: query.user_id,
             action: query.action,
-            entity_type: query.entity_type,
+            entity_type: query.entity_type.map(|entity_type| entity_type.as_str()),
             entity_id: query.entity_id,
             after: query.after,
             before: query.before,
@@ -220,7 +220,7 @@ mod tests {
         assert!(entry.id > 0);
         assert_eq!(entry.user_id, 42);
         assert_eq!(entry.action, AuditAction::UserLogin.as_str());
-        assert_eq!(entry.entity_type, "auth_session");
+        assert_eq!(entry.entity_type, AuditEntityType::AuthSession.as_str());
         assert_eq!(entry.entity_id, Some(7));
         assert_eq!(entry.entity_name.as_deref(), Some("admin"));
         assert_eq!(entry.ip_address.as_deref(), Some("127.0.0.1"));
@@ -370,7 +370,7 @@ mod tests {
             AuditLogQuery {
                 user_id: Some(10),
                 action: Some(AuditAction::ConfigUpdate.as_str()),
-                entity_type: Some(AuditEntityType::SystemConfig.as_str()),
+                entity_type: Some(AuditEntityType::SystemConfig),
                 entity_id: Some(2),
                 after: Some(base - Duration::seconds(25)),
                 before: Some(base - Duration::seconds(15)),

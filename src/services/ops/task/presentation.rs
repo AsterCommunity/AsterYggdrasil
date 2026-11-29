@@ -297,6 +297,10 @@ mod tests {
                 SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
                 TaskPresentationCode::RuntimeTaskYggdrasilStorageConsistencyCheck,
             ),
+            (
+                SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
+                TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
+            ),
         ] {
             let presentation = build_task_presentation(
                 &TaskPayload::SystemRuntime(RuntimeTaskPayload {

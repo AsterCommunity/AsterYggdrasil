@@ -571,9 +571,8 @@ mod tests {
     use aster_yggdrasil_model::types::{
         audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
         task::BackgroundTaskStatus, task::StoredTaskPayload, task::StoredTaskResult,
-        user::UserRole, user::UserStatus, yggdrasil::MinecraftTextureLibraryStatus,
-        yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-        yggdrasil::MinecraftTextureVisibility,
+        user::UserRole, user::UserStatus, yggdrasil::MinecraftTextureModel,
+        yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
     };
     async fn test_state() -> AppState {
         let texture_root = std::env::temp_dir().join(format!(
@@ -711,7 +710,7 @@ mod tests {
     }
 
     async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
-        minecraft_texture_repo::create(
+        let texture = minecraft_texture_repo::create(
             state.writer_db(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 user_id,
@@ -724,12 +723,18 @@ mod tests {
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
                 visibility: MinecraftTextureVisibility::Private,
-                is_wardrobe_item: true,
-                display_name: None,
             },
         )
         .await
         .expect("admin overview test texture should insert");
+        crate::db::repository::wardrobe_item_repo::create(
+            state.writer_db(),
+            user_id,
+            texture.id,
+            None,
+        )
+        .await
+        .expect("admin overview test wardrobe entry should insert");
     }
 
     async fn insert_texture_at(
@@ -749,9 +754,6 @@ mod tests {
             height: Set(64),
             texture_model: Set(MinecraftTextureModel::Default),
             visibility: Set(MinecraftTextureVisibility::Private),
-            is_wardrobe_item: Set(true),
-            display_name: Set(None),
-            library_status: Set(MinecraftTextureLibraryStatus::Private),
             created_at: Set(created_at),
             updated_at: Set(created_at),
             ..Default::default()

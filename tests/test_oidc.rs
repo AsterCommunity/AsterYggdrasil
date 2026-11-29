@@ -15,7 +15,7 @@ use aster_yggdrasil::entities::{
     external_auth_login_flow, external_auth_provider, user,
 };
 use aster_yggdrasil::services::auth::external;
-use aster_yggdrasil::types::audit::AuditAction;
+use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use chrono::{Duration, Utc};
 use external_auth::oidc::*;
 use sea_orm::{
@@ -625,7 +625,10 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
         .expect("audit log should query")
         .expect("draft test should write an audit log");
     assert_eq!(audit_entry.user_id, 1);
-    assert_eq!(audit_entry.entity_type, "external_auth_provider");
+    assert_eq!(
+        audit_entry.entity_type,
+        AuditEntityType::ExternalAuthProvider
+    );
     assert_eq!(audit_entry.entity_name.as_deref(), Some("draft"));
     let details: Value = serde_json::from_str(
         audit_entry

@@ -11,6 +11,8 @@ These docs describe the current implementation and extension contracts. New work
 - [Service module ownership](./architecture/service-ownership.md) — subdomain layout, state traits, Forge delegation
 - [Config model](./architecture/config-model.md) — three tracks and their owners
 - [Auth model](./architecture/auth-model.md) — identity chain, roles, operator area grants, capability bans
+- [Caching and invalidation](./architecture/caching.md) — cache inventory, write-path invalidation checklist, deletion gateway guardrail
+- [Texture lifecycle](./architecture/texture-lifecycle.md) — wardrobe flag, library moderation states, deletion rules
 
 ## Core Principles
 

@@ -1,0 +1,131 @@
+# Texture Lifecycle State Machine
+
+A texture's lifecycle is expressed through **explicit rows in three
+tables** — `wardrobe_items` (wardrobe membership),
+`texture_library_rounds` (library review rounds) and the
+`minecraft_profile_texture` binding rows (equipment). There are no
+lifecycle flag columns on `minecraft_textures` itself: membership is a
+row, moderation state is a row, equipment is a row.
+
+If you add a new transition, update this page in the same change.
+
+## The three dimensions
+
+| Dimension | Storage | Meaning |
+| --- | --- | --- |
+| Wardrobe membership | `wardrobe_items` row (`texture_id` unique) | The asset is in the owner's wardrobe (browsable, re-equippable, exempt from unreferenced cleanup) |
+| Library review rounds | `texture_library_rounds` rows (`texture_id` NOT unique — one row per round) | The asset's review history in the public library; at most one **active** round (`pending_review` or `published`) exists per texture, enforced by the submit path under the texture row lock |
+| Equipment | `minecraft_profile_texture` rows | Which profile wears which slot (many profiles may share one asset) |
+
+The asset row (`minecraft_textures`) itself carries only identity and
+content data: owner, hash, storage key, dimensions, visibility. Wardrobe
+display names live on the `wardrobe_items` entry.
+
+## Wardrobe membership rules
+
+- **Entry paths**: upload (uploads enter the wardrobe immediately,
+  display name normalized inside the store transaction),
+  moderation conversion (the registration sweep that turns profile-bound
+  non-wardrobe textures into wardrobe entries), library copy (picking a
+  published texture into your own wardrobe — the source row is re-checked
+  for public visibility under the row lock), and the reuse backfill in
+  `store_or_reuse_wardrobe_texture`.
+- **There is no "leave the wardrobe but keep the asset" operation today.**
+  The only way out is deleting the asset itself (which removes the entry
+  with it).
+- The entry row is a **permission and cleanup guard**, not cosmetic:
+  - Wardrobe operations (browse/delete) require the owner and an entry
+    row for the texture. The admin library delete endpoint additionally
+    requires wardrobe membership (checked on the locked row), so a
+    profile-only texture surfaces as `NotFound` instead of being
+    cascade-deleted with its bindings.
+  - `cleanup_texture_asset_if_unreferenced` skips textures with an entry
+    row — a collected asset is never recycled by unreferenced-cleanup;
+    it is only removed by explicit wardrobe deletion.
+- Display names live on the entry row (`wardrobe_items.display_name`),
+  normalized at creation and update time; a rename whose entry vanished
+  mid-transaction fails loudly instead of committing a partial update.
+
+## Library review rounds
+
+Every submission opens an immutable **round** row. Decisions address the
+round by id, so a decision can only land on the exact submission the
+reviewer rendered.
+
+```
+                          ┌─approve──▶ Published ──unpublish / report takedown──▶ Withdrawn
+ (no active      submit   │                                    (round kept as history)
+  round) ────────────────▶ PendingReview
+                          │
+                          └─reject──▶ Rejected
+                        │
+                        └─ resubmit ──▶ the pending round is closed as
+                                        Withdrawn and a NEW round opens
+                                        (round_no + 1); the same applies
+                                        when a withdrawn/rejected texture
+                                        is submitted again
+```
+
+- **Rounds are immutable once superseded.** A round id always identifies
+  one exact submission; a decision can never land on a newer round, and
+  a resubmission never re-stamps an old row — it closes it
+  (`Withdrawn`) and opens the next round under the next per-texture
+  `round_no`.
+- Submitting requires `visibility = public`, re-checked on the locked
+  asset row inside the submit transaction; with review disabled in
+  runtime config, submit lands directly on `Published` (with
+  `reviewed_at` stamped in the same write). Submitting an
+  already-published texture is refused: withdraw it first.
+- Approve / reject / unpublish address the round by id and are
+  conditional `UPDATE`s matching `id + status + submitted_at` (NULL-aware
+  for historical backfilled rounds), executed under the texture row lock
+  with the round re-read and status-verified in the same transaction.
+  They record `reviewed_at`, `reviewer_user_id`, and an optional review
+  note.
+- Unpublish and report takedown move the round to `Withdrawn`; on the
+  wire this maps to the `Private` status.
+- User withdrawal also marks the active round `Withdrawn` (kept as
+  history — the same semantics an admin unpublish uses), and is
+  idempotent for a texture with no active round.
+- A texture is "private" on the wire whenever it has **no active round**:
+  never submitted, or every round has reached a terminal status
+  (`rejected` / `withdrawn`). Admin library filters use the same rule, so
+  a texture with only terminal rounds is listed under `Private` even
+  though rounds exist.
+
+## Combined-state decision rules
+
+| Question | Rule |
+| --- | --- |
+| Can the wardrobe delete it? | Owner + a `wardrobe_items` row for the texture |
+| Can unreferenced-cleanup remove the row? | Only when the texture has NO wardrobe entry AND zero profile bindings |
+| Can the storage blob be deleted? | Only when `count_by_storage_key(storage_key) == 0` (library copies of the same content keep the blob alive) |
+| Does deletion require cache invalidation? | Always — routes through the deletion gateway (`services::texture::deletion`), which drops the blob lookup and byte LRU entries; invalidation also runs before a transaction error with unknown commit outcome is propagated |
+
+## Relation to deletion and caching
+
+Every removal route (profile unbind, wardrobe delete, library admin delete,
+unreferenced cleanup, admin hash cleanup) funnels through
+`services::texture::deletion`, which owns storage cleanup (by storage-key
+reference count) and cache invalidation (blob lookup + byte LRU). The
+deletion gateways also drop the explicit rows (wardrobe entry, all rounds
+of the texture) so the restrictive FKs on `texture_id` cannot fail the
+asset row deletion; the hash-level cleanup locks every asset row before
+snapshotting bindings. Moderation reject is **not** a deletion route: it
+only flips the round status to `Rejected` and leaves the asset untouched.
+The preview endpoint returns 404 only when the hash no longer resolves to
+any texture row *and* does not match a built-in default skin — rows
+sharing the same hash (library copies) keep previews alive, as does the
+default-skin fallback. See [caching.md](caching.md) for the full
+invalidation checklist.
+
+## Why rows instead of columns
+
+The previous model carried `is_wardrobe_item` (a boolean that had no path
+to `false`) and five `library_*` columns on the asset row, making "what is
+this texture" a combination of flags. Rows make membership and moderation
+history first-class data: uniqueness is a DB constraint, every review
+round is an immutable row addressed by id (a decision can only land on
+the exact submission the reviewer rendered, and superseded rounds stay as
+history), and future wardrobe features (ordering, grouping, sharing) are
+new columns on `wardrobe_items` — not new flag combinations.
