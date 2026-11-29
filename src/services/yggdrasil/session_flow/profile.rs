@@ -59,6 +59,22 @@ pub struct MinecraftProfileInfo {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// Maps a profile-name unique-constraint violation (the index name is
+/// stable across all three backends' error messages) to the friendly
+/// name-taken error. Any other database error — UUID collisions included —
+/// propagates unchanged.
+fn map_profile_name_unique(error: AsterError) -> AsterError {
+    let message = error.to_string();
+    if message.contains("name_unique") {
+        AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
+            "profile name already exists",
+        )
+    } else {
+        error
+    }
+}
+
 /// Projects a profile row into the minimal Yggdrasil profile shape
 /// (`id`/`name`, no properties) used in profile listings.
 pub fn profile_summary(profile: &minecraft_profile::Model) -> YggdrasilProfile {
@@ -127,6 +143,7 @@ where
             &policy.uploadable_textures_value(),
         )
         .await
+        .map_err(map_profile_name_unique)
     })
     .await?;
     tracing::debug!(
@@ -285,6 +302,18 @@ where
     }
 
     let old_name = profile.name.clone();
+    // Cheap writer-side pre-check before any cache churn: a name already
+    // taken by another profile fails here without evicting token cache
+    // entries. The in-transaction re-check below still guards races.
+    let name_taken = minecraft_profile_repo::find_by_name(state.writer_db(), new_name)
+        .await?
+        .is_some_and(|existing| existing.id != profile.id);
+    if name_taken {
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
+            "profile name already exists",
+        ));
+    }
     let token_hashes =
         super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
     let result = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
@@ -305,7 +334,8 @@ where
             ));
         }
         let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name)
-            .await?
+            .await
+            .map_err(map_profile_name_unique)?
             .ok_or_else(|| {
                 AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
             })?;

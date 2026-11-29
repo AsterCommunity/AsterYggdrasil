@@ -27,12 +27,10 @@
 
 每次提交都会打开一个**不可变**的轮次行。审核决定通过 `round_id` 寻址,因此决定只会落在审核者实际渲染的那一次提交上。
 
-```
-                    ┌─审批──▶ Published ──下架 / 举报处置──▶ Withdrawn
-(无活跃轮次) ───────┤                        (轮次保留为历史)
-                    │ 提交
-                    │                ┌─拒绝──▶ Rejected
-                    └─▶ PendingReview
+                          ┌─审批──▶ Published ──下架 / 举报处置──▶ Withdrawn
+(无活跃轮次) ── 提交 ────▶ PendingReview      (轮次保留为历史)
+                          │
+                          └─拒绝──▶ Rejected
                            │
                            └─重新提交 ──▶ pending 轮关闭为
                                           Withdrawn,并打开新轮次

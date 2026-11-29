@@ -240,6 +240,7 @@ where
             state,
             CreateUserWithRoleInput {
                 username,
+                password_hash: None,
                 email: &invitation.email,
                 password,
                 role: UserRole::User,

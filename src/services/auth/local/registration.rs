@@ -115,6 +115,11 @@ where
         None => None,
     };
     validate_identity_input(username, email, password)?;
+    // Argon2 runs BEFORE the sentinel lock: holding the registration lock
+    // across password hashing would queue every concurrent bootstrap behind
+    // a ~1s hash for no correctness benefit.
+    let password_hash =
+        crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     // Serialize racing bootstrap calls on the registration sentinel row
     // (the always-present `auth_allow_user_registration` config row):
     // acquire the lock first, re-check the user count under it, then
@@ -130,7 +135,16 @@ where
                     "system is already initialized",
                 ));
             }
-            let user = create_user(state, txn, username, email, password, UserRole::Admin).await?;
+            let user = super::shared::create_user_prehashed(
+                state,
+                txn,
+                username,
+                email,
+                password,
+                password_hash,
+                UserRole::Admin,
+            )
+            .await?;
             let saved_site_url = match normalized_public_site_url {
                 Some(value) => Some(
                     system_config_repo::upsert_with_options(
@@ -203,6 +217,10 @@ where
     // user count under the lock, then create — two concurrent
     // registrations cannot both land on the count-is-zero window and
     // become Admin.
+    // Argon2 runs BEFORE the sentinel lock (see setup_first_admin): the
+    // hashing must not extend the registration lock hold time.
+    let password_hash =
+        crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let user =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
@@ -224,6 +242,7 @@ where
                         username,
                         email,
                         password,
+                        password_hash: Some(password_hash.clone()),
                         role,
                         status: UserStatus::Active,
                         must_change_password: false,
@@ -248,7 +267,16 @@ where
                 .await?;
                 return Ok(user);
             }
-            create_user(state, txn, username, email, password, role).await
+            super::shared::create_user_prehashed(
+                state,
+                txn,
+                username,
+                email,
+                password,
+                password_hash,
+                role,
+            )
+            .await
         })
         .await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);

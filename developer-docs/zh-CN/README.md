@@ -13,7 +13,7 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - [配置模型](./architecture/config-model.md) —— 三轨及其归属
 - [认证模型](./architecture/auth-model.md) —— 身份链、角色、operator 区域授权、玩家能力封禁
 - [缓存与失效](./architecture/caching.md) —— 缓存清单、写路径失效清单、删除网关护栏
-- [材质生命周期](./architecture/texture-lifecycle.md) —— 衣柜旗标、公开库审核状态、删除规则
+- [材质生命周期](./architecture/texture-lifecycle.md) —— 衣柜成员关系、公开库审核轮次、删除规则
 
 ## 核心原则
 

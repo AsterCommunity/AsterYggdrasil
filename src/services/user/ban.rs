@@ -377,10 +377,11 @@ where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
     let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        // Decision reads (the ban row and the duplicate-scope check) run on
-        // the writer inside the update transaction: a replica snapshot could
-        // miss a concurrent revoke or a concurrently created overlapping
-        // ban, and the patch would overwrite either one.
+        // Lock the target user first (same order as revoke), then re-read
+        // the ban so the patch decision serializes against concurrent
+        // revokes/patches instead of racing them.
+        let stale = user_ban(txn, ban_id).await?;
+        user_repo::lock_by_id(txn, stale.user_id).await?;
         let ban = user_ban(txn, ban_id).await?;
         if !is_effective(&ban, Utc::now()) {
             return Err(AsterError::validation_error_code(
@@ -508,9 +509,12 @@ where
     )?;
     let revoked_at = Utc::now();
     let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        // The ban row is read on the writer inside the transaction, and the
-        // revoke itself is a conditional UPDATE: two operators acting on the
-        // same ban serialize on the row instead of stacking audit trails.
+        // Lock the target user first (same order as patch), then re-read
+        // the ban: both paths serialize on the same two rows in the same
+        // order, so a patch racing a revoke either completes before it or
+        // sees the revoked row.
+        let stale = user_ban(txn, ban_id).await?;
+        user_repo::lock_by_id(txn, stale.user_id).await?;
         let ban = user_ban(txn, ban_id).await?;
         if !is_effective(&ban, Utc::now()) {
             return Err(AsterError::validation_error_code(

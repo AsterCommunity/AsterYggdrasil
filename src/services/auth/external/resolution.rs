@@ -277,6 +277,7 @@ async fn create_external_auth_user_and_identity(
                 state,
                 local::shared::CreateUserWithRoleInput {
                     username: &username,
+                    password_hash: None,
                     email,
                     password: &password,
                     role: UserRole::User,
@@ -354,6 +355,7 @@ async fn create_external_auth_user_and_identity_in_connection<C: sea_orm::Connec
             state,
             local::shared::CreateUserWithRoleInput {
                 username: &username,
+                password_hash: None,
                 email,
                 password: &password,
                 role: UserRole::User,

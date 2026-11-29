@@ -141,12 +141,33 @@ where
     Ok(scopes)
 }
 
+/// Hashes the password through the runtime worker and creates the account.
 pub(super) async fn create_user<C, S>(
     state: &S,
     db: &C,
     username: &str,
     email: &str,
     password: &str,
+    role: UserRole,
+) -> Result<user::Model>
+where
+    C: ConnectionTrait,
+    S: RuntimeConfigRuntimeState + Sized,
+{
+    let password_hash = hash_password_with_runtime(state, password).await?;
+    create_user_prehashed(state, db, username, email, password, password_hash, role).await
+}
+
+/// Same as [`create_user`], but takes a pre-computed Argon2 hash so the
+/// expensive hashing can run before the caller acquires a transaction or a
+/// lock (registration/bootstrap hold a sentinel row lock across creation).
+pub(super) async fn create_user_prehashed<C, S>(
+    state: &S,
+    db: &C,
+    username: &str,
+    email: &str,
+    password: &str,
+    password_hash: String,
     role: UserRole,
 ) -> Result<user::Model>
 where
@@ -160,6 +181,7 @@ where
             username,
             email,
             password,
+            password_hash: Some(password_hash),
             role,
             status: UserStatus::Active,
             must_change_password: false,
@@ -172,6 +194,9 @@ struct CreateUserInput<'a> {
     username: &'a str,
     email: &'a str,
     password: &'a str,
+    /// Pre-computed Argon2 hash; when `Some`, `password` is ignored and the
+    /// expensive hashing runs outside any transaction/lock the caller holds.
+    password_hash: Option<String>,
     role: UserRole,
     status: UserStatus,
     must_change_password: bool,
@@ -190,18 +215,26 @@ where
         username,
         email,
         password,
+        password_hash: precomputed_hash,
         role,
         status,
         must_change_password,
     } = input;
     tracing::debug!(username, role = ?role, "creating user record");
     let email = validate_identity_input(username, email, password)?;
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let password_hash = runtimes
-        .password_hash_runtime()
-        .hash_password(password)
-        .await
-        .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))?;
+    let password_hash = match precomputed_hash {
+        Some(hash) => hash,
+        None => {
+            let runtimes = state.runtime_config().auth_runtimes()?;
+            runtimes
+                .password_hash_runtime()
+                .hash_password(password)
+                .await
+                .map_err(|error| {
+                    AsterError::internal_error(format!("password hashing failed: {error}"))
+                })?
+        }
+    };
     let user = user_repo::create_with_options(
         db,
         username,
@@ -275,8 +308,12 @@ pub struct CreateUserWithRoleInput<'a> {
     pub username: &'a str,
     /// Email; normalized and checked against active and pending uniqueness.
     pub email: &'a str,
-    /// Plaintext password; hashed through the runtime Argon2 worker.
+    /// Plaintext password; hashed through the runtime Argon2 worker unless a
+    /// [`Self::password_hash`] is supplied.
     pub password: &'a str,
+    /// Pre-computed Argon2 hash; when `Some`, `password` is ignored and no
+    /// hashing runs inside the caller's transaction or lock.
+    pub password_hash: Option<String>,
     /// Role assigned to the new account.
     pub role: UserRole,
     /// Initial account status.
@@ -341,15 +378,18 @@ where
         public_uuid: Set(public_uuid),
         username: Set(input.username.to_string()),
         email: Set(email),
-        password_hash: Set(state
-            .runtime_config()
-            .auth_runtimes()?
-            .password_hash_runtime()
-            .hash_password(input.password)
-            .await
-            .map_err(|error| {
-                AsterError::internal_error(format!("password hashing failed: {error}"))
-            })?),
+        password_hash: Set(match input.password_hash {
+            Some(hash) => hash,
+            None => state
+                .runtime_config()
+                .auth_runtimes()?
+                .password_hash_runtime()
+                .hash_password(input.password)
+                .await
+                .map_err(|error| {
+                    AsterError::internal_error(format!("password hashing failed: {error}"))
+                })?,
+        }),
         role: Set(input.role),
         status: Set(input.status),
         must_change_password: Set(input.must_change_password),

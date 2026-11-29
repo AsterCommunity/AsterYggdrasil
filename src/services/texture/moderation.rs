@@ -640,6 +640,15 @@ where
     user_services::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
         .await
         .map_err(TextureError::from)?;
+    // Normalize BEFORE any IO (blob upload included) so an invalid name
+    // fails fast with a validation error. The normalized value is passed
+    // down; the store path no longer validates it, so the error never
+    // travels through the TextureError::From mapping that would degrade it
+    // into a 500 "Object storage failed".
+    let display_name = match display_name {
+        Some(name) => normalize_texture_display_name(name)?,
+        None => None,
+    };
     tracing::debug!(
         user_id,
         texture_type = ?texture_type,
@@ -655,7 +664,7 @@ where
             texture_model,
             source_path,
             visibility,
-            display_name,
+            display_name: display_name.as_deref(),
             cleanup_reason: "wardrobe texture insert failure",
         },
     )
@@ -864,16 +873,34 @@ where
     {
         aster_forge_utils::fs::cleanup_temp_file(&processed_path).await;
         // A reused asset row must still carry its wardrobe entry (the old
-        // `is_wardrobe_item = true` semantics); backfill it when the row
-        // predates the explicit wardrobe_items table.
-        if wardrobe_item_repo::find_by_texture(state.writer_db(), existing.id)
+        // `is_wardrobe_item = true` semantics): backfill it when the row
+        // predates the explicit wardrobe_items table. A submitted display
+        // name is honored on the reuse path too — backfilled entries take
+        // it, existing entries get it applied.
+        match wardrobe_item_repo::find_by_texture(state.writer_db(), existing.id)
             .await
             .map_err(TextureError::from)?
-            .is_none()
         {
-            wardrobe_item_repo::create(state.writer_db(), existing.user_id, existing.id, None)
+            None => {
+                wardrobe_item_repo::create(
+                    state.writer_db(),
+                    existing.user_id,
+                    existing.id,
+                    input.display_name,
+                )
                 .await
                 .map_err(TextureError::from)?;
+            }
+            Some(_) if input.display_name.is_some() => {
+                wardrobe_item_repo::update_display_name(
+                    state.writer_db(),
+                    existing.id,
+                    input.display_name,
+                )
+                .await
+                .map_err(TextureError::from)?;
+            }
+            Some(_) => {}
         }
         tracing::debug!(
             user_id,

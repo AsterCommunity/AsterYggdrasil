@@ -53,11 +53,11 @@ round by id, so a decision can only land on the exact submission the
 reviewer rendered.
 
 ```
-                 ┌─approve──▶ Published ──unpublish / report takedown──▶ Withdrawn
- (no active      │                                    (round kept as history)
-  round) ────────┤ submit
-                 │                ┌─reject──▶ Rejected
-                 └─▶ PendingReview
+                          ┌─approve──▶ Published ──unpublish / report takedown──▶ Withdrawn
+ (no active      submit   │                                    (round kept as history)
+  round) ────────────────▶ PendingReview
+                          │
+                          └─reject──▶ Rejected
                         │
                         └─ resubmit ──▶ the pending round is closed as
                                         Withdrawn and a NEW round opens

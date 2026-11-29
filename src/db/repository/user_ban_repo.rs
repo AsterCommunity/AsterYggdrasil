@@ -258,7 +258,11 @@ pub async fn revoke<C: ConnectionTrait>(
             Expr::value(revoked_by_user_id),
         )
         .col_expr(user_ban::Column::RevokeNote, Expr::value(revoke_note))
-        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(revoked_at)))
+        // `updated_at` is stamped with the write time, not the caller's
+        // `revoked_at` (captured before the locks): stamping it with the
+        // older value would make the admin view show a regressed
+        // last-modified time when a concurrent note edit lands in between.
+        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(Utc::now())))
         .filter(user_ban::Column::Id.eq(ban.id))
         .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
         .filter(user_ban::Column::RevokedAt.is_null())
