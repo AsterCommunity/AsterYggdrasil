@@ -6,17 +6,72 @@
 //! startup values that must be available before the first API request are
 //! injected through stable placeholders.
 
-use crate::api::cache::conditional_bytes_response;
+use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::config::{branding, yggdrasil::DEFAULT_YGGDRASIL_API_ROOT_ALI};
 use crate::runtime::AppState;
-use actix_web::{HttpRequest, HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web, web::Bytes};
 use aster_forge_utils::html::escape_html;
 use rust_embed::Embed;
+#[cfg(not(debug_assertions))]
+use std::collections::HashMap;
 use std::path::PathBuf;
+#[cfg(not(debug_assertions))]
+use std::sync::OnceLock;
 
 #[derive(Embed)]
 #[folder = "frontend-panel/dist/"]
 struct FrontendAssets;
+
+/// Per-file weak ETags for embedded assets, computed once on first use.
+///
+/// Embedded bytes are fixed at compile time, so their SHA-256 digests are
+/// stable for the process lifetime; budgeting them once keeps conditional
+/// requests (including every service-worker `no-cache` revalidation) free of
+/// per-request hashing.
+#[cfg(not(debug_assertions))]
+static EMBEDDED_ETAGS: OnceLock<HashMap<String, String>> = OnceLock::new();
+
+/// Looks up the precomputed ETag of an embedded asset from the digest table.
+#[cfg(not(debug_assertions))]
+fn embedded_etag(file_path: &str) -> Option<String> {
+    let tags = EMBEDDED_ETAGS.get_or_init(|| {
+        FrontendAssets::iter()
+            .map(|path| {
+                let etag = FrontendAssets::get(&path)
+                    .map(|file| weak_etag_for_bytes(&file.data))
+                    .unwrap_or_default();
+                (path.into_owned(), etag)
+            })
+            .collect()
+    });
+    tags.get(file_path).cloned()
+}
+
+/// Computes the ETag for an embedded asset from the same read the response
+/// will serve.
+///
+/// Debug builds read assets from the filesystem (rust-embed without
+/// `debug-embed`), so a second read could pair an updated body with a stale
+/// validator if the dist directory changed in between; the digest must come
+/// from these exact bytes. Release builds embed at compile time, so the
+/// precomputed table is authoritative.
+fn embedded_etag_for_asset(file_path: &str, data: &[u8]) -> String {
+    #[cfg(debug_assertions)]
+    {
+        let _ = file_path;
+        weak_etag_for_bytes(data)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        embedded_etag(file_path).unwrap_or_else(|| weak_etag_for_bytes(data))
+    }
+}
+
+/// A frontend file ready to serve, with its content-derived ETag.
+struct LoadedFrontendFile {
+    bytes: Bytes,
+    etag: String,
+}
 
 /// Frontend override directory used by deployments that replace embedded assets.
 const CUSTOM_FRONTEND_DIR: &str = "./frontend-override";
@@ -72,24 +127,39 @@ pub struct FrontendService;
 
 impl FrontendService {
     /// Loads from the override directory first, then falls back to embedded assets.
-    async fn load_file(file_path: &str) -> Option<Vec<u8>> {
+    async fn load_file(file_path: &str) -> Option<LoadedFrontendFile> {
         if file_path.contains("..") {
             return None;
         }
 
+        // Cheap synchronous existence probe: most deployments ship no
+        // override directory, and skipping the read avoids a blocking-pool
+        // round trip per request just to discover the miss.
         let custom_path = PathBuf::from(CUSTOM_FRONTEND_DIR).join(file_path);
-        if let Ok(data) = tokio::fs::read(&custom_path).await {
+        if custom_path.exists()
+            && let Ok(data) = tokio::fs::read(&custom_path).await
+        {
             tracing::trace!("serving from custom dir: {file_path}");
-            return Some(data);
+            let etag = weak_etag_for_bytes(&data);
+            return Some(LoadedFrontendFile {
+                bytes: Bytes::from(data),
+                etag,
+            });
         }
 
-        FrontendAssets::get(file_path).map(|c| c.data.into_owned())
+        let asset = FrontendAssets::get(file_path)?;
+        let etag = embedded_etag_for_asset(file_path, &asset.data);
+        let bytes = match asset.data {
+            std::borrow::Cow::Borrowed(slice) => Bytes::from_static(slice),
+            std::borrow::Cow::Owned(value) => Bytes::from(value),
+        };
+        Some(LoadedFrontendFile { bytes, etag })
     }
 
     /// Serves index.html and replaces runtime configuration placeholders.
     async fn serve_index(state: &AppState) -> HttpResponse {
         let html = match Self::load_file("index.html").await {
-            Some(data) => String::from_utf8_lossy(&data).into_owned(),
+            Some(file) => String::from_utf8_lossy(&file.bytes).into_owned(),
             None => include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/frontend-panel/dist/index.html"
@@ -150,9 +220,13 @@ impl FrontendService {
         let content_type = Self::get_content_type(path);
 
         match Self::load_file(&asset_path).await {
-            Some(data) => {
-                conditional_bytes_response(&req, data, content_type, IMMUTABLE_ASSET_CACHE_CONTROL)
-            }
+            Some(file) => conditional_response(
+                &req,
+                file.bytes,
+                &file.etag,
+                content_type,
+                IMMUTABLE_ASSET_CACHE_CONTROL,
+            ),
             None => HttpResponse::NotFound().body(FILE_NOT_FOUND_MESSAGE),
         }
     }
@@ -165,9 +239,13 @@ impl FrontendService {
         let content_type = Self::get_content_type(path);
 
         match Self::load_file(&asset_path).await {
-            Some(data) => {
-                conditional_bytes_response(&req, data, content_type, STATIC_ASSET_CACHE_CONTROL)
-            }
+            Some(file) => conditional_response(
+                &req,
+                file.bytes,
+                &file.etag,
+                content_type,
+                STATIC_ASSET_CACHE_CONTROL,
+            ),
             None => HttpResponse::NotFound().body(FILE_NOT_FOUND_MESSAGE),
         }
     }
@@ -176,13 +254,17 @@ impl FrontendService {
     /// always answers with an image response.
     pub async fn handle_favicon(req: HttpRequest) -> HttpResponse {
         match Self::load_file("favicon.svg").await {
-            Some(data) => {
-                conditional_bytes_response(&req, data, "image/svg+xml", STATIC_ASSET_CACHE_CONTROL)
-            }
+            Some(file) => conditional_response(
+                &req,
+                file.bytes,
+                &file.etag,
+                "image/svg+xml",
+                STATIC_ASSET_CACHE_CONTROL,
+            ),
             None => HttpResponse::Ok()
                 .insert_header(("Cache-Control", STATIC_ASSET_CACHE_CONTROL))
                 .content_type("image/svg+xml")
-                .body(Vec::new()),
+                .body(Bytes::new()),
         }
     }
 
@@ -201,7 +283,13 @@ impl FrontendService {
         let filename = req.uri().path().trim_start_matches('/');
         let content_type = Self::get_content_type(filename);
         match Self::load_file(filename).await {
-            Some(data) => conditional_bytes_response(&req, data, content_type, PWA_CACHE_CONTROL),
+            Some(file) => conditional_response(
+                &req,
+                file.bytes,
+                &file.etag,
+                content_type,
+                PWA_CACHE_CONTROL,
+            ),
             None => HttpResponse::NotFound().body(FILE_NOT_FOUND_MESSAGE),
         }
     }

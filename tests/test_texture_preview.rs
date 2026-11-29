@@ -33,9 +33,22 @@ async fn pending_preview_tasks(
         .expect("background task query should succeed")
 }
 
+/// Serializes the cases below for the whole test lifetime.
+///
+/// The preview byte cache is process-wide and its keys are derived from the
+/// texture hash alone, so `cargo test` running cases in parallel threads of
+/// one process could let a case seed a key another case needs to see as a
+/// miss or a failure mid-flight. nextest (per-case processes, as in CI) does
+/// not share this hazard; the lock exists for plain `cargo test` runs.
+static PREVIEW_CACHE_ISOLATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[actix_web::test]
 async fn preview_cache_miss_enqueues_task_and_answers_202() {
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
     let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+    // `cargo test` shares one process per binary; drop entries from earlier
+    // cases so miss/failure paths are not short-circuited by the cache.
+    texture::clear_texture_byte_caches_for_tests();
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 
@@ -68,7 +81,11 @@ async fn preview_cache_miss_enqueues_task_and_answers_202() {
 
 #[actix_web::test]
 async fn worker_dispatch_renders_and_the_next_request_is_200_immutable() {
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
     let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+    // `cargo test` shares one process per binary; drop entries from earlier
+    // cases so miss/failure paths are not short-circuited by the cache.
+    texture::clear_texture_byte_caches_for_tests();
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 
@@ -108,7 +125,11 @@ async fn worker_dispatch_renders_and_the_next_request_is_200_immutable() {
 
 #[actix_web::test]
 async fn unknown_hash_and_stale_file_name_return_404_without_enqueueing() {
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
     let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+    // `cargo test` shares one process per binary; drop entries from earlier
+    // cases so miss/failure paths are not short-circuited by the cache.
+    texture::clear_texture_byte_caches_for_tests();
     let app = create_test_app!(state.clone());
 
     let unknown = format!(
@@ -132,7 +153,11 @@ async fn unknown_hash_and_stale_file_name_return_404_without_enqueueing() {
 
 #[actix_web::test]
 async fn failed_generation_answers_404_instead_of_202() {
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
     let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+    // `cargo test` shares one process per binary; drop entries from earlier
+    // cases so miss/failure paths are not short-circuited by the cache.
+    texture::clear_texture_byte_caches_for_tests();
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 
@@ -168,7 +193,11 @@ async fn failed_generation_answers_404_instead_of_202() {
 
 #[actix_web::test]
 async fn spawned_queue_consumer_executes_enqueued_preview_and_reports_ready() {
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
     let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+    // `cargo test` shares one process per binary; drop entries from earlier
+    // cases so miss/failure paths are not short-circuited by the cache.
+    texture::clear_texture_byte_caches_for_tests();
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 

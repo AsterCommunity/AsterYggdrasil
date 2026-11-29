@@ -1,13 +1,14 @@
 use std::collections::{BTreeSet, HashMap};
 
-use tokio_util::io::ReaderStream;
+use actix_web::web::Bytes;
+use tokio::io::AsyncReadExt;
 
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
     user_profile_repo, user_repo,
 };
-use crate::errors::Result;
+use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
@@ -19,8 +20,8 @@ use aster_yggdrasil_model::entities::{
 use super::{
     MinecraftTextureMetadata, MinecraftTextureMetadataSource, MinecraftTextureTagInfo,
     MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
-    PublicTextureLibraryTextureMetadata, TEXTURE_CACHE_CONTROL, TextureBlob, TextureDownload,
-    default_skin, is_valid_texture_hash,
+    PublicTextureLibraryTextureMetadata, TextureBlob, TextureBlobBytes, default_skin,
+    is_valid_texture_hash,
 };
 
 /// Looks up a wardrobe texture asset by its SHA-256 hash; `None` for invalid
@@ -75,46 +76,51 @@ where
     super::cache::invalidate_texture_blob_lookup(state, hash).await;
 }
 
-/// Opens a streaming download of a bound profile texture from object storage,
-/// with the texture content type and immutable cache header attached.
-pub async fn download_texture<S: TextureStorageRuntimeState>(
+/// Reads a texture blob's bytes for serving, through the in-process LRU.
+///
+/// Hits return the resident copy without touching object storage; misses read
+/// the object once (metadata for the content type, then the stream), populate
+/// the cache, and return the bytes.
+pub async fn read_texture_blob_bytes<S>(
     state: &S,
-    texture: &minecraft_profile_texture_repo::ProfileTexture,
-) -> Result<TextureDownload> {
-    tracing::debug!(
-        texture_id = texture.texture.id,
-        profile_texture_id = texture.binding.id,
-        "downloading profile texture"
-    );
-    download_object_storage_key(state, &texture.texture.storage_key).await
-}
-
-/// Opens a streaming download of a texture blob previously resolved via
-/// [`texture_blob_by_hash`], with the same content type and cache headers.
-pub async fn download_texture_blob<S: TextureStorageRuntimeState>(
-    state: &S,
+    hash: &str,
     texture: &TextureBlob,
-) -> Result<TextureDownload> {
-    tracing::debug!("downloading texture blob");
-    download_object_storage_key(state, &texture.storage_key).await
-}
+) -> Result<TextureBlobBytes>
+where
+    S: TextureStorageRuntimeState,
+{
+    if let Some(cached) = super::texture_bytes_cache::get_texture_bytes(hash) {
+        tracing::debug!(hash, "texture blob bytes cache hit");
+        return Ok(TextureBlobBytes {
+            bytes: cached.bytes,
+            content_type: cached.content_type,
+        });
+    }
 
-async fn download_object_storage_key<S: TextureStorageRuntimeState>(
-    state: &S,
-    storage_key: &str,
-) -> Result<TextureDownload> {
-    let metadata = state.texture_storage().metadata(storage_key).await?;
-    let stream = state.texture_storage().get_stream(storage_key).await?;
+    let metadata = state
+        .texture_storage()
+        .metadata(&texture.storage_key)
+        .await?;
+    let mut stream = state
+        .texture_storage()
+        .get_stream(&texture.storage_key)
+        .await?;
+    let mut bytes = Vec::new();
+    stream
+        .read_to_end(&mut bytes)
+        .await
+        .map_aster_err_ctx("read texture blob object", AsterError::internal_error)?;
     tracing::debug!(
-        content_type = %metadata.content_type,
-        size = metadata.size,
-        "opened object storage stream"
+        hash,
+        storage_key = %texture.storage_key,
+        size = bytes.len(),
+        "read texture blob from object storage"
     );
-    Ok(TextureDownload {
-        stream: ReaderStream::new(stream),
-        content_type: metadata.content_type,
-        cache_control: TEXTURE_CACHE_CONTROL,
-        size: metadata.size,
+    let payload = Bytes::from(bytes);
+    super::texture_bytes_cache::store_texture_bytes(hash, payload.clone(), metadata.content_type);
+    Ok(TextureBlobBytes {
+        bytes: payload,
+        content_type: metadata.content_type.to_owned(),
     })
 }
 

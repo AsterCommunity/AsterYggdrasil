@@ -12,8 +12,10 @@ mod default_skin;
 mod error;
 mod maintenance;
 mod preview;
+mod preview_cache;
 mod processing;
 mod query;
+mod texture_bytes_cache;
 mod types;
 
 #[cfg(test)]
@@ -31,22 +33,22 @@ pub use maintenance::{
 pub(crate) use preview::generate_preview_object;
 pub use preview::{
     TEXTURE_PREVIEW_CACHE_CONTROL, TexturePreviewBytes, TexturePreviewLookup,
-    current_texture_preview_url, texture_preview_by_hash,
+    clear_texture_byte_caches_for_tests, current_texture_preview_url, texture_preview_by_hash,
 };
 pub use processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use query::{
     admin_texture_library_metadata, admin_texture_library_metadata_by_texture_ids,
-    default_skin_metadata, download_texture, download_texture_blob,
-    public_texture_library_metadata, public_texture_library_metadata_by_texture_ids,
-    texture_blob_by_hash, texture_by_hash, texture_metadata, texture_metadata_for_profile,
-    texture_tag_info, textures_for_profile, wardrobe_texture_metadata,
-    wardrobe_texture_metadata_by_texture_ids, wardrobe_texture_metadata_with_tags,
+    default_skin_metadata, public_texture_library_metadata,
+    public_texture_library_metadata_by_texture_ids, read_texture_blob_bytes, texture_blob_by_hash,
+    texture_by_hash, texture_metadata, texture_metadata_for_profile, texture_tag_info,
+    textures_for_profile, wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
+    wardrobe_texture_metadata_with_tags,
 };
 pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
     MinecraftTextureTagInfo, MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
     PublicTextureLibraryTextureMetadata, StoredTexture, StoredWardrobeTexture, TextureBlob,
-    TextureDownload, TextureReportInfo, TextureReportUserInfo, WardrobeRegistrationResult,
+    TextureBlobBytes, TextureReportInfo, TextureReportUserInfo, WardrobeRegistrationResult,
 };
 
 pub(crate) use shared::{TEXTURE_CACHE_CONTROL, ensure_upload_allowed, is_valid_texture_hash};

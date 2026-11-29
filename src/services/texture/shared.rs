@@ -76,6 +76,9 @@ pub(super) async fn invalidate_texture_asset_caches<S>(
     S: CacheRuntimeState,
 {
     query::invalidate_texture_blob_lookup_cache(state, &texture.hash).await;
+    // The blob byte LRU keys on the hash; a deleted row must not keep being
+    // served from it until the TTL expires.
+    super::texture_bytes_cache::delete_texture_bytes(&texture.hash);
 }
 
 /// Response payload after creating, updating, or deleting a texture-library tag.

@@ -1,5 +1,4 @@
 use serde::Serialize;
-use tokio_util::io::ReaderStream;
 
 use crate::db::repository::minecraft_profile_texture_repo;
 use crate::services::user::profile::AvatarInfo;
@@ -286,6 +285,16 @@ pub struct TextureBlob {
     pub storage_key: String,
 }
 
+/// Raw texture blob bytes ready to serve, resolved through the in-process
+/// LRU (see [`read_texture_blob_bytes`](super::query::read_texture_blob_bytes)).
+#[derive(Debug, Clone)]
+pub struct TextureBlobBytes {
+    /// PNG payload of the texture.
+    pub bytes: actix_web::web::Bytes,
+    /// Response `Content-Type` as reported by object storage.
+    pub content_type: String,
+}
+
 /// A profile texture binding that was deleted, together with its owner.
 #[derive(Debug, Clone)]
 pub struct DeletedMinecraftTexture {
@@ -293,18 +302,6 @@ pub struct DeletedMinecraftTexture {
     pub texture: minecraft_profile_texture_repo::ProfileTexture,
     /// The profile the deleted binding belonged to.
     pub profile: minecraft_profile::Model,
-}
-
-/// A texture payload ready to be streamed to an HTTP client.
-pub struct TextureDownload {
-    /// Byte stream of the texture content.
-    pub stream: ReaderStream<Box<dyn tokio::io::AsyncRead + Unpin + Send>>,
-    /// Response `Content-Type` (always `image/png` for textures).
-    pub content_type: &'static str,
-    /// Response `Cache-Control`; textures are content-addressed and immutable.
-    pub cache_control: &'static str,
-    /// Exact body size in bytes, taken from stored metadata.
-    pub size: u64,
 }
 
 /// Counters produced when migrating legacy per-profile texture rows into

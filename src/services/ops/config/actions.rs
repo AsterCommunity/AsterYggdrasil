@@ -273,7 +273,7 @@ async fn execute_auth_captcha_action(
             Ok(ConfigActionResult {
                 message: "Captcha preview generated".to_string(),
                 target_email: None,
-                value: Some(captcha::preview_image(&policy)?),
+                value: Some(captcha::preview_image(&policy).await?),
             })
         }
         ConfigActionType::SendTestEmail => Err(AsterError::validation_error(

@@ -11,7 +11,7 @@ use serde::Serialize;
 use sha2::Digest;
 use tokio::io::AsyncReadExt;
 
-use super::{default_skin, is_valid_texture_hash};
+use super::{default_skin, is_valid_texture_hash, preview_cache};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::texture_preview::{RuntimeTexturePreviewPolicy, TexturePreviewSpec};
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -20,6 +20,7 @@ use crate::runtime::{
     TaskRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+use actix_web::web::Bytes;
 use aster_yggdrasil_model::entities::minecraft_texture;
 use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 
@@ -32,7 +33,7 @@ pub const TEXTURE_PREVIEW_CACHE_CONTROL: &str = "public, max-age=31536000, immut
 #[derive(Debug, Clone)]
 pub struct TexturePreviewBytes {
     /// Encoded PNG payload of the preview image.
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
     /// Object-storage key the preview is persisted to.
     pub storage_key: String,
 }
@@ -69,6 +70,20 @@ pub enum TexturePreviewLookup {
     Accepted,
 }
 
+/// Drops both in-process texture byte caches (preview and raw blob bytes);
+/// test isolation only.
+///
+/// nextest runs each test in its own process so these caches never leak
+/// across cases, but `cargo test` shares one process per test binary, where
+/// cached entries from an earlier case could satisfy a later case that needs
+/// a cache miss or a failure path. Tests exercising those paths call this
+/// first.
+#[doc(hidden)]
+pub fn clear_texture_byte_caches_for_tests() {
+    preview_cache::clear_for_tests();
+    super::texture_bytes_cache::clear_for_tests();
+}
+
 /// Endpoint-side preview lookup: serves cached previews and routes cache
 /// misses into the `texture_preview_generate` background task. Rendering
 /// never happens inline — the api process stays render-free and the worker
@@ -89,9 +104,12 @@ where
         return Err(texture_preview_not_found("invalid texture hash"));
     }
 
-    let source = resolve_preview_source(state, hash).await?;
+    // The texture identity (existence, skin type, render model) comes from
+    // row fields alone, so the endpoint resolves it without touching object
+    // storage; the raw source bytes are only read by the render task path.
+    let texture_model = resolve_preview_texture_model(state, hash).await?;
     let policy = RuntimeTexturePreviewPolicy::from_runtime_config(state.runtime_config());
-    let expected_file_name = preview_file_name(&policy.spec, source.texture_model);
+    let expected_file_name = preview_file_name(&policy.spec, texture_model);
     if file_name != expected_file_name {
         tracing::debug!(
             hash,
@@ -103,8 +121,20 @@ where
     }
 
     let storage_key = preview_storage_key(hash, &expected_file_name);
+    if let Some(cached_bytes) = preview_cache::get_preview_bytes(&storage_key) {
+        tracing::debug!(
+            hash,
+            storage_key,
+            "served in-process cached texture preview"
+        );
+        return Ok(TexturePreviewLookup::Ready(TexturePreviewBytes {
+            bytes: cached_bytes,
+            storage_key,
+        }));
+    }
     if state.texture_storage().exists(&storage_key).await? {
-        let bytes = read_object_storage_key(state, &storage_key).await?;
+        let bytes = Bytes::from(read_object_storage_key(state, &storage_key).await?);
+        preview_cache::store_preview_bytes(&storage_key, bytes.clone());
         tracing::debug!(
             hash,
             storage_key,
@@ -121,7 +151,7 @@ where
         state,
         &TexturePreviewGenerateTaskPayload {
             texture_hash: hash.to_string(),
-            texture_model: source.texture_model,
+            texture_model,
         },
         &expected_file_name,
     )
@@ -198,6 +228,23 @@ pub async fn generate_preview_object(
 struct PreviewSource {
     bytes: Vec<u8>,
     texture_model: MinecraftTextureModel,
+}
+
+/// Resolves the preview render model for a texture hash from database row
+/// fields (existence, skin type, model) without reading object storage.
+async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<MinecraftTextureModel>
+where
+    S: DatabaseRuntimeState,
+{
+    if let Some(texture) = super::texture_by_hash(state, hash).await? {
+        if texture.texture_type != MinecraftTextureType::Skin {
+            return Err(texture_preview_not_found("non-skin texture"));
+        }
+        return Ok(texture.texture_model);
+    }
+    default_skin::by_hash(hash)
+        .map(|skin| skin.model)
+        .ok_or_else(|| texture_preview_not_found("texture"))
 }
 
 async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSource>
@@ -411,6 +458,14 @@ mod task_and_lookup_tests {
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
     use sea_orm::EntityTrait;
 
+    /// Serializes the miss/Ready/failure cases below for their whole
+    /// lifetime: they share `default_skin::STEVE_HASH`'s preview key, and
+    /// `cargo test --lib` runs cases in parallel threads of one process, so
+    /// a case that seeds the cache would satisfy another case that needs a
+    /// miss or a failure path. nextest (per-case processes, as in CI) does
+    /// not share this hazard.
+    static PREVIEW_LRU_ISOLATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// Isolated state: each test gets its own temp storage root so preview
     /// objects never leak between tests or into the repository's data dir.
     async fn test_state() -> crate::runtime::AppState {
@@ -531,6 +586,8 @@ mod task_and_lookup_tests {
 
     #[tokio::test]
     async fn lookup_accepts_on_miss_and_ready_after_worker_generation() {
+        let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
+        preview_cache::clear_for_tests();
         let state = test_state().await;
         let model = MinecraftTextureModel::Default;
         let file_name = expected_file_name(&state, model);
@@ -577,6 +634,8 @@ mod task_and_lookup_tests {
 
     #[tokio::test]
     async fn ensure_is_idempotent_and_refuses_after_failure() {
+        let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
+        preview_cache::clear_for_tests();
         let state = test_state().await;
         let model = MinecraftTextureModel::Default;
         let file_name = expected_file_name(&state, model);

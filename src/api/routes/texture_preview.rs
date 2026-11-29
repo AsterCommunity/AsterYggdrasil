@@ -2,7 +2,7 @@
 
 use actix_web::{HttpRequest, HttpResponse, web};
 
-use crate::api::cache::conditional_bytes_response;
+use crate::api::cache::{conditional_response, weak_etag_for_sha256_hash};
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::texture;
@@ -39,12 +39,19 @@ pub async fn texture_preview_by_hash(
 ) -> Result<HttpResponse> {
     let (hash, file_name) = path.into_inner();
     match texture::texture_preview_by_hash(state.get_ref(), &hash, &file_name).await? {
-        texture::TexturePreviewLookup::Ready(preview) => Ok(conditional_bytes_response(
-            &req,
-            preview.bytes,
-            "image/png",
-            texture::TEXTURE_PREVIEW_CACHE_CONTROL,
-        )),
+        texture::TexturePreviewLookup::Ready(preview) => {
+            // The preview is a deterministic render of the content-addressed
+            // texture, so the URL's texture hash doubles as the ETag and no
+            // per-request digest pass over the PNG is needed.
+            let etag = weak_etag_for_sha256_hash(&hash);
+            Ok(conditional_response(
+                &req,
+                preview.bytes,
+                &etag,
+                "image/png",
+                texture::TEXTURE_PREVIEW_CACHE_CONTROL,
+            ))
+        }
         // AsterDrive thumbnail parity: the render runs in the worker process's
         // background task lane, so a cache miss asks the client to come back.
         texture::TexturePreviewLookup::Accepted => Ok(HttpResponse::Accepted()
