@@ -31,6 +31,57 @@ pub(super) async fn execute(cli: RootCli) -> io::Result<CommandOutcome> {
                 }
             });
         }
+        #[cfg(feature = "operations-cli")]
+        Some(RootCommand::DatabaseMigrate {
+            args,
+            output_format,
+        }) => {
+            use std::io::Write;
+            if !args.dry_run
+                && !args.verify_only
+                && let Err(error) = super::common::terminal::confirm_write(
+                    "Apply schema migrations and copy data to the target?",
+                    args.yes,
+                )
+            {
+                let canceled = matches!(error, super::common::error::CliError::Canceled);
+                let error = match error {
+                    super::common::error::CliError::Canceled => {
+                        crate::errors::AsterError::validation_error("canceled")
+                    }
+                    super::common::error::CliError::Failed(error) => error,
+                };
+                writeln!(
+                    io::stderr().lock(),
+                    "{}",
+                    super::commands::database_migration::render::render_database_migration_error(
+                        output_format,
+                        &error
+                    )
+                )?;
+                return Ok(CommandOutcome::Exit(if canceled { 130 } else { 1 }));
+            }
+            match super::commands::database_migration::execute::execute_database_migration(&args)
+                .await
+            {
+                Ok(report) => {
+                    let rendered = super::commands::database_migration::render::render_database_migration_success(
+                        output_format,
+                        &report,
+                    );
+                    writeln!(io::stdout().lock(), "{rendered}")?;
+                    return Ok(CommandOutcome::Exit(0));
+                }
+                Err(error) => {
+                    let rendered = super::commands::database_migration::render::render_database_migration_error(
+                        output_format,
+                        &error,
+                    );
+                    writeln!(io::stderr().lock(), "{rendered}")?;
+                    return Ok(CommandOutcome::Exit(1));
+                }
+            }
+        }
         Some(RootCommand::Serve { .. }) | None => {}
     }
     let role = match cli.command {

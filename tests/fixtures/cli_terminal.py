@@ -10,10 +10,10 @@ import sys
 import termios
 import time
 
-binary, working_dir, operations_cli = sys.argv[1:]
+binary, working_dir, operations_cli = sys.argv[1:4]
 
 
-def run(response=None, redirect_stderr=False):
+def run(response=None, redirect_stderr=False, args=None, prompt=b"Password (masked)", masked=True):
     read_stdout, write_stdout = os.pipe()
     pid, terminal = os.forkpty()
     if pid == 0:
@@ -25,7 +25,7 @@ def run(response=None, redirect_stderr=False):
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
         os.chdir(working_dir)
         os.environ["TERM"] = "xterm-256color"
-        os.execv(binary, [binary, "hash-password"])
+        os.execv(binary, [binary] + (args or ["hash-password"]))
     os.close(write_stdout)
     streams = {terminal: bytearray(), read_stdout: bytearray()}
     buffers = {fd: value for fd, value in streams.items()}
@@ -52,7 +52,7 @@ def run(response=None, redirect_stderr=False):
                     if queries:
                         os.write(terminal, b"\x1b[1;1R" * queries)
                     echo = bool(termios.tcgetattr(terminal)[3] & termios.ECHO)
-                    if response is not None and not sent and not echo and b"Password (masked)" in buffers[fd]:
+                    if response is not None and not sent and (not masked or not echo) and prompt in buffers[fd]:
                         os.write(terminal, response)
                         sent = True
             if status is None:
@@ -80,7 +80,12 @@ def run(response=None, redirect_stderr=False):
         os.close(read_stdout)
 
 
-cases = [run(b"pty-secret\r")]
-if operations_cli == "true":
-    cases += [run(b"\x1b"), run(redirect_stderr=True)]
+if len(sys.argv) > 4:
+    command_args = json.loads(sys.argv[4])
+    cases = [run(response, args=command_args, prompt=b"Apply schema migrations", masked=False)
+             for response in [b"n\r", b"\x1b", b"y\r"]]
+else:
+    cases = [run(b"pty-secret\r")]
+    if operations_cli == "true":
+        cases += [run(b"\x1b"), run(redirect_stderr=True)]
 print(json.dumps(cases))

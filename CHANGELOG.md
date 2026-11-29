@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Offline database migration** — `database-migrate` copies all instance tables between SQLite, PostgreSQL, and MySQL 8.0.13+, with read-only preview/verification, explicit write confirmation, exclusive target apply, atomic batch checkpoints/resume, sequence reset, and row-count/unique/foreign-key checks. Like Drive, apply creates its CLI-private checkpoint table on demand outside product migrations. Sources must have current product schemas and stable primary keys; SQLite endpoints must be persistent files. Lossy conversions, unsupported schema semantics, and incomplete finalization block migration or cutover readiness. URLs support environment input and are redacted in reports, errors, and checkpoints. Texture objects are not moved; storage keys are preserved. (#69)
+
 - **Build identity** — `aster_yggdrasil version [--json]` reports the package version, Git revision and working-tree state when known, target, profile, compiled features, and build time without loading instance configuration. Like AsterDrive, Cargo watches `src/`, `crates/`, known Git files and Git metadata; commits and explicit revision overrides refresh the identity, while `target/` artifacts and newly created root-level scratch files do not trigger it. (#68)
 
 ### Changed

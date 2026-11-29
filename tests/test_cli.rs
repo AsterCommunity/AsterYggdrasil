@@ -122,7 +122,12 @@ fn help_outputs_are_stable_and_never_touch_server_state() {
                 .lines()
                 .filter_map(|line| line.split_whitespace().next())
                 .collect();
-            assert_eq!(names, ["serve", "hash-password", "version", "help"]);
+            let mut expected = vec!["serve", "hash-password", "version"];
+            if cfg!(feature = "operations-cli") {
+                expected.push("database-migrate");
+            }
+            expected.push("help");
+            assert_eq!(names, expected);
         }
         assert!(
             !dir.path().join("data").exists(),
@@ -145,6 +150,10 @@ fn root_help_lists_every_subcommand_and_the_no_argument_behavior() {
     assert!(stdout.contains("serve"));
     assert!(stdout.contains("Run the server with all, API, or worker responsibilities"));
     assert!(stdout.contains("hash-password"));
+    assert_eq!(
+        stdout.contains("database-migrate"),
+        cfg!(feature = "operations-cli")
+    );
     assert!(stdout.contains("Report the version and build identity"));
     assert!(stdout.contains("Generate an authentication verifier"));
     assert_eq!(

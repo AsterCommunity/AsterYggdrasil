@@ -1,0 +1,300 @@
+//! Offline migration orchestration with read-only preview and resumable apply.
+use super::model::VerificationReport;
+use super::{
+    apply::execute_apply_mode,
+    args::DatabaseMigrateArgs,
+    checkpoint::update_checkpoint,
+    model::{
+        ApplyModeContext, DatabaseEndpointReport, DatabaseMigrationReport, MigrationMode,
+        ResumeReport, StageReport, TotalsReport,
+    },
+    plan::{load_source_plans, plans_to_reports, total_source_rows},
+    progress::ProgressReporter,
+    schema::validate_backends,
+    verify::{verification_message, verification_ready, verify_target},
+};
+use crate::cli::common::database::{
+    DatabaseAccess, backend_name, connect_database, pending_migrations, redact_database_url,
+    same_database_endpoint,
+};
+use crate::errors::{AsterError, Result};
+use std::time::Instant;
+
+/// Executes an end-to-end cross-database migration or verification flow.
+pub async fn execute_database_migration(
+    args: &DatabaseMigrateArgs,
+) -> Result<DatabaseMigrationReport> {
+    if args.dry_run && args.verify_only {
+        return Err(AsterError::validation_error(
+            "dry-run and verify-only cannot be enabled at the same time",
+        ));
+    }
+
+    if same_database_endpoint(&args.source_database_url, &args.target_database_url) {
+        return Err(AsterError::validation_error(
+            "source and target must refer to different database endpoints",
+        ));
+    }
+
+    let mode = if args.dry_run {
+        MigrationMode::DryRun
+    } else if args.verify_only {
+        MigrationMode::VerifyOnly
+    } else {
+        MigrationMode::Apply
+    };
+
+    let started_at = Instant::now();
+    let progress = ProgressReporter::new();
+    let source_db = connect_database(&args.source_database_url, DatabaseAccess::ReadOnly).await?;
+    super::schema::validate_server_version(&source_db).await?;
+    let target_db = if args.dry_run || args.verify_only {
+        connect_database(&args.target_database_url, DatabaseAccess::ReadOnly).await?
+    } else {
+        connect_database(&args.target_database_url, DatabaseAccess::ReadWrite).await?
+    };
+    let source_backend = source_db.get_database_backend();
+    let target_backend = target_db.get_database_backend();
+    validate_backends(source_backend, target_backend)?;
+    super::schema::validate_server_version(&target_db).await?;
+    crate::cli::common::database::reject_connected_same_database(&source_db, &target_db).await?;
+    let target_lock = if matches!(mode, MigrationMode::Apply) {
+        Some(super::lock::TargetLock::acquire(&target_db, &args.target_database_url).await?)
+    } else {
+        None
+    };
+
+    let target_db = target_lock
+        .as_ref()
+        .and_then(|lock| lock.database.as_ref())
+        .unwrap_or(&target_db);
+
+    let operation = async {
+        let migration_key =
+            super::checkpoint::resolved_migration_key(args, &source_db, target_db).await?;
+        let source_pending = pending_migrations(&source_db).await?;
+        if !source_pending.is_empty() {
+            return Err(AsterError::validation_error(format!(
+                "source database has pending migrations: {}",
+                source_pending.join(", ")
+            )));
+        }
+
+        let source_plans = load_source_plans(&source_db).await?;
+        let source_rows_total = total_source_rows(&source_plans);
+        let target_pending_before = pending_migrations(target_db).await?;
+
+        progress.stage(
+            "preflight",
+            format!(
+                "source={} target={} pending_source=0 pending_target={}",
+                backend_name(source_backend),
+                backend_name(target_backend),
+                target_pending_before.len()
+            ),
+        );
+
+        let mut stages = vec![StageReport {
+            name: "preflight",
+            status: "ok",
+            message: format!(
+                "source={} target={} pending_source=0 pending_target={}",
+                backend_name(source_backend),
+                backend_name(target_backend),
+                target_pending_before.len()
+            ),
+        }];
+        let mut table_reports = plans_to_reports(&source_plans);
+        let mut verification = VerificationReport::default();
+        let mut ready_to_cutover = false;
+        let mut target_pending_after = target_pending_before.clone();
+        let resume = ResumeReport::disabled();
+
+        match mode {
+            MigrationMode::DryRun => {
+                super::checkpoint::preflight_target(target_db, &source_plans, &migration_key)
+                    .await?;
+                progress.stage(
+                    "structure_prepare",
+                    if target_pending_before.is_empty() {
+                        "target schema already matches current migrations".to_string()
+                    } else {
+                        format!(
+                            "would apply {} pending migrations",
+                            target_pending_before.len()
+                        )
+                    },
+                );
+                stages.push(StageReport {
+                    name: "structure_prepare",
+                    status: "planned",
+                    message: if target_pending_before.is_empty() {
+                        "target schema already matches current migrations".to_string()
+                    } else {
+                        format!(
+                            "would apply {} pending migrations: {}",
+                            target_pending_before.len(),
+                            target_pending_before.join(", ")
+                        )
+                    },
+                });
+                stages.push(StageReport {
+                    name: "data_copy",
+                    status: "planned",
+                    message: format!(
+                        "would copy {} tables and {} rows",
+                        source_plans.len(),
+                        source_rows_total
+                    ),
+                });
+                stages.push(StageReport {
+                    name: "verification",
+                    status: "skipped",
+                    message: "dry-run does not mutate target or execute post-copy verification"
+                        .to_string(),
+                });
+            }
+            MigrationMode::VerifyOnly => {
+                if !target_pending_before.is_empty() {
+                    return Err(AsterError::validation_error(format!(
+                        "verify-only requires target schema to be current, pending migrations: {}",
+                        target_pending_before.join(", ")
+                    )));
+                }
+
+                progress.stage(
+                    "structure_prepare",
+                    "target schema is current; verify-only skips migrations",
+                );
+                stages.push(StageReport {
+                    name: "structure_prepare",
+                    status: "ok",
+                    message: "target schema is current; verify-only skips migrations".to_string(),
+                });
+                stages.push(StageReport {
+                    name: "data_copy",
+                    status: "skipped",
+                    message: "verify-only skips data copy".to_string(),
+                });
+
+                verification = verify_target(&source_db, target_db, &source_plans).await?;
+                ready_to_cutover = verification_ready(&verification);
+                if super::checkpoint::has_incomplete_checkpoint(target_db, &migration_key).await? {
+                    ready_to_cutover = false;
+                    stages.push(StageReport { name: "resume", status: "attention", message: "incomplete migration checkpoint; rerun apply to finish sequence reset and finalization".into() });
+                }
+                super::verify::populate_report_counts(&verification, &mut table_reports)?;
+                ready_to_cutover &= verification_ready(&verification);
+                progress.stage(
+                    "verification",
+                    verification_message(&verification, ready_to_cutover),
+                );
+                stages.push(StageReport {
+                    name: "verification",
+                    status: if ready_to_cutover { "ok" } else { "attention" },
+                    message: verification_message(&verification, ready_to_cutover),
+                });
+            }
+            MigrationMode::Apply => {
+                let apply = execute_apply_mode(ApplyModeContext {
+                    args,
+                    migration_key: &migration_key,
+                    source_db: &source_db,
+                    target_db,
+                    source_plans: &source_plans,
+                    table_reports: &mut table_reports,
+                    target_pending_before: &target_pending_before,
+                    progress: &progress,
+                })
+                .await?;
+                target_pending_after = apply.target_pending_after;
+                verification = apply.verification;
+                ready_to_cutover = apply.ready_to_cutover;
+                stages.extend(apply.stages);
+
+                let report = DatabaseMigrationReport {
+                    mode,
+                    ready_to_cutover,
+                    rolled_back: false,
+                    source: DatabaseEndpointReport {
+                        database_url: redact_database_url(&args.source_database_url),
+                        backend: backend_name(source_backend).to_string(),
+                        pending_migrations: source_pending.clone(),
+                    },
+                    target: DatabaseEndpointReport {
+                        database_url: redact_database_url(&args.target_database_url),
+                        backend: backend_name(target_backend).to_string(),
+                        pending_migrations: target_pending_after.clone(),
+                    },
+                    stages: stages.clone(),
+                    tables: table_reports.clone(),
+                    verification: verification.clone(),
+                    totals: TotalsReport {
+                        tables: source_plans.len(),
+                        source_rows: source_rows_total,
+                        target_rows: table_reports.iter().map(|report| report.target_rows).sum(),
+                        copied_rows: table_reports.iter().map(|report| report.copied_rows).sum(),
+                        duration_ms: started_at.elapsed().as_millis(),
+                    },
+                    resume: ResumeReport::from_checkpoint(&apply.checkpoint, apply.resumed),
+                };
+
+                let result_json = serde_json::to_string(&report).map_err(|error| {
+                    AsterError::internal_error(format!(
+                        "failed to serialize database migration report: {error}"
+                    ))
+                })?;
+                let mut final_checkpoint = apply.checkpoint;
+                final_checkpoint.result_json = Some(result_json);
+                if let Err(error) = update_checkpoint(target_db, &final_checkpoint).await {
+                    super::apply::mark_checkpoint_failed_best_effort(
+                        target_db,
+                        &mut final_checkpoint,
+                        &error,
+                    )
+                    .await;
+                    return Err(error);
+                }
+                return Ok(report);
+            }
+        }
+
+        let report = DatabaseMigrationReport {
+            mode,
+            ready_to_cutover,
+            rolled_back: false,
+            source: DatabaseEndpointReport {
+                database_url: redact_database_url(&args.source_database_url),
+                backend: backend_name(source_backend).to_string(),
+                pending_migrations: source_pending,
+            },
+            target: DatabaseEndpointReport {
+                database_url: redact_database_url(&args.target_database_url),
+                backend: backend_name(target_backend).to_string(),
+                pending_migrations: target_pending_after,
+            },
+            stages,
+            tables: table_reports.clone(),
+            verification,
+            totals: TotalsReport {
+                tables: source_plans.len(),
+                source_rows: source_rows_total,
+                target_rows: table_reports.iter().map(|report| report.target_rows).sum(),
+                copied_rows: table_reports.iter().map(|report| report.copied_rows).sum(),
+                duration_ms: started_at.elapsed().as_millis(),
+            },
+            resume,
+        };
+
+        Ok(report)
+    };
+    let result = operation.await;
+    if let Some(lock) = target_lock
+        && let Some(db) = lock.database
+    {
+        db.close().await.map_err(|_| {
+            AsterError::database_operation("failed to close target migration lock session")
+        })?;
+    }
+    result
+}

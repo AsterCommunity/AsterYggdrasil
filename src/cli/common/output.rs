@@ -42,6 +42,42 @@ impl<T> SuccessEnvelope<T> {
     }
 }
 
+#[derive(Serialize)]
+struct ErrorEnvelope<'a> {
+    ok: bool,
+    error: ErrorPayload<'a>,
+}
+
+#[derive(Serialize)]
+struct ErrorPayload<'a> {
+    code: &'a str,
+    message: &'a str,
+}
+
+pub(in crate::cli) fn render_success_envelope<T: Serialize>(data: &T, pretty: bool) -> String {
+    let envelope = SuccessEnvelope::new(data);
+    if pretty {
+        serde_json::to_string_pretty(&envelope).unwrap_or_else(|_| "{\"ok\":false}".to_string())
+    } else {
+        serde_json::to_string(&envelope).unwrap_or_else(|_| "{\"ok\":false}".to_string())
+    }
+}
+
+pub(in crate::cli) fn render_error_json(error: &crate::errors::AsterError, pretty: bool) -> String {
+    let envelope = ErrorEnvelope {
+        ok: false,
+        error: ErrorPayload {
+            code: error.code(),
+            message: error.message(),
+        },
+    };
+    if pretty {
+        serde_json::to_string_pretty(&envelope).unwrap_or_else(|_| "{\"ok\":false}".to_string())
+    } else {
+        serde_json::to_string(&envelope).unwrap_or_else(|_| "{\"ok\":false}".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
