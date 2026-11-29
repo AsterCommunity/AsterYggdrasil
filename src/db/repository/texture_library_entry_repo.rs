@@ -9,7 +9,9 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_model::entities::{minecraft_texture, texture_library_entry};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryEntryStatus;
 use chrono::{DateTime, Utc};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, Statement};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QuerySelect, Statement,
+};
 
 /// The `texture_id IN (SELECT ...)` subquery for library-published textures.
 pub fn published_subquery(db: &impl ConnectionTrait) -> Statement {
@@ -66,12 +68,35 @@ pub async fn find_by_texture<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Loads an entry by texture id with a row lock (`SELECT ... FOR UPDATE` on
+/// PostgreSQL/MySQL; a plain read on SQLite, where the single-writer model
+/// provides the same serialization). Use it when the read must observe the
+/// latest committed state inside a transaction — a plain read under MySQL's
+/// default REPEATABLE READ keeps reusing the transaction's snapshot.
+pub async fn find_by_texture_locked<C: ConnectionTrait>(
+    db: &C,
+    texture_id: i64,
+) -> Result<Option<texture_library_entry::Model>> {
+    let query = texture_library_entry::Entity::find()
+        .filter(texture_library_entry::Column::TextureId.eq(texture_id));
+    let entry = match db.get_database_backend() {
+        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
+            query.lock_exclusive().one(db).await
+        }
+        _ => query.one(db).await,
+    }
+    .map_aster_err(AsterError::database_operation)?;
+    Ok(entry)
+}
+
 /// Upserts the entry for a (re)submission. Atomic (native ON CONFLICT), so
 /// two concurrent first submissions cannot collide on the unique
 /// `texture_id`. Re-submissions after rejection or withdrawal reuse the row
 /// and restart the moderation cycle; `reviewed_at` is written in the same
 /// statement (`Some(now)` for review-free publishes, `None` for
-/// `PendingReview`).
+/// `PendingReview`). The row is re-read by the unique `texture_id`
+/// afterwards — `INSERT .. ON CONFLICT .. RETURNING`/`last_insert_id` does
+/// not reliably identify the updated row on MySQL.
 pub async fn upsert_submission<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
@@ -104,9 +129,12 @@ pub async fn upsert_submission<C: ConnectionTrait>(
             ])
             .to_owned(),
     )
-    .exec_with_returning(db)
+    .exec(db)
     .await
-    .map_aster_err(AsterError::database_operation)
+    .map_aster_err(AsterError::database_operation)?;
+    find_by_texture(db, texture_id)
+        .await?
+        .ok_or_else(|| AsterError::internal_error(format!("library entry '{texture_id}'")))
 }
 
 /// Applies an admin review decision to the entry in a single conditional

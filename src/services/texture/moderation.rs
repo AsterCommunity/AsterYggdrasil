@@ -764,8 +764,12 @@ where
             continue;
         }
 
+        // The fingerprint lookup also reads the writer: two bound assets
+        // with the same fingerprint can appear in one scan, and the second
+        // one must see the wardrobe entry the first iteration just created
+        // (a replica could miss it and mint a duplicate entry).
         let fingerprint_hit = minecraft_texture_repo::find_wardrobe_by_fingerprint(
-            state.reader_db(),
+            state.writer_db(),
             binding.texture.user_id,
             binding.texture.texture_type,
             &binding.texture.hash,
@@ -804,20 +808,37 @@ where
         invalidate_texture_asset_caches(state, &binding.texture).await;
         result.rebound_bindings += 1;
 
-        let (duplicate_removed, _duplicate_bindings) =
-            deletion::delete_texture_asset_by_id_for_user(
-                state,
-                binding.texture.id,
-                binding.texture.user_id,
-                "wardrobe registration duplicate texture",
-            )
-            .await?
-            .map(|(_deleted, bindings)| (true, bindings.len()))
-            .unwrap_or((false, 0));
+        // Only remove the duplicate asset once every profile binding moved
+        // off it: the profile-texture FK cascades on asset deletion, so
+        // deleting early would silently destroy a later binding from the
+        // snapshot (and the scan would never see it again after an
+        // interruption). Remaining bindings are handled by later iterations
+        // or the next scan run.
+        let remaining_bindings = minecraft_profile_texture_repo::count_by_texture_id(
+            state.writer_db(),
+            binding.texture.id,
+        )
+        .await
+        .map_err(TextureError::from)?;
+        if remaining_bindings != 0 {
+            tracing::debug!(
+                texture_id = binding.texture.id,
+                remaining_bindings,
+                "deferring duplicate texture removal until all bindings migrated"
+            );
+            continue;
+        }
+        let duplicate_removed = deletion::delete_texture_asset_by_id_for_user(
+            state,
+            binding.texture.id,
+            binding.texture.user_id,
+            "wardrobe registration duplicate texture",
+        )
+        .await?
+        .is_some();
         if duplicate_removed {
             result.removed_duplicate_textures += 1;
         }
-        let _ = _duplicate_bindings;
     }
 
     tracing::debug!(

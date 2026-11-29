@@ -128,7 +128,9 @@ where
         invalidate_profile_texture_caches_for_bindings(state, &bindings).await;
     }
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), updated.id).await?;
-    wardrobe_texture_metadata_with_tags(state, &updated, tags).await
+    // Post-write response: derived rows come from the writer so a lagging
+    // replica cannot render the pre-write state.
+    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &updated, tags).await
 }
 
 /// Replaces the full set of library tags on a wardrobe texture with the given
@@ -181,7 +183,8 @@ where
         &unique_tag_ids,
     )
     .await?;
-    wardrobe_texture_metadata_with_tags(state, &texture, tags).await
+    // Post-write response: derived rows come from the writer.
+    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &texture, tags).await
 }
 
 /// Cursor page over one user's wardrobe textures with tags included;
@@ -303,7 +306,11 @@ where
     {
         let tags =
             minecraft_texture_tag_repo::list_for_texture(state.reader_db(), existing.id).await?;
-        return wardrobe_texture_metadata_with_tags(state, &existing, tags).await;
+        // The reuse branch may have just backfilled the wardrobe entry on
+        // the writer; the response derives from the writer so it reflects
+        // that.
+        return wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &existing, tags)
+            .await;
     }
 
     let source_wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), source.id).await?;
@@ -358,7 +365,8 @@ where
         copied_texture_id = copied.id,
         "copied public texture to current user wardrobe"
     );
-    wardrobe_texture_metadata_with_tags(state, &copied, source_tags).await
+    // Post-write response: derived rows come from the writer.
+    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &copied, source_tags).await
 }
 
 /// Deletes one of the user's wardrobe textures (with blob cleanup when

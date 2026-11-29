@@ -43,7 +43,7 @@ pub use query::{
     public_texture_library_metadata_by_texture_ids, read_texture_blob_bytes, texture_blob_by_hash,
     texture_by_hash, texture_metadata, texture_metadata_for_profile, texture_tag_info,
     textures_for_profile, wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
-    wardrobe_texture_metadata_with_tags,
+    wardrobe_texture_metadata_with_tags, wardrobe_texture_metadata_with_tags_on,
 };
 pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,

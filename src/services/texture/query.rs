@@ -325,9 +325,25 @@ pub async fn wardrobe_texture_metadata_with_tags<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let mut derived = fetch_derived_rows(state, &[texture.id]).await?;
-    let wardrobe = derived.wardrobe_by_texture.remove(&texture.id);
-    let entry = derived.entry_by_texture.remove(&texture.id);
+    wardrobe_texture_metadata_with_tags_on(state, state.reader_db(), texture, tags).await
+}
+
+/// Same as [`wardrobe_texture_metadata_with_tags`], but the derived rows
+/// (wardrobe entry, library entry) are read from the given connection:
+/// post-write responses pass `writer_db()` so a lagging replica cannot
+/// render the pre-write state.
+pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
+    state: &S,
+    db: &C,
+    texture: &minecraft_texture::Model,
+    tags: Vec<minecraft_texture_tag::Model>,
+) -> Result<MinecraftWardrobeTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
+{
+    let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
+    let entry = texture_library_entry_repo::find_by_texture(db, texture.id).await?;
     Ok(wardrobe_texture_metadata_from_parts(
         state,
         texture,
@@ -352,12 +368,18 @@ pub async fn wardrobe_texture_metadata_with_tags_overriding_entry<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let mut derived = fetch_derived_rows(state, &[texture.id]).await?;
-    let wardrobe = derived.wardrobe_by_texture.remove(&texture.id);
-    let entry = derived.entry_by_texture.remove(&texture.id);
+    let wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id).await?;
+    // When an override decides the entry, skip the replica query entirely:
+    // the write already committed, and a failing replica read must not turn
+    // that into an error response.
+    let entry_from_replica;
     let entry = match library_entry_override {
         Some(override_entry) => override_entry,
-        None => entry.as_ref(),
+        None => {
+            entry_from_replica =
+                texture_library_entry_repo::find_by_texture(state.reader_db(), texture.id).await?;
+            entry_from_replica.as_ref()
+        }
     };
     Ok(wardrobe_texture_metadata_from_parts(
         state,
@@ -572,7 +594,10 @@ where
 
 /// Like [`public_texture_library_metadata`], but uploader avatars point at
 /// the admin avatar API path (`/admin/avatars/...`) instead of the
-/// self-service profile path.
+/// self-service profile path. The derived rows (tags, wardrobe entry,
+/// library entry) are read from the **writer**: this projection also builds
+/// review/delete responses that follow a just-committed decision, and a
+/// lagging replica would render the pre-decision state.
 pub async fn admin_texture_library_metadata<S>(
     state: &S,
     texture: &minecraft_texture::Model,
@@ -580,7 +605,13 @@ pub async fn admin_texture_library_metadata<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    texture_library_metadata(state, texture, Some(AvatarAudience::AdminUser)).await
+    texture_library_metadata_on(
+        state,
+        state.writer_db(),
+        texture,
+        Some(AvatarAudience::AdminUser),
+    )
+    .await
 }
 
 async fn texture_library_metadata<S>(
@@ -591,12 +622,24 @@ async fn texture_library_metadata<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), texture.id).await?;
-    let wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), texture.id).await?;
-    let entry = texture_library_entry_repo::find_by_texture(state.reader_db(), texture.id).await?;
-    let uploader = user_repo::find_by_id(state.reader_db(), texture.user_id).await?;
-    let uploader_profile =
-        user_profile_repo::find_by_user_id(state.reader_db(), texture.user_id).await?;
+    texture_library_metadata_on(state, state.reader_db(), texture, avatar_audience).await
+}
+
+async fn texture_library_metadata_on<S, C>(
+    state: &S,
+    db: &C,
+    texture: &minecraft_texture::Model,
+    avatar_audience: Option<AvatarAudience>,
+) -> Result<PublicTextureLibraryTextureMetadata>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
+{
+    let tags = minecraft_texture_tag_repo::list_for_texture(db, texture.id).await?;
+    let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
+    let entry = texture_library_entry_repo::find_by_texture(db, texture.id).await?;
+    let uploader = user_repo::find_by_id(db, texture.user_id).await?;
+    let uploader_profile = user_profile_repo::find_by_user_id(db, texture.user_id).await?;
     Ok(public_texture_library_metadata_with_tags(
         state,
         texture,

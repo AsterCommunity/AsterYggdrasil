@@ -146,19 +146,49 @@ pub async fn list_cursor<C: ConnectionTrait>(
 }
 
 /// Applies an admin resolution to a single report row and returns the updated model.
+/// Resolves one report, recording the decision, handler, and timestamp.
+/// The `UPDATE` is conditional (`status = pending`) so a decision made on a
+/// stale pending snapshot cannot overwrite a concurrent resolution (e.g. a
+/// rejection being flipped to accepted, with its audit fields lost).
+/// Returns `None` when zero rows matched (the report was resolved
+/// concurrently or is no longer pending).
 pub async fn handle<C: ConnectionTrait>(
     db: &C,
     report: minecraft_texture_report::Model,
     input: HandleTextureReport,
-) -> Result<minecraft_texture_report::Model> {
-    let mut active: minecraft_texture_report::ActiveModel = report.into();
-    active.status = Set(input.status);
-    active.admin_note = Set(input.admin_note);
-    active.handled_by_user_id = Set(Some(input.handled_by_user_id));
-    active.handled_at = Set(Some(input.handled_at));
-    active.updated_at = Set(Utc::now());
-    active
-        .update(db)
+) -> Result<Option<minecraft_texture_report::Model>> {
+    use sea_orm::sea_query::Expr;
+    let outcome = MinecraftTextureReport::update_many()
+        .col_expr(
+            minecraft_texture_report::Column::Status,
+            Expr::value(input.status.as_str()),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::AdminNote,
+            Expr::value(input.admin_note),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledByUserId,
+            Expr::value(Some(input.handled_by_user_id)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledAt,
+            Expr::value(Some(input.handled_at)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::UpdatedAt,
+            Expr::value(Some(Utc::now())),
+        )
+        .filter(minecraft_texture_report::Column::Id.eq(report.id))
+        .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Ok(None);
+    }
+    MinecraftTextureReport::find_by_id(report.id)
+        .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
 }

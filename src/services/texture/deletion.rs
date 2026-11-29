@@ -41,6 +41,16 @@ async fn delete_texture_asset_by_id_for_user_in_txn<C: ConnectionTrait>(
         Vec<minecraft_profile_texture_repo::ProfileTexture>,
     )>,
 > {
+    // Lock the asset row before snapshotting: a concurrent profile binding
+    // insert waits on this row's FK check, so a binding committed after our
+    // snapshot can no longer be silently cascade-deleted while our cache
+    // invalidation only covers the snapshotted bindings.
+    if minecraft_texture_repo::lock_by_id(txn, texture_id)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    };
     let Some(texture) =
         minecraft_texture_repo::find_by_id_for_user(txn, texture_id, user_id).await?
     else {

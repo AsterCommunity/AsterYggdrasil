@@ -7,7 +7,7 @@
 | 缓存 | 键 | TTL | 失效机制 |
 | --- | --- | --- | --- |
 | 材质字节 LRU(`texture_bytes_cache`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_asset_caches`(删除/解绑/unreferenced 清理) |
-| 材质预览 LRU(`preview_cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,已删材质无论如何都 404 |
+| 材质预览 LRU(`preview_cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
 | blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_asset_caches` |
 | profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
 | profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名流程同清旧名与新名 |

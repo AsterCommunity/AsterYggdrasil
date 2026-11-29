@@ -5,7 +5,7 @@ use super::moderation::{
     texture_report_info,
 };
 use crate::db::repository::minecraft_texture_report_repo;
-use crate::errors::Result;
+use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureReportStatus;
 
@@ -25,6 +25,8 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
+    // The conditional UPDATE only lands while the report is still pending;
+    // a concurrent resolution surfaces as a friendly not-pending error.
     let report = minecraft_texture_report_repo::handle(
         state.writer_db(),
         report,
@@ -35,6 +37,12 @@ where
             handled_at: chrono::Utc::now(),
         },
     )
-    .await?;
+    .await?
+    .ok_or_else(|| {
+        AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::TextureReportNotPending,
+            "texture report was resolved concurrently",
+        )
+    })?;
     texture_report_info(state, &report).await
 }

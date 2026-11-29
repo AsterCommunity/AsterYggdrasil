@@ -18,7 +18,7 @@ use super::moderation::{
 };
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
-    texture_library_entry_repo,
+    texture_library_entry_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -224,13 +224,6 @@ where
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
-    let texture = user_wardrobe_texture(state, user_id, texture_id).await?;
-    if texture.visibility != MinecraftTextureVisibility::Public {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
-            "texture must be public before it can be submitted to the library",
-        ));
-    }
 
     let now = chrono::Utc::now();
     let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
@@ -246,18 +239,58 @@ where
     } else {
         Some(now)
     };
-    // Single write: status and reviewed_at land together, so a review-free
-    // submission can never be left published with an empty review stamp.
-    // The response carries the written entry: a read replica may not show
-    // it yet and would render the successful submission as `Private`.
-    let entry = texture_library_entry_repo::upsert_submission(
+    // The eligibility checks (ownership, wardrobe membership, public
+    // visibility) run on the **locked** asset row inside the submit
+    // transaction: a concurrent switch to private (which deletes the
+    // library entry) serializes on the same row instead of racing the
+    // upsert, so a private texture can never regain a library entry.
+    let (texture, entry) = crate::db::transaction::with_transaction(
         state.writer_db(),
-        texture.id,
-        entry_status,
-        now,
-        reviewed_at,
+        async |txn| -> Result<(
+            minecraft_texture::Model,
+            aster_yggdrasil_model::entities::texture_library_entry::Model,
+        )> {
+            let texture = minecraft_texture_repo::lock_by_id(txn, texture_id)
+                .await?
+                .filter(|texture| texture.user_id == user_id)
+                .ok_or_else(|| {
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                        format!("wardrobe texture '{texture_id}'"),
+                    )
+                })?;
+            if wardrobe_item_repo::find_by_texture(txn, texture.id)
+                .await?
+                .is_none()
+            {
+                return Err(AsterError::record_not_found_code(
+                    crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                    format!("wardrobe texture '{texture_id}'"),
+                ));
+            }
+            if texture.visibility != MinecraftTextureVisibility::Public {
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
+                    "texture must be public before it can be submitted to the library",
+                ));
+            }
+            // Single write: status and reviewed_at land together, so a
+            // review-free submission can never be left published with an
+            // empty review stamp.
+            let entry = texture_library_entry_repo::upsert_submission(
+                txn,
+                texture.id,
+                entry_status,
+                now,
+                reviewed_at,
+            )
+            .await?;
+            Ok((texture, entry))
+        },
     )
     .await?;
+    // The response carries the written entry: a read replica may not show
+    // it yet and would render the successful submission as `Private`.
     wardrobe_texture_with_current_tags(state, &texture, Some(Some(&entry))).await
 }
 
@@ -412,7 +445,6 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let texture = admin_wardrobe_texture(state, texture_id).await?;
     let entry_submitted_at = ensure_library_entry_status(
         state,
         texture_id,
@@ -468,7 +500,6 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let texture = admin_wardrobe_texture(state, texture_id).await?;
     let entry_submitted_at = ensure_library_entry_status(
         state,
         texture_id,
@@ -723,12 +754,14 @@ where
                 )
                 .await?;
                 if applied.is_none() {
-                    // Re-read inside the transaction: `current` predates the
-                    // conditional update, so a free-review resubmit committed
-                    // since would still read as not-published there. The
-                    // fresh read decides.
+                    // Re-read inside the transaction — with a row lock, so
+                    // MySQL's REPEATABLE READ cannot serve the stale
+                    // pre-update snapshot: `current` predates the
+                    // conditional update, and a free-review resubmit
+                    // committed since must be visible here.
                     let fresh =
-                        texture_library_entry_repo::find_by_texture(txn, report.texture_id).await?;
+                        texture_library_entry_repo::find_by_texture_locked(txn, report.texture_id)
+                            .await?;
                     let still_published = fresh.is_some_and(|entry| {
                         entry.status == MinecraftTextureLibraryEntryStatus::Published
                     });
@@ -750,7 +783,13 @@ where
                         handled_at: now,
                     },
                 )
-                .await
+                .await?
+                .ok_or_else(|| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::TextureReportNotPending,
+                        "texture report was resolved concurrently",
+                    )
+                })
             },
         )
         .await?;
