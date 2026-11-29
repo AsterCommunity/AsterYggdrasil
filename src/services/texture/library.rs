@@ -277,11 +277,12 @@ where
                 ));
             }
             // Round init: an already-published texture must be withdrawn
-            // first; an in-flight pending round is re-stamped (same round,
-            // fresh submission time); otherwise a new round opens with the
-            // next per-texture round number. Status and reviewed_at land
-            // together, so a review-free submission can never be left
-            // published with an empty review stamp.
+            // first; an in-flight pending round is closed and replaced —
+            // rounds are immutable once superseded, so a round id always
+            // identifies one exact submission a reviewer rendered (a stale
+            // decision can never land on the newer round). Status and
+            // reviewed_at land together, so a review-free submission can
+            // never be left published with an empty review stamp.
             let entry = match texture_library_round_repo::find_active_by_texture(txn, texture.id)
                 .await?
             {
@@ -292,23 +293,28 @@ where
                     ));
                 }
                 Some(active) => {
-                    // Re-stamp the in-flight pending round: same round,
-                    // fresh submission time.
-                    if !texture_library_round_repo::refresh_pending_submitted_at(
-                        txn, active.id, now,
+                    // Close the superseded pending round, then open the
+                    // replacement under the next per-texture round number.
+                    texture_library_round_repo::update_review(
+                        txn,
+                        active.id,
+                        MinecraftTextureLibraryRoundStatus::Withdrawn,
+                        active.status,
+                        active.submitted_at,
+                        now,
+                        None,
+                        None,
+                    )
+                    .await?;
+                    texture_library_round_repo::create_round(
+                        txn,
+                        texture.id,
+                        MinecraftTextureLibraryRoundOrigin::UserSubmission,
+                        entry_status,
+                        now,
+                        reviewed_at,
                     )
                     .await?
-                    {
-                        return Err(AsterError::validation_error_code(
-                            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-                            "texture library round is not in the expected state",
-                        ));
-                    }
-                    texture_library_round_repo::find_by_id(txn, active.id)
-                        .await?
-                        .ok_or_else(|| {
-                            AsterError::internal_error(format!("library round #{}", active.id))
-                        })?
                 }
                 None => {
                     texture_library_round_repo::create_round(

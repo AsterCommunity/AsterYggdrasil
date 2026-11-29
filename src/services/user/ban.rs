@@ -314,10 +314,14 @@ where
     )?;
 
     let ban = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        // Decision reads run on the writer inside the insert transaction:
-        // the duplicate-scope check must see a concurrent ban to reject a
-        // second overlapping one; on a replica both could pass.
-        user_repo::find_by_id(txn, input.target_user_id).await?;
+        // Decision reads run on the writer inside the insert transaction,
+        // on a **locked** target row: two concurrent bans covering the same
+        // scope serialize here instead of both passing the duplicate-scope
+        // check and stacking two effective bans the revoke path cannot
+        // fully lift.
+        user_repo::lock_by_id(txn, input.target_user_id).await?.ok_or_else(|| {
+            AsterError::record_not_found(format!("user #{}", input.target_user_id))
+        })?;
         let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
         reject_duplicate_effective_scopes(txn, input.target_user_id, scopes.as_slice(), None)
             .await?;
@@ -383,6 +387,9 @@ where
             ));
         }
 
+        // Lock the target user before the duplicate-scope recheck so two
+        // concurrent patches serialize (same invariant as the create path).
+        user_repo::lock_by_id(txn, ban.user_id).await?;
         let previous_scopes = ban_scopes(&ban)?;
         let next_scopes = match input.scopes {
             Some(scopes) => normalize_scopes(state.permission_registry(), scopes)?,

@@ -170,36 +170,6 @@ pub async fn create_round<C: ConnectionTrait>(
         .ok_or_else(|| AsterError::internal_error(format!("library round #{texture_id}")))
 }
 
-/// Re-stamps an in-flight pending round's submission time (same round,
-/// fresh submission on a duplicate submit click). The `UPDATE` is
-/// conditional on `status = pending_review`. Returns `false` when the round
-/// moved on.
-pub async fn refresh_pending_submitted_at<C: ConnectionTrait>(
-    db: &C,
-    round_id: i64,
-    submitted_at: DateTime<Utc>,
-) -> Result<bool> {
-    use sea_orm::sea_query::Expr;
-    let outcome = texture_library_round::Entity::update_many()
-        .col_expr(
-            texture_library_round::Column::SubmittedAt,
-            Expr::value(Some(submitted_at)),
-        )
-        .col_expr(
-            texture_library_round::Column::UpdatedAt,
-            Expr::value(Some(submitted_at)),
-        )
-        .filter(texture_library_round::Column::Id.eq(round_id))
-        .filter(
-            texture_library_round::Column::Status
-                .eq(MinecraftTextureLibraryRoundStatus::PendingReview),
-        )
-        .exec(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    Ok(outcome.rows_affected > 0)
-}
-
 /// Loads the texture's latest round (highest `id`).
 pub async fn find_latest_by_texture<C: ConnectionTrait>(
     db: &C,

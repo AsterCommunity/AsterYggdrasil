@@ -185,23 +185,30 @@ where
     // the commit — invalidating before it would let a concurrent
     // authentication that misses the cache read the not-yet-revoked row
     // and re-fill the cache.
-    let (revoked_token_count, token_hashes, deleted_profile) =
-        aster_forge_db::transaction::with_transaction(
-            state.writer_db(),
-            async move |txn| -> Result<(u64, Vec<String>, minecraft_profile::Model)> {
-                let (revoked_token_count, token_hashes) =
-                    yggdrasil_token_repo::revoke_all_for_selected_profile_returning_hashes(
-                        txn, profile.id,
-                    )
-                    .await?;
-                let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
-                    .await?
-                    .unwrap_or_else(|| profile.clone());
-                Ok((revoked_token_count, token_hashes, deleted_profile))
-            },
-        )
-        .await?;
-    super::token::invalidate_token_cache_hashes(state, &token_hashes).await;
+    let teardown = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async move |txn| -> Result<(u64, Vec<String>, minecraft_profile::Model)> {
+            let (revoked_token_count, token_hashes) =
+                yggdrasil_token_repo::revoke_all_for_selected_profile_returning_hashes(
+                    txn, profile.id,
+                )
+                .await?;
+            let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
+                .await?
+                .unwrap_or_else(|| profile.clone());
+            Ok((revoked_token_count, token_hashes, deleted_profile))
+        },
+    )
+    .await;
+    // Cache invalidation runs BEFORE the transaction error is propagated:
+    // when the commit outcome is unknown but the revocation actually
+    // committed, a returned error must not skip the invalidation — cached
+    // tokens would stay acceptable and be re-cached on every successful
+    // use.
+    if let Ok((_, token_hashes, _)) = &teardown {
+        super::token::invalidate_token_cache_hashes(state, token_hashes).await;
+    }
+    let (revoked_token_count, _, deleted_profile) = teardown?;
 
     tracing::debug!(
         user_id,

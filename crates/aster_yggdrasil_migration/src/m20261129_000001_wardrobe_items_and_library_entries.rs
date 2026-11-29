@@ -49,12 +49,18 @@ const DROPPED_COLUMNS: &[&str] = &[
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        // A persistent stage marker distinguishes "backfill completed, even
+        // with zero copied rows" from "not copied yet": target-table empti-
+        // ness cannot (a database may legitimately hold no wardrobe items).
+        create_stage_marker(manager).await?;
         create_wardrobe_items(manager).await?;
         create_texture_library_rounds(manager).await?;
         migrate_wardrobe_rows(manager).await?;
         migrate_library_rows(manager).await?;
+        mark_backfill_done(manager).await?;
         drop_dropped_indexes(manager).await?;
-        drop_dropped_columns(manager).await
+        drop_dropped_columns(manager).await?;
+        drop_stage_marker(manager).await
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
@@ -238,6 +244,66 @@ async fn create_texture_library_rounds(manager: &SchemaManager<'_>) -> Result<()
     create_round_status_index(manager).await
 }
 
+/// One-row marker recording that both backfill statements completed. Lives
+/// only for the duration of this migration.
+#[derive(DeriveIden)]
+enum M20261129Stage {
+    Table,
+    BackfillDone,
+}
+
+async fn create_stage_marker(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    manager
+        .create_table(
+            Table::create()
+                .table(M20261129Stage::Table)
+                .if_not_exists()
+                .col(
+                    ColumnDef::new(M20261129Stage::BackfillDone)
+                        .boolean()
+                        .not_null(),
+                )
+                .to_owned(),
+        )
+        .await
+}
+
+async fn mark_backfill_done(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    db.execute_raw(Statement::from_string(
+        backend,
+        "INSERT INTO m20261129_stage (backfill_done) VALUES (TRUE)".to_string(),
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn drop_stage_marker(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    manager
+        .drop_table(Table::drop().table(M20261129Stage::Table).to_owned())
+        .await
+}
+
+/// Reads the stage marker (missing table = not marked).
+async fn db_has_stage_marker(manager: &SchemaManager<'_>) -> Result<bool, DbErr> {
+    if !manager.has_table("m20261129_stage").await? {
+        return Ok(false);
+    }
+    let db = manager.get_connection();
+    let backend = manager.get_database_backend();
+    let row = db
+        .query_one_raw(Statement::from_string(
+            backend,
+            "SELECT backfill_done FROM m20261129_stage".to_string(),
+        ))
+        .await?;
+    let done: bool = row
+        .and_then(|row| row.try_get_by_index(0).ok())
+        .unwrap_or(false);
+    Ok(done)
+}
+
 /// Whether `minecraft_textures` still carries `column`. The backfill stages
 /// consult this so a resumed run (previous attempt died after the column
 /// drop — MySQL DDL commits implicitly, so there is no enclosing transaction
@@ -251,24 +317,6 @@ async fn minecraft_textures_has_column(
     // qualification on every database (a hand-rolled information_schema
     // query missed the schema filter on PostgreSQL).
     manager.has_column("minecraft_textures", column).await
-}
-
-/// Whether the table currently holds any rows. Used to reject an
-/// unrecognized resumption stage: the source columns being gone proves the
-/// copy completed *only if* the target tables actually hold the copied rows.
-async fn table_has_rows(manager: &SchemaManager<'_>, table: &str) -> Result<bool, DbErr> {
-    let db = manager.get_connection();
-    let backend = manager.get_database_backend();
-    let row = db
-        .query_one_raw(Statement::from_string(
-            backend,
-            format!("SELECT COUNT(*) AS found FROM {table}"),
-        ))
-        .await?;
-    let found: i64 = row
-        .and_then(|row| row.try_get_by_index(0).ok())
-        .unwrap_or(0);
-    Ok(found > 0)
 }
 
 /// Whether `index_name` already exists on `table_name` (MySQL only; the
@@ -349,13 +397,15 @@ async fn create_round_status_index(manager: &SchemaManager<'_>) -> Result<(), Db
 /// tinyint, PostgreSQL boolean).
 async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if !minecraft_textures_has_column(manager, "is_wardrobe_item").await? {
-        // The source column is gone, so a previous attempt completed the
-        // copy — unless the target is empty, which is an unrecognized state
-        // (drive-style schema-shape check: refuse instead of guessing).
-        if !table_has_rows(manager, "wardrobe_items").await? {
+        // The source column is gone: a previous attempt either completed
+        // the backfill (the marker is written before any column drops
+        // start) or interrupted in an unrecoverable window — the marker
+        // tells them apart, so an empty-but-legitimate target never trips
+        // a false failure.
+        if !db_has_stage_marker(manager).await? {
             return Err(DbErr::Migration(
-                "m20261129_000001 cannot resume: is_wardrobe_item is dropped \
-                 but wardrobe_items holds no copied rows; restore from a \
+                "m20261129_000001 cannot resume: the source columns are \
+                 dropped but the backfill marker is missing; restore from a \
                  pre-migration backup"
                     .to_string(),
             ));
@@ -381,12 +431,13 @@ async fn migrate_wardrobe_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr>
 /// participating), private textures without one never joined and get no row.
 async fn migrate_library_rows(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if !minecraft_textures_has_column(manager, "library_status").await? {
-        // See the wardrobe branch: refuse the unrecognized resumption stage.
-        if !table_has_rows(manager, "texture_library_rounds").await? {
+        // See the wardrobe branch: the marker distinguishes a completed
+        // backfill from an unrecoverable interruption.
+        if !db_has_stage_marker(manager).await? {
             return Err(DbErr::Migration(
-                "m20261129_000001 cannot resume: library_status is dropped \
-                 but texture_library_rounds holds no copied rows; restore \
-                 from a pre-migration backup"
+                "m20261129_000001 cannot resume: the source columns are \
+                 dropped but the backfill marker is missing; restore from a \
+                 pre-migration backup"
                     .to_string(),
             ));
         }

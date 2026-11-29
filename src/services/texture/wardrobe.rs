@@ -353,10 +353,19 @@ where
     // still sees the copy — the blob survives for both.
     let (copied, source_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            minecraft_texture_repo::lock_by_id(txn, source.id)
+            // The locked row is the source of truth: the owner may have
+            // flipped the texture to private after the outer replica read,
+            // and a private source must not yield a wardrobe copy that
+            // shares its storage key. Copy from the locked model, not the
+            // stale snapshot.
+            let source = minecraft_texture_repo::lock_by_id(txn, source.id)
                 .await?
+                .filter(|locked| locked.visibility == MinecraftTextureVisibility::Public)
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("source texture #{texture_id}"))
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+                        format!("source texture #{texture_id}"),
+                    )
                 })?;
             let copied = minecraft_texture_repo::create_wardrobe_copy(
                 txn,
