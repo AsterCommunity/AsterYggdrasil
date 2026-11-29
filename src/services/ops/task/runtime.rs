@@ -66,6 +66,8 @@ pub enum SystemRuntimeTaskKind {
     YggdrasilStorageConsistencyCheck,
     /// Removes orphaned texture objects left by failed uploads.
     YggdrasilTextureCleanup,
+    /// Deletes expired contact verification tokens.
+    ContactVerificationTokenCleanup,
 }
 
 aster_forge_tasks::runtime_task_registry! {
@@ -122,6 +124,11 @@ aster_forge_tasks::runtime_task_registry! {
                 wire: "yggdrasil-texture-cleanup",
                 display: "Yggdrasil texture cleanup",
                 presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskYggdrasilTextureCleanup,
+            },
+            super::SystemRuntimeTaskKind::ContactVerificationTokenCleanup => {
+                wire: "contact-verification-token-cleanup",
+                display: "Contact verification token cleanup",
+                presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
             },
         }
     }
