@@ -2,7 +2,7 @@
 
 use super::contact_verification::issue_contact_verification_token;
 use super::session::{AuthTokenBundle, issue_tokens};
-use super::shared::{AuthUserInfo, create_user, validate_identity_input};
+use super::shared::{AuthUserInfo, validate_identity_input};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY;
 use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};

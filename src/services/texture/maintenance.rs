@@ -161,22 +161,52 @@ pub(super) async fn cleanup_texture_blob_if_unreferenced<S>(
 ) where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let ref_count = match count_object_storage_references(state, storage_key).await {
-        Ok(ref_count) => ref_count,
+    // Claim the blob for deletion inside a writer transaction that locks
+    // every texture row still carrying the hash: a concurrent
+    // content-addressed re-upload of the same content cannot commit its new
+    // asset row between the reference count and the storage delete, which
+    // would leave the new row pointing at a permanently missing object
+    // (AsterDrive solves the same race with a ref_count claim; we get the
+    // equivalent serialization from the row locks because every upload path
+    // inserts its asset row while holding the same locks).
+    let hash = match storage_key.rsplit('/').next() {
+        Some(stem) => stem.strip_suffix(".png").unwrap_or(stem),
+        None => {
+            tracing::warn!(
+                storage_key,
+                reason,
+                "malformed texture storage key; skipping cleanup"
+            );
+            return;
+        }
+    };
+    let claimed = match aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> crate::errors::Result<bool> {
+            let rows = minecraft_texture_repo::list_ids_by_hash(txn, hash).await?;
+            for id in &rows {
+                minecraft_texture_repo::lock_by_id(txn, *id).await?;
+            }
+            let ref_count = minecraft_texture_repo::count_by_storage_key(txn, storage_key).await?;
+            Ok(ref_count == 0)
+        },
+    )
+    .await
+    {
+        Ok(claimed) => claimed,
         Err(error) => {
             tracing::warn!(
                 error = %error,
                 storage_key,
                 reason,
-                "failed to count texture blob references before cleanup"
+                "failed to claim texture blob for cleanup"
             );
             return;
         }
     };
-    if ref_count != 0 {
+    if !claimed {
         tracing::debug!(
             storage_key,
-            ref_count,
             reason,
             "skipping texture blob cleanup because it is still referenced"
         );

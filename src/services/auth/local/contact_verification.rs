@@ -111,7 +111,13 @@ where
     .check(&normalized_email)?;
     ensure_email_available(state.writer_db(), &normalized_email, Some(existing.id)).await?;
     if existing.pending_email.as_deref() == Some(normalized_email.as_str())
-        && !register_activation_resend_allowed(state, state.writer_db(), existing.id).await?
+        && !resend_cooldown_allowed(
+            state,
+            state.writer_db(),
+            existing.id,
+            VerificationPurpose::ContactChange,
+        )
+        .await?
     {
         return Err(AsterError::rate_limited(
             "please wait before resending verification email",
@@ -138,6 +144,12 @@ where
                 "user is disabled",
             ));
         }
+        // Two users racing the same new address: the loser hits the
+        // idx_users_pending_email unique index; map it to the friendly
+        // email-exists error instead of a raw database error.
+        // Two users racing the same new address: the loser hits the
+        // idx_users_pending_email unique index; map it to the friendly
+        // email-exists error instead of a raw database error.
         user::Entity::update_many()
             .col_expr(
                 user::Column::PendingEmail,
@@ -150,7 +162,20 @@ where
             .filter(user::Column::Id.eq(existing.id))
             .exec(txn)
             .await
-            .map_aster_err(AsterError::database_operation)?;
+            .map_err(|error| {
+                let message = error.to_string();
+                if message.contains("idx_users_pending_email")
+                    || message.contains("UNIQUE")
+                    || message.contains("unique")
+                {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::AuthEmailExists,
+                        "email is already in use by another account",
+                    )
+                } else {
+                    AsterError::from(error)
+                }
+            })?;
         // Re-read so the response carries the new pending_email.
         let updated = user_repo::find_by_id(txn, existing.id).await?;
         let token = issue_contact_verification_token(
@@ -204,7 +229,14 @@ where
     )
     .check_not_blocked(&pending_email)?;
     ensure_email_available(state.writer_db(), &pending_email, Some(user.id)).await?;
-    if !register_activation_resend_allowed(state, state.writer_db(), user.id).await? {
+    if !resend_cooldown_allowed(
+        state,
+        state.writer_db(),
+        user.id,
+        VerificationPurpose::RegisterActivation,
+    )
+    .await?
+    {
         return Ok(None);
     }
 
@@ -409,7 +441,14 @@ where
     {
         return Ok(RegisterActivationResendOutcome::EmailPolicyRejected);
     }
-    if !register_activation_resend_allowed(state, state.writer_db(), user.id).await? {
+    if !resend_cooldown_allowed(
+        state,
+        state.writer_db(),
+        user.id,
+        VerificationPurpose::RegisterActivation,
+    )
+    .await?
+    {
         return Ok(RegisterActivationResendOutcome::Cooldown);
     }
 
@@ -534,6 +573,14 @@ where
                         "contact change request no longer exists",
                     ));
                 }
+                // Policy is re-checked at confirmation time, not just at
+                // request time: a domain blocklisted between the request and
+                // the click must not land as the account email
+                // ("never grandfather a block", AsterDrive's rule).
+                crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
+                    state.runtime_config(),
+                )
+                .check(&target)?;
                 ensure_email_available(txn, &target, Some(user.id)).await?;
                 if user.email != target {
                     let previous_email = user.email.clone();
@@ -608,7 +655,17 @@ pub async fn cleanup_expired_contact_verification_tokens<S: DatabaseRuntimeState
     contact_verification_token_repo::delete_expired(state.writer_db()).await
 }
 
-async fn register_activation_resend_allowed<S, C>(state: &S, db: &C, user_id: i64) -> Result<bool>
+/// Cooldown gate for re-issuing a contact verification token. The purpose
+/// must match the flow that issued the token: the email-change paths query
+/// `ContactChange`, the activation path queries `RegisterActivation`
+/// (querying a different purpose silently disables the cooldown, because a
+/// consumed activation token never blocks a contact change).
+async fn resend_cooldown_allowed<S, C>(
+    state: &S,
+    db: &C,
+    user_id: i64,
+    purpose: VerificationPurpose,
+) -> Result<bool>
 where
     S: RuntimeConfigRuntimeState,
     C: ConnectionTrait,
@@ -620,7 +677,7 @@ where
         db,
         user_id,
         VerificationChannel::Email,
-        VerificationPurpose::RegisterActivation,
+        purpose,
     )
     .await?
     else {

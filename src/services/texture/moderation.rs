@@ -950,11 +950,23 @@ where
                     visibility,
                 },
             )
-            .await?;
+            .await
+            .map_err(|error| {
+                // The user-content unique index is the race backstop: a
+                // concurrent upload of the same PNG committed between our
+                // fingerprint miss and this insert. Mark the error so the
+                // caller re-resolves into a reuse instead of failing.
+                let message = error.to_string();
+                if message.contains("user_content_unique") {
+                    AsterError::internal_error("texture content race: user_content_unique")
+                } else {
+                    error
+                }
+            })?;
             // Uploads enter the wardrobe immediately (the old
-            // `is_wardrobe_item = true` default). The label is normalized
-            // here so the upload is complete in one step and the handler
-            // never needs a follow-up rename through a replica read.
+            // `is_wardrobe_item = true` default). The label was normalized
+            // before this transaction, so no follow-up rename through a
+            // replica read is needed.
             let normalized_display_name = match input.display_name {
                 Some(name) => normalize_texture_display_name(name)?,
                 None => None,
@@ -970,19 +982,36 @@ where
         },
     )
     .await;
-    match texture {
-        Ok(texture) => {
-            tracing::debug!(
+    let texture = match texture {
+        Ok(texture) => texture,
+        // The racing upload committed its asset row; resolve to it so this
+        // request completes as a reuse instead of an error.
+        Err(error) if error.to_string().contains("user_content_unique") => {
+            minecraft_texture_repo::find_wardrobe_by_fingerprint(
+                state.writer_db(),
                 user_id,
-                texture_id = texture.id,
-                hash = %texture.hash,
-                "created wardrobe texture asset record"
-            );
-            Ok(texture)
+                texture_type,
+                &processing.hash,
+                texture_model,
+            )
+            .await
+            .map_err(TextureError::from)?
+            .ok_or(error)
+            .map_err(TextureError::from)?
         }
         Err(error) => {
+            // The race path re-resolved to the winner's row; a genuine
+            // failure (non-race DB error) rolls the transaction back and
+            // the blob cleanup sees a fully unreferenced storage key.
             cleanup_texture_blob_if_unreferenced(state, &storage_key, cleanup_reason).await;
-            Err(TextureError::from(error))
+            return Err(TextureError::from(error));
         }
-    }
+    };
+    tracing::debug!(
+        user_id,
+        texture_id = texture.id,
+        hash = %texture.hash,
+        "created wardrobe texture asset record"
+    );
+    Ok(texture)
 }

@@ -203,11 +203,18 @@ pub async fn list_cursor<C: ConnectionTrait>(
 }
 
 /// Applies the set fields of the update to a ban row, stamping `updated_at`.
+/// The `UPDATE` is conditional (`status = active`): under MySQL's
+/// REPEATABLE READ a patch built from a stale snapshot would otherwise
+/// overwrite a concurrent revoke, resurrecting the ban and erasing the
+/// revocation audit fields. Returns `None` when the ban was concurrently
+/// revoked.
 pub async fn update<C: ConnectionTrait>(
     db: &C,
     ban: user_ban::Model,
     input: UpdateUserBan,
-) -> Result<user_ban::Model> {
+) -> Result<Option<user_ban::Model>> {
+    use sea_orm::sea_query::Expr;
+    let ban_id = ban.id;
     let mut active = ban.into_active_model();
     if let Some(scopes) = input.scopes {
         active.scopes = Set(scopes);
@@ -228,8 +235,45 @@ pub async fn update<C: ConnectionTrait>(
         active.expires_at = Set(expires_at);
     }
     active.updated_at = Set(Utc::now());
-    active
-        .update(db)
+    let outcome = UserBan::update_many()
+        .col_expr(
+            user_ban::Column::Scopes,
+            Expr::value(active.scopes.unwrap()),
+        )
+        .col_expr(
+            user_ban::Column::Reason,
+            Expr::value(active.reason.unwrap()),
+        )
+        .col_expr(
+            user_ban::Column::PublicReason,
+            Expr::value(active.public_reason.unwrap()),
+        )
+        .col_expr(
+            user_ban::Column::AdminNote,
+            Expr::value(active.admin_note.unwrap()),
+        )
+        .col_expr(
+            user_ban::Column::StartsAt,
+            Expr::value(active.starts_at.unwrap()),
+        )
+        .col_expr(
+            user_ban::Column::ExpiresAt,
+            Expr::value(active.expires_at.unwrap()),
+        )
+        .col_expr(
+            user_ban::Column::UpdatedAt,
+            Expr::value(active.updated_at.unwrap()),
+        )
+        .filter(user_ban::Column::Id.eq(ban_id))
+        .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Ok(None);
+    }
+    UserBan::find_by_id(ban_id)
+        .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
 }

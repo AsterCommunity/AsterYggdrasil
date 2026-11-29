@@ -377,7 +377,8 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     use aster_yggdrasil_migration::MigratorTrait;
     db.execute_unprepared(
         "DELETE FROM seaql_migrations \
-         WHERE version = 'm20261129_000001_wardrobe_items_and_library_entries'",
+         WHERE version IN ('m20261129_000001_wardrobe_items_and_library_entries', \
+                           'm20261130_000001_texture_fingerprint_unique')",
     )
     .await
     .expect("irreversible migration should be removed from the ledger");

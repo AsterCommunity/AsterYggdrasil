@@ -35,6 +35,7 @@ mod m20260626_000003_scheduled_tasks;
 mod m20260626_000004_widen_mail_outbox_template_code;
 mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_wardrobe_items_and_library_entries;
+mod m20261130_000001_texture_fingerprint_unique;
 mod time;
 
 /// Entry point for running the Yggdrasil schema migrations.
@@ -75,6 +76,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260626_000004_widen_mail_outbox_template_code::Migration),
             Box::new(m20261126_000001_namespace_permission_ids::Migration),
             Box::new(m20261129_000001_wardrobe_items_and_library_entries::Migration),
+            Box::new(m20261130_000001_texture_fingerprint_unique::Migration),
         ]
     }
 }

@@ -454,7 +454,13 @@ where
                 expires_at: (next_expires_at != previous_expires_at).then_some(next_expires_at),
             },
         )
-        .await?;
+        .await?
+        .ok_or_else(|| {
+            AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "user ban was concurrently revoked or is no longer active",
+            )
+        })?;
         user_ban_repo::create_event(
             txn,
             user_ban_repo::CreateUserBanEvent {

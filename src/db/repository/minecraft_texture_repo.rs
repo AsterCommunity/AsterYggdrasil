@@ -610,6 +610,17 @@ pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<minecraft_textur
 /// Lists every texture record sharing a content hash, ordered by id ascending.
 ///
 /// Multiple records can share one stored file when users upload identical content.
+/// Loads the ids of every texture row carrying `hash` (claim helper for
+/// blob-cleanup locking).
+pub async fn list_ids_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<i64>> {
+    let rows = MinecraftTexture::find()
+        .filter(minecraft_texture::Column::Hash.eq(hash))
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
 pub async fn list_by_hash<C: ConnectionTrait>(
     db: &C,
     hash: &str,

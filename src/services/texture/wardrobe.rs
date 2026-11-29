@@ -565,7 +565,24 @@ where
         },
     )
     .await
-    .map_err(TextureError::from)?;
+    .map_err(|error| {
+        // A texture deleted between the replica existence read and this
+        // write fails the FK; surface it as the NotFound the bind semantics
+        // imply instead of a raw database error.
+        let message = error.to_string();
+        if message.contains("constraint failed")
+            || message.contains("FOREIGN KEY")
+            || message.contains("foreign key")
+            || message.contains("Duplicate entry")
+        {
+            TextureError::with_detail(
+                TextureErrorKind::NotFound,
+                format!("wardrobe texture #{}", wardrobe_texture.id),
+            )
+        } else {
+            TextureError::from(error)
+        }
+    })?;
 
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
