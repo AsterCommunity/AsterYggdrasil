@@ -177,8 +177,9 @@ struct CreateUserInput<'a> {
     username: &'a str,
     email: &'a str,
     password: &'a str,
-    /// Pre-computed Argon2 hash; when `Some`, `password` is ignored and the
-    /// expensive hashing runs outside any transaction/lock the caller holds.
+    /// Pre-computed Argon2 hash of `password`; when `Some`, it is stored
+    /// as-is and the expensive hashing runs outside any transaction/lock the
+    /// caller holds. `password` is still policy-validated either way.
     password_hash: Option<String>,
     role: UserRole,
     status: UserStatus,
@@ -291,11 +292,14 @@ pub struct CreateUserWithRoleInput<'a> {
     pub username: &'a str,
     /// Email; normalized and checked against active and pending uniqueness.
     pub email: &'a str,
-    /// Plaintext password; hashed through the runtime Argon2 worker unless a
+    /// Plaintext password; always checked against the password policy, and
+    /// hashed through the runtime Argon2 worker unless a
     /// [`Self::password_hash`] is supplied.
     pub password: &'a str,
-    /// Pre-computed Argon2 hash; when `Some`, `password` is ignored and no
-    /// hashing runs inside the caller's transaction or lock.
+    /// Pre-computed Argon2 hash of [`Self::password`]; when `Some`, it is
+    /// stored as-is so no hashing runs inside the caller's transaction or
+    /// lock. The plaintext is still policy-validated, so callers must pass
+    /// the password the hash was derived from.
     pub password_hash: Option<String>,
     /// Role assigned to the new account.
     pub role: UserRole,
