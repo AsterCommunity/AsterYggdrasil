@@ -18,6 +18,7 @@ use crate::services::texture::{
 };
 use crate::services::user;
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
+use aster_forge_db::transaction::with_read_snapshot;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility;
 
@@ -36,15 +37,16 @@ where
     let limit = limit.clamp(1, 100);
     // Selection and projection read one snapshot: the published round,
     // visibility, and display name shown are those that passed the filter.
-    let snapshot = crate::db::snapshot::begin_read_snapshot(state.reader_db()).await?;
-    let slice =
-        minecraft_texture_repo::list_public_wardrobe_cursor(&snapshot, limit, after, filter)
-            .await?;
-    let next_cursor = texture_next_cursor(&slice.items, slice.has_more);
-    let textures =
-        public_texture_library_metadata_for_published(state, &snapshot, &slice.items).await?;
-    aster_forge_db::transaction::commit(snapshot).await?;
-    Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+    with_read_snapshot(state.reader_db(), async |snapshot| -> Result<_> {
+        let slice =
+            minecraft_texture_repo::list_public_wardrobe_cursor(snapshot, limit, after, filter)
+                .await?;
+        let next_cursor = texture_next_cursor(&slice.items, slice.has_more);
+        let textures =
+            public_texture_library_metadata_for_published(state, snapshot, &slice.items).await?;
+        Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+    })
+    .await
 }
 
 /// Fetches a single published library texture with public metadata; only
@@ -69,17 +71,18 @@ where
             format!("public texture '{texture_id}'"),
         )
     };
-    let snapshot = crate::db::snapshot::begin_read_snapshot(state.reader_db()).await?;
-    let texture = minecraft_texture_repo::find_public_wardrobe_by_id(&snapshot, texture_id)
-        .await?
-        .ok_or_else(not_found)?;
-    let metadata = public_texture_library_metadata_for_published(
-        state,
-        &snapshot,
-        std::slice::from_ref(&texture),
-    )
+    let metadata = with_read_snapshot(state.reader_db(), async |snapshot| -> Result<_> {
+        let texture = minecraft_texture_repo::find_public_wardrobe_by_id(snapshot, texture_id)
+            .await?
+            .ok_or_else(not_found)?;
+        public_texture_library_metadata_for_published(
+            state,
+            snapshot,
+            std::slice::from_ref(&texture),
+        )
+        .await
+    })
     .await?;
-    aster_forge_db::transaction::commit(snapshot).await?;
     metadata.into_iter().next().ok_or_else(not_found)
 }
 

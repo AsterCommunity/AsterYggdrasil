@@ -2,6 +2,7 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
+use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
@@ -158,14 +159,10 @@ pub async fn lock_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
 ) -> Result<Option<minecraft_profile::Model>> {
-    let query = MinecraftProfile::find_by_id(id);
-    match db.get_database_backend() {
-        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
-            query.lock_exclusive().one(db).await
-        }
-        _ => query.one(db).await,
-    }
-    .map_aster_err(AsterError::database_operation)
+    MinecraftProfile::find_by_id(id)
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
 }
 
 /// Renames a profile in place, stamping `updated_at`; the UUID stays fixed across renames.

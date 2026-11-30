@@ -8,14 +8,13 @@
 use std::collections::HashMap;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_db::lock::LockingSelect;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
 };
 use chrono::{DateTime, Utc};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, QuerySelect,
-};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder};
 
 /// The statuses that make a round "active": the texture is in flight or
 /// publicly listed, and no new round may be opened for it.
@@ -90,15 +89,10 @@ pub async fn find_by_id_locked<C: ConnectionTrait>(
     db: &C,
     round_id: i64,
 ) -> Result<Option<texture_library_round::Model>> {
-    let query = texture_library_round::Entity::find_by_id(round_id);
-    let round = match db.get_database_backend() {
-        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
-            query.lock_exclusive().one(db).await
-        }
-        _ => query.one(db).await,
-    }
-    .map_aster_err(AsterError::database_operation)?;
-    Ok(round)
+    texture_library_round::Entity::find_by_id(round_id)
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
 }
 
 /// Loads the texture's **active** round (`pending_review` or `published`),
@@ -107,7 +101,7 @@ pub async fn find_active_by_texture<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
 ) -> Result<Option<texture_library_round::Model>> {
-    let query = texture_library_round::Entity::find()
+    texture_library_round::Entity::find()
         .filter(texture_library_round::Column::TextureId.eq(texture_id))
         .filter(
             texture_library_round::Column::Status.is_in(
@@ -116,12 +110,10 @@ pub async fn find_active_by_texture<C: ConnectionTrait>(
                     .copied()
                     .map(|status| status.as_str()),
             ),
-        );
-    let query = match db.get_database_backend() {
-        sea_orm::DbBackend::MySql | sea_orm::DbBackend::Postgres => query.lock_exclusive(),
-        _ => query,
-    };
-    query.one(db).await.map_err(AsterError::from)
+        )
+        .one_for_update(db)
+        .await
+        .map_err(AsterError::from)
 }
 
 /// Creates a new review round for the texture with the next per-texture

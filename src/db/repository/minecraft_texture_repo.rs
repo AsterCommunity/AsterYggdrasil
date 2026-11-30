@@ -2,6 +2,7 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
+use aster_forge_db::lock::LockingSelect;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::entities::texture_library_round;
@@ -844,14 +845,11 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
 pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
-    let query = MinecraftTexture::find().filter(minecraft_texture::Column::Id.eq(id));
-    let texture = match db.get_database_backend() {
-        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
-            query.lock_exclusive().one(db).await
-        }
-        _ => query.one(db).await,
-    }
-    .map_aster_err(AsterError::database_operation)?;
+    let texture = MinecraftTexture::find()
+        .filter(minecraft_texture::Column::Id.eq(id))
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
     match texture {
         Some(row) => Ok(Some(attach_blob(db, row).await?)),
         None => Ok(None),
