@@ -264,6 +264,20 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		);
 	}
 
+	// The dialog hides itself as soon as its texture leaves the page data, but
+	// the pinned review target and draft note would otherwise survive and
+	// reopen the dialog if the texture shows up again later. Drop them once
+	// the texture is gone; an in-flight submit keeps its state until it
+	// settles, then this re-runs.
+	const reviewTextureMissing =
+		reviewDialog !== null &&
+		resolveReviewTexture(reviewDialog.textureId) === null;
+	useEffect(() => {
+		if (!reviewTextureMissing || submittingTextureId !== null) return;
+		setReviewDialog(null);
+		setReviewNote("");
+	}, [reviewTextureMissing, submittingTextureId]);
+
 	function closeDeleteDialog(open: boolean) {
 		if (open || submittingTextureId !== null) return;
 		setDeleteDialog(null);

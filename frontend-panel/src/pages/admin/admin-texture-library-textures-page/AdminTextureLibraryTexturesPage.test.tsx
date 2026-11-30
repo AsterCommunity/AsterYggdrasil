@@ -192,11 +192,14 @@ function renderDetailRoute(textureId = "12") {
 	);
 }
 
+function visibleDialogs() {
+	return screen
+		.queryAllByRole("dialog", { hidden: true })
+		.filter((element) => !element.hasAttribute("hidden"));
+}
+
 function topDialog() {
-	const dialog = screen
-		.getAllByRole("dialog", { hidden: true })
-		.filter((element) => !element.hasAttribute("hidden"))
-		.at(-1);
+	const dialog = visibleDialogs().at(-1);
 	expect(dialog).toBeDefined();
 	return dialog as HTMLElement;
 }
@@ -592,6 +595,53 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		expect(
 			adminTextureLibraryServiceMock.approveTexture,
 		).not.toHaveBeenCalled();
+	});
+
+	it("discards an open review when its texture leaves the page data", async () => {
+		renderPage("reviews");
+		await screen.findByText("Review Skin");
+		const refresh = screen.getByText("common.refresh").closest("button");
+		if (!refresh) throw new Error("Refresh button was not rendered");
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.rejectAction",
+			}),
+		);
+		fireEvent.change(
+			within(topDialog()).getByLabelText(
+				"admin.textureLibraryTexturesPage.reviewNote",
+			),
+			{ target: { value: "stale note" } },
+		);
+
+		// The texture drops out of the reloaded page...
+		adminTextureLibraryServiceMock.listTextures.mockResolvedValue(
+			texturePage([]),
+		);
+		fireEvent.click(refresh);
+		await waitFor(() =>
+			expect(screen.queryByText("Review Skin")).not.toBeInTheDocument(),
+		);
+		await waitFor(() => expect(visibleDialogs()).toHaveLength(0));
+
+		// ...and comes back on the next reload: the old target must not revive.
+		adminTextureLibraryServiceMock.listTextures.mockResolvedValue(
+			texturePage(),
+		);
+		fireEvent.click(refresh);
+		await screen.findByText("Review Skin");
+		expect(visibleDialogs()).toHaveLength(0);
+
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.rejectAction",
+			}),
+		);
+		expect(
+			within(topDialog()).getByLabelText(
+				"admin.textureLibraryTexturesPage.reviewNote",
+			),
+		).toHaveValue("");
 	});
 
 	it("disables review actions for textures without a library round", async () => {
