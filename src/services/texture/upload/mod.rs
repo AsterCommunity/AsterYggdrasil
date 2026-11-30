@@ -2,6 +2,8 @@
 //! wardrobe moderation flows.
 
 pub(super) mod processing;
+#[cfg(test)]
+mod tests;
 
 use crate::db::repository::wardrobe_item_repo;
 use crate::services::texture::asset::deletion;
@@ -492,41 +494,52 @@ where
         max_texture_pixels = policy.max_texture_pixels,
         "processing texture asset"
     );
-    let processing = process_texture_file(
-        &source_path,
-        &processed_path,
-        texture_type,
-        policy.max_texture_pixels,
-    )
-    .await
-    .map_err(|error| TextureError::with_detail(TextureErrorKind::InvalidPng, error.message()))?;
-    let file_size =
-        aster_forge_utils::numbers::u64_to_i64(processing.file_size, "texture file size")
+    // Every step that may create or read the processed temp file runs inside
+    // this block so the single cleanup below covers all early returns
+    // (sanitizer failure after creating the output, numeric conversion,
+    // reservation failure) as well as the upload itself.
+    let prepared = async {
+        let processing = process_texture_file(
+            &source_path,
+            &processed_path,
+            texture_type,
+            policy.max_texture_pixels,
+        )
+        .await
+        .map_err(|error| {
+            TextureError::with_detail(TextureErrorKind::InvalidPng, error.message())
+        })?;
+        let file_size =
+            aster_forge_utils::numbers::u64_to_i64(processing.file_size, "texture file size")
+                .map_err(AsterError::from)
+                .map_err(TextureError::from)?;
+        let width = aster_forge_utils::numbers::u32_to_i32(processing.width, "texture width")
             .map_err(AsterError::from)
             .map_err(TextureError::from)?;
-    let width = aster_forge_utils::numbers::u32_to_i32(processing.width, "texture width")
-        .map_err(AsterError::from)
+        let height = aster_forge_utils::numbers::u32_to_i32(processing.height, "texture height")
+            .map_err(AsterError::from)
+            .map_err(TextureError::from)?;
+        let storage_key = object_storage_key(&processing.hash);
+        let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
+            state.writer_db(),
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
+                hash: &processing.hash,
+                storage_key: &storage_key,
+                mime_type: PNG_CONTENT_TYPE,
+                file_size,
+            },
+        )
+        .await
         .map_err(TextureError::from)?;
-    let height = aster_forge_utils::numbers::u32_to_i32(processing.height, "texture height")
-        .map_err(AsterError::from)
-        .map_err(TextureError::from)?;
-    let storage_key = object_storage_key(&processing.hash);
-    let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
-        state.writer_db(),
-        crate::db::repository::texture_blob_repo::CreateTextureBlob {
-            hash: &processing.hash,
-            storage_key: &storage_key,
-            mime_type: PNG_CONTENT_TYPE,
-            file_size,
-        },
-    )
-    .await
-    .map_err(TextureError::from)?;
-    let stored = state
-        .texture_storage()
-        .put_file(&storage_key, &processed_path)
-        .await;
+        let stored = state
+            .texture_storage()
+            .put_file(&storage_key, &processed_path)
+            .await;
+        Ok::<_, TextureError>((processing, width, height, reserved, stored))
+    }
+    .await;
     aster_forge_utils::fs::cleanup_temp_file(&processed_path).await;
+    let (processing, width, height, reserved, stored) = prepared?;
     if let Err(error) = stored {
         cleanup_texture_blob_if_unreferenced(state, reserved.id, cleanup_reason).await;
         return Err(TextureError::from(error));
