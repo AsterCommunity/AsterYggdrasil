@@ -555,6 +555,11 @@ describe("AdminTextureLibraryTexturesPage", () => {
 				name: "admin.textureLibraryTexturesPage.approveAction",
 			}),
 		);
+		expect(
+			within(topDialog()).queryByText(
+				"admin.textureLibraryTexturesPage.reviewOutdated",
+			),
+		).not.toBeInTheDocument();
 		adminTextureLibraryServiceMock.listTextures.mockResolvedValue(
 			texturePage([texture({ library_round_id: 99 })]),
 		);
@@ -570,6 +575,11 @@ describe("AdminTextureLibraryTexturesPage", () => {
 					name: "admin.textureLibraryTexturesPage.approveAction",
 				}),
 			).toBeDisabled(),
+		);
+		// The disabled submit must explain itself: the dialog still targets the
+		// round it was opened for, which is no longer the texture's current one.
+		expect(within(topDialog()).getByRole("alert")).toHaveTextContent(
+			"admin.textureLibraryTexturesPage.reviewOutdated",
 		);
 		expect(
 			within(topDialog()).getByRole("button", { name: "common.cancel" }),

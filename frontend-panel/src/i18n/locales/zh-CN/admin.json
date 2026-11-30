@@ -290,6 +290,7 @@
 			"rejectNoteHint": "打回必须填写明确原因，用户会在衣柜中看到这条备注。",
 			"reviewNoteRequired": "打回材质时必须填写审核备注。",
 			"reviewUnavailable": "该材质当前没有可审核的条目，请刷新后重试。",
+			"reviewOutdated": "打开此对话框后，该材质已进入新的审核轮次。请关闭并刷新后再审核当前轮次。",
 			"approveAction": "通过",
 			"rejectAction": "打回",
 			"unpublishAction": "下架",

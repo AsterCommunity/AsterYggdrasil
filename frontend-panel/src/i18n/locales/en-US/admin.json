@@ -290,6 +290,7 @@
 			"rejectNoteHint": "Rejecting requires a clear reason. The uploader will see this note in their wardrobe.",
 			"reviewNoteRequired": "A review note is required when rejecting a texture.",
 			"reviewUnavailable": "This texture has no review entry to act on right now. Refresh and try again.",
+			"reviewOutdated": "This texture has moved to a new review round since this dialog was opened. Close it and refresh to review the current round.",
 			"approveAction": "Approve",
 			"rejectAction": "Reject",
 			"unpublishAction": "Unpublish",

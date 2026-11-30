@@ -39,6 +39,14 @@ export function TextureReviewDialog({
 	const { t } = useTranslation();
 	const texture =
 		reviewDialog === null ? null : resolveTexture(reviewDialog.textureId);
+	// The dialog pins the round it was opened for. Once the live texture moves
+	// to another round, the pinned decision no longer applies; the submit
+	// button is disabled and the notice explains why instead of failing
+	// silently.
+	const roundOutdated =
+		texture !== null &&
+		reviewDialog !== null &&
+		texture.library_round_id !== reviewDialog.roundId;
 
 	return (
 		<Dialog open={open && texture !== null} onOpenChange={onClose}>
@@ -85,6 +93,15 @@ export function TextureReviewDialog({
 								: t("admin.textureLibraryTexturesPage.reviewNoteHint")}
 						</p>
 					</div>
+					{roundOutdated ? (
+						<div
+							role="alert"
+							className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+						>
+							<Icon name="Warning" className="mt-0.5 size-4 shrink-0" />
+							<p>{t("admin.textureLibraryTexturesPage.reviewOutdated")}</p>
+						</div>
+					) : null}
 					<DialogFooter>
 						<Button
 							type="button"
@@ -99,11 +116,7 @@ export function TextureReviewDialog({
 							variant={
 								reviewDialog?.action === "reject" ? "destructive" : "default"
 							}
-							disabled={
-								submitting ||
-								texture === null ||
-								texture.library_round_id !== reviewDialog?.roundId
-							}
+							disabled={submitting || texture === null || roundOutdated}
 						>
 							{submitting ? (
 								<Icon name="Spinner" className="size-4 animate-spin" />
