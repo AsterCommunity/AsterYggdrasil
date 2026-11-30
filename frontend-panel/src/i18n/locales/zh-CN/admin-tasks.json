@@ -68,12 +68,14 @@
 				"canceled": "已取消"
 			},
 			"kind": {
-				"system_runtime": "系统运行时任务"
+				"system_runtime": "系统运行时任务",
+				"texture_preview_generate": "材质预览生成"
 			},
 			"presentation": {
 				"runtime_task_audit_cleanup": "审计日志清理",
 				"runtime_task_auth_session_cleanup": "认证会话清理",
 				"runtime_task_background_task_dispatch": "后台任务调度",
+				"runtime_task_contact_verification_token_cleanup": "联系方式验证 token 清理",
 				"runtime_task_external_auth_flow_cleanup": "外部认证流程清理",
 				"runtime_task_mail_outbox_dispatch": "邮件队列投递",
 				"runtime_task_system_health_check": "系统健康检查",
