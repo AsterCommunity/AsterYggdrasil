@@ -47,24 +47,6 @@ pub async fn find_by_id<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Loads blobs by id, preserving the requested ids' ordering where present.
-pub async fn find_by_ids<C: ConnectionTrait>(
-    db: &C,
-    ids: &[i64],
-) -> Result<std::collections::HashMap<i64, texture_blob::Model>> {
-    if ids.is_empty() {
-        return Ok(std::collections::HashMap::new());
-    }
-    Ok(TextureBlob::find()
-        .filter(texture_blob::Column::Id.is_in(ids.iter().copied()))
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?
-        .into_iter()
-        .map(|blob| (blob.id, blob))
-        .collect())
-}
-
 /// Creates an unreferenced active blob; asset insertion acquires its reference.
 pub async fn create<C: ConnectionTrait>(
     db: &C,

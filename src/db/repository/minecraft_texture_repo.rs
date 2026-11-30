@@ -37,7 +37,7 @@ pub struct TextureAsset {
 }
 
 impl TextureAsset {
-    fn from_parts(texture: minecraft_texture::Model, blob: texture_blob::Model) -> Self {
+    pub(crate) fn from_parts(texture: minecraft_texture::Model, blob: texture_blob::Model) -> Self {
         Self {
             hash: blob.hash.clone(),
             storage_key: blob.storage_key.clone(),
@@ -69,24 +69,24 @@ pub(crate) async fn attach_blob<C: ConnectionTrait>(
     Ok(TextureAsset::from_parts(texture, blob))
 }
 
-pub(crate) async fn attach_blobs<C: ConnectionTrait>(
+/// Runs an asset listing query with its blobs joined in the same statement.
+///
+/// One statement reads a consistent asset/blob pair per row: a concurrent
+/// deletion cannot remove a blob between two reads, and no per-row id list
+/// is bound (SQLite caps bind parameters). The inner join cannot drop rows
+/// because `blob_id` is a non-null foreign key with `NO ACTION` semantics.
+async fn load_assets<C: ConnectionTrait>(
     db: &C,
-    textures: Vec<minecraft_texture::Model>,
+    query: Select<MinecraftTexture>,
 ) -> Result<Vec<TextureAsset>> {
-    let ids = textures
-        .iter()
-        .map(|texture| texture.blob_id)
-        .collect::<Vec<_>>();
-    let blobs = crate::db::repository::texture_blob_repo::find_by_ids(db, &ids).await?;
-    textures
+    Ok(query
+        .find_both_related(texture_blob::Entity)
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?
         .into_iter()
-        .map(|texture| {
-            let blob = blobs.get(&texture.blob_id).cloned().ok_or_else(|| {
-                AsterError::record_not_found(format!("texture blob '{}'", texture.blob_id))
-            })?;
-            Ok(TextureAsset::from_parts(texture, blob))
-        })
-        .collect()
+        .map(|(texture, blob)| TextureAsset::from_parts(texture, blob))
+        .collect())
 }
 
 /// "The texture is a wardrobe entry" filter: its id appears in
@@ -369,17 +369,16 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<Te
 ///
 /// An empty `ids` slice returns an empty list without querying; unknown ids are simply absent.
 pub async fn find_by_ids<C: ConnectionTrait>(db: &C, ids: &[i64]) -> Result<Vec<TextureAsset>> {
-    let textures = if ids.is_empty() {
-        Vec::new()
-    } else {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    load_assets(
+        db,
         MinecraftTexture::find()
             .filter(minecraft_texture::Column::Id.is_in(ids.iter().copied()))
-            .order_by_asc(minecraft_texture::Column::Id)
-            .all(db)
-            .await
-            .map_aster_err(AsterError::database_operation)?
-    };
-    attach_blobs(db, textures).await
+            .order_by_asc(minecraft_texture::Column::Id),
+    )
+    .await
 }
 
 /// Loads a texture readable through the public wardrobe: wardrobe item, public visibility,
@@ -406,15 +405,15 @@ pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
 
 /// Lists all wardrobe textures owned by a user, most recently updated first.
 pub async fn list_by_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Vec<TextureAsset>> {
-    let rows = MinecraftTexture::find()
-        .filter(minecraft_texture::Column::UserId.eq(user_id))
-        .filter(wardrobe_membership_condition())
-        .order_by_desc(minecraft_texture::Column::UpdatedAt)
-        .order_by_desc(minecraft_texture::Column::Id)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    attach_blobs(db, rows).await
+    load_assets(
+        db,
+        MinecraftTexture::find()
+            .filter(minecraft_texture::Column::UserId.eq(user_id))
+            .filter(wardrobe_membership_condition())
+            .order_by_desc(minecraft_texture::Column::UpdatedAt)
+            .order_by_desc(minecraft_texture::Column::Id),
+    )
+    .await
 }
 
 /// Lists the ids of every asset the account owns, regardless of wardrobe
@@ -605,14 +604,14 @@ async fn fetch_updated_at_cursor_slice<C: ConnectionTrait>(
         );
     }
 
-    let items = query
-        .order_by_desc(minecraft_texture::Column::UpdatedAt)
-        .order_by_desc(minecraft_texture::Column::Id)
-        .limit(limit.saturating_add(1))
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    let items = attach_blobs(db, items).await?;
+    let items = load_assets(
+        db,
+        query
+            .order_by_desc(minecraft_texture::Column::UpdatedAt)
+            .order_by_desc(minecraft_texture::Column::Id)
+            .limit(limit.saturating_add(1)),
+    )
+    .await?;
     Ok(CursorSlice::from_overfetch(items, total, limit)?)
 }
 
@@ -720,23 +719,22 @@ pub async fn find_wardrobe_by_display_name<C: ConnectionTrait>(
 
 /// Lists every texture record across all owners, ordered by id ascending.
 pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<TextureAsset>> {
-    let rows = MinecraftTexture::find()
-        .order_by_asc(minecraft_texture::Column::Id)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    attach_blobs(db, rows).await
+    load_assets(
+        db,
+        MinecraftTexture::find().order_by_asc(minecraft_texture::Column::Id),
+    )
+    .await
 }
 
 /// Loads logical assets referencing active physical generations of this hash.
 pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<TextureAsset>> {
-    let rows = MinecraftTexture::find()
-        .filter(blob_hash_condition(hash))
-        .order_by_asc(minecraft_texture::Column::Id)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    attach_blobs(db, rows).await
+    load_assets(
+        db,
+        MinecraftTexture::find()
+            .filter(blob_hash_condition(hash))
+            .order_by_asc(minecraft_texture::Column::Id),
+    )
+    .await
 }
 
 /// Loads an arbitrary texture record with the given content hash.
@@ -906,4 +904,101 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
     }
 
     condition
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
+    use crate::config::DatabaseConfig;
+    use crate::db::repository::{texture_blob_repo, user_repo};
+    use aster_yggdrasil_model::types::{
+        user::UserRole,
+        yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
+    };
+
+    async fn build_test_db() -> sea_orm::DatabaseConnection {
+        let db = crate::db::connect_with_metrics(
+            &DatabaseConfig {
+                url: "sqlite::memory:".into(),
+                pool_size: 1,
+                retry_count: 0,
+            },
+            aster_forge_metrics::NoopMetrics::arc(),
+        )
+        .await
+        .expect("texture repo test DB should connect");
+        aster_yggdrasil_migration::Migrator::up(&db, None)
+            .await
+            .expect("texture repo test migrations should succeed");
+        db
+    }
+
+    async fn owner(db: &sea_orm::DatabaseConnection) -> i64 {
+        user_repo::create(
+            db,
+            "texture-repo-owner",
+            "texture-repo-owner@example.test",
+            "hash",
+            UserRole::User,
+        )
+        .await
+        .unwrap()
+        .id
+    }
+
+    async fn blob(db: &sea_orm::DatabaseConnection, hash: &str) -> i64 {
+        texture_blob_repo::create(
+            db,
+            texture_blob_repo::CreateTextureBlob {
+                hash,
+                storage_key: &format!("{}/{hash}.png", &hash[..2]),
+                mime_type: "image/png",
+                file_size: 4,
+            },
+        )
+        .await
+        .unwrap()
+        .id
+    }
+
+    fn texture_input(user_id: i64, blob_id: i64) -> CreateMinecraftTexture {
+        CreateMinecraftTexture {
+            user_id,
+            texture_type: MinecraftTextureType::Skin,
+            blob_id,
+            width: 64,
+            height: 64,
+            texture_model: MinecraftTextureModel::Default,
+            visibility: MinecraftTextureVisibility::Private,
+        }
+    }
+
+    #[tokio::test]
+    async fn listings_join_each_asset_with_its_blob() {
+        let db = build_test_db().await;
+        let user_id = owner(&db).await;
+        let shared = blob(&db, "aa11").await;
+        let other = blob(&db, "bb22").await;
+        let mut expected = Vec::new();
+        for blob_id in [shared, other, shared, shared] {
+            let asset = create(&db, texture_input(user_id, blob_id)).await.unwrap();
+            expected.push((asset.id, blob_id));
+        }
+
+        let listed = list_all(&db).await.unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .map(|asset| (asset.id, asset.blob.id))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for asset in &listed {
+            assert_eq!(asset.texture.blob_id, asset.blob.id);
+            assert_eq!(asset.hash, asset.blob.hash);
+            assert_eq!(asset.storage_key, asset.blob.storage_key);
+        }
+        assert_eq!(list_by_hash(&db, "aa11").await.unwrap().len(), 3);
+        assert_eq!(list_by_hash(&db, "bb22").await.unwrap().len(), 1);
+    }
 }
