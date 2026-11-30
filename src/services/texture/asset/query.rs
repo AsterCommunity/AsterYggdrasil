@@ -66,13 +66,26 @@ where
         tracing::debug!(hash, "texture blob lookup cache hit");
         return Ok(Some(blob));
     }
-    let blob = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
+    let mut blob = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
         .await?
         .map(|texture| TextureBlob {
             storage_key: texture.storage_key,
         });
-    if let Some(blob) = blob.as_ref() {
-        crate::services::texture::cache::lookup::set_texture_blob_lookup(state, hash, blob).await;
+    if let Some(filled) = blob.as_ref() {
+        crate::services::texture::cache::lookup::set_texture_blob_lookup(state, hash, filled).await;
+        // The cache has no conditional write, so re-check after filling. A
+        // deletion commits before it invalidates: if it committed before this
+        // read, the read sees it and drops the stale fill; if it commits
+        // later, its own invalidation runs after the fill. Either way a
+        // retired generation cannot outlive the deletion's invalidation.
+        let current = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
+            .await?
+            .map(|texture| texture.storage_key);
+        if current.as_deref() != Some(filled.storage_key.as_str()) {
+            crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash)
+                .await;
+            blob = current.map(|storage_key| TextureBlob { storage_key });
+        }
     }
     tracing::debug!(
         hash,
@@ -546,30 +559,33 @@ where
 
 /// Builds the public catalog projection for textures selected as published.
 ///
-/// The published round of every texture is read in one query and the
-/// projection renders exactly that round. A texture whose publication was
-/// withdrawn after the selection query is dropped, so the public catalog never
-/// returns an entry as private or with another round's review state.
-pub async fn public_texture_library_metadata_for_published<S>(
+/// Pass the connection that ran the selection (the catalog uses one read
+/// snapshot), so the published round, wardrobe display name, and uploader rows
+/// are those that passed the filter. The published round of every texture is
+/// read again and rendered exactly; a texture without one is dropped, so the
+/// catalog never returns an entry as private or with another round's review
+/// state.
+pub async fn public_texture_library_metadata_for_published<S, C>(
     state: &S,
+    db: &C,
     textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
 {
     let texture_ids = textures
         .iter()
         .map(|texture| texture.id)
         .collect::<Vec<_>>();
     let published =
-        texture_library_round_repo::list_published_for_texture_ids(state.reader_db(), &texture_ids)
-            .await?;
+        texture_library_round_repo::list_published_for_texture_ids(db, &texture_ids).await?;
     let textures = textures
         .iter()
         .filter(|texture| published.contains_key(&texture.id))
         .cloned()
         .collect::<Vec<_>>();
-    texture_library_metadata_by_texture_ids(state, &textures, published, None).await
+    texture_library_metadata_by_texture_ids(state, db, &textures, published, None).await
 }
 
 /// Batch admin projection rendering each texture's latest round; uploader
@@ -590,6 +606,7 @@ where
             .await?;
     texture_library_metadata_by_texture_ids(
         state,
+        state.reader_db(),
         textures,
         latest,
         Some(AvatarAudience::AdminUser),
@@ -597,14 +614,16 @@ where
     .await
 }
 
-async fn texture_library_metadata_by_texture_ids<S>(
+async fn texture_library_metadata_by_texture_ids<S, C>(
     state: &S,
+    db: &C,
     textures: &[minecraft_texture_repo::TextureAsset],
     entries_by_texture: HashMap<i64, texture_library_round::Model>,
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
 {
     let texture_ids = textures
         .iter()
@@ -617,11 +636,10 @@ where
         .into_iter()
         .collect::<Vec<_>>();
     let mut tags_by_texture =
-        minecraft_texture_tag_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
-    let wardrobe_by_texture =
-        wardrobe_item_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
-    let users = user_repo::find_by_ids(state.reader_db(), &user_ids).await?;
-    let profiles = user_profile_repo::find_by_user_ids(state.reader_db(), &user_ids).await?;
+        minecraft_texture_tag_repo::list_for_texture_ids(db, &texture_ids).await?;
+    let wardrobe_by_texture = wardrobe_item_repo::list_for_texture_ids(db, &texture_ids).await?;
+    let users = user_repo::find_by_ids(db, &user_ids).await?;
+    let profiles = user_profile_repo::find_by_user_ids(db, &user_ids).await?;
     let users_by_id = users
         .into_iter()
         .map(|user| (user.id, user))

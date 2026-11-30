@@ -8,9 +8,9 @@ table below so a stale entry cannot outlive the resource it describes.
 
 | Cache | Key | TTL | Invalidation mechanism |
 | --- | --- | --- | --- |
-| Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_hash_caches` (deletion/unbind/unreferenced cleanup). Process-local: it is only consulted after the shared blob lookup or the database resolved the hash, so a stale entry on another node is never served for a deleted texture |
+| Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_hash_caches` (deletion/unbind/unreferenced cleanup). Process-local and consulted only after the blob lookup resolved the hash; because lookup fills re-check the database (next row), another node can serve a deleted texture's bytes only while a fill racing the deletion is in flight, not for the lookup TTL |
 | Texture preview LRU (`preview::cache`) | storage key (hash + render fingerprint) | 1h, 64 MiB budget | None needed: identity resolution queries the DB before the cache, so a preview 404s only when the hash resolves to no texture row *and* matches no built-in default skin |
-| Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`; a fill that raced a deletion is repaired on read: a missing object evicts the entry and re-resolves the hash once |
+| Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`. A fill re-reads the database after writing and evicts itself when the row is gone or the generation changed, so it cannot outlive a concurrent deletion's invalidation; a missing object additionally evicts the entry and re-resolves the hash once |
 | Profile properties (textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` stamp | 300s | `invalidate_profile_properties_cache` **plus** `touch_by_id` version stamp (double safeguard) |
 | Profile name summary | `yggdrasil:profile-name-summary:{name}` | 300s | Rename clears old and new names; profile deletion clears the name |
 | Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | Rotation, sign-out, rename, admin user delete |
@@ -27,8 +27,10 @@ version that is bumped on update (URL cache busting).
   `services::texture::asset::deletion`. The CI guardrail
   `Guard texture deletion gateway` is a best-effort net: it matches the
   delete functions by bare name (covering grouped imports, where the
-  module path would be invisible) and only `deletion.rs` and the repo
-  module itself may contain those calls. Aliased imports can evade a
+  module path would be invisible), direct SeaORM deletes of the asset
+  entity, and raw `DELETE FROM minecraft_textures` SQL; only
+  `deletion.rs` and the repo module itself may contain them (plus a
+  lifecycle test fixture that reproduces a half-finished deletion). Aliased imports can evade a
   line-based grep, so code review remains the final line of defense;
   repo-level `minecraft_texture_repo::delete_*` functions are
   `pub(crate)` to narrow the surface. The gateway records the hash and

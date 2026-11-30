@@ -1,6 +1,6 @@
 //! Shared texture-service helpers: parsing, cache invalidation, and storage guards.
 
-use crate::db::repository::{minecraft_profile_repo, minecraft_profile_texture_repo};
+use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
 use crate::services::texture::asset::query;
 use aster_yggdrasil_model::entities::minecraft_profile;
@@ -8,7 +8,6 @@ use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
 };
 use serde::Serialize;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::services::texture::*;
@@ -55,27 +54,14 @@ where
     }
 }
 
-pub(in crate::services::texture) async fn invalidate_profile_texture_caches_for_bindings<S>(
-    state: &S,
-    bindings: &[minecraft_profile_texture_repo::ProfileTexture],
-) where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    for profile_id in bindings
-        .iter()
-        .map(|binding| binding.binding.profile_id)
-        .collect::<BTreeSet<_>>()
-    {
-        invalidate_profile_texture_caches(state, profile_id).await;
-    }
-}
-
 /// Evicts the hash → blob lookup and this process's hash-keyed byte cache.
 ///
 /// The lookup cache is shared (Redis in cluster deployments), so the eviction
-/// is cluster-wide. The byte LRU is process-local, but it is only consulted
-/// after an authoritative hash lookup resolved the texture, so a stale byte
-/// entry on another node is never served for a deleted texture.
+/// is cluster-wide. The byte LRU is process-local and is only consulted after
+/// the lookup resolved the hash. A lookup fill re-checks the database after
+/// writing, so a fill racing a deletion cannot outlive the deletion's own
+/// invalidation; another node may serve a deleted texture's bytes only while
+/// such a fill is in flight, never for the lookup TTL.
 pub(crate) async fn invalidate_texture_hash_caches<S>(state: &S, hash: &str)
 where
     S: CacheRuntimeState,
