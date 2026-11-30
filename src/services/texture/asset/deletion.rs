@@ -132,22 +132,29 @@ async fn unbind_profile_texture_on(
         return Ok(None);
     };
     minecraft_texture_repo::lock_by_id(txn, current.texture.id).await?;
-    let Some(deleted) =
-        minecraft_profile_texture_repo::delete_for_profile(txn, profile_id, texture_type).await?
-    else {
+    // Only the binding that was read is removed: if the slot was rebound in
+    // between, nothing is unbound and the newer texture stays equipped.
+    if !minecraft_profile_texture_repo::delete_binding_if_current(
+        txn,
+        profile_id,
+        texture_type,
+        current.texture.id,
+    )
+    .await?
+    {
         return Ok(None);
-    };
+    }
     delete_asset_on(
         txn,
         effects,
-        deleted.texture.id,
+        current.texture.id,
         AssetDeletionGuard::Unreferenced,
         reason,
     )
     .await?;
-    effects.invalidate_texture_hash(&deleted.texture.hash);
+    effects.invalidate_texture_hash(&current.texture.hash);
     effects.invalidate_profile_textures(profile_id);
-    Ok(Some(deleted))
+    Ok(Some(current))
 }
 
 async fn unbind_profile_texture<S>(

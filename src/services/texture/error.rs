@@ -33,10 +33,11 @@ pub enum TextureErrorKind {
 /// Domain error for texture operations, carrying a [`TextureErrorKind`] and an
 /// optional internal detail that is never exposed to protocol clients.
 ///
-/// Errors converted from [`AsterError`] keep the original error as their
-/// source, so internal callers can recover its classification (most
-/// importantly an unknown transaction commit outcome) instead of a generic
-/// storage failure.
+/// Every error converted from [`AsterError`] (storage failures and capability
+/// bans alike) keeps the original error as its source, so internal callers can
+/// recover its classification (an unknown transaction commit outcome, a ban
+/// code) instead of a generic storage failure. Errors built directly from a
+/// [`TextureErrorKind`] carry no source.
 #[derive(Debug, Clone)]
 pub struct TextureError {
     kind: TextureErrorKind,
@@ -174,7 +175,11 @@ impl From<AsterError> for TextureError {
             == Some(crate::api::error_code::AsterErrorCode::UserBanForbidden)
         {
             tracing::debug!(error = %value, "texture service rejected by user capability ban");
-            return Self::new(TextureErrorKind::UserBanForbidden);
+            return Self {
+                kind: TextureErrorKind::UserBanForbidden,
+                detail: None,
+                source: Some(value),
+            };
         }
         tracing::warn!(error = %value, "texture service failed");
         Self {
@@ -245,6 +250,10 @@ mod tests {
         assert_eq!(
             error.protocol_message(),
             "Texture upload is restricted for this account."
+        );
+        assert_eq!(
+            error.into_internal_error().api_error_code_override(),
+            Some(crate::api::error_code::AsterErrorCode::UserBanForbidden)
         );
     }
 }

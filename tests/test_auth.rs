@@ -3786,9 +3786,12 @@ async fn concurrent_password_changes_abort_the_stale_one() {
         .await
         .unwrap();
 
-    // Both calls verify the current password against the same snapshot
-    // before either commits; the loser must notice that the credentials it
-    // verified are no longer current instead of overwriting the winner.
+    // The scheduler decides whether the loser verifies before or after the
+    // winner commits. Before: it must notice at commit that the verified
+    // credentials changed (`auth.token_invalid`). After: the old password no
+    // longer verifies (`auth.credentials_failed`). Either way it must never
+    // overwrite the winner. The commit-time abort itself is covered
+    // deterministically by the password_change unit test.
     let (first, second) = tokio::join!(
         aster_yggdrasil::services::auth::local::change_password(
             &state,
@@ -3808,7 +3811,13 @@ async fn concurrent_password_changes_abort_the_stale_one() {
         (Err(error), Ok(_)) => ("second-new-password", error),
         other => panic!("exactly one concurrent change must succeed: {other:?}"),
     };
-    assert_eq!(loser.api_error_code(), AsterErrorCode::AuthTokenInvalid);
+    assert!(
+        matches!(
+            loser.api_error_code(),
+            AsterErrorCode::AuthTokenInvalid | AsterErrorCode::AuthCredentialsFailed
+        ),
+        "unexpected loser error: {loser:?}"
+    );
 
     let after = user_repo::find_by_id(state.writer_db(), admin_id)
         .await

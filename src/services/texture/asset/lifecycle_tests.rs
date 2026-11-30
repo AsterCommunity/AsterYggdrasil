@@ -473,6 +473,190 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 
+async fn publish_public_texture(
+    state: &crate::runtime::AppState,
+    owner: i64,
+    root: &std::path::Path,
+) -> (StoredWardrobeTexture, i64) {
+    let stored = upload(state, owner, root, MinecraftTextureModel::Default, None).await;
+    update_wardrobe_texture_metadata(
+        state,
+        owner,
+        stored.texture.id,
+        None,
+        None,
+        Some(MinecraftTextureVisibility::Public),
+    )
+    .await
+    .unwrap();
+    let round = submit_texture_library_review(state, owner, stored.texture.id)
+        .await
+        .unwrap()
+        .library_round_id
+        .unwrap();
+    approve_texture_library_texture(state, owner, round, None, None)
+        .await
+        .unwrap();
+    (stored, round)
+}
+
+#[tokio::test]
+async fn public_projection_drops_an_entry_withdrawn_after_selection() {
+    use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
+    let (state, owner, root) = state_and_owner().await;
+    let (stored, _) = publish_public_texture(&state, owner, &root).await;
+    // The selection saw the published round.
+    let selected = minecraft_texture_repo::list_public_wardrobe_cursor(
+        state.reader_db(),
+        10,
+        None,
+        WardrobeTextureListFilter::default(),
+    )
+    .await
+    .unwrap()
+    .items;
+    assert_eq!(selected.len(), 1);
+
+    // The round is withdrawn before the projection reads it.
+    withdraw_texture_library_submission(&state, owner, stored.texture.id)
+        .await
+        .unwrap();
+
+    let projected =
+        public_texture_library_metadata_for_published(&state, state.reader_db(), &selected)
+            .await
+            .unwrap();
+    assert!(
+        projected.is_empty(),
+        "withdrawn entry must not be projected"
+    );
+    let error = get_public_texture_library_texture(&state, stored.texture.id)
+        .await
+        .unwrap_err();
+    assert!(error.message().contains("public texture"));
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn public_projection_never_renders_a_newer_unpublished_round() {
+    use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
+    let (state, owner, root) = state_and_owner().await;
+    let (stored, _) = publish_public_texture(&state, owner, &root).await;
+    let selected = minecraft_texture_repo::list_public_wardrobe_cursor(
+        state.reader_db(),
+        10,
+        None,
+        WardrobeTextureListFilter::default(),
+    )
+    .await
+    .unwrap()
+    .items;
+    assert_eq!(selected.len(), 1);
+
+    // Round A is withdrawn and a newer round B is rejected with a note
+    // before the projection runs.
+    withdraw_texture_library_submission(&state, owner, stored.texture.id)
+        .await
+        .unwrap();
+    let round_b = submit_texture_library_review(&state, owner, stored.texture.id)
+        .await
+        .unwrap()
+        .library_round_id
+        .unwrap();
+    reject_texture_library_texture(
+        &state,
+        owner,
+        round_b,
+        Some("internal reviewer note".into()),
+    )
+    .await
+    .unwrap();
+
+    let projected =
+        public_texture_library_metadata_for_published(&state, state.reader_db(), &selected)
+            .await
+            .unwrap();
+    assert!(projected.is_empty());
+    let listing =
+        list_public_texture_library_cursor(&state, 10, None, WardrobeTextureListFilter::default())
+            .await
+            .unwrap();
+    assert!(listing.items.is_empty());
+    assert!(
+        get_public_texture_library_texture(&state, stored.texture.id)
+            .await
+            .is_err()
+    );
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn public_catalog_renders_the_published_round_it_selected() {
+    use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryStatus;
+    let (state, owner, root) = state_and_owner().await;
+    let (stored, round) = publish_public_texture(&state, owner, &root).await;
+
+    let listing =
+        list_public_texture_library_cursor(&state, 10, None, WardrobeTextureListFilter::default())
+            .await
+            .unwrap();
+    assert_eq!(listing.items.len(), 1);
+    assert_eq!(listing.items[0].library_round_id, Some(round));
+    assert_eq!(
+        listing.items[0].library_status,
+        MinecraftTextureLibraryStatus::Published
+    );
+    let detail = get_public_texture_library_texture(&state, stored.texture.id)
+        .await
+        .unwrap();
+    assert_eq!(detail.library_round_id, Some(round));
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
+    use crate::db::repository::{minecraft_profile_repo, wardrobe_item_repo};
+    let (state, owner, root) = state_and_owner().await;
+    let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
+    let profile = minecraft_profile_repo::create(
+        state.writer_db(),
+        owner,
+        "44444444444444444444444444444444",
+        "Binder",
+        MinecraftTextureModel::Default,
+        "skin,cape",
+    )
+    .await
+    .unwrap();
+    // The asset stays owned but leaves the wardrobe (a retained history row).
+    wardrobe_item_repo::delete_for_texture(state.writer_db(), stored.texture.id)
+        .await
+        .unwrap();
+
+    let error = bind_wardrobe_texture_to_profile(
+        &state,
+        owner,
+        &profile,
+        stored.texture.id,
+        MinecraftTextureType::Skin,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), TextureErrorKind::NotFound);
+    assert!(
+        crate::db::repository::minecraft_profile_texture_repo::find_by_profile_and_type(
+            state.writer_db(),
+            profile.id,
+            MinecraftTextureType::Skin
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
 #[tokio::test]
 async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     use crate::db::repository::{

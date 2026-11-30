@@ -333,7 +333,6 @@ where
         });
     }
 
-    let old_name = profile.name.clone();
     // Cheap writer-side pre-check before any cache churn: a name already
     // taken by another profile fails here without evicting token cache
     // entries. The in-transaction re-check below still guards races.
@@ -349,8 +348,23 @@ where
         super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
     let result = with_commit_effects(state, async |txn, effects| {
         effects.invalidate_tokens(token_hashes);
-        effects.invalidate_profile_name(&old_name);
+        effects.invalidate_profile_name(&profile.name);
         effects.invalidate_profile_name(new_name);
+        // The name actually being replaced is read on the locked row: a
+        // concurrent rename may have committed since the caller's snapshot.
+        let locked = minecraft_profile_repo::lock_by_id(txn, profile.id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+            })?;
+        if locked.name == new_name {
+            return Ok(RenameMinecraftProfileResult {
+                old_name: locked.name.clone(),
+                profile: locked,
+                temporarily_invalidated_token_count: 0,
+            });
+        }
+        effects.invalidate_profile_name(&locked.name);
         // Name-uniqueness is re-checked inside the rename transaction; the
         // unique index backstops a concurrent collision and keeps the
         // friendly name-taken error instead of a raw DB error.
@@ -379,7 +393,7 @@ where
         );
         Ok(RenameMinecraftProfileResult {
             profile: updated,
-            old_name: old_name.clone(),
+            old_name: locked.name,
             temporarily_invalidated_token_count,
         })
     })
@@ -401,5 +415,51 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
         Err(AsterError::validation_error(
             "profile name must be 3-16 ASCII letters, numbers, or underscores",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rename_profile;
+    use crate::db::repository::{minecraft_profile_repo, user_repo};
+    use aster_yggdrasil_model::types::{user::UserRole, yggdrasil::MinecraftTextureModel};
+
+    #[tokio::test]
+    async fn rename_reports_the_name_it_actually_replaced() {
+        let state = crate::runtime::test_support::setup_state().await;
+        let user = user_repo::create(
+            state.writer_db(),
+            "renamer",
+            "renamer@example.test",
+            "hash",
+            UserRole::User,
+        )
+        .await
+        .unwrap();
+        let snapshot = minecraft_profile_repo::create(
+            state.writer_db(),
+            user.id,
+            "33333333333333333333333333333333",
+            "NameA",
+            MinecraftTextureModel::Default,
+            "skin,cape",
+        )
+        .await
+        .unwrap();
+        // A concurrent rename commits after the caller read `snapshot`.
+        rename_profile(&state, snapshot.clone(), "NameB")
+            .await
+            .unwrap();
+
+        let renamed = rename_profile(&state, snapshot.clone(), "NameC")
+            .await
+            .unwrap();
+        assert_eq!(renamed.old_name, "NameB");
+        assert_eq!(renamed.profile.name, "NameC");
+
+        // Renaming to the current name is a no-op even from a stale snapshot.
+        let unchanged = rename_profile(&state, snapshot, "NameC").await.unwrap();
+        assert_eq!(unchanged.old_name, "NameC");
+        assert_eq!(unchanged.temporarily_invalidated_token_count, 0);
     }
 }

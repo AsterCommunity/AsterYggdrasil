@@ -50,9 +50,29 @@ pub async fn change_password<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let verified = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    ensure_password_change_allowed(&verified)?;
-    if !local::verify_user_password(state, current_password, &verified.password_hash).await? {
+    let verified = verify_password_change(state, user_id, current_password, new_password).await?;
+    let user = commit_password_change(state, verified).await?;
+    local::auth_user_info(state, user).await
+}
+
+/// Credentials verified outside the row lock, with the new hash computed.
+struct VerifiedPasswordChange {
+    snapshot: user::Model,
+    new_hash: String,
+}
+
+async fn verify_password_change<S>(
+    state: &S,
+    user_id: i64,
+    current_password: &str,
+    new_password: &str,
+) -> Result<VerifiedPasswordChange>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    let snapshot = user_repo::find_by_id(state.writer_db(), user_id).await?;
+    ensure_password_change_allowed(&snapshot)?;
+    if !local::verify_user_password(state, current_password, &snapshot.password_hash).await? {
         return Err(AsterError::auth_invalid_credentials("wrong password"));
     }
     if current_password == new_password {
@@ -62,13 +82,24 @@ where
     }
     validate_password(new_password)?;
     let new_hash = local::hash_password_with_runtime(state, new_password).await?;
+    Ok(VerifiedPasswordChange { snapshot, new_hash })
+}
 
-    let user = transaction::with_transaction(state.writer_db(), async |txn| {
+async fn commit_password_change<S>(
+    state: &S,
+    verified: VerifiedPasswordChange,
+) -> Result<user::Model>
+where
+    S: DatabaseRuntimeState,
+{
+    let VerifiedPasswordChange { snapshot, new_hash } = verified;
+    let user_id = snapshot.id;
+    transaction::with_transaction(state.writer_db(), async |txn| {
         let locked = user_repo::lock_by_id(txn, user_id)
             .await?
             .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
-        if locked.password_hash != verified.password_hash
-            || locked.session_version != verified.session_version
+        if locked.password_hash != snapshot.password_hash
+            || locked.session_version != snapshot.session_version
         {
             return Err(AsterError::auth_unauthorized_code(
                 AsterErrorCode::AuthTokenInvalid,
@@ -83,8 +114,7 @@ where
         // must_change_password=false and bumped session_version.
         user_repo::find_by_id(txn, user_id).await
     })
-    .await?;
-    local::auth_user_info(state, user).await
+    .await
 }
 
 /// [`change_password`] plus a user audit entry attributed to the request.
@@ -111,4 +141,51 @@ where
     )
     .await;
     Ok(user)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{commit_password_change, verify_password_change};
+    use crate::api::error_code::AsterErrorCode;
+    use crate::db::repository::user_repo;
+    use aster_yggdrasil_model::types::user::UserRole;
+    use sea_orm::IntoActiveModel;
+
+    #[tokio::test]
+    async fn a_change_committed_after_verification_aborts_the_stale_change() {
+        let state = crate::runtime::test_support::setup_state().await;
+        let hash =
+            crate::services::auth::local::hash_password_with_runtime(&state, "old-password-1234")
+                .await
+                .unwrap();
+        let user = user_repo::create(
+            state.writer_db(),
+            "changer",
+            "changer@example.test",
+            &hash,
+            UserRole::User,
+        )
+        .await
+        .unwrap();
+        let mut verified = user_repo::find_by_id(state.writer_db(), user.id)
+            .await
+            .unwrap()
+            .into_active_model();
+        verified.email_verified_at = sea_orm::Set(Some(chrono::Utc::now()));
+        sea_orm::ActiveModelTrait::update(verified, state.writer_db())
+            .await
+            .unwrap();
+
+        // Both changes verify the same credentials before either commits.
+        let winner = verify_password_change(&state, user.id, "old-password-1234", "winner-1234")
+            .await
+            .unwrap();
+        let loser = verify_password_change(&state, user.id, "old-password-1234", "loser-12345")
+            .await
+            .unwrap();
+
+        commit_password_change(&state, winner).await.unwrap();
+        let error = commit_password_change(&state, loser).await.unwrap_err();
+        assert_eq!(error.api_error_code(), AsterErrorCode::AuthTokenInvalid);
+    }
 }

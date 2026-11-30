@@ -80,6 +80,17 @@ pub async fn upsert_for_profile<C: ConnectionTrait>(
                 input.profile_id, input.texture_type
             ))
         })?;
+    // A concurrent bind may have replaced the slot after this write; the
+    // returned texture must be the one the returned binding points at.
+    let texture = if binding.texture_id == texture.id {
+        texture
+    } else {
+        minecraft_texture_repo::find_by_id(db, binding.texture_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
+            })?
+    };
     Ok(ProfileTexture { binding, texture })
 }
 
@@ -246,22 +257,26 @@ pub async fn delete_by_texture_id<C: ConnectionTrait>(
     Ok(bindings)
 }
 
-/// Clears one texture slot of a profile, returning the removed binding.
+/// Clears one texture slot of a profile only while it still points at
+/// `texture_id`, returning whether a binding was removed.
 ///
-/// Returns `None` when the slot was already empty.
-pub async fn delete_for_profile<C: ConnectionTrait>(
+/// A rebind updates the binding row in place, so deleting by binding id after
+/// an earlier read could remove a texture bound concurrently. The condition on
+/// `texture_id` makes the delete apply to exactly the binding the caller read.
+pub async fn delete_binding_if_current<C: ConnectionTrait>(
     db: &C,
     profile_id: i64,
     texture_type: MinecraftTextureType,
-) -> Result<Option<ProfileTexture>> {
-    let Some(existing) = find_by_profile_and_type(db, profile_id, texture_type).await? else {
-        return Ok(None);
-    };
-    MinecraftProfileTexture::delete_by_id(existing.binding.id)
+    texture_id: i64,
+) -> Result<bool> {
+    let result = MinecraftProfileTexture::delete_many()
+        .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
+        .filter(minecraft_profile_texture::Column::TextureType.eq(texture_type))
+        .filter(minecraft_profile_texture::Column::TextureId.eq(texture_id))
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(Some(existing))
+    Ok(result.rows_affected == 1)
 }
 
 async fn find_binding_by_profile_and_type<C: ConnectionTrait>(
@@ -280,8 +295,8 @@ async fn find_binding_by_profile_and_type<C: ConnectionTrait>(
 #[cfg(test)]
 mod tests {
     use super::{
-        UpsertMinecraftProfileTexture, find_by_profile_and_type, list_all, list_by_profile,
-        list_by_texture_id, rebind_if_current, upsert_for_profile,
+        UpsertMinecraftProfileTexture, delete_binding_if_current, find_by_profile_and_type,
+        list_all, list_by_profile, list_by_texture_id, rebind_if_current, upsert_for_profile,
     };
     use crate::config::DatabaseConfig;
     use crate::db::repository::{
@@ -508,6 +523,42 @@ mod tests {
         assert_eq!(
             fx.bound_texture(profile, MinecraftTextureType::Skin).await,
             canonical
+        );
+    }
+
+    #[tokio::test]
+    async fn conditional_unbind_keeps_a_slot_rebound_since_the_read() {
+        let fx = Fixture::new().await;
+        let profile = fx.profile('c', "Unbinder").await;
+        let read = fx.texture("ff06", MinecraftTextureType::Skin).await;
+        let rebound = fx.texture("ab07", MinecraftTextureType::Skin).await;
+        fx.bind(profile, read, MinecraftTextureType::Skin)
+            .await
+            .unwrap();
+        // The slot is rebound after the unbind read it.
+        fx.bind(profile, rebound, MinecraftTextureType::Skin)
+            .await
+            .unwrap();
+
+        assert!(
+            !delete_binding_if_current(&fx.db, profile, MinecraftTextureType::Skin, read)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            fx.bound_texture(profile, MinecraftTextureType::Skin).await,
+            rebound
+        );
+        assert!(
+            delete_binding_if_current(&fx.db, profile, MinecraftTextureType::Skin, rebound)
+                .await
+                .unwrap()
+        );
+        assert!(
+            find_by_profile_and_type(&fx.db, profile, MinecraftTextureType::Skin)
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 

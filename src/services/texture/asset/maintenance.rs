@@ -114,6 +114,11 @@ where
             Ok(false) => {}
             Err(error) => {
                 tracing::warn!(%error, blob_id = blob.id, "texture blob generation cleanup failed");
+                // One outcome per generation: a failure replaces the earlier
+                // in-flight skip.
+                if counted_as_skipped {
+                    result.skipped -= 1;
+                }
                 result.failed += 1;
             }
         }

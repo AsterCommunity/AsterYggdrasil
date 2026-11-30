@@ -616,16 +616,19 @@ where
         )
         .await;
         match &outcome {
+            // An unknown commit outcome is not replay-safe: the transaction
+            // may have committed, so it ends the loop like any other error.
             Err(error)
-                if matches!(
-                    error.database_error_kind(),
-                    Some(
-                        aster_forge_db::DatabaseErrorKind::UniqueConstraint
-                            | aster_forge_db::DatabaseErrorKind::LockTimeout
-                            | aster_forge_db::DatabaseErrorKind::Deadlock
-                            | aster_forge_db::DatabaseErrorKind::SerializationFailure
-                    )
-                ) =>
+                if !error.database_commit_outcome_is_unknown()
+                    && matches!(
+                        error.database_error_kind(),
+                        Some(
+                            aster_forge_db::DatabaseErrorKind::UniqueConstraint
+                                | aster_forge_db::DatabaseErrorKind::LockTimeout
+                                | aster_forge_db::DatabaseErrorKind::Deadlock
+                                | aster_forge_db::DatabaseErrorKind::SerializationFailure
+                        )
+                    ) =>
             {
                 tokio::time::sleep(std::time::Duration::from_millis(5 * (attempt + 1))).await;
                 continue;

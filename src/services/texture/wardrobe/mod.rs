@@ -14,10 +14,10 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
+use crate::services::commit_effects::with_commit_effects;
 use crate::services::texture::library::review::texture_next_cursor;
 use crate::services::texture::shared::{
-    invalidate_profile_texture_caches, invalidate_profile_texture_caches_for_bindings,
-    invalidate_texture_hash_caches,
+    invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::texture::validation::{
     normalize_texture_display_name_patch, normalize_texture_tag_ids,
@@ -45,7 +45,10 @@ pub async fn update_wardrobe_texture_metadata<S>(
     visibility: Option<MinecraftTextureVisibility>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + TextureStorageRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD).await?;
     if texture_id <= 0 {
@@ -82,15 +85,13 @@ where
             MinecraftTextureModel::Default
         }
     });
-    let texture_model_changed =
-        texture_model.is_some_and(|texture_model| texture_model != texture.texture_model);
     // The asset update and the wardrobe-label update commit together: the
     // visibility switch to `Private` also removes the library entry inside
     // `update_wardrobe_metadata_for_user`, so a partial failure must not
     // leave a public texture without its moderation history.
-    let updated = aster_forge_db::transaction::with_transaction(
-        state.writer_db(),
-        async move |txn| -> Result<Option<minecraft_texture_repo::TextureAsset>> {
+    let updated = with_commit_effects(
+        state,
+        async move |txn, effects| -> Result<Option<minecraft_texture_repo::TextureAsset>> {
             let updated = minecraft_texture_repo::update_wardrobe_metadata_for_user(
                 txn,
                 texture,
@@ -122,6 +123,17 @@ where
                     format!("wardrobe texture '{texture_id}'"),
                 ));
             }
+            // A requested model may differ from what the profile caches hold
+            // even when it equals an earlier read (a concurrent update can
+            // land in between), so every profile bound at commit time is
+            // invalidated whenever a model was written.
+            if updated.is_some() && texture_model.is_some() {
+                for binding in
+                    minecraft_profile_texture_repo::list_by_texture_id(txn, texture_id).await?
+                {
+                    effects.invalidate_profile_textures(binding.binding.profile_id);
+                }
+            }
             Ok(updated)
         },
     )
@@ -132,12 +144,6 @@ where
             format!("wardrobe texture '{texture_id}'"),
         )
     })?;
-    if texture_model_changed {
-        let bindings =
-            minecraft_profile_texture_repo::list_by_texture_id(state.reader_db(), texture_id)
-                .await?;
-        invalidate_profile_texture_caches_for_bindings(state, &bindings).await;
-    }
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), updated.id).await?;
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &updated, tags).await
 }
@@ -339,9 +345,20 @@ where
     else {
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
-            "wardrobe texture #{wardrobe_texture_id}",
+            format!("wardrobe texture #{wardrobe_texture_id}"),
         ));
     };
+    // Only collected assets are bindable, like every other wardrobe action;
+    // retained historical rows outside the wardrobe are not offered.
+    if !wardrobe_item_repo::exists_for_texture(state.reader_db(), wardrobe_texture.id)
+        .await
+        .map_err(TextureError::from)?
+    {
+        return Err(TextureError::with_detail(
+            TextureErrorKind::NotFound,
+            format!("wardrobe texture #{wardrobe_texture_id}"),
+        ));
+    }
     if wardrobe_texture.texture_type != texture_type {
         return Err(TextureError::with_detail(
             TextureErrorKind::InvalidTextureType,

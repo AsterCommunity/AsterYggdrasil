@@ -556,10 +556,12 @@ where
 
 /// Deletes an account together with all dependent state: Minecraft profiles
 /// and their textures, every asset the account owns, auth sessions, and
-/// Yggdrasil tokens. All database changes commit in **one** transaction, so a
-/// failure leaves the account intact; caches are invalidated even when the
-/// commit outcome is unknown, and stored objects (texture blobs, uploaded
-/// avatar) are released only after a confirmed commit. The super
+/// Yggdrasil tokens. All database changes commit in **one** transaction: a
+/// failure that rolled back leaves the account intact. When the commit
+/// outcome is unknown the error is returned although the account may already
+/// be deleted; caches are invalidated in that case too, while stored objects
+/// (texture blobs, uploaded avatar) are released only after a confirmed
+/// commit and are otherwise left to the cleanup sweep. The super
 /// administrator cannot be deleted.
 pub async fn delete_user<S>(state: &S, user_id: i64) -> Result<DeleteAdminUserOutput>
 where
@@ -1535,7 +1537,13 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(delete_user(&ctx.state, user.id).await.is_err());
+        let error = delete_user(&ctx.state, user.id).await.unwrap_err();
+        // The failure must come from the injected last statement, not from an
+        // earlier step that would leave everything in place anyway.
+        assert!(
+            error.to_string().contains("injected user delete failure"),
+            "unexpected failure: {error}"
+        );
 
         assert!(
             minecraft_profile_repo::find_by_id(ctx.state.writer_db(), profile.id)

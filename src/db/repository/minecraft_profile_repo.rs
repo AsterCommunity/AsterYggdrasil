@@ -150,6 +150,24 @@ pub async fn delete_by_id<C: ConnectionTrait>(
     Ok(Some(existing))
 }
 
+/// Locks the profile row for the rest of the caller's transaction
+/// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite, where
+/// the single-writer model provides the same serialization). Returns `None`
+/// when the id is unknown.
+pub async fn lock_by_id<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+) -> Result<Option<minecraft_profile::Model>> {
+    let query = MinecraftProfile::find_by_id(id);
+    match db.get_database_backend() {
+        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
+            query.lock_exclusive().one(db).await
+        }
+        _ => query.one(db).await,
+    }
+    .map_aster_err(AsterError::database_operation)
+}
+
 /// Renames a profile in place, stamping `updated_at`; the UUID stays fixed across renames.
 ///
 /// Returns `None` when no profile with that id exists.
