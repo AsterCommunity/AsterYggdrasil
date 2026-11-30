@@ -111,6 +111,27 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
     values
 }
 
+/// Every `sqlite_schema` row (tables, indexes, triggers, views) of a SQLite
+/// database, so rejection tests can prove no DDL ran at all.
+async fn sqlite_schema_snapshot(db: &DatabaseConnection) -> Vec<Value> {
+    assert_eq!(db.get_database_backend(), sea_orm::DbBackend::Sqlite);
+    let rows: Vec<Value> = db
+        .query_all_raw(Statement::from_string(
+            sea_orm::DbBackend::Sqlite,
+            "SELECT type, name, tbl_name, rootpage, sql FROM sqlite_schema ORDER BY type, name",
+        ))
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| Value::from_query_result(row, "").unwrap())
+        .collect();
+    assert!(
+        rows.iter().any(|row| row["name"] == "minecraft_textures"),
+        "schema snapshot must cover product tables"
+    );
+    rows
+}
+
 fn cli() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_aster_yggdrasil"));
     isolate_cli_environment(&mut command);
@@ -1527,11 +1548,13 @@ async fn nonempty_target_with_pending_schema_is_rejected_before_schema_mutation(
         .collect()
     }
     let before = history(&db).await;
+    let schema = sqlite_schema_snapshot(&db).await;
     let users = table_snapshot(&db, "users").await;
     let output = run_migration(&source, &target, &[]).await;
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("must be empty"));
     assert_eq!(history(&db).await, before);
+    assert_eq!(sqlite_schema_snapshot(&db).await, schema);
     assert_eq!(table_snapshot(&db, "users").await, users);
     db.close().await.unwrap();
 }
@@ -1856,6 +1879,7 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
         .unwrap()
         .try_get_by_index(0)
         .unwrap();
+    let schema = sqlite_schema_snapshot(&target_db).await;
     source_db
         .execute_unprepared("ALTER TABLE users ADD COLUMN new_source_column TEXT")
         .await
@@ -1888,6 +1912,7 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
             .try_get_by_index(0)
             .unwrap();
         assert_eq!(before, after);
+        assert_eq!(sqlite_schema_snapshot(&target_db).await, schema, "{mode}");
     }
     target_db.close().await.unwrap();
 }
