@@ -219,7 +219,7 @@ The frontend lives in `frontend-panel/`. It is not a marketing site or a templat
 Use:
 
 - `src/services/` for API wrappers.
-- `src/types/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
+- `src/services/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
 - `src/lib/presentation.ts` for stable audit/task display formatting.
 - `src/pages/account/` for signed-in account pages.
 - `src/pages/admin/` for administrator pages.

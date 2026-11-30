@@ -276,7 +276,7 @@
         "Cargo.toml",
         "Cargo.lock",
         "frontend-panel/package.json",
-        "frontend-panel/src/types/api.generated.ts",
+        "frontend-panel/src/services/api.generated.ts",
         "scripts/coverage-summary.mjs",
         ".github/workflows/rust.yml"
       ]

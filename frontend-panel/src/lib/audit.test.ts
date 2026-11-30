@@ -86,7 +86,7 @@ function renameAuditEntry() {
 function generatedSchemaValues(schemaName: "AuditAction" | "AuditEntityType") {
 	const generatedTypesPath = resolve(
 		process.cwd(),
-		"src/types/api.generated.ts",
+		"src/services/api.generated.ts",
 	);
 	const generatedTypes = readFileSync(generatedTypesPath, "utf8");
 	const match = generatedTypes.match(new RegExp(`${schemaName}: ([^;]+);`));

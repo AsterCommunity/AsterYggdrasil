@@ -64,7 +64,7 @@ bun run test:e2e
 - `erasableSyntaxOnly: true`: 禁止 TS enum，用 `as const` 对象。
 - `verbatimModuleSyntax: true`: 类型导入用 `import type`。
 - biome 用 tab 缩进、double quote。
-- 类型优先从 `@/types/api` 导入，不要直接改 `api.generated.ts`。
+- 类型优先从 `@/types/api` 导入，不要直接改 `src/services/api.generated.ts`（由 `bun run generate-api` 从 `generated/openapi.json` 生成，与 AsterDrive 同位置）。
 
 ## 前端产品方向
 

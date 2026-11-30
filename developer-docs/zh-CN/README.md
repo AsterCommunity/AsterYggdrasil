@@ -220,7 +220,7 @@ bun run generate-api
 约定：
 
 - `src/services/` 放 API wrapper。
-- `src/types/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
+- `src/services/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
 - `src/lib/presentation.ts` 放稳定 audit/task 展示格式化。
 - `src/pages/account/` 放登录后账号页面。
 - `src/pages/admin/` 放管理员页面。

@@ -11,7 +11,7 @@ on:
       - '.config/nextest.toml'
       - 'frontend-panel/package.json'
       - 'frontend-panel/generated/openapi.json'
-      - 'frontend-panel/src/types/api.generated.ts'
+      - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
       - 'scripts/check-texture-deletion-gateway.py'
       - '.github/workflows/rust.yml'
@@ -26,7 +26,7 @@ on:
       - '.config/nextest.toml'
       - 'frontend-panel/package.json'
       - 'frontend-panel/generated/openapi.json'
-      - 'frontend-panel/src/types/api.generated.ts'
+      - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
       - 'scripts/check-texture-deletion-gateway.py'
       - '.github/workflows/rust.yml'
@@ -147,7 +147,7 @@ jobs:
         run: |
           git diff --exit-code -- \
             frontend-panel/generated/openapi.json \
-            frontend-panel/src/types/api.generated.ts
+            frontend-panel/src/services/api.generated.ts
 
   coverage:
     name: Tests and coverage
