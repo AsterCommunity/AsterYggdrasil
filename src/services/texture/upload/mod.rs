@@ -340,10 +340,10 @@ where
     tracing::debug!(scanned_bindings, "registering bound textures in wardrobe");
 
     for binding in bindings {
-        // Membership is checked on the writer: an earlier iteration of this
-        // loop may have just created the entry, and a read replica could
-        // still miss it — a duplicate insert would then hit the unique
-        // constraint and abort the whole scan.
+        // Membership is re-read per binding instead of trusting the scan
+        // snapshot: an earlier iteration of this loop may have just created
+        // the entry, and a duplicate insert would hit the unique constraint
+        // and abort the whole scan.
         if wardrobe_item_repo::find_by_texture(state.writer_db(), binding.texture.id)
             .await?
             .is_some()
@@ -351,10 +351,10 @@ where
             continue;
         }
 
-        // The fingerprint lookup also reads the writer: two bound assets
-        // with the same fingerprint can appear in one scan, and the second
-        // one must see the wardrobe entry the first iteration just created
-        // (a replica could miss it and mint a duplicate entry).
+        // The fingerprint lookup is re-read for the same reason: two bound
+        // assets with the same fingerprint can appear in one scan, and the
+        // second one must see the wardrobe entry the first iteration just
+        // created instead of minting a duplicate entry.
         let fingerprint_hit = minecraft_texture_repo::find_wardrobe_by_fingerprint(
             state.writer_db(),
             binding.texture.user_id,
@@ -380,20 +380,32 @@ where
             continue;
         };
 
-        minecraft_profile_texture_repo::upsert_for_profile(
+        // The scan snapshot may be stale: the player can have rebound or
+        // cleared this slot since. Only move the slot while it still points
+        // at the duplicate; otherwise leave the newer choice alone and do
+        // not count it. The duplicate-removal check below still runs: if
+        // the slot change left the duplicate unbound, it is an orphan.
+        if minecraft_profile_texture_repo::rebind_if_current(
             state.writer_db(),
-            minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
-                profile_id: binding.binding.profile_id,
-                texture_id: existing.id,
-                texture_type: binding.binding.texture_type,
-            },
+            binding.binding.profile_id,
+            binding.binding.texture_type,
+            binding.texture.id,
+            existing.id,
         )
         .await
-        .map_err(TextureError::from)?;
-        invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
-        invalidate_texture_hash_caches(state, &existing.hash).await;
-        invalidate_texture_hash_caches(state, &binding.texture.hash).await;
-        result.rebound_bindings += 1;
+        .map_err(TextureError::from)?
+        {
+            invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
+            invalidate_texture_hash_caches(state, &existing.hash).await;
+            invalidate_texture_hash_caches(state, &binding.texture.hash).await;
+            result.rebound_bindings += 1;
+        } else {
+            tracing::debug!(
+                profile_id = binding.binding.profile_id,
+                texture_id = binding.texture.id,
+                "skipping wardrobe registration rebind because the slot changed"
+            );
+        }
 
         // Only remove the duplicate asset once every profile binding moved
         // off it: the profile-texture FK cascades on asset deletion, so
