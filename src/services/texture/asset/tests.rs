@@ -203,6 +203,7 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
             scanned: 2,
             deleted: 1,
             skipped: 1,
+            failed: 0,
         }
     );
     assert!(tokio::fs::try_exists(referenced_path).await.unwrap());

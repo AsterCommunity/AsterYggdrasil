@@ -544,6 +544,30 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> RuntimeTas
     };
 
     match crate::services::texture::cleanup_orphan_texture_blobs(state.get_ref()).await {
+        Ok(result) if result.failed > 0 => {
+            // The sweep finished every other object; the failed ones stay
+            // claimed or untracked and are retried by the next run.
+            tracing::warn!(
+                scanned = result.scanned,
+                deleted = result.deleted,
+                skipped = result.skipped,
+                failed = result.failed,
+                "Yggdrasil texture blob cleanup finished with failures"
+            );
+            RuntimeTaskRunOutcome::failed(
+                Some("Yggdrasil texture cleanup failed".to_string()),
+                format!(
+                    "registered {} bound textures, rebound {}, removed {} duplicates; scanned {}, deleted {}, skipped {}, failed {} texture blobs",
+                    registration.converted_textures,
+                    registration.rebound_bindings,
+                    registration.removed_duplicate_textures,
+                    result.scanned,
+                    result.deleted,
+                    result.skipped,
+                    result.failed
+                ),
+            )
+        }
         Ok(result)
             if registration.converted_textures > 0
                 || registration.rebound_bindings > 0

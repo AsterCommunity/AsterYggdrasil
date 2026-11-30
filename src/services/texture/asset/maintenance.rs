@@ -2,7 +2,7 @@ use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::errors::Result;
 use crate::runtime::{DatabaseRuntimeState, TextureStorageRuntimeState};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureBlobState;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Counters from an orphan texture-blob cleanup sweep over object storage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,8 +11,12 @@ pub struct OrphanTextureCleanupResult {
     pub scanned: u64,
     /// Blobs deleted because no `minecraft_texture` row referenced them.
     pub deleted: u64,
-    /// Blobs kept because at least one texture row still references them.
+    /// Blobs kept because at least one texture row still references them or
+    /// an upload is still in flight.
     pub skipped: u64,
+    /// Objects or generations whose cleanup failed in this sweep. They stay
+    /// recorded (claimed or untracked) and are retried by the next sweep.
+    pub failed: u64,
 }
 
 /// One texture row whose stored object failed a consistency check.
@@ -69,44 +73,105 @@ where
         )?,
         deleted: 0,
         skipped: 0,
+        failed: 0,
     };
+    // Generations already handled in the first phase, and whether the first
+    // phase counted them as skipped (an upload still in flight).
+    let mut visited = HashMap::new();
 
+    // One failing object must not stop the sweep: every failure is logged,
+    // counted, and left in place for the next sweep to retry.
     for storage_key in texture_storage_keys {
-        if let Some(blob) =
-            texture_blob_repo::find_by_storage_key(state.writer_db(), &storage_key).await?
-        {
-            // An in-flight upload is not an orphan. Timed-out reservations
-            // are retired separately with a state/age CAS.
-            if blob.state == MinecraftTextureBlobState::Uploading || blob.ref_count != 0 {
-                result.skipped += 1;
-                continue;
+        match sweep_storage_key(state, &storage_key, &mut visited).await {
+            Ok(true) => result.deleted += 1,
+            Ok(false) => result.skipped += 1,
+            Err(error) => {
+                tracing::warn!(%error, storage_key, "orphan texture object cleanup failed");
+                result.failed += 1;
             }
-            if !cleanup_blob_generation(state, blob.id).await? {
-                result.skipped += 1;
-                continue;
-            }
-        } else {
-            // New uploads persist a reservation before IO and never reuse a
-            // generation key, so an untracked key cannot become adopted.
-            state.texture_storage().delete(&storage_key).await?;
         }
-        result.deleted += 1;
     }
 
     // Retry failed deletes and reclaim crashed uploads after the IO budget.
     let cutoff = chrono::Utc::now() - chrono::Duration::hours(1);
     for blob in texture_blob_repo::list_all(state.writer_db()).await? {
-        if blob.ref_count != 0 {
-            continue;
+        let counted_as_skipped = match visited.get(&blob.id) {
+            // Attempted (or kept for a live reference) above; a retry in
+            // the same sweep would only repeat the outcome.
+            Some(false) => continue,
+            Some(true) => true,
+            None => false,
+        };
+        match reclaim_blob(state, &blob, cutoff).await {
+            Ok(true) => {
+                result.deleted += 1;
+                // The listing above counted this object as skipped while its
+                // upload looked in flight; report the sweep's final outcome.
+                if counted_as_skipped {
+                    result.skipped -= 1;
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, blob_id = blob.id, "texture blob generation cleanup failed");
+                result.failed += 1;
+            }
         }
-        if blob.state == MinecraftTextureBlobState::Uploading
-            && !texture_blob_repo::claim_stale_upload(state.writer_db(), blob.id, cutoff).await?
-        {
-            continue;
-        }
-        cleanup_blob_generation(state, blob.id).await?;
     }
     Ok(result)
+}
+
+/// First phase for one listed object. Returns `true` when the object was
+/// deleted and `false` when it was kept. `visited` records every generation
+/// seen, flagged `true` only when it was kept because an upload is still in
+/// flight (the second phase may reclaim it once the reservation is stale).
+async fn sweep_storage_key<S>(
+    state: &S,
+    storage_key: &str,
+    visited: &mut HashMap<i64, bool>,
+) -> Result<bool>
+where
+    S: DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let Some(blob) = texture_blob_repo::find_by_storage_key(state.writer_db(), storage_key).await?
+    else {
+        // New uploads persist a reservation before IO and never reuse a
+        // generation key, so an untracked key cannot become adopted.
+        state.texture_storage().delete(storage_key).await?;
+        return Ok(true);
+    };
+    // An in-flight upload is not an orphan. Timed-out reservations are
+    // retired separately with a state/age CAS.
+    if blob.state == MinecraftTextureBlobState::Uploading {
+        visited.insert(blob.id, true);
+        return Ok(false);
+    }
+    visited.insert(blob.id, false);
+    if blob.ref_count != 0 {
+        return Ok(false);
+    }
+    cleanup_blob_generation(state, blob.id).await
+}
+
+/// Second phase for one recorded generation: unreferenced generations are
+/// cleaned up, stale upload reservations are claimed first.
+async fn reclaim_blob<S>(
+    state: &S,
+    blob: &aster_yggdrasil_model::entities::texture_blob::Model,
+    cutoff: chrono::DateTime<chrono::Utc>,
+) -> Result<bool>
+where
+    S: DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    if blob.ref_count != 0 {
+        return Ok(false);
+    }
+    if blob.state == MinecraftTextureBlobState::Uploading
+        && !texture_blob_repo::claim_stale_upload(state.writer_db(), blob.id, cutoff).await?
+    {
+        return Ok(false);
+    }
+    cleanup_blob_generation(state, blob.id).await
 }
 
 /// Verifies every stored texture row against object storage: each object must
@@ -189,11 +254,8 @@ fn is_texture_blob_storage_key(storage_key: &str) -> bool {
         && object_storage_key_matches_hash(storage_key, hash)
 }
 
-pub(in crate::services::texture) async fn cleanup_texture_blob_if_unreferenced<S>(
-    state: &S,
-    blob_id: i64,
-    reason: &str,
-) where
+pub(crate) async fn cleanup_texture_blob_if_unreferenced<S>(state: &S, blob_id: i64, reason: &str)
+where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     if let Err(error) = cleanup_blob_generation(state, blob_id).await {
