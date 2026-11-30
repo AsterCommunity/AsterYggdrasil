@@ -4,7 +4,7 @@
 //! 可以从已提交的位置继续。
 
 use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait,
+    ConnectionTrait, DatabaseConnection, DbBackend, Statement,
     entity::prelude::DeriveIden,
     sea_query::{Alias, Expr, ExprTrait, Query, Value},
 };
@@ -249,8 +249,7 @@ pub(super) async fn initialize_checkpoint(
         heartbeat_at_ms: now,
         updated_at_ms: now,
     };
-    let txn = target
-        .begin()
+    let txn = aster_forge_db::transaction::begin(target)
         .await
         .map_aster_err(migration_database_error)?;
     let supersede = Query::update()
@@ -270,7 +269,9 @@ pub(super) async fn initialize_checkpoint(
         .await
         .map_aster_err(migration_database_error)?;
     insert_checkpoint(&txn, &checkpoint).await?;
-    txn.commit().await.map_aster_err(migration_database_error)?;
+    aster_forge_db::transaction::commit(txn)
+        .await
+        .map_aster_err(migration_database_error)?;
     Ok(InitializedCheckpoint {
         checkpoint,
         resumed: false,

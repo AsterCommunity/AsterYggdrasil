@@ -2,7 +2,7 @@
 
 use base64::Engine as _;
 use chrono::Utc;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection, DbErr, SqlErr};
+use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection, DbErr};
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{
     CreationChallengeResponse, CredentialID, DiscoverableAuthentication, Passkey,
@@ -500,7 +500,9 @@ fn ensure_login_identifier_matches(user: &user::Model, identifier: &str) -> Resu
 }
 
 fn map_unique_passkey_err(err: DbErr) -> AsterError {
-    if matches!(err.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
+    if aster_forge_db::database_error_kind(&err)
+        == Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint)
+    {
         return AsterError::validation_error("passkey credential already exists");
     }
     AsterError::from(err)

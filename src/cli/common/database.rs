@@ -4,9 +4,7 @@ use std::path::Path;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_migration::MigratorTrait;
-use sea_orm::{
-    ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement, TransactionTrait,
-};
+use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
 use url::Url;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,8 +132,7 @@ pub(in crate::cli) async fn reject_connected_same_database(
         // is visible only on the instance holding that session. These public
         // pg_stat_activity columns also work for SELECT-only nonowner roles.
         let marker = format!("aster-migrate-{}", uuid::Uuid::new_v4().simple());
-        let session = source
-            .begin()
+        let session = aster_forge_db::transaction::begin(source)
             .await
             .map_aster_err(migration_database_error)?;
         session
@@ -150,8 +147,7 @@ pub(in crate::cli) async fn reject_connected_same_database(
             "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name={} AND datname=current_database()",
             quote_literal(&marker)
         )).await? > 0;
-        session
-            .rollback()
+        aster_forge_db::transaction::rollback(session)
             .await
             .map_aster_err(migration_database_error)?;
         return if same {

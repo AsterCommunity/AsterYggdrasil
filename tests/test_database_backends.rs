@@ -272,7 +272,7 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
 
 #[actix_web::test]
 async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
-    use sea_orm::TransactionTrait;
+    use aster_forge_db::transaction;
 
     let database_path = format!(
         "/tmp/asteryggdrasil-sqlite-lock-{}.db",
@@ -289,26 +289,28 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
             .await
             .expect("sqlite lock smoke database should connect");
 
-    let txn = db
-        .begin()
+    let txn = transaction::begin(&db)
         .await
         .expect("first sqlite transaction should start");
-    let second_begin = timeout(std::time::Duration::from_millis(100), db.begin()).await;
+    let second_begin = timeout(
+        std::time::Duration::from_millis(100),
+        transaction::begin(&db),
+    )
+    .await;
     assert!(
         second_begin.is_err(),
         "SQLite should serialize transactions by exposing only one pooled connection"
     );
 
-    txn.commit()
+    transaction::commit(txn)
         .await
         .expect("first sqlite transaction should commit");
 
-    let second_txn = timeout(std::time::Duration::from_secs(1), db.begin())
+    let second_txn = timeout(std::time::Duration::from_secs(1), transaction::begin(&db))
         .await
         .expect("second transaction should start after the first commit")
         .expect("second sqlite transaction should start");
-    second_txn
-        .commit()
+    transaction::commit(second_txn)
         .await
         .expect("second sqlite transaction should commit");
 
