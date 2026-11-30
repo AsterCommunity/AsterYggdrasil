@@ -88,10 +88,19 @@ async fn exercise_upgrade(url: &str) {
         scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_blobs").await,
         1
     );
+    // Every fixture texture owns a round, so a non-null round_id alone
+    // cannot catch a report linked to another texture's round: the report
+    // must point at texture 1's published round.
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_reports").await,
+        1
+    );
     assert_eq!(
         scalar(
             &db,
-            "SELECT COUNT(*) FROM minecraft_texture_reports WHERE round_id IS NOT NULL"
+            "SELECT COUNT(*) FROM minecraft_texture_reports rpt
+             JOIN texture_library_rounds lr ON lr.id = rpt.round_id
+             WHERE rpt.texture_id = 1 AND lr.texture_id = 1 AND lr.status = 'published'"
         )
         .await,
         1
