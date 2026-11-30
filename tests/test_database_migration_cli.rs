@@ -1372,12 +1372,15 @@ async fn verify_only_rejects_unfinished_finalization_after_last_committed_batch(
     let (_guard, source) = temp_sqlite_url("migration-finalize-source");
     seed_database(&source, 1).await.close().await.unwrap();
     let target = common::postgres_test_database_url().await;
+    // The fixture has one batch per table; follow the product table registry
+    // rather than a historical count that drifts when new tables are added.
+    let last_batch = TABLES.len().to_string();
     let failed = run_migration(
         &source,
         &target,
         &[
             ("ASTER_CLI_COPY_BATCH_SIZE", "70000"),
-            ("ASTER_CLI_FAIL_AFTER_BATCHES", "27"),
+            ("ASTER_CLI_FAIL_AFTER_BATCHES", &last_batch),
         ],
     )
     .await;

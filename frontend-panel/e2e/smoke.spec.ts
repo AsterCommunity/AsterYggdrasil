@@ -12,14 +12,17 @@ test.use({ storageState: { cookies: [], origins: [] } });
 // inline in this file.
 async function ensureInitialized(page: import("@playwright/test").Page) {
 	await page.goto("/init");
-	if (
-		await page
-			.getByRole("heading", { name: "Setup already complete" })
-			.isVisible()
-	) {
+	const initialized = page.getByRole("heading", {
+		name: "Setup already complete",
+	});
+	const username = page.getByRole("textbox", { name: "Username", exact: true });
+	// Initialization status is fetched asynchronously. Wait for a terminal
+	// state before deciding which branch to exercise.
+	await expect(initialized.or(username)).toBeVisible();
+	if (await initialized.isVisible()) {
 		return;
 	}
-	await page.getByLabel("Username").fill(ADMIN.username);
+	await username.fill(ADMIN.username);
 	await page.getByLabel("Email").fill(ADMIN.email);
 	await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
 	await page.getByLabel("Confirm password").fill(ADMIN.password);
