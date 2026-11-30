@@ -51,19 +51,6 @@ impl LocalEmailPolicy {
 
         Ok(())
     }
-
-    /// Checks `email` against the blocklist only, ignoring the allowlist; used
-    /// for flows (e.g. password reset to an existing account) where the
-    /// address is already registered.
-    pub fn check_not_blocked(&self, email: &str) -> Result<()> {
-        let (normalized, domain) = normalized_email_and_domain(email)?;
-
-        if self.blocklist.matches(&normalized, &domain) {
-            return Err(email_blocked_error());
-        }
-
-        Ok(())
-    }
 }
 
 fn email_blocked_error() -> AsterError {
@@ -251,23 +238,6 @@ mod tests {
         assert!(policy.check("user@tempmail.test").is_err());
         assert!(policy.check("user@sub.example.com").is_err());
         assert!(policy.check("bob@other.test").is_err());
-    }
-
-    #[test]
-    fn local_email_policy_check_not_blocked_ignores_allowlist() {
-        let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(config_model(
-            AUTH_LOCAL_EMAIL_ALLOWLIST_KEY,
-            r#"["example.com"]"#,
-        ));
-        runtime_config.apply(config_model(
-            AUTH_LOCAL_EMAIL_BLOCKLIST_KEY,
-            r#"["blocked@example.com"]"#,
-        ));
-        let policy = LocalEmailPolicy::from_runtime_config(&runtime_config);
-
-        assert!(policy.check_not_blocked("bob@other.test").is_ok());
-        assert!(policy.check_not_blocked("blocked@example.com").is_err());
     }
 
     #[test]
