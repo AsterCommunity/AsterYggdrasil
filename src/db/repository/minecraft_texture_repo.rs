@@ -14,8 +14,8 @@ use aster_yggdrasil_model::types::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ExprTrait, ModelTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction, EntityTrait,
+    ExprTrait, ModelTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
 };
 use std::ops::Deref;
 
@@ -229,8 +229,11 @@ pub struct UpdateWardrobeTextureMetadata {
 }
 
 /// Inserts a new texture record with `Private` library status.
-pub async fn create<C: ConnectionTrait>(
-    db: &C,
+///
+/// Acquires the blob reference and inserts the asset as two statements, so it
+/// takes a transaction: a failed insert must roll the reference back.
+pub async fn create(
+    db: &DatabaseTransaction,
     input: CreateMinecraftTexture,
 ) -> Result<TextureAsset> {
     let now = chrono::Utc::now();
@@ -863,9 +866,10 @@ pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<Te
 /// library entry, profile bindings).
 /// Deletion gateway: call this only from `services::texture::deletion` (the CI
 /// guardrail enforces it), which owns the referencing-row cleanup and cache
-/// invalidation side effects.
-pub(crate) async fn delete_by_id_admin<C: ConnectionTrait>(
-    db: &C,
+/// invalidation side effects. Deleting the row and releasing its blob
+/// reference are two statements, so it takes a transaction.
+pub(crate) async fn delete_by_id_admin(
+    db: &DatabaseTransaction,
     id: i64,
 ) -> Result<Option<TextureAsset>> {
     let Some(texture) = find_by_id(db, id).await? else {
@@ -1006,7 +1010,11 @@ mod tests {
         let other = blob(&db, "bb22").await;
         let mut expected = Vec::new();
         for blob_id in [shared, other, shared, shared] {
-            let asset = create(&db, texture_input(user_id, blob_id)).await.unwrap();
+            let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
+                create(txn, texture_input(user_id, blob_id)).await
+            })
+            .await
+            .unwrap();
             expected.push((asset.id, blob_id));
         }
 
@@ -1038,9 +1046,11 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let error = create(&db, texture_input(user_id, claimed))
-            .await
-            .unwrap_err();
+        let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
+            create(txn, texture_input(user_id, claimed)).await
+        })
+        .await
+        .unwrap_err();
         assert_eq!(
             error.database_error_kind(),
             Some(aster_forge_db::DatabaseErrorKind::SerializationFailure)
@@ -1051,9 +1061,11 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let error = create(&db, texture_input(user_id, claimed))
-            .await
-            .unwrap_err();
+        let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
+            create(txn, texture_input(user_id, claimed)).await
+        })
+        .await
+        .unwrap_err();
         assert_eq!(
             error.database_error_kind(),
             Some(aster_forge_db::DatabaseErrorKind::SerializationFailure)
@@ -1071,9 +1083,11 @@ mod tests {
         )
         .await
         .unwrap();
-        let error = create(&db, texture_input(user_id, reserved.id))
-            .await
-            .unwrap_err();
+        let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
+            create(txn, texture_input(user_id, reserved.id)).await
+        })
+        .await
+        .unwrap_err();
         assert_eq!(error.database_error_kind(), None);
         assert_eq!(error.status_code(), actix_web::http::StatusCode::NOT_FOUND);
     }

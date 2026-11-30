@@ -719,20 +719,24 @@ mod tests {
         )
         .await
         .expect("fixture blob should insert");
-        let texture = minecraft_texture_repo::create(
-            state.writer_db(),
-            minecraft_texture_repo::CreateMinecraftTexture {
-                blob_id: blob.id,
-                user_id,
-                texture_type: MinecraftTextureType::Skin,
-                width: 64,
-                height: 64,
-                texture_model: MinecraftTextureModel::Default,
-                visibility: MinecraftTextureVisibility::Private,
-            },
-        )
-        .await
-        .expect("admin overview test texture should insert");
+        let texture =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                minecraft_texture_repo::create(
+                    txn,
+                    minecraft_texture_repo::CreateMinecraftTexture {
+                        blob_id: blob.id,
+                        user_id,
+                        texture_type: MinecraftTextureType::Skin,
+                        width: 64,
+                        height: 64,
+                        texture_model: MinecraftTextureModel::Default,
+                        visibility: MinecraftTextureVisibility::Private,
+                    },
+                )
+                .await
+            })
+            .await
+            .expect("admin overview test texture should insert");
         crate::db::repository::wardrobe_item_repo::create(
             state.writer_db(),
             user_id,
@@ -760,20 +764,24 @@ mod tests {
         )
         .await
         .expect("fixture blob should insert");
-        let texture = minecraft_texture_repo::create(
-            state.writer_db(),
-            minecraft_texture_repo::CreateMinecraftTexture {
-                blob_id: blob.id,
-                user_id,
-                texture_type: MinecraftTextureType::Skin,
-                width: 64,
-                height: 64,
-                texture_model: MinecraftTextureModel::Default,
-                visibility: MinecraftTextureVisibility::Private,
-            },
-        )
-        .await
-        .expect("admin overview test dated texture should insert");
+        let texture =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                minecraft_texture_repo::create(
+                    txn,
+                    minecraft_texture_repo::CreateMinecraftTexture {
+                        blob_id: blob.id,
+                        user_id,
+                        texture_type: MinecraftTextureType::Skin,
+                        width: 64,
+                        height: 64,
+                        texture_model: MinecraftTextureModel::Default,
+                        visibility: MinecraftTextureVisibility::Private,
+                    },
+                )
+                .await
+            })
+            .await
+            .expect("admin overview test dated texture should insert");
         minecraft_texture_repo::set_created_and_updated_at(
             state.writer_db(),
             texture.id,

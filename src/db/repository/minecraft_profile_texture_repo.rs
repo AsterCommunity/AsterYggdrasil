@@ -352,18 +352,21 @@ mod tests {
             )
             .await
             .unwrap();
-            minecraft_texture_repo::create(
-                &self.db,
-                minecraft_texture_repo::CreateMinecraftTexture {
-                    user_id: self.user_id,
-                    texture_type,
-                    blob_id: blob.id,
-                    width: 64,
-                    height: 64,
-                    texture_model: MinecraftTextureModel::Default,
-                    visibility: MinecraftTextureVisibility::Private,
-                },
-            )
+            aster_forge_db::transaction::with_transaction(&self.db, async |txn| {
+                minecraft_texture_repo::create(
+                    txn,
+                    minecraft_texture_repo::CreateMinecraftTexture {
+                        user_id: self.user_id,
+                        texture_type,
+                        blob_id: blob.id,
+                        width: 64,
+                        height: 64,
+                        texture_model: MinecraftTextureModel::Default,
+                        visibility: MinecraftTextureVisibility::Private,
+                    },
+                )
+                .await
+            })
             .await
             .unwrap()
             .id

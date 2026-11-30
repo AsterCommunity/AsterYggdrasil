@@ -99,18 +99,21 @@ async fn create_profile_texture_asset(
         .await
         .unwrap(),
     };
-    let texture = minecraft_texture_repo::create(
-        state.writer_db(),
-        minecraft_texture_repo::CreateMinecraftTexture {
-            blob_id: blob.id,
-            user_id,
-            texture_type,
-            width: 64,
-            height: 64,
-            texture_model: MinecraftTextureModel::Default,
-            visibility: MinecraftTextureVisibility::Private,
-        },
-    )
+    let texture = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        minecraft_texture_repo::create(
+            txn,
+            minecraft_texture_repo::CreateMinecraftTexture {
+                blob_id: blob.id,
+                user_id,
+                texture_type,
+                width: 64,
+                height: 64,
+                texture_model: MinecraftTextureModel::Default,
+                visibility: MinecraftTextureVisibility::Private,
+            },
+        )
+        .await
+    })
     .await
     .unwrap();
     if enters_wardrobe {

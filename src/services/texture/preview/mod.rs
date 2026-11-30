@@ -967,8 +967,8 @@ mod execution_paths_tests {
         )
         .await
         .expect("fixture blob should insert");
-        crate::db::repository::minecraft_texture_repo::create(
-            state.writer_db(),
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            crate::db::repository::minecraft_texture_repo::create(txn,
             crate::db::repository::minecraft_texture_repo::CreateMinecraftTexture {
                 blob_id: blob.id,
                 user_id: 1,
@@ -979,7 +979,8 @@ mod execution_paths_tests {
                 visibility:
                     aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Private,
             },
-        )
+        ).await
+        })
         .await
         .expect("corrupt texture row should insert");
 
