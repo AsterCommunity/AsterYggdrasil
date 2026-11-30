@@ -397,5 +397,8 @@
       "pattern": "docker|runner|disk|network|timeout|rate limit|connection reset",
       "message": "日志包含 runner 或外部基础设施信号，先区分环境故障与代码回归再重跑。"
     }
-  ]
+  ],
+  "clippyContract": {
+    "path": "clippy.toml"
+  }
 }
