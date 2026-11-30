@@ -3,8 +3,9 @@ use chrono::{Duration, Utc};
 
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_token_repo};
-use crate::errors::{AsterError, Result};
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
+use crate::errors::Result;
+use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+use crate::services::commit_effects::with_commit_effects;
 use crate::services::user;
 use aster_forge_crypto::sha256_hex;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
@@ -80,7 +81,7 @@ pub(super) async fn issue_token<S>(
     req: &HttpRequest,
 ) -> std::result::Result<IssuedToken, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     let user_agent = crate::services::auth::local::user_agent(req);
     let ip_address = crate::services::auth::local::peer_ip(req);
@@ -91,23 +92,23 @@ where
         has_ip_address = ip_address.is_some(),
         "issuing yggdrasil token"
     );
-    let (issued, pruned_hashes) =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            issue_token_in_connection(
-                txn,
-                user_id,
-                client_token,
-                selected_profile_id,
-                policy,
-                user_agent.clone(),
-                ip_address.clone(),
-            )
-            .await
-        })
-        .await
-        .map_err(YggdrasilError::from)?;
-    invalidate_token_cache_hashes(state, &pruned_hashes).await;
-    Ok(issued)
+    // Pruned tokens are evicted after a confirmed or unknown commit outcome.
+    with_commit_effects(state, async |txn, effects| {
+        let (issued, pruned_hashes) = issue_token_in_connection(
+            txn,
+            user_id,
+            client_token,
+            selected_profile_id,
+            policy,
+            user_agent.clone(),
+            ip_address.clone(),
+        )
+        .await?;
+        effects.invalidate_tokens(pruned_hashes);
+        Ok(issued)
+    })
+    .await
+    .map_err(YggdrasilError::from)
 }
 
 pub(super) async fn refresh_token<S>(
@@ -120,7 +121,7 @@ pub(super) async fn refresh_token<S>(
     req: &HttpRequest,
 ) -> std::result::Result<IssuedToken, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     let user_agent = crate::services::auth::local::user_agent(req);
     let ip_address = crate::services::auth::local::peer_ip(req);
@@ -134,22 +135,17 @@ where
     );
     // authlib-injector/Yggdrasil refresh requires failure to leave the
     // original token valid, so revocation and replacement issuance must commit
-    // or roll back together.
-    let txn = aster_forge_db::transaction::begin(state.writer_db())
-        .await
-        .map_err(AsterError::from)
-        .map_err(YggdrasilError::from)?;
-
-    let result = async {
-        let revoked = yggdrasil_token_repo::revoke_by_access_hash(&txn, &old_access_token_hash)
-            .await
-            .map_err(YggdrasilError::from)?;
-        if !revoked {
-            tracing::debug!(user_id, "yggdrasil refresh could not revoke old token");
-            return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+    // or roll back together. The old and pruned tokens are evicted after a
+    // confirmed or unknown commit outcome, so a committed-but-unreported
+    // refresh never leaves the revoked token accepted from the cache.
+    let refreshed = with_commit_effects(state, async |txn, effects| {
+        if !yggdrasil_token_repo::revoke_by_access_hash(txn, &old_access_token_hash).await? {
+            // Nothing was written; the empty transaction commits harmlessly.
+            return Ok(None);
         }
-        issue_token_in_connection(
-            &txn,
+        effects.invalidate_tokens([old_access_token_hash.clone()]);
+        let (issued, pruned_hashes) = issue_token_in_connection(
+            txn,
             user_id,
             client_token,
             selected_profile_id,
@@ -157,39 +153,23 @@ where
             user_agent,
             ip_address,
         )
-        .await
-        .map_err(YggdrasilError::from)
-    }
-    .await;
-
-    match result {
-        Ok((issued, pruned_hashes)) => {
-            aster_forge_db::transaction::commit(txn)
-                .await
-                .map_err(AsterError::from)
-                .map_err(YggdrasilError::from)?;
-            let mut hashes = pruned_hashes;
-            hashes.push(old_access_token_hash);
-            invalidate_token_cache_hashes(state, &hashes).await;
-            tracing::debug!(
-                user_id,
-                token_id = issued.token_id,
-                selected_profile_id,
-                "yggdrasil token refresh transaction committed"
-            );
-            Ok(issued)
-        }
-        Err(error) => {
-            if let Err(rollback_error) = aster_forge_db::transaction::rollback(txn).await {
-                tracing::error!(
-                    error = %error.protocol_message(),
-                    rollback_error = %rollback_error,
-                    "failed to roll back yggdrasil refresh transaction"
-                );
-            }
-            Err(error)
-        }
-    }
+        .await?;
+        effects.invalidate_tokens(pruned_hashes);
+        Ok(Some(issued))
+    })
+    .await
+    .map_err(YggdrasilError::from)?;
+    let Some(issued) = refreshed else {
+        tracing::debug!(user_id, "yggdrasil refresh could not revoke old token");
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+    };
+    tracing::debug!(
+        user_id,
+        token_id = issued.token_id,
+        selected_profile_id,
+        "yggdrasil token refresh transaction committed"
+    );
+    Ok(issued)
 }
 
 /// Resolves an access token for a protocol endpoint without a client-token

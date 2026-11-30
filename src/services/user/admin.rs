@@ -559,10 +559,11 @@ where
 /// Yggdrasil tokens. All database changes commit in **one** transaction: a
 /// failure that rolled back leaves the account intact. When the commit
 /// outcome is unknown the error is returned although the account may already
-/// be deleted; caches are invalidated in that case too, while stored objects
-/// (texture blobs, uploaded avatar) are released only after a confirmed
-/// commit and are otherwise left to the cleanup sweep. The super
-/// administrator cannot be deleted.
+/// be deleted; caches are invalidated in that case too. Stored objects are
+/// released only after a confirmed commit: unreferenced texture blobs are
+/// reclaimed later by the orphan sweep, but uploaded avatar objects are not
+/// (the sweep only covers texture keys) and need manual cleanup after an
+/// unknown outcome. The super administrator cannot be deleted.
 pub async fn delete_user<S>(state: &S, user_id: i64) -> Result<DeleteAdminUserOutput>
 where
     S: CacheRuntimeState
