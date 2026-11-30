@@ -196,18 +196,20 @@ pub async fn handle<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Resolves every pending report against a texture at once, returning how
-/// many rows this call resolved.
+/// Resolves every pending report filed against one library round at once,
+/// returning how many rows this call resolved.
 ///
-/// Used when a texture decision (e.g. removal) closes all open reports. The
+/// Used when a decision on that publication (unpublish) closes its open
+/// reports. Reports bound to other rounds of the same texture stay pending
+/// for their own decision. The
 /// resolution is a single conditional `UPDATE` (`status = pending`), so a
 /// concurrent per-report resolution that landed between the caller's read
 /// and this write keeps its decision and audit fields instead of being
 /// overwritten by a stale loop. Not transactional — wrap in a transaction
 /// when atomicity matters.
-pub async fn handle_pending_for_texture<C: ConnectionTrait>(
+pub async fn handle_pending_for_round<C: ConnectionTrait>(
     db: &C,
-    texture_id: i64,
+    round_id: i64,
     input: HandleTextureReport,
 ) -> Result<u64> {
     use sea_orm::sea_query::Expr;
@@ -233,7 +235,7 @@ pub async fn handle_pending_for_texture<C: ConnectionTrait>(
             minecraft_texture_report::Column::UpdatedAt,
             Expr::value(Some(now)),
         )
-        .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
+        .filter(minecraft_texture_report::Column::RoundId.eq(round_id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
         .exec(db)
         .await

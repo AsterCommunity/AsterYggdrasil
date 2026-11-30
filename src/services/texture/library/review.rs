@@ -564,9 +564,12 @@ where
                 "texture library round was withdrawn during review",
             )
         })?;
-        minecraft_texture_report_repo::handle_pending_for_texture(
+        // Only the reports filed against this publication are decided here;
+        // reports against an earlier, already withdrawn round keep their own
+        // pending decision.
+        minecraft_texture_report_repo::handle_pending_for_round(
             txn,
-            source_texture_id,
+            round_id,
             minecraft_texture_report_repo::HandleTextureReport {
                 status: MinecraftTextureReportStatus::Accepted,
                 admin_note: note,

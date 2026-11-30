@@ -120,13 +120,13 @@ where
     let note = normalize_admin_report_note(admin_note)?;
     let now = chrono::Utc::now();
     // The takedown and the report disposition commit together. The asset
-    // row is locked first (shared lock order with the submission path), and
-    // the entry round is resolved by a locked read in the same transaction:
-    // the conditional review update only lands on the round the handler
-    // actually saw; when it matches nothing (the entry moved on or is
-    // gone), the report is accepted only after a locked re-read confirms
-    // the texture is no longer published — otherwise the whole transaction
-    // rolls back and the report stays pending for a fresh decision.
+    // row is locked first (shared lock order with the submission path), then
+    // the report's own round is read under lock. When that round is still
+    // published it is withdrawn by a conditional review update; if the update
+    // matches nothing the transaction rolls back and the report stays
+    // pending. When the round is already withdrawn, gone, or the report has
+    // no round, the report is accepted without taking anything down: an old
+    // report resolves its own publication only and never touches a newer one.
     let report =
         aster_forge_db::transaction::with_transaction(
             state.writer_db(),
