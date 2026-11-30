@@ -46,7 +46,8 @@ pub async fn create<C: ConnectionTrait>(
     }
     .insert(db)
     .await
-    .map_aster_err(AsterError::database_operation)
+    // Keep the classified database error kind: callers map name collisions.
+    .map_err(AsterError::from)
 }
 
 /// Counts all Minecraft profiles.
@@ -167,10 +168,8 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
     active.updated_at = Set(chrono::Utc::now());
-    let updated = active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    // Keep the classified database error kind: callers map name collisions.
+    let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
 }
 
@@ -190,10 +189,8 @@ pub async fn touch_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.updated_at = Set(chrono::Utc::now());
-    let updated = active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    // Keep the classified database error kind: callers map name collisions.
+    let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
 }
 

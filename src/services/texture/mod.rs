@@ -19,10 +19,9 @@ pub use asset::maintenance::{
 pub use asset::query::{
     admin_texture_library_metadata, admin_texture_library_metadata_by_texture_ids,
     admin_texture_library_metadata_from_rows, default_skin_metadata,
-    public_texture_library_metadata, public_texture_library_metadata_by_texture_ids,
-    read_texture_blob_bytes, texture_blob_by_hash, texture_by_hash, texture_metadata,
-    texture_metadata_for_profile, texture_tag_info, textures_for_profile,
-    wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
+    public_texture_library_metadata_for_published, read_texture_blob_bytes, texture_blob_by_hash,
+    texture_by_hash, texture_metadata, texture_metadata_for_profile, texture_tag_info,
+    textures_for_profile, wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
     wardrobe_texture_metadata_from_rows, wardrobe_texture_metadata_with_tags_on,
 };
 pub use builtin::{
@@ -44,13 +43,24 @@ pub use types::{
 pub use upload::processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use validation::normalize_texture_display_name;
 
-pub(crate) use shared::{TEXTURE_CACHE_CONTROL, ensure_upload_allowed, is_valid_texture_hash};
+pub(crate) use asset::deletion::{
+    delete_all_assets_for_user_on, delete_all_textures_for_profile_on,
+};
+pub(crate) use asset::maintenance::cleanup_texture_blob_if_unreferenced;
+pub(crate) use shared::{
+    TEXTURE_CACHE_CONTROL, ensure_upload_allowed, invalidate_profile_texture_caches,
+    invalidate_texture_hash_caches, is_valid_texture_hash,
+};
 
 pub use crate::db::repository::minecraft_texture_repo::AdminTextureLibraryListFilter;
 pub use crate::db::repository::minecraft_texture_report_repo::AdminTextureReportListFilter;
 pub use asset::deletion::{
-    delete_all_textures_for_profile, delete_texture, delete_texture_for_profile,
-    delete_texture_for_profile_unchecked, delete_textures_by_hash,
+    delete_texture, delete_texture_for_profile, delete_texture_for_profile_unchecked,
+    delete_textures_by_hash,
+};
+pub use library::catalog::{
+    copy_public_texture_to_wardrobe, get_public_texture_library_texture,
+    list_public_texture_library_cursor,
 };
 pub use library::reports::reject_texture_library_report;
 pub use library::reports::{
@@ -75,9 +85,7 @@ pub use upload::{
     store_wardrobe_texture, write_multipart_texture_field_to_file,
 };
 pub use wardrobe::{
-    WardrobeTextureListFilter, bind_wardrobe_texture_to_profile, copy_public_texture_to_wardrobe,
-    delete_all_wardrobe_textures_for_user, delete_wardrobe_texture,
-    get_public_texture_library_texture, list_public_texture_library_cursor,
+    WardrobeTextureListFilter, bind_wardrobe_texture_to_profile, delete_wardrobe_texture,
     list_wardrobe_textures_cursor, replace_wardrobe_texture_tags, update_wardrobe_texture_metadata,
     wardrobe_texture_display_name, wardrobe_texture_metadata_from_writer,
 };

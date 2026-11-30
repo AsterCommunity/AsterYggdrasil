@@ -309,7 +309,7 @@ pub async fn delete_minecraft_profile(
     validate_profile_uuid(&uuid)?;
     let profile = find_any_profile(state.get_ref(), &uuid).await?;
     let Some(deleted) =
-        session_flow::delete_profile_for_user(state.get_ref(), profile.user_id, &profile.uuid)
+        session_flow::delete_profile_as_admin(state.get_ref(), profile.user_id, &profile.uuid)
             .await?
     else {
         return Err(AsterError::record_not_found(format!(

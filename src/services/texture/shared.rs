@@ -1,8 +1,6 @@
 //! Shared texture-service helpers: parsing, cache invalidation, and storage guards.
 
-use crate::db::repository::{
-    minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
-};
+use crate::db::repository::{minecraft_profile_repo, minecraft_profile_texture_repo};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
 use crate::services::texture::asset::query;
 use aster_yggdrasil_model::entities::minecraft_profile;
@@ -40,10 +38,8 @@ pub fn parse_skin_model(
     }
 }
 
-pub(in crate::services::texture) async fn invalidate_profile_texture_caches<S>(
-    state: &S,
-    profile_id: i64,
-) where
+pub(crate) async fn invalidate_profile_texture_caches<S>(state: &S, profile_id: i64)
+where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
     crate::services::yggdrasil::session_flow::invalidate_profile_properties_cache(
@@ -74,16 +70,18 @@ pub(in crate::services::texture) async fn invalidate_profile_texture_caches_for_
     }
 }
 
-pub(in crate::services::texture) async fn invalidate_texture_asset_caches<S>(
-    state: &S,
-    texture: &minecraft_texture_repo::TextureAsset,
-) where
+/// Evicts the hash → blob lookup and this process's hash-keyed byte cache.
+///
+/// The lookup cache is shared (Redis in cluster deployments), so the eviction
+/// is cluster-wide. The byte LRU is process-local, but it is only consulted
+/// after an authoritative hash lookup resolved the texture, so a stale byte
+/// entry on another node is never served for a deleted texture.
+pub(crate) async fn invalidate_texture_hash_caches<S>(state: &S, hash: &str)
+where
     S: CacheRuntimeState,
 {
-    query::invalidate_texture_blob_lookup_cache(state, &texture.hash).await;
-    // The blob byte LRU keys on the hash; a deleted row must not keep being
-    // served from it until the TTL expires.
-    crate::services::texture::cache::bytes::delete_texture_bytes(&texture.hash);
+    query::invalidate_texture_blob_lookup_cache(state, hash).await;
+    crate::services::texture::cache::bytes::delete_texture_bytes(hash);
 }
 
 /// Response payload after creating, updating, or deleting a texture-library tag.

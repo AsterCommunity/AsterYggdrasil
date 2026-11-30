@@ -3,8 +3,14 @@
 //! This module is the only place that executes `minecraft_texture_repo`
 //! deletion statements; every route (profile unbind, wardrobe delete,
 //! library delete, unreferenced-asset cleanup, admin
-//! hash cleanup) funnels through the functions here so the storage and
-//! cache invalidation side effects cannot be forgotten on a new path.
+//! hash cleanup, account deletion) funnels through the functions here so the
+//! storage and cache invalidation side effects cannot be forgotten on a new
+//! path.
+//!
+//! Every operation has an `*_on(txn, effects, ..)` form that composes into a
+//! caller's transaction (profile and account deletion) and records its cache
+//! invalidations and blob releases in [`CommitEffects`]; the standalone forms
+//! wrap it in [`with_commit_effects`].
 
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
@@ -12,15 +18,12 @@ use crate::db::repository::{
 };
 use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
-use crate::services::texture::shared::{
-    invalidate_profile_texture_caches, invalidate_profile_texture_caches_for_bindings,
-    invalidate_texture_asset_caches, is_valid_texture_hash,
-};
+use crate::services::commit_effects::{CommitEffects, with_commit_effects};
+use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
-
-use crate::services::texture::asset::maintenance::cleanup_texture_blob_if_unreferenced;
+use sea_orm::DatabaseTransaction;
 
 use crate::services::texture::*;
 
@@ -34,73 +37,133 @@ pub(in crate::services::texture) enum AssetDeletionGuard {
     OwnedWardrobe(i64),
     /// Administrator explicitly deletes a collected wardrobe asset.
     AdminWardrobe,
+    /// The owning account is being deleted: every asset it owns goes, whether
+    /// collected, equipped, or a retained historical row.
+    OwnerDeletion(i64),
 }
 
-/// Deletes exactly one eligible logical asset with all referencing rows. The
-/// snapshots are invalidated before propagating errors, including an unknown
-/// commit result. Blob cleanup is a separate persistent lifecycle operation.
+/// A deleted logical asset together with the profile bindings removed with it.
+pub(in crate::services::texture) type DeletedAsset = (
+    minecraft_texture_repo::TextureAsset,
+    Vec<minecraft_profile_texture_repo::ProfileTexture>,
+);
+
+/// Deletes exactly one eligible logical asset with all referencing rows inside
+/// the caller's transaction, recording the cache invalidations and the blob
+/// release in `effects`. Returns `None` when the asset is gone or the guard
+/// rejects it.
+pub(in crate::services::texture) async fn delete_asset_on(
+    txn: &DatabaseTransaction,
+    effects: &mut CommitEffects,
+    texture_id: i64,
+    guard: AssetDeletionGuard,
+    reason: &'static str,
+) -> Result<Option<DeletedAsset>> {
+    let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
+        return Ok(None);
+    };
+    let wardrobe = wardrobe_item_repo::exists_for_texture(txn, texture_id).await?;
+    match guard {
+        AssetDeletionGuard::OwnedWardrobe(user_id) if texture.user_id != user_id || !wardrobe => {
+            return Ok(None);
+        }
+        AssetDeletionGuard::OwnerDeletion(user_id) if texture.user_id != user_id => {
+            return Ok(None);
+        }
+        AssetDeletionGuard::AdminWardrobe if !wardrobe => return Ok(None),
+        AssetDeletionGuard::Unreferenced if wardrobe => return Ok(None),
+        _ => {}
+    }
+    let bindings = minecraft_profile_texture_repo::list_by_texture_id(txn, texture_id).await?;
+    if matches!(
+        guard,
+        AssetDeletionGuard::Unbound | AssetDeletionGuard::Unreferenced
+    ) && !bindings.is_empty()
+    {
+        return Ok(None);
+    }
+    wardrobe_item_repo::delete_for_texture(txn, texture_id).await?;
+    texture_library_round_repo::delete_for_texture(txn, texture_id).await?;
+    minecraft_texture_repo::delete_by_id_admin(txn, texture_id).await?;
+    for binding in &bindings {
+        effects.invalidate_profile_textures(binding.binding.profile_id);
+    }
+    effects.invalidate_texture_hash(&texture.hash);
+    effects.cleanup_blob_after_commit(texture.blob_id, reason);
+    Ok(Some((texture, bindings)))
+}
+
+/// Deletes exactly one eligible logical asset in its own transaction. Caches
+/// are invalidated even when the commit outcome is unknown; the blob is only
+/// released after a confirmed commit (see [`with_commit_effects`]).
 pub(in crate::services::texture) async fn delete_asset<S>(
     state: &S,
     texture_id: i64,
     guard: AssetDeletionGuard,
     reason: &'static str,
-) -> std::result::Result<
-    Option<(
-        minecraft_texture_repo::TextureAsset,
-        Vec<minecraft_profile_texture_repo::ProfileTexture>,
-    )>,
-    TextureError,
->
+) -> std::result::Result<Option<DeletedAsset>, TextureError>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let mut snapshot = None;
-    let mut bindings = Vec::new();
-    let outcome = aster_forge_db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<bool> {
-            let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
-                return Ok(false);
-            };
-            let wardrobe = wardrobe_item_repo::exists_for_texture(txn, texture_id).await?;
-            match guard {
-                AssetDeletionGuard::OwnedWardrobe(user_id)
-                    if texture.user_id != user_id || !wardrobe =>
-                {
-                    return Ok(false);
-                }
-                AssetDeletionGuard::AdminWardrobe if !wardrobe => return Ok(false),
-                AssetDeletionGuard::Unreferenced if wardrobe => return Ok(false),
-                _ => {}
-            }
-            bindings = minecraft_profile_texture_repo::list_by_texture_id(txn, texture_id).await?;
-            if matches!(
-                guard,
-                AssetDeletionGuard::Unbound | AssetDeletionGuard::Unreferenced
-            ) && !bindings.is_empty()
-            {
-                return Ok(false);
-            }
-            snapshot = Some(texture);
-            wardrobe_item_repo::delete_for_texture(txn, texture_id).await?;
-            texture_library_round_repo::delete_for_texture(txn, texture_id).await?;
-            minecraft_texture_repo::delete_by_id_admin(txn, texture_id).await?;
-            Ok(true)
-        },
-    )
-    .await;
-    if let Some(texture) = snapshot.as_ref() {
-        invalidate_profile_texture_caches_for_bindings(state, &bindings).await;
-        invalidate_texture_asset_caches(state, texture).await;
-    }
-    if !outcome.map_err(TextureError::from)? {
-        return Ok(None);
-    }
-    let Some(texture) = snapshot else {
+    with_commit_effects(state, async |txn, effects| {
+        delete_asset_on(txn, effects, texture_id, guard, reason).await
+    })
+    .await
+    .map_err(TextureError::from)
+}
+
+/// Clears one profile slot inside the caller's transaction and collects the
+/// previously bound asset when nothing else references it.
+///
+/// The asset row is locked before the binding is removed, the same order the
+/// asset gateway uses, so concurrent unbind and asset deletion cannot
+/// deadlock on PostgreSQL/MySQL.
+async fn unbind_profile_texture_on(
+    txn: &DatabaseTransaction,
+    effects: &mut CommitEffects,
+    profile_id: i64,
+    texture_type: MinecraftTextureType,
+    reason: &'static str,
+) -> Result<Option<minecraft_profile_texture_repo::ProfileTexture>> {
+    let Some(current) =
+        minecraft_profile_texture_repo::find_by_profile_and_type(txn, profile_id, texture_type)
+            .await?
+    else {
         return Ok(None);
     };
-    cleanup_texture_blob_if_unreferenced(state, texture.blob_id, reason).await;
-    Ok(Some((texture, bindings)))
+    minecraft_texture_repo::lock_by_id(txn, current.texture.id).await?;
+    let Some(deleted) =
+        minecraft_profile_texture_repo::delete_for_profile(txn, profile_id, texture_type).await?
+    else {
+        return Ok(None);
+    };
+    delete_asset_on(
+        txn,
+        effects,
+        deleted.texture.id,
+        AssetDeletionGuard::Unreferenced,
+        reason,
+    )
+    .await?;
+    effects.invalidate_texture_hash(&deleted.texture.hash);
+    effects.invalidate_profile_textures(profile_id);
+    Ok(Some(deleted))
+}
+
+async fn unbind_profile_texture<S>(
+    state: &S,
+    profile_id: i64,
+    texture_type: MinecraftTextureType,
+    reason: &'static str,
+) -> std::result::Result<Option<minecraft_profile_texture_repo::ProfileTexture>, TextureError>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    with_commit_effects(state, async |txn, effects| {
+        unbind_profile_texture_on(txn, effects, profile_id, texture_type, reason).await
+    })
+    .await
+    .map_err(TextureError::from)
 }
 
 /// Removes a texture binding of `texture_type` from the profile after checking
@@ -127,29 +190,7 @@ where
         "deleting profile texture"
     );
     ensure_upload_allowed(profile, texture_type)?;
-    let deleted = minecraft_profile_texture_repo::delete_for_profile(
-        state.writer_db(),
-        profile.id,
-        texture_type,
-    )
-    .await
-    .map_err(TextureError::from)?;
-    if let Some(texture) = deleted.as_ref() {
-        if let Err(error) = delete_asset(
-            state,
-            texture.texture.id,
-            AssetDeletionGuard::Unreferenced,
-            "texture delete",
-        )
-        .await
-        {
-            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
-        }
-        invalidate_texture_asset_caches(state, &texture.texture).await;
-    }
-    if deleted.is_some() {
-        invalidate_profile_texture_caches(state, profile.id).await;
-    }
+    let deleted = unbind_profile_texture(state, profile.id, texture_type, "texture delete").await?;
     tracing::debug!(
         profile_id = profile.id,
         texture_type = ?texture_type,
@@ -191,29 +232,8 @@ where
         texture_type = ?texture_type,
         "deleting profile texture without upload permission check"
     );
-    let deleted = minecraft_profile_texture_repo::delete_for_profile(
-        state.writer_db(),
-        profile.id,
-        texture_type,
-    )
-    .await
-    .map_err(TextureError::from)?;
-    if let Some(texture) = deleted.as_ref() {
-        if let Err(error) = delete_asset(
-            state,
-            texture.texture.id,
-            AssetDeletionGuard::Unreferenced,
-            "admin texture delete",
-        )
-        .await
-        {
-            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
-        }
-        invalidate_texture_asset_caches(state, &texture.texture).await;
-    }
-    if deleted.is_some() {
-        invalidate_profile_texture_caches(state, profile.id).await;
-    }
+    let deleted =
+        unbind_profile_texture(state, profile.id, texture_type, "admin texture delete").await?;
     tracing::debug!(
         profile_id = profile.id,
         texture_type = ?texture_type,
@@ -241,95 +261,105 @@ where
         tracing::debug!(hash, "delete textures by hash skipped invalid hash");
         return Ok(Vec::new());
     }
-    let mut affected_assets = Vec::new();
-    let mut affected_bindings = Vec::new();
-    let outcome = aster_forge_db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<Vec<DeletedMinecraftTexture>> {
-            let rows = minecraft_texture_repo::list_by_hash(txn, hash).await?;
-            for row in rows {
-                if let Some(texture) = minecraft_texture_repo::lock_by_id(txn, row.id).await? {
-                    affected_assets.push(texture);
-                }
+    with_commit_effects(state, async |txn, effects| {
+        let mut deleted = Vec::new();
+        for row in minecraft_texture_repo::list_by_hash(txn, hash).await? {
+            // A plain asset deletion: the hash cleanup removes every binding
+            // and membership regardless of who owns or collected it.
+            let Some((_, bindings)) = delete_asset_on(
+                txn,
+                effects,
+                row.id,
+                AssetDeletionGuard::OwnerDeletion(row.user_id),
+                "hash texture delete",
+            )
+            .await?
+            else {
+                continue;
+            };
+            for binding in bindings {
+                let profile =
+                    minecraft_profile_repo::find_by_id(txn, binding.binding.profile_id).await?;
+                deleted.push(DeletedMinecraftTexture {
+                    texture: binding,
+                    profile,
+                });
             }
-            let mut deleted = Vec::new();
-            for texture in &affected_assets {
-                let bindings =
-                    minecraft_profile_texture_repo::list_by_texture_id(txn, texture.id).await?;
-                for binding in bindings {
-                    let profile =
-                        minecraft_profile_repo::find_by_id(txn, binding.binding.profile_id).await?;
-                    affected_bindings.push(binding.clone());
-                    deleted.push(DeletedMinecraftTexture {
-                        texture: binding,
-                        profile,
-                    });
-                }
-                wardrobe_item_repo::delete_for_texture(txn, texture.id).await?;
-                texture_library_round_repo::delete_for_texture(txn, texture.id).await?;
-                minecraft_texture_repo::delete_by_id_admin(txn, texture.id).await?;
-            }
-            Ok(deleted)
-        },
-    )
-    .await;
-    // Always invalidate the snapshots, including unknown commit outcomes.
-    invalidate_profile_texture_caches_for_bindings(state, &affected_bindings).await;
-    for texture in &affected_assets {
-        invalidate_texture_asset_caches(state, texture).await;
-    }
-    let deleted = outcome.map_err(TextureError::from)?;
-    for texture in &affected_assets {
-        cleanup_texture_blob_if_unreferenced(state, texture.blob_id, "hash texture delete").await;
-    }
-    Ok(deleted)
+        }
+        Ok(deleted)
+    })
+    .await
+    .map_err(TextureError::from)
 }
 
-/// Deletes every texture binding on the profile (all texture types), cleaning
-/// up unreferenced blobs and caches. Returns the bindings that were removed.
-pub async fn delete_all_textures_for_profile<S>(
-    state: &S,
-    profile: &minecraft_profile::Model,
-) -> std::result::Result<Vec<minecraft_profile_texture_repo::ProfileTexture>, TextureError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
-{
-    tracing::debug!(profile_id = profile.id, "deleting all textures for profile");
-    let textures = minecraft_profile_texture_repo::list_by_profile(state.reader_db(), profile.id)
-        .await
-        .map_err(TextureError::from)?;
+/// Deletes every texture binding on the profile (all texture types) inside
+/// the caller's transaction, collecting assets that become unreferenced.
+/// Returns the bindings that were removed.
+pub(crate) async fn delete_all_textures_for_profile_on(
+    txn: &DatabaseTransaction,
+    effects: &mut CommitEffects,
+    profile_id: i64,
+) -> Result<Vec<minecraft_profile_texture_repo::ProfileTexture>> {
     let mut deleted = Vec::new();
-    for texture in textures {
-        let Some(deleted_texture) = minecraft_profile_texture_repo::delete_for_profile(
-            state.writer_db(),
-            profile.id,
+    for texture in minecraft_profile_texture_repo::list_by_profile(txn, profile_id).await? {
+        if let Some(removed) = unbind_profile_texture_on(
+            txn,
+            effects,
+            profile_id,
             texture.binding.texture_type,
-        )
-        .await
-        .map_err(TextureError::from)?
-        else {
-            continue;
-        };
-        if let Err(error) = delete_asset(
-            state,
-            deleted_texture.texture.id,
-            AssetDeletionGuard::Unreferenced,
             "profile texture delete",
         )
-        .await
+        .await?
         {
-            tracing::warn!(?error, "unreferenced texture asset cleanup failed");
+            deleted.push(removed);
         }
-        invalidate_texture_asset_caches(state, &deleted_texture.texture).await;
-        deleted.push(deleted_texture);
-    }
-    if !deleted.is_empty() {
-        invalidate_profile_texture_caches(state, profile.id).await;
     }
     tracing::debug!(
-        profile_id = profile.id,
+        profile_id,
         deleted = deleted.len(),
         "deleted all textures for profile"
     );
+    Ok(deleted)
+}
+
+/// Counts of assets removed while deleting an account.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DeletedUserAssets {
+    /// Every logical asset the account owned.
+    pub(crate) assets: usize,
+    /// The subset that was collected in the account's wardrobe.
+    pub(crate) wardrobe: usize,
+}
+
+/// Deletes every asset the account owns inside the caller's transaction:
+/// wardrobe items, still-equipped assets, and retained historical rows alike.
+///
+/// The account's `ON DELETE CASCADE` on `minecraft_textures.user_id` would
+/// otherwise remove the leftovers without decrementing their blob reference
+/// counts, leaking the stored objects forever.
+pub(crate) async fn delete_all_assets_for_user_on(
+    txn: &DatabaseTransaction,
+    effects: &mut CommitEffects,
+    user_id: i64,
+) -> Result<DeletedUserAssets> {
+    let mut deleted = DeletedUserAssets::default();
+    for texture_id in minecraft_texture_repo::list_ids_by_owner(txn, user_id).await? {
+        let collected = wardrobe_item_repo::exists_for_texture(txn, texture_id).await?;
+        if delete_asset_on(
+            txn,
+            effects,
+            texture_id,
+            AssetDeletionGuard::OwnerDeletion(user_id),
+            "user delete",
+        )
+        .await?
+        .is_some()
+        {
+            deleted.assets += 1;
+            if collected {
+                deleted.wardrobe += 1;
+            }
+        }
+    }
     Ok(deleted)
 }

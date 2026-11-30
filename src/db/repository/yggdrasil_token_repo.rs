@@ -256,9 +256,6 @@ pub async fn revoke_all_for_selected_profile_returning_hashes<C: ConnectionTrait
 ) -> Result<(u64, Vec<String>)> {
     let before_hashes = list_active_hashes_for_selected_profile(db, selected_profile_id).await?;
     let revoked_since = Utc::now() - chrono::Duration::seconds(10);
-    let already_revoked_hashes =
-        list_recent_revoked_hashes_for_selected_profile(db, selected_profile_id, revoked_since)
-            .await?;
     let revoked_at = Utc::now();
     let result = YggdrasilToken::update_many()
         .col_expr(
@@ -270,16 +267,17 @@ pub async fn revoke_all_for_selected_profile_returning_hashes<C: ConnectionTrait
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let after_hashes = list_active_hashes_for_selected_profile(db, selected_profile_id).await?;
-    let mut hashes: Vec<String> = before_hashes
-        .into_iter()
-        .filter(|hash| !after_hashes.contains(hash))
-        .collect();
-    for hash in already_revoked_hashes {
-        if !hashes.contains(&hash) {
-            hashes.push(hash);
-        }
-    }
+    // The UPDATE is a current read: on PostgreSQL READ COMMITTED and MySQL
+    // REPEATABLE READ it also revokes tokens committed after the snapshot
+    // above. Re-read what was revoked recently so those hashes are evicted
+    // too; including tokens revoked concurrently by someone else is harmless.
+    let mut hashes = before_hashes;
+    hashes.extend(
+        list_recent_revoked_hashes_for_selected_profile(db, selected_profile_id, revoked_since)
+            .await?,
+    );
+    hashes.sort();
+    hashes.dedup();
     Ok((result.rows_affected, hashes))
 }
 

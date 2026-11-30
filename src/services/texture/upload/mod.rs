@@ -15,7 +15,7 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::texture::shared::{
-    PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_asset_caches,
+    PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::user as user_services;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
@@ -237,9 +237,9 @@ where
         tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
     }
     invalidate_profile_texture_caches(state, profile.id).await;
-    invalidate_texture_asset_caches(state, &texture.texture).await;
+    invalidate_texture_hash_caches(state, &texture.texture.hash).await;
     if let Some(previous) = previous.as_ref() {
-        invalidate_texture_asset_caches(state, &previous.texture).await;
+        invalidate_texture_hash_caches(state, &previous.texture.hash).await;
     }
 
     tracing::debug!(
@@ -391,8 +391,8 @@ where
         .await
         .map_err(TextureError::from)?;
         invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
-        invalidate_texture_asset_caches(state, &existing).await;
-        invalidate_texture_asset_caches(state, &binding.texture).await;
+        invalidate_texture_hash_caches(state, &existing.hash).await;
+        invalidate_texture_hash_caches(state, &binding.texture.hash).await;
         result.rebound_bindings += 1;
 
         // Only remove the duplicate asset once every profile binding moved

@@ -32,16 +32,26 @@ pub enum TextureErrorKind {
 
 /// Domain error for texture operations, carrying a [`TextureErrorKind`] and an
 /// optional internal detail that is never exposed to protocol clients.
+///
+/// Errors converted from [`AsterError`] keep the original error as their
+/// source, so internal callers can recover its classification (most
+/// importantly an unknown transaction commit outcome) instead of a generic
+/// storage failure.
 #[derive(Debug, Clone)]
 pub struct TextureError {
     kind: TextureErrorKind,
     detail: Option<String>,
+    source: Option<AsterError>,
 }
 
 impl TextureError {
     /// Creates an error of `kind` without extra internal detail.
     pub const fn new(kind: TextureErrorKind) -> Self {
-        Self { kind, detail: None }
+        Self {
+            kind,
+            detail: None,
+            source: None,
+        }
     }
 
     /// Creates an error of `kind` with an internal detail string for logging;
@@ -50,12 +60,31 @@ impl TextureError {
         Self {
             kind,
             detail: Some(detail.into()),
+            source: None,
         }
     }
 
     /// Returns the failure category of this error.
     pub const fn kind(&self) -> TextureErrorKind {
         self.kind
+    }
+
+    /// Returns true when the underlying database transaction may have
+    /// committed although the operation reported a failure.
+    pub fn commit_outcome_unknown(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(AsterError::database_commit_outcome_is_unknown)
+    }
+
+    /// Converts the error back into the internal error model for non-protocol
+    /// callers: the original [`AsterError`] when there is one, otherwise an
+    /// internal error carrying the protocol message.
+    pub fn into_internal_error(self) -> AsterError {
+        match self.source {
+            Some(source) => source,
+            None => AsterError::internal_error(self.protocol_message()),
+        }
     }
 
     /// HTTP status the Yggdrasil texture endpoints must respond with.
@@ -148,7 +177,11 @@ impl From<AsterError> for TextureError {
             return Self::new(TextureErrorKind::UserBanForbidden);
         }
         tracing::warn!(error = %value, "texture service failed");
-        Self::new(TextureErrorKind::Storage)
+        Self {
+            kind: TextureErrorKind::Storage,
+            detail: None,
+            source: Some(value),
+        }
     }
 }
 
@@ -182,6 +215,23 @@ mod tests {
 
         assert_eq!(error.kind(), TextureErrorKind::Storage);
         assert_eq!(error.protocol_message(), "Object storage failed.");
+    }
+
+    #[test]
+    fn unknown_commit_outcomes_survive_the_texture_error_round_trip() {
+        let error = TextureError::from(AsterError::database_commit_outcome_unknown(
+            "connection closed during commit",
+            None,
+        ));
+
+        assert_eq!(error.kind(), TextureErrorKind::Storage);
+        assert!(error.commit_outcome_unknown());
+        assert_eq!(error.protocol_message(), "Object storage failed.");
+        assert!(
+            error
+                .into_internal_error()
+                .database_commit_outcome_is_unknown()
+        );
     }
 
     #[test]

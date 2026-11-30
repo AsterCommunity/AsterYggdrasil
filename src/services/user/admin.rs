@@ -2,19 +2,20 @@
 
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{
-    minecraft_profile_repo, user_operator_scope_repo, user_repo, yggdrasil_token_repo,
+    minecraft_profile_repo, user_operator_scope_repo, user_profile_repo, user_repo,
+    yggdrasil_token_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState,
     RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
+use crate::services::commit_effects::with_commit_effects;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 use crate::services::{auth::local, texture, yggdrasil::session_flow};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_utils::numbers::u64_to_usize;
 use aster_forge_validation::email::normalize_email;
-use aster_yggdrasil_model::entities::user;
+use aster_yggdrasil_model::entities::{user, user_profile};
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use rand::RngExt;
@@ -553,10 +554,13 @@ where
     Ok(removed)
 }
 
-/// Deletes an account together with all dependent state: uploaded avatar,
-/// Minecraft profiles and their textures, wardrobe textures, auth sessions
-/// and Yggdrasil tokens (with cache invalidation). The super administrator
-/// cannot be deleted.
+/// Deletes an account together with all dependent state: Minecraft profiles
+/// and their textures, every asset the account owns, auth sessions, and
+/// Yggdrasil tokens. All database changes commit in **one** transaction, so a
+/// failure leaves the account intact; caches are invalidated even when the
+/// commit outcome is unknown, and stored objects (texture blobs, uploaded
+/// avatar) are released only after a confirmed commit. The super
+/// administrator cannot be deleted.
 pub async fn delete_user<S>(state: &S, user_id: i64) -> Result<DeleteAdminUserOutput>
 where
     S: CacheRuntimeState
@@ -572,87 +576,66 @@ where
 
     tracing::debug!(user_id, "deleting admin user");
     let user = get_user(state, user_id).await?;
-    let deleted_profile_count = u64_to_usize(user.profile_count, "deleted profile count")?;
-    profile::delete_uploaded_avatar_for_user(state, user_id).await?;
-
-    let profiles = minecraft_profile_repo::list_by_user(state.reader_db(), user_id).await?;
-    let mut deleted_profile_texture_count = 0usize;
-    let mut revoked_yggdrasil_token_count = 0u64;
-    for profile in profiles {
-        if let Some(result) =
-            session_flow::delete_profile_for_user(state, user_id, &profile.uuid).await?
-        {
-            deleted_profile_texture_count += result.deleted_texture_count;
-            revoked_yggdrasil_token_count += result.revoked_token_count;
+    let teardown = with_commit_effects(state, async |txn, effects| {
+        user_repo::lock_by_id(txn, user_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+        let avatar_profile = user_profile_repo::find_by_user_id(txn, user_id).await?;
+        let mut deleted_profile_count = 0usize;
+        let mut deleted_profile_texture_count = 0usize;
+        let mut revoked_yggdrasil_token_count = 0u64;
+        for profile in minecraft_profile_repo::list_by_user(txn, user_id).await? {
+            let deleted = session_flow::delete_profile_on(txn, effects, &profile).await?;
+            deleted_profile_count += 1;
+            deleted_profile_texture_count += deleted.deleted_texture_count;
+            revoked_yggdrasil_token_count += deleted.revoked_token_count;
         }
-    }
-
-    let deleted_wardrobe_texture_count =
-        texture::delete_all_wardrobe_textures_for_user(state, user_id)
-            .await
-            .map_err(|error| {
-                tracing::warn!(
-                    error = %error.protocol_message(),
-                    "wardrobe texture cleanup failed during user deletion"
-                );
-                AsterError::internal_error(error.protocol_message())
-            })?
-            .len();
-    // Snapshot the active token hashes before the teardown: they must be
-    // available for cache invalidation even when the transaction reports an
-    // unknown commit outcome (a committed-but-unreported teardown must not
-    // leave live cached tokens for a deleted account). The invalidation
-    // below therefore runs unconditionally and is idempotent.
-    let pre_teardown_hashes =
-        yggdrasil_token_repo::list_active_hashes_for_user(state.writer_db(), user_id).await?;
-    // The final teardown commits together: session revocation, token
-    // revocation, and the user row itself — a partial failure must not
-    // leave a half-deleted account. The revoked token hashes are collected
-    // on the transaction connection (freshly issued tokens cannot be
-    // missed on a replica).
-    let teardown = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        let deleted_assets = texture::delete_all_assets_for_user_on(txn, effects, user_id).await?;
         let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
         let (revoked_token_rows, token_hashes) =
             yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
-        user_repo::delete_by_id(txn, user_id)
-            .await
-            .map(|_| (revoked_session_count, revoked_token_rows, token_hashes))
+        effects.invalidate_tokens(token_hashes);
+        user_repo::delete_by_id(txn, user_id).await?;
+        Ok(DeletedUserTeardown {
+            avatar_profile,
+            deleted_profile_count,
+            deleted_profile_texture_count,
+            deleted_wardrobe_texture_count: deleted_assets.wardrobe,
+            revoked_session_count,
+            revoked_yggdrasil_token_count: revoked_yggdrasil_token_count + revoked_token_rows,
+        })
     })
-    .await;
-    // Cache invalidation runs BEFORE the transaction error is propagated:
-    // when the commit outcome is unknown but the teardown actually
-    // committed, a returned error must not skip the invalidation — cached
-    // tokens for the deleted account would otherwise stay acceptable until
-    // their TTL lapses. The pre-teardown hashes cover exactly that case.
-    let mut invalidated = pre_teardown_hashes;
-    if let Ok((_, _, token_hashes)) = &teardown {
-        for hash in token_hashes {
-            if !invalidated.contains(hash) {
-                invalidated.push(hash.clone());
-            }
-        }
+    .await?;
+    if let Some(avatar_profile) = teardown.avatar_profile.as_ref() {
+        profile::delete_upload_objects(state, avatar_profile).await;
     }
-    session_flow::invalidate_token_cache_hashes(state, &invalidated).await;
-    let (revoked_session_count, revoked_token_rows, _) = teardown?;
-    revoked_yggdrasil_token_count += revoked_token_rows;
 
     tracing::debug!(
         user_id,
-        deleted_profile_count = user.profile_count,
-        deleted_profile_texture_count,
-        deleted_wardrobe_texture_count,
-        revoked_session_count,
-        revoked_yggdrasil_token_count,
+        deleted_profile_count = teardown.deleted_profile_count,
+        deleted_profile_texture_count = teardown.deleted_profile_texture_count,
+        deleted_wardrobe_texture_count = teardown.deleted_wardrobe_texture_count,
+        revoked_session_count = teardown.revoked_session_count,
+        revoked_yggdrasil_token_count = teardown.revoked_yggdrasil_token_count,
         "admin user deleted"
     );
     Ok(DeleteAdminUserOutput {
         user,
-        deleted_profile_count,
-        deleted_profile_texture_count,
-        deleted_wardrobe_texture_count,
-        revoked_session_count,
-        revoked_yggdrasil_token_count,
+        deleted_profile_count: teardown.deleted_profile_count,
+        deleted_profile_texture_count: teardown.deleted_profile_texture_count,
+        deleted_wardrobe_texture_count: teardown.deleted_wardrobe_texture_count,
+        revoked_session_count: teardown.revoked_session_count,
+        revoked_yggdrasil_token_count: teardown.revoked_yggdrasil_token_count,
     })
+}
+
+struct DeletedUserTeardown {
+    avatar_profile: Option<user_profile::Model>,
+    deleted_profile_count: usize,
+    deleted_profile_texture_count: usize,
+    deleted_wardrobe_texture_count: usize,
+    revoked_session_count: u64,
+    revoked_yggdrasil_token_count: u64,
 }
 
 async fn hydrate_users<S>(state: &S, users: Vec<user::Model>) -> Result<Vec<AdminUserInfo>>
@@ -664,11 +647,12 @@ where
     let profile_counts = user_repo::count_profiles_by_user_ids(state.reader_db(), &ids).await?;
     let active_session_counts =
         user_repo::count_active_sessions_by_user_ids(state.reader_db(), &ids).await?;
-    // Operator scopes decide the create/update response right after a
-    // scope write, so they come from the writer; a lagging replica would
-    // render a freshly created operator with empty scopes.
+    // Read from the same handle as the role on the user rows. The reader
+    // observes every committed write (it is the writer pool, or a read-only
+    // pool on the same SQLite file), so create/update responses still see
+    // the scopes they just stored.
     let operator_scope_map =
-        user_operator_scope_repo::list_for_user_ids(state.writer_db(), &ids).await?;
+        user_operator_scope_repo::list_for_user_ids(state.reader_db(), &ids).await?;
     let profile_infos =
         profile::get_profile_info_map(state, &users, AvatarAudience::AdminUser).await?;
     Ok(users

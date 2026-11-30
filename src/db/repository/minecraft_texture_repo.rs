@@ -417,6 +417,21 @@ pub async fn list_by_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Ve
     attach_blobs(db, rows).await
 }
 
+/// Lists the ids of every asset the account owns, regardless of wardrobe
+/// membership or bindings, in id order. Account deletion routes each one
+/// through the deletion gateway.
+pub async fn list_ids_by_owner<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Vec<i64>> {
+    MinecraftTexture::find()
+        .select_only()
+        .column(minecraft_texture::Column::Id)
+        .filter(minecraft_texture::Column::UserId.eq(user_id))
+        .order_by_asc(minecraft_texture::Column::Id)
+        .into_tuple::<i64>()
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+}
+
 /// Paginates a user's wardrobe textures with filters, using the shared `(updated_at, id)`
 /// keyset cursor, newest first.
 ///
