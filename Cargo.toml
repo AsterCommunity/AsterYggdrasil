@@ -179,7 +179,7 @@ workspace = true
 [features]
 default = ["server", "operations-cli"]
 server = []
-operations-cli = ["server", "dep:inquire"]
+operations-cli = ["server", "dep:inquire", "serde_json/raw_value"]
 metrics = [
     "server",
     "dep:aster_forge_observability",
@@ -295,6 +295,7 @@ webauthn-rs-proto = { workspace = true }
 chrono = { workspace = true, default-features = false, features = ["clock"] }
 
 [dev-dependencies]
+sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_test = { workspace = true, features = ["mysql", "postgres", "logs", "process"] }
 fs2 = { workspace = true }
@@ -312,3 +313,8 @@ name = "render_skin_preview"
 path = "tests/benchmarks/render_skin_preview.rs"
 harness = false
 required-features = ["benchmarks"]
+
+[[test]]
+name = "test_database_migration_cli"
+path = "tests/test_database_migration_cli.rs"
+required-features = ["operations-cli"]

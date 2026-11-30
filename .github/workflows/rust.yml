@@ -5,6 +5,7 @@ on:
     paths:
       - '**/*.rs'
       - 'tests/fixtures/cli_terminal.py'
+      - 'tests/fixtures/database_migration.sql'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.config/nextest.toml'
@@ -19,6 +20,7 @@ on:
     paths:
       - '**/*.rs'
       - 'tests/fixtures/cli_terminal.py'
+      - 'tests/fixtures/database_migration.sql'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.config/nextest.toml'

@@ -56,6 +56,52 @@ Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consisten
 
 Use `[deployment].profile = "single"` (the default) for an instance-local deployment. Use `profile = "cluster"` only with shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cluster startup rejects Redis cache construction failures and readiness returns 503 for cache degradation. Forge runtime lease/claim coordinates globally scoped background tasks without a product-level primary/follower branch.
 
+## Offline Database Migration
+
+Default builds include `aster_yggdrasil database-migrate` for copying all database tables between SQLite, PostgreSQL, and MySQL. Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
+
+Keep the source unchanged during interruptions as well, until resume and verification finish. Checkpoints compare schema and row counts, not a data snapshot or field-by-field fingerprint. If source writes resumed during an interruption, migrate again into a new empty target rather than resuming the old checkpoint.
+
+The source must already have every schema migration from the current build applied. Stop other instances and writers, then run the current binary with the original configuration, for example: `aster_yggdrasil --config-file /path/to/existing/config.toml serve api`. Deployments using `ASTER_CLI_DATA_DIR` or `--data-dir` should retain that setting without adding the conflicting `--config-file` option. Startup applies schema migrations before serving. Confirm the service is listening without migration errors, stop this process, and take a fresh source backup before copying. Docker deployments must retain the original `/data` mount and configuration while running the current binary.
+
+Supply `ASTER_CLI_SOURCE_DATABASE_URL` and `ASTER_CLI_TARGET_DATABASE_URL` through your existing secret manager. Alternatively, in Bash read each URL without echoing it or typing it into shell history:
+
+```bash
+read -r -s -p "Source database URL: " ASTER_CLI_SOURCE_DATABASE_URL; printf '\n'
+read -r -s -p "Target database URL: " ASTER_CLI_TARGET_DATABASE_URL; printf '\n'
+export ASTER_CLI_SOURCE_DATABASE_URL ASTER_CLI_TARGET_DATABASE_URL
+```
+
+Typing a full URL in an `export` command can still save its password in shell history. Start with a preview:
+
+```bash
+aster_yggdrasil database-migrate --dry-run --output-format pretty-json
+```
+
+Confirm that preview succeeded and review its report before running apply separately:
+
+```bash
+aster_yggdrasil database-migrate --yes --output-format pretty-json
+```
+
+After apply succeeds, run the read-only verification:
+
+```bash
+aster_yggdrasil database-migrate --verify-only --output-format pretty-json
+```
+
+Explicit `--source-database-url` / `--target-database-url` flags are also supported. SQLite previews require an existing target file, which may be empty; previews create no tables. Apply can create a target SQLite file. SQLite endpoints must be persistent files; memory modes and nested URL prefixes are rejected. After a failure, rerun with the same URLs to resume from the target checkpoint. Relative SQLite URLs resolve against the working directory, so resume from the original directory or use an absolute path from the first run. Change the deployment database configuration and restart only after reviewing a report with `ready_to_cutover = true`. Verification checks row counts, unique constraints, and foreign-key definitions (including delete/update actions) and integrity; it does not compare every field value.
+
+This command targets the schemas created by this product; it does not certify the equivalence of manually customized collations or deferred SQLite constraints. Both MySQL endpoints must be MySQL 8.0.13 or newer; MariaDB and older MySQL versions are refused before target writes. Custom partial/expression unique indexes, MySQL prefix unique indexes, cross-database/cross-schema foreign keys, PostgreSQL non-MATCH-SIMPLE or deferrable foreign keys, PostgreSQL NULLS NOT DISTINCT unique indexes, and exact-decimal source columns are rejected explicitly. MySQL JSON conversions are compared with the database's actual parsed result; numeric changes or duplicate object keys reject the batch.
+
+PostgreSQL targets must use a direct connection or session pooling. PgBouncer transaction/statement pooling is unsupported because migration exclusion depends on the same database session; the command does not guess the proxy deployment mode. SQLite read-only connections perform no product-table, checkpoint, or schema writes, but SQLite may create `-wal` / `-shm` sidecar files in WAL mode. Read-only preview is not a directory-level zero-write guarantee. Cross-backend collation equivalence certification, proxy detection, and WAL snapshot policy are deferred to [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104), retaining Drive's product-schema migration boundary for now. Same-backend MySQL verification compares the actual collations of unique-key columns.
+
+This command migrates the database only. Texture objects are not moved, and their `storage_key` values remain unchanged.
+
+If schema initialization fails before creating a checkpoint, first confirm that the target is dedicated to this migration, then recreate an empty target database. Rerun apply with the same URLs and original working directory whenever this migration has a valid, unfinished checkpoint. Relative SQLite URLs resolve against the working directory; use an absolute path from the first run if the command may be resumed elsewhere. This includes interruptions after the last data batch or before sequence reset/final checkpoint persistence. If a retry reports that the checkpoint is already completed, the final commit may have succeeded while its response was lost; do not recreate the target, and use `--verify-only` instead.
+
+Only one apply can hold a target at a time. SQLite retains a `.migration.lock` file beside the database; the OS releases the lock when the process exits. Do not delete that file during migration. On Unix, SQLite targets with multiple hard links are rejected so alternate paths cannot bypass this lock. Copy tables require primary keys for deterministic batch/resume ordering.
+
 ## What to Back Up
 
 Back up at least:

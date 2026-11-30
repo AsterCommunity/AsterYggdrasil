@@ -57,6 +57,12 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 
 ## 后端扩展路径
 
+离线数据库迁移入口是 `src/cli/commands/database_migration/`，沿用 Drive 的 `Args → execute → Report → render` 与 plan/apply/verify/checkpoint 分层。产品保留 `plan.rs` 的完整表清单和依赖顺序、migration history、CLI 确认与呈现；共享复制内核下沉跟踪 [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104)。增加数据库表时同时更新 `plan.rs`、`tests/fixtures/database_migration.sql` 和 `tests/test_database_migration_cli.rs` 中的 `TABLES`；真实 CLI 测试会检查全部表非空并逐列比较迁移结果。
+
+与 Drive 一致，apply 在目标库懒创建 `aster_cli_database_migrations`。此 CLI 私有检查点表不进入产品 entity/migration 集合，普通服务启动和只读预览不会创建它；MySQL 使用 InnoDB，保证数据与检查点进度一起提交。
+
+迁移测试使用 `cargo nextest run --locked --profile database --test test_database_migration_cli`，包含真实 PostgreSQL/MySQL 容器、六个跨库方向及其中断恢复；完整测试目标在 nextest 中串行执行。不同 Cargo feature 构建必须串行执行，或分别设置 `CARGO_TARGET_DIR`；这些 E2E 会启动 `target/debug/aster_yggdrasil`，其他 feature 构建可能在测试期间覆盖该二进制。日常全量回归使用 `cargo nextest run --locked --profile ci --workspace`。运维步骤见[部署总览](https://yggdrasil.astercosm.com/deployment/)。
+
 新增后端能力时按这个形状走：
 
 ```text
@@ -226,7 +232,7 @@ Admin screen 应该保持信息密度适中、可扫描、可重复操作。Prof
 
 ## 测试
 
-常用命令（测试需要先安装 [cargo-nextest](https://nexte.st/)，见 [CONTRIBUTING.md](../CONTRIBUTING.md)）：
+常用命令（测试需要先安装 [cargo-nextest](https://nexte.st/)，见 [CONTRIBUTING.md](../../CONTRIBUTING.md)）：
 
 ```bash
 cargo fmt

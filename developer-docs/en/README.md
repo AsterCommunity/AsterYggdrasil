@@ -56,6 +56,12 @@ The frontend currently includes:
 
 ## Backend Extension Path
 
+Offline migration lives in `src/cli/commands/database_migration/`, following Drive's `Args → execute → Report → render` and plan/apply/verify/checkpoint structure. The product owns the complete ordered table list in `plan.rs`, migration history, CLI confirmation, and presentation. The shared copy engine is tracked in [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104). When adding a table, update `plan.rs`, `tests/fixtures/database_migration.sql`, and `tests/test_database_migration_cli.rs`'s `TABLES`; real-binary tests require nonempty fixtures for every table and compare all persisted columns.
+
+Like Drive, apply lazily creates `aster_cli_database_migrations` in the target. This CLI-private checkpoint table stays outside the product entity/migration set; ordinary server startup and read-only preview must not create it. MySQL uses InnoDB so rows and checkpoint progress commit atomically.
+
+Run `cargo nextest run --locked --profile database --test test_database_migration_cli` for real PostgreSQL/MySQL containers, all six cross-backend directions, and interruption/resume. Nextest serializes this test target. Run different Cargo feature configurations sequentially, or use separate `CARGO_TARGET_DIR` directories: these E2Es launch `target/debug/aster_yggdrasil`, which another feature build can replace while tests are running. Run `cargo nextest run --locked --profile ci --workspace` for the workspace regression suite. Operator steps are in the [deployment guide](https://yggdrasil.astercosm.com/en/deployment/).
+
 Use this shape for new backend functionality:
 
 ```text
@@ -225,7 +231,7 @@ Admin screens should stay dense, predictable, and operational. Profile and wardr
 
 ## Testing
 
-Useful commands (tests need [cargo-nextest](https://nexte.st/); see [CONTRIBUTING.md](../CONTRIBUTING.md)):
+Useful commands (tests need [cargo-nextest](https://nexte.st/); see [CONTRIBUTING.md](../../CONTRIBUTING.md)):
 
 ```bash
 cargo fmt
