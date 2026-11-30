@@ -1,8 +1,8 @@
 import type { RouteObject } from "react-router-dom";
 import { AppShell } from "@/components/shell/AppShell";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
-import { AdminOnlyGate } from "@/routes/guards/AdminOnlyGate";
-import { adminPaths } from "@/routes/routePaths";
+import { AdminOnlyGate } from "@/router/AdminOnlyGate";
+import { adminPaths } from "@/router/routePaths";
 
 const AdminSettingsPage = lazyWithPreload(
 	() => import("@/pages/admin/admin-settings-page/AdminSettingsPage"),

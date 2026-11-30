@@ -16,7 +16,7 @@ import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibra
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
 import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import type { LibraryTexture } from "./libraryTextureView";
 import { LibraryStatusBadge, textureDisplayName } from "./libraryTextureView";
 

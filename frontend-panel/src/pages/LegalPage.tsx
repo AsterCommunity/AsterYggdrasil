@@ -9,7 +9,7 @@ import { Icon, type IconName } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
 import { cn } from "@/lib/utils";
-import { publicPaths } from "@/routes/routePaths";
+import { publicPaths } from "@/router/routePaths";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 type LegalPageKind = "tos" | "privacy";

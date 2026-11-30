@@ -1,6 +1,6 @@
 import type { IconName } from "@/components/ui/icon";
 import { hasOperatorScope } from "@/lib/operatorScopes";
-import { accountPaths, adminPaths, publicPaths } from "@/routes/routePaths";
+import { accountPaths, adminPaths, publicPaths } from "@/router/routePaths";
 import type { PermissionId } from "@/types/api";
 
 export type ShellScope = "account" | "admin";

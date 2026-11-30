@@ -12,7 +12,7 @@ import {
 	type SettingsSectionId,
 	settingSectionElementId,
 } from "@/pages/account/account-settings-page/settingsSection";
-import { accountPaths } from "@/routes/routePaths";
+import { accountPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 type ActiveSettingsSectionStore = {

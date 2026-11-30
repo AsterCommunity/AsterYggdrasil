@@ -20,7 +20,7 @@ import {
 	passwordSchema,
 	usernameSchema,
 } from "@/lib/validation";
-import { accountPaths } from "@/routes/routePaths";
+import { accountPaths } from "@/router/routePaths";
 import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";

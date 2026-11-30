@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { adminSettingsCategoryPath } from "@/routes/routePaths";
+import { adminSettingsCategoryPath } from "@/router/routePaths";
 import { adminConfigService } from "@/services/adminService";
 import type {
 	ConfigSchemaItem,

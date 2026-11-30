@@ -15,7 +15,7 @@ import {
 	getPasswordResetRedirectState,
 } from "@/lib/passwordResetRedirect";
 import { emailSchema, existingPasswordSchema } from "@/lib/validation";
-import { accountPaths } from "@/routes/routePaths";
+import { accountPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { formatUnknownError } from "@/services/http";
 

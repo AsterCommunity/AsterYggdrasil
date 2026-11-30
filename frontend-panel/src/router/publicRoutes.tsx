@@ -1,7 +1,7 @@
 import type { RouteObject } from "react-router-dom";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
-import { publicPaths } from "@/routes/routePaths";
-import { publicElement } from "@/routes/routeSuspense";
+import { publicPaths } from "@/router/routePaths";
+import { publicElement } from "@/router/routeSuspense";
 
 const PublicConnectPage = lazyWithPreload(
 	() => import("@/pages/PublicConnectPage"),

@@ -19,7 +19,7 @@ import {
 	useManagedListQueryState,
 } from "@/hooks/useManagedListQueryState";
 import { usePendingId } from "@/hooks/usePendingId";
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import { adminTextureLibraryService } from "@/services/adminService";
 import type {
 	MinecraftTextureLibraryStatus,

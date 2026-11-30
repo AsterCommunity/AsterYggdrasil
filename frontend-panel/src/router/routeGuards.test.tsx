@@ -9,10 +9,10 @@ import {
 } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
-import { AdminOnlyGate } from "@/routes/guards/AdminOnlyGate";
-import { AuthenticatedGate } from "@/routes/guards/AuthenticatedGate";
-import { GuestOnlyGate } from "@/routes/guards/GuestOnlyGate";
-import { InitializedGate } from "@/routes/guards/InitGate";
+import { AdminOnlyGate } from "@/router/AdminOnlyGate";
+import { AuthenticatedGate } from "@/router/AuthenticatedGate";
+import { GuestOnlyGate } from "@/router/GuestOnlyGate";
+import { InitializedGate } from "@/router/InitGate";
 import { useInitStatusStore } from "@/stores/initStatusStore";
 import { deferred } from "@/test/deferred";
 

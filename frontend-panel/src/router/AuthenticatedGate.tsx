@@ -3,8 +3,8 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { AreaLocaleSkeleton } from "@/components/layout/AreaLocaleSkeleton";
 import { ensureLocaleFilesForArea } from "@/i18n";
 import { Loading } from "@/router/Loading";
-import { RouteAccessState } from "@/routes/guards/RouteAccessState";
-import { accountPaths, publicPaths } from "@/routes/routePaths";
+import { RouteAccessState } from "@/router/RouteAccessState";
+import { accountPaths, publicPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 type DeferredLocaleState = "pending" | "ready" | "failed";

@@ -40,7 +40,7 @@ import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { logger } from "@/lib/logger";
 import { getUserDisplayName } from "@/lib/user";
-import { adminPaths, adminUserPath } from "@/routes/routePaths";
+import { adminPaths, adminUserPath } from "@/router/routePaths";
 import {
 	adminMinecraftProfileService,
 	adminUserService,

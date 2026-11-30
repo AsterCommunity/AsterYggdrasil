@@ -25,7 +25,7 @@ bun run test:e2e
 
 ## 当前路由边界
 
-路由分组放在 `src/routes/`，不要继续往旧 `src/router/index.tsx` 里塞东西；旧文件只是兼容 re-export。
+路由全部放在 `src/router/`（与 AsterDrive 一致，平铺不分子目录）：`index.tsx` 组装 `createBrowserRouter`，`publicRoutes` / `authRoutes` / `accountRoutes` / `adminRoutes` 是分组，`routePaths.ts` 是路径唯一来源，守卫、`Loading`、`RouteFallback`、`routeSuspense` 也在同一目录。不要再建 `src/routes/` 或任何转发 re-export 文件。
 
 ```text
 /                         公开入口
@@ -54,7 +54,7 @@ bun run test:e2e
 ## Shell 约定
 
 - `components/shell/AppShell.tsx`: 唯一 shell，按 `scope`（`account` / `admin`）参数化，由 `ShellSidebar.tsx`、`ShellTopbar.tsx` 和 `shellNavigation.ts` 提供分区导航。
-- `routes/guards/`: 路由守卫都在这里：`AuthenticatedGate`（登录）、`GuestOnlyGate`（未登录限定）、`AdminOnlyGate`（管理权限）、`InitGate`（初始化状态）、`RouteAccessState`（拒绝态提示）。不要新建 `src/router/*` 别名文件。
+- `router/`: 路由守卫都在这里：`AuthenticatedGate`（登录）、`GuestOnlyGate`（未登录限定）、`AdminOnlyGate`（管理权限）、`InitGate`（初始化状态）、`RouteAccessState`（拒绝态提示）。不要新建别名或转发文件。
 - `components/layout/AdminPageShell.tsx`: 管理页页面级容器（配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`）。
 - `components/layout/PublicEntryShell.tsx`: 公开入口和认证入口的共享壳。
 - `components/layout/AppLayout.tsx`: 现阶段仍是认证区 frame，后续应继续拆小，不要再加新业务逻辑。

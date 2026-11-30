@@ -21,7 +21,7 @@ import {
 	normalizeExternalAuthIconUrl,
 } from "@/lib/externalAuthProviders";
 import { cn } from "@/lib/utils";
-import { publicPaths } from "@/routes/routePaths";
+import { publicPaths } from "@/router/routePaths";
 import type { ExternalAuthPublicProvider } from "@/types/api";
 import { PasswordStrengthMeter } from "./PasswordStrengthMeter";
 import type {

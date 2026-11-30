@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import { useAuthStore } from "@/stores/authStore";
 import type { AdminUserInfo, UpdateAdminUserRequest } from "@/types/api";

@@ -6,7 +6,7 @@ import type {
 } from "axios";
 import axios, { AxiosHeaders } from "axios";
 import { config } from "@/config/app";
-import { skipTokenRefreshApiPaths } from "@/routes/routePaths";
+import { skipTokenRefreshApiPaths } from "@/router/routePaths";
 import type { ApiResponse, AsterErrorCode } from "@/types/api";
 import { CSRF_HEADER_NAME, getCsrfToken } from "./csrf";
 

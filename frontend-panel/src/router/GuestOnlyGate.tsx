@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { Outlet } from "react-router-dom";
+import { RouteAccessState } from "@/router/RouteAccessState";
 import { AuthRouteFallback } from "@/router/RouteFallback";
-import { RouteAccessState } from "@/routes/guards/RouteAccessState";
-import { accountPaths } from "@/routes/routePaths";
+import { accountPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 export function GuestOnlyGate() {

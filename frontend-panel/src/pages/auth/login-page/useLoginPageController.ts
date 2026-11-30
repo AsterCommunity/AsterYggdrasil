@@ -14,7 +14,7 @@ import {
 	WebAuthnCancelledError,
 	WebAuthnUnsupportedError,
 } from "@/lib/webauthn";
-import { accountPaths } from "@/routes/routePaths";
+import { accountPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
 import { formatUnknownError } from "@/services/http";

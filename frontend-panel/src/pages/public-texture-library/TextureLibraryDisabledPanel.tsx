@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { publicPaths } from "@/routes/routePaths";
+import { publicPaths } from "@/router/routePaths";
 
 export function TextureLibraryDisabledPanel() {
 	const { t } = useTranslation();

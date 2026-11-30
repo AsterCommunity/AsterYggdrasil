@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { parsePageSizeOption } from "@/lib/pagination";
-import { adminTextureLibraryPath } from "@/routes/routePaths";
+import { adminTextureLibraryPath } from "@/router/routePaths";
 import type {
 	MinecraftTextureLibraryStatus,
 	MinecraftTextureType,

@@ -1,7 +1,7 @@
 import type { RouteObject } from "react-router-dom";
 import { AppShell } from "@/components/shell/AppShell";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
-import { accountPaths } from "@/routes/routePaths";
+import { accountPaths } from "@/router/routePaths";
 
 const AccountOverviewPage = lazyWithPreload(
 	() => import("@/pages/account/AccountOverviewPage"),

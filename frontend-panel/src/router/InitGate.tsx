@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { Outlet } from "react-router-dom";
+import { RouteAccessState } from "@/router/RouteAccessState";
 import { PublicRouteFallback } from "@/router/RouteFallback";
-import { RouteAccessState } from "@/routes/guards/RouteAccessState";
-import { publicPaths } from "@/routes/routePaths";
+import { publicPaths } from "@/router/routePaths";
 import { useInitStatusStore } from "@/stores/initStatusStore";
 
 export function InitializedGate() {

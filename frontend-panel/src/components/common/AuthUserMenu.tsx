@@ -12,7 +12,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { firstAdminPathForScopes } from "@/lib/operatorScopes";
 import { cn } from "@/lib/utils";
-import { accountPaths, adminPaths, publicPaths } from "@/routes/routePaths";
+import { accountPaths, adminPaths, publicPaths } from "@/router/routePaths";
 import type { AuthUserInfo } from "@/types/api";
 
 type AuthUserMenuProps = {

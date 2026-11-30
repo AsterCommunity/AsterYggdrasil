@@ -6,8 +6,8 @@ import {
 	ADMIN_NAV_SCOPE_BY_PATH,
 	firstAdminPathForScopes,
 } from "@/lib/operatorScopes";
-import { RouteAccessState } from "@/routes/guards/RouteAccessState";
-import { accountPaths, adminPaths } from "@/routes/routePaths";
+import { RouteAccessState } from "@/router/RouteAccessState";
+import { accountPaths, adminPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import type { PermissionId } from "@/types/api";
 
