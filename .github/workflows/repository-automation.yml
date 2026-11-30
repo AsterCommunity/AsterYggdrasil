@@ -6,12 +6,16 @@ on:
     paths:
       - '.github/workflows/**'
       - '.github/aster-automation.json'
+      - 'clippy.toml'
+      - 'Cargo.lock'
       - 'developer-docs/zh-CN/contributing/github-automation.md'
   pull_request:
     branches: [master]
     paths:
       - '.github/workflows/**'
       - '.github/aster-automation.json'
+      - 'clippy.toml'
+      - 'Cargo.lock'
       - 'developer-docs/zh-CN/contributing/github-automation.md'
 
 concurrency:
@@ -36,13 +40,13 @@ jobs:
           node-version: 26
 
       - name: Validate repository automation configuration
-        uses: AsterCommunity/aster-automation@f12ece993b91aadc1fe91433581b808fc44a389b # v0.1.0 candidate
+        uses: AsterCommunity/aster-automation@e4289c0af6355af72bab748b4aae413a518cee92 # v0.1.0 candidate
         with:
           mode: validate-config
           config-path: .github/aster-automation.json
 
       - name: Validate repository automation contract
-        uses: AsterCommunity/aster-automation@f12ece993b91aadc1fe91433581b808fc44a389b # v0.1.0 candidate
+        uses: AsterCommunity/aster-automation@e4289c0af6355af72bab748b4aae413a518cee92 # v0.1.0 candidate
         with:
           mode: validate-repository
           config-path: .github/aster-automation.json
