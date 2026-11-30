@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""Reject imports/calls of asset deletion primitives outside their owner."""
+"""Reject texture asset deletions outside the deletion gateway.
+
+Two kinds of deletion are guarded:
+
+* the repository primitive `delete_by_id_admin`, which also releases the blob
+  reference, matched by identifier so grouped or renamed imports are caught;
+* direct SeaORM deletes of the asset entity (`MinecraftTexture::delete*`,
+  `minecraft_texture::Entity::delete*`) and raw `DELETE FROM
+  minecraft_textures` SQL, which would drop the row without releasing its blob
+  reference.
+
+Aliasing the entity under another name evades a lexical check; code review
+remains the last line of defense.
+"""
 
 import pathlib
 import re
@@ -13,6 +26,15 @@ ALLOWED = {
 # Match the identifier itself, not path or line layout: grouped imports,
 # renaming with `as`, and multiline paths retain this token at the import.
 DESTRUCTIVE = re.compile(r"\bdelete_by_id_admin\b")
+ENTITY_DELETE = re.compile(
+    r"(?:\bMinecraftTexture|\bminecraft_texture\s*::\s*Entity)\s*::\s*delete(?:_by_id|_many)?\b"
+)
+RAW_SQL_DELETE = re.compile(r"(?i)\bdelete\s+from\s+[`\"]?minecraft_textures\b")
+# Test fixtures that deliberately reproduce a half-finished deletion (a worker
+# paused between the gateway's statements) may delete the entity directly.
+ENTITY_DELETE_TEST_FIXTURES = {
+    "src/services/texture/asset/lifecycle_tests.rs",
+}
 RAW_STRING_START = re.compile(r'(?:br|cr|r)(#*)"')
 QUOTED_STRING_START = re.compile(r'(?:b|c)?"')
 
@@ -118,8 +140,13 @@ def strip_comments_and_literals(source):
     return "".join(out)
 
 
-def forbidden(source):
-    return bool(DESTRUCTIVE.search(strip_comments_and_literals(source)))
+def forbidden(source, *, allow_entity_delete=False):
+    code = strip_comments_and_literals(source)
+    if DESTRUCTIVE.search(code):
+        return True
+    if allow_entity_delete:
+        return False
+    return bool(ENTITY_DELETE.search(code) or RAW_SQL_DELETE.search(source))
 
 
 class GatewayTests(unittest.TestCase):
@@ -170,6 +197,33 @@ class GatewayTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(forbidden(source))
 
+    def test_direct_entity_and_sql_deletes(self):
+        for source in [
+            "MinecraftTexture::delete_by_id(id).exec(db).await",
+            "MinecraftTexture::delete_many().filter(cond).exec(db).await",
+            "aster_yggdrasil_model::entities::minecraft_texture::Entity::delete_by_id(id)",
+            "minecraft_texture :: Entity :: delete(model)",
+            'db.execute_unprepared("DELETE FROM minecraft_textures WHERE id = 1")',
+            'let sql = "delete from `minecraft_textures`";',
+        ]:
+            with self.subTest(source=source):
+                self.assertTrue(forbidden(source))
+        # Sibling entities and fixtures that may delete directly are allowed.
+        for source in [
+            "MinecraftTextureTag::delete_many().exec(db).await",
+            "minecraft_texture_tag::Entity::delete_by_id(id)",
+            "wardrobe_item_repo::delete_for_texture(db, id).await",
+            'db.execute_unprepared("CREATE TRIGGER t BEFORE DELETE ON minecraft_textures")',
+        ]:
+            with self.subTest(source=source):
+                self.assertFalse(forbidden(source))
+        self.assertFalse(
+            forbidden(
+                "minecraft_texture::Entity::delete_by_id(id)",
+                allow_entity_delete=True,
+            )
+        )
+
     def test_lifetime_does_not_swallow_later_char_literal(self):
         source = "fn f<'a>(x: &'a u8) -> char { let c = 'd'; c }\n// delete_by_id_admin"
         self.assertFalse(forbidden(source))
@@ -180,11 +234,15 @@ if __name__ == "__main__":
         unittest.main(argv=[sys.argv[0]])
     else:
         root = pathlib.Path(__file__).resolve().parents[1]
-        violations = [
-            path.relative_to(root).as_posix()
-            for path in (root / "src").rglob("*.rs")
-            if path.relative_to(root).as_posix() not in ALLOWED
-            and forbidden(path.read_text())
-        ]
+        violations = []
+        for path in (root / "src").rglob("*.rs"):
+            relative = path.relative_to(root).as_posix()
+            if relative in ALLOWED:
+                continue
+            if forbidden(
+                path.read_text(),
+                allow_entity_delete=relative in ENTITY_DELETE_TEST_FIXTURES,
+            ):
+                violations.append(relative)
         if violations:
             sys.exit("Texture deletion bypasses asset/deletion.rs:\n" + "\n".join(violations))
