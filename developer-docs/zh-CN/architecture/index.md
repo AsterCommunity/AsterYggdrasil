@@ -43,6 +43,20 @@ Forge 直接拥有共享段的 schema 类型（`aster_forge_cache::CacheConfig`�
 
 `RuntimeConfig` 还承载进程运行时：`AuthRuntimes`（Forge `JwtSigner`/`JwtVerifier` 加有上限的 `PasswordHashRuntime` 和 dummy-hash 凭据）以及 config-sync 运行时。TTL key 热更；JWT secret 仅启动期。
 
+## 数据库句柄与事务
+
+运行时状态通过 Forge 的 `DbHandles` 暴露两个句柄:
+
+- `writer_db()` 是写句柄。事务、写入以及所有决定写入的读取都在这里执行。
+- `reader_db()` 是写事务之外的读取入口,用于列表、详情和响应投影。PostgreSQL、MySQL 与内存 SQLite 下它就是写连接池本身;文件 SQLite 下是同一文件上独立的 `query_only` WAL 连接池。**不存在副本**:读开始前已提交的写入一定可见。不要用复制延迟来论证句柄选择。
+
+需要防范的是「检查与使用之间的时间差」(TOCTOU),而不是延迟:
+
+- 写入的前置条件(存在性、归属、状态、唯一性、冷却、待定值)在该写入的事务**内部**、对行加锁(`lock_by_id`)后读取并复查。事务外的读取只是廉价的提前拒绝。
+- 多步变更在**同一个**事务中提交。参与更大操作的代码提供 `*_on(txn, effects, ..)` 形式,而不是自己开事务(档案删除与账号删除就是这样组合材质删除网关的)。
+- 数据库之外的副作用经由 `services::commit_effects::with_commit_effects`:缓存失效在事务中登记,在提交**确认成功或结果未知**后执行;物理对象清理只在确认提交后执行。结果未知(`DatabaseCommitOutcomeUnknown`)绝不能跳过失效。
+- 唯一冲突通过分类后的数据库错误类型识别,不解析错误消息;具体是哪个约束冲突,在事务结束后通过重新查询判断(PostgreSQL 会拒绝已中止事务里的语句)。
+
 ## 响应信封
 
 序列化通过 transparent adapter（`src/api/response.rs`）委托给 Forge 的校验信封：`AsterErrorCode` 实现 `aster_forge_api::response::ApiResponseCode`，包装器把产品 code 注入 `ForgeApiResponse<T, AsterErrorCode>`。构造器在编译期拒绝状态错配（成功码不能带 error 元数据、失败码不能带 data）。

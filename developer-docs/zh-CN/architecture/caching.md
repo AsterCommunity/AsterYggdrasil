@@ -6,11 +6,11 @@
 
 | 缓存 | 键 | TTL | 失效机制 |
 | --- | --- | --- | --- |
-| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_asset_caches`(删除/解绑/unreferenced 清理) |
+| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_hash_caches`(删除/解绑/unreferenced 清理)。进程内缓存:只在共享 blob 反查或数据库解析出该 hash 之后才会读取,因此其他节点上的陈旧条目不会为已删除的材质提供内容 |
 | 材质预览 LRU(`preview::cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
-| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_asset_caches` |
+| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`;与删除竞争的回填会在读取时修复:对象不存在时清掉该条目并重新解析一次 hash |
 | profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
-| profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名流程同清旧名与新名 |
+| profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名同清旧名与新名;删除档案时清除其名字 |
 | Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | 轮换、注销、改名、管理员删用户 |
 | session 转发服务器 | `yggdrasil:session-forward:enabled:v1`(固定键) | 60s | 管理端配置变更时调用 `session_flow::invalidate_session_forward_server_cache` |
 | join session | `yggdrasil:join:{...}` | 30s | 短 TTL 自过期 |
@@ -20,9 +20,10 @@
 
 ## 变更路径清单
 
-- **删除材质行** —— 删除必须走 `services::texture::asset::deletion`。CI 护栏 `Guard texture deletion gateway` 是尽力防线:按裸函数名匹配(覆盖分组导入——模块路径不可见的形态),仅 `deletion.rs` 与 repo 模块本身允许出现这些调用;带别名的导入可绕过单行 grep,代码评审是最后防线;repo 层的 `minecraft_texture_repo::delete_*` 函数为 `pub(crate)` 以缩小暴露面。删除汇入 `invalidate_texture_asset_caches`,同时清掉该 hash 的 blob 反查条目和字节 LRU 条目。
+- **删除材质行** —— 删除必须走 `services::texture::asset::deletion`。CI 护栏 `Guard texture deletion gateway` 是尽力防线:按裸函数名匹配(覆盖分组导入——模块路径不可见的形态),仅 `deletion.rs` 与 repo 模块本身允许出现这些调用;带别名的导入可绕过单行 grep,代码评审是最后防线;repo 层的 `minecraft_texture_repo::delete_*` 函数为 `pub(crate)` 以缩小暴露面。网关把 hash 与 profile 失效登记到 `CommitEffects`,在提交后执行,提交结果未知时同样执行。
 - **修改 profile 材质绑定**(装备/解绑/重绑/上传到角色)—— 调用 `invalidate_profile_texture_caches`;它清 properties 缓存并 touch `profile.updated_at`,使版本戳键变化。
-- **改名 profile** —— 事务提交后同清**旧名与新名**的名字摘要。
+- **改名 profile** —— 把**旧名与新名**的名字摘要登记为提交副作用。
+- **任何带缓存副作用的写入** —— 通过 `services::commit_effects::with_commit_effects` 登记,而不是在 `?` 之后再失效:结果未知的提交错误不能跳过它们。
 - **轮换或撤销 Yggdrasil token** —— 按 access-token 哈希调用对应的 `invalidate_token*` 变体。
 - **修改 session 转发服务器配置** —— 调用 `session_flow::invalidate_session_forward_server_cache`(缓存使用固定键,失效为无条件执行)。
 - **公开库发布/下架** —— 今日无需缓存操作:公开库列表经 DB 游标分页直读。

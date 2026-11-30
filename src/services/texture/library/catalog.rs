@@ -158,7 +158,7 @@ where
     let (copied, source_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             // The locked row is the source of truth: the owner may have
-            // flipped the texture to private after the outer replica read,
+            // flipped the texture to private after the outer read,
             // and a private source must not yield a wardrobe copy that
             // shares its storage key. Copy from the locked model, not the
             // stale snapshot.

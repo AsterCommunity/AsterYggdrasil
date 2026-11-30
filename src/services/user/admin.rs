@@ -1478,6 +1478,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delete_user_releases_blobs_of_unbound_historical_assets() {
+        let ctx = test_context().await;
+        let _super_admin = insert_user(&ctx.state, "root-user").await;
+        let user = insert_user(&ctx.state, "history-target").await;
+        // A retained historical asset: neither collected nor equipped. The
+        // users FK cascade used to delete it without releasing its blob.
+        let historical =
+            insert_texture(&ctx.state, user.id, "history/unbound-skin.png", false).await;
+
+        let output = delete_user(&ctx.state, user.id).await.unwrap();
+
+        assert_eq!(output.deleted_wardrobe_texture_count, 0);
+        assert!(
+            crate::db::repository::texture_blob_repo::find_by_id(
+                ctx.state.writer_db(),
+                historical.blob_id
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            !ctx.state
+                .texture_storage()
+                .exists(&historical.storage_key)
+                .await
+                .unwrap()
+        );
+        let _ = tokio::fs::remove_dir_all(&ctx.texture_root).await;
+    }
+
+    #[tokio::test]
+    async fn delete_user_failure_keeps_the_whole_account() {
+        use sea_orm::ConnectionTrait;
+        let ctx = test_context().await;
+        let _super_admin = insert_user(&ctx.state, "root-user").await;
+        let user = insert_user(&ctx.state, "atomic-target").await;
+        let avatar_prefix = create_uploaded_avatar(&ctx, user.id).await;
+        let profile = insert_profile(&ctx.state, user.id, "AtomicTarget").await;
+        let wardrobe_texture =
+            insert_texture(&ctx.state, user.id, "wardrobe/atomic-skin.png", true).await;
+        insert_active_session(&ctx.state, user.id, "atomic-session").await;
+        insert_yggdrasil_token(&ctx.state, user.id, "atomic-token", Some(profile.id)).await;
+        // Fail the very last statement of the teardown.
+        ctx.state
+            .writer_db()
+            .execute_unprepared(
+                "CREATE TRIGGER fail_user_delete BEFORE DELETE ON users \
+                 BEGIN SELECT RAISE(ABORT, 'injected user delete failure'); END",
+            )
+            .await
+            .unwrap();
+
+        assert!(delete_user(&ctx.state, user.id).await.is_err());
+
+        assert!(
+            minecraft_profile_repo::find_by_id(ctx.state.writer_db(), profile.id)
+                .await
+                .is_ok()
+        );
+        assert!(
+            minecraft_texture_repo::find_by_id(ctx.state.writer_db(), wardrobe_texture.id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            ctx.state
+                .texture_storage()
+                .exists(&wardrobe_texture.storage_key)
+                .await
+                .unwrap()
+        );
+        assert!(
+            ctx.state
+                .texture_storage()
+                .exists(&format!("{avatar_prefix}/512.webp"))
+                .await
+                .unwrap()
+        );
+        let active_sessions =
+            user_repo::count_active_sessions_by_user_ids(ctx.state.writer_db(), &[user.id])
+                .await
+                .unwrap();
+        assert_eq!(active_sessions.get(&user.id).copied(), Some(1));
+        assert_eq!(
+            yggdrasil_token_repo::list_active_hashes_for_user(ctx.state.writer_db(), user.id)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let _ = tokio::fs::remove_dir_all(&ctx.texture_root).await;
+    }
+
+    #[tokio::test]
     async fn delete_user_allows_user_without_related_records() {
         let ctx = test_context().await;
         let _super_admin = insert_user(&ctx.state, "root-user").await;

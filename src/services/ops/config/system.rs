@@ -281,9 +281,8 @@ pub(crate) async fn set_with_audit_and_visibility_result(
     updated_by: i64,
     audit_ctx: &AuditContext,
 ) -> Result<SystemConfigUpdateResult> {
-    // The prior visibility feeds the audit record for this write, so it is
-    // read from the writer: a replica snapshot could mislabel what the
-    // previous visibility was.
+    // The prior visibility feeds the audit record for this write; it is read
+    // right before the save.
     let prior_visibility = system_config_repo::find_by_key(state.writer_db(), key)
         .await?
         .map(|config| config.visibility);

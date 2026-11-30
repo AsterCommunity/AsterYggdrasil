@@ -286,9 +286,9 @@ where
 {
     tracing::debug!("resolving current user from access token");
     let claims = decode_access_claims(state, token)?;
-    // Authorization read on the writer: a freshly issued token would fail
-    // the session_version check if this read a lagging replica (the version
-    // bumped between issuance and the first authenticated request).
+    // Authorization read of the latest committed user row: the
+    // session_version check must see a bump committed just before this
+    // request.
     let user = user_repo::find_by_id(state.writer_db(), claims.user_id).await?;
     if !user.status.is_active() {
         tracing::debug!(

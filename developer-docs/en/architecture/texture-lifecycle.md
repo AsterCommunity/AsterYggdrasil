@@ -99,14 +99,22 @@ reviewer rendered.
 | Can the wardrobe delete it? | Owner + a `wardrobe_items` row for the texture |
 | Can unreferenced-cleanup remove the row? | Only when the texture has NO wardrobe entry AND zero profile bindings |
 | Can the storage blob be deleted? | Only when `ref_count = 0` and a successful CAS cleanup claim (library copies of the same content keep the blob alive) |
-| Does deletion require cache invalidation? | Always — routes through the deletion gateway (`services::texture::asset::deletion`), which drops the blob lookup and byte LRU entries; invalidation also runs before a transaction error with unknown commit outcome is propagated |
+| Does deletion require cache invalidation? | Always — routes through the deletion gateway (`services::texture::asset::deletion`), which records the blob lookup, byte LRU, and profile invalidations as commit effects; they run after a confirmed or unknown commit outcome |
 
 ## Relation to deletion and caching
 
 Every removal route (profile unbind, wardrobe delete, library admin delete,
-unreferenced cleanup, admin hash cleanup) funnels through
-`services::texture::asset::deletion`, which owns storage cleanup (by storage-key
-reference count) and cache invalidation (blob lookup + byte LRU). The
+unreferenced cleanup, admin hash cleanup, profile deletion, account deletion)
+funnels through `services::texture::asset::deletion`, which owns storage
+cleanup (by blob reference count) and cache invalidation (blob lookup + byte
+LRU). Each operation has an `*_on(txn, effects, ..)` form: profile and account
+deletion compose it into their own transaction, so a failure anywhere leaves
+every row in place, and blobs are released only after a confirmed commit
+(see [Database Handles and Transactions](index.md#database-handles-and-transactions)).
+Account deletion routes **every** asset the account owns through the gateway,
+including retained historical rows outside the wardrobe: the users FK cascade
+would otherwise remove them without releasing their blob references. Profile
+unbind locks the asset before the binding, the same order as the gateway. The
 deletion gateways also drop the explicit rows (wardrobe entry, all rounds
 of the texture) so the restrictive FKs on `texture_id` cannot fail the
 asset row deletion; the hash-level cleanup locks every asset row before
@@ -137,7 +145,9 @@ asset insertion and wardrobe membership commit together. The unique active
 hash arbitrates concurrent publications; classified conflicts retry the whole
 transaction. Cleanup claims only zero-reference blobs and never reopens a
 claimed generation. Failed deletes retain their row for retry, in-flight
-uploads are protected, and stale reservations are reclaimable.
+uploads are protected, and stale reservations are reclaimable. The orphan
+sweep continues past an individual failure, counts it in `failed`, and
+leaves it for the next run.
 
 The consolidated `m20261129_000001_texture_assets_and_blobs` preserves old
 asset duplicates, equipment, labels, reviews and object keys. Absorbed columns

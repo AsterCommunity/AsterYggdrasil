@@ -167,6 +167,14 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
             .unwrap()
             .is_some()
     );
+    // The delayed worker still finished its own claimed generation.
+    assert!(!root.join(&first.texture.storage_key).exists());
+    assert!(
+        texture_blob_repo::find_by_id(state.writer_db(), first.texture.blob_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 
@@ -377,6 +385,95 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
 }
 
 #[tokio::test]
+async fn unpublishing_a_round_decides_only_its_own_reports() {
+    use aster_yggdrasil_model::types::yggdrasil::{
+        MinecraftTextureReportReason, MinecraftTextureReportStatus,
+    };
+    let (state, owner, root) = state_and_owner().await;
+    let first_reporter = user_repo::create(
+        state.writer_db(),
+        "first-reporter",
+        "first-reporter@example.test",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let second_reporter = user_repo::create(
+        state.writer_db(),
+        "second-reporter",
+        "second-reporter@example.test",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
+    update_wardrobe_texture_metadata(
+        &state,
+        owner,
+        stored.texture.id,
+        None,
+        None,
+        Some(MinecraftTextureVisibility::Public),
+    )
+    .await
+    .unwrap();
+    let first_round = submit_texture_library_review(&state, owner, stored.texture.id)
+        .await
+        .unwrap()
+        .library_round_id
+        .unwrap();
+    approve_texture_library_texture(&state, owner, first_round, None, None)
+        .await
+        .unwrap();
+    let old_report = create_texture_library_report(
+        &state,
+        first_reporter.id,
+        stored.texture.id,
+        MinecraftTextureReportReason::Other,
+        None,
+    )
+    .await
+    .unwrap();
+    withdraw_texture_library_submission(&state, owner, stored.texture.id)
+        .await
+        .unwrap();
+    let second_round = submit_texture_library_review(&state, owner, stored.texture.id)
+        .await
+        .unwrap()
+        .library_round_id
+        .unwrap();
+    approve_texture_library_texture(&state, owner, second_round, None, None)
+        .await
+        .unwrap();
+    let current_report = create_texture_library_report(
+        &state,
+        second_reporter.id,
+        stored.texture.id,
+        MinecraftTextureReportReason::Other,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(current_report.round_id, Some(second_round));
+
+    unpublish_texture_library_texture(&state, owner, second_round, Some("takedown".into()))
+        .await
+        .unwrap();
+
+    let current = get_admin_texture_library_report(&state, current_report.id)
+        .await
+        .unwrap();
+    assert_eq!(current.status, MinecraftTextureReportStatus::Accepted);
+    let old = get_admin_texture_library_report(&state, old_report.id)
+        .await
+        .unwrap();
+    assert_eq!(old.status, MinecraftTextureReportStatus::Pending);
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
 async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     use crate::db::repository::{
         minecraft_profile_repo, minecraft_profile_texture_repo, texture_library_round_repo,
@@ -417,7 +514,9 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     )
     .await
     .unwrap();
-    state.writer_db().execute_unprepared("CREATE TRIGGER fail_round_delete BEFORE DELETE ON texture_library_rounds BEGIN SELECT RAISE(ABORT, 'injected round delete failure'); END").await.unwrap();
+    // Fail on the asset row itself: the wardrobe membership and the library
+    // round were already deleted in the same transaction by then.
+    state.writer_db().execute_unprepared("CREATE TRIGGER fail_asset_delete BEFORE DELETE ON minecraft_textures BEGIN SELECT RAISE(ABORT, 'injected asset delete failure'); END").await.unwrap();
     assert!(
         delete_textures_by_hash(&state, &stored.texture.hash)
             .await
@@ -438,10 +537,24 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
             .ref_count,
         1
     );
+    assert!(
+        crate::db::repository::wardrobe_item_repo::exists_for_texture(
+            state.writer_db(),
+            stored.texture.id
+        )
+        .await
+        .unwrap()
+    );
+    assert!(
+        texture_library_round_repo::find_latest_by_texture(state.writer_db(), stored.texture.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert!(root.join(&stored.texture.storage_key).exists());
     state
         .writer_db()
-        .execute_unprepared("DROP TRIGGER fail_round_delete")
+        .execute_unprepared("DROP TRIGGER fail_asset_delete")
         .await
         .unwrap();
     let deleted = delete_textures_by_hash(&state, &stored.texture.hash)

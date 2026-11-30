@@ -43,6 +43,40 @@ Forge owns the schema types for shared sections directly (`aster_forge_cache::Ca
 
 `RuntimeConfig` also hosts process runtimes: `AuthRuntimes` (Forge `JwtSigner`/`JwtVerifier` plus a bounded `PasswordHashRuntime` and a dummy-hash credential) and the config-sync runtime. TTL keys hot-reload; the JWT secret is boot-time only.
 
+## Database Handles and Transactions
+
+Runtime state exposes two handles through Forge's `DbHandles`:
+
+- `writer_db()` is the writer. Transactions, writes, and every read that
+  decides a write run here.
+- `reader_db()` is the read entry point for lists, details, and responses
+  outside a write transaction. On PostgreSQL, MySQL, and in-memory SQLite it
+  is the writer pool itself; on file SQLite it is an independent
+  `query_only` WAL pool on the same file. **There is no replica**: a write
+  committed before the read starts is visible. Do not justify a handle
+  choice with replication lag.
+
+The hazard to design against is time-of-check/time-of-use, not lag:
+
+- A precondition of a write (existence, ownership, status, uniqueness,
+  cooldown, pending value) is read **inside** the write's transaction, after
+  locking the row (`lock_by_id`), and re-checked there. A read outside the
+  transaction is only a cheap early rejection.
+- A multi-step mutation commits in **one** transaction. Code that takes part
+  in a larger operation exposes an `*_on(txn, effects, ..)` form instead of
+  opening its own transaction (profile and account deletion compose the
+  texture deletion gateway this way).
+- Side effects outside the database go through
+  `services::commit_effects::with_commit_effects`: cache invalidations are
+  recorded during the transaction and applied after a confirmed **or
+  unknown** commit outcome; physical object cleanup runs only after a
+  confirmed commit. An unknown outcome (`DatabaseCommitOutcomeUnknown`) must
+  never skip an invalidation.
+- Unique violations are recognized from the classified database error kind,
+  never from message text; which constraint collided is decided by a fresh
+  lookup after the transaction ended (PostgreSQL rejects statements in an
+  aborted transaction).
+
 ## Response Envelope
 
 Serialization is delegated to Forge's validated envelope through a transparent adapter (`src/api/response.rs`): `AsterErrorCode` implements `aster_forge_api::response::ApiResponseCode`, and the wrapper injects the product code into `ForgeApiResponse<T, AsterErrorCode>`. Constructors reject mismatched states at compile time (a success code cannot carry error metadata; a failure code cannot carry data).

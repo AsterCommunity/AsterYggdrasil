@@ -18,8 +18,11 @@ use super::state::AppState;
 pub trait DatabaseRuntimeState {
     /// Primary database connection used for writes.
     fn writer_db(&self) -> &DatabaseConnection;
-    /// Read-preferred connection; falls back to the writer when no replica
-    /// is configured.
+    /// Connection for reads outside a write transaction. On PostgreSQL,
+    /// MySQL, and in-memory SQLite it is the writer pool itself; on file
+    /// SQLite it is a `query_only` pool on the same WAL file. There is no
+    /// replica: every committed write is visible to the next read. Reads that
+    /// decide a write belong inside that write's transaction instead.
     fn reader_db(&self) -> &DatabaseConnection;
 }
 

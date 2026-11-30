@@ -377,9 +377,8 @@ where
 }
 
 /// Same as [`wardrobe_texture_metadata_with_tags`], but the derived rows
-/// (wardrobe entry, library entry) are read from the given connection:
-/// post-write responses pass `writer_db()` so a lagging replica cannot
-/// render the pre-write state.
+/// (wardrobe entry, library entry) are read from the given connection, so a
+/// caller can project inside its own transaction.
 pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
     state: &S,
     db: &C,
@@ -403,8 +402,8 @@ where
 
 /// Wardrobe metadata assembled entirely from caller-provided rows, for
 /// responses that follow a write: every row was carried out of the write
-/// transaction, so no post-commit query (replica or writer) can turn the
-/// committed write into an error or a stale view.
+/// transaction, so no post-commit query can turn the committed write into an
+/// error or a view of a later concurrent change.
 pub async fn wardrobe_texture_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture_repo::TextureAsset,
@@ -668,8 +667,8 @@ where
 /// Admin projection assembled entirely from rows carried out of the review
 /// transaction (asset, wardrobe entry, library entry, tags, uploader,
 /// uploader profile): a failed post-commit query can no longer turn a
-/// committed review decision into an error, and a concurrent withdrawal or
-/// replica lag cannot flip the response to the pre-decision state.
+/// committed review decision into an error, and a concurrent withdrawal
+/// cannot flip the response to another state.
 pub async fn admin_texture_library_metadata_from_rows<S>(
     state: &S,
     texture: &minecraft_texture_repo::TextureAsset,

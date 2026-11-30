@@ -368,10 +368,8 @@ async fn ensure_base_url_available<S>(
 where
     S: DatabaseRuntimeState,
 {
-    // Uniqueness pre-check on the writer: a replica could miss a
-    // concurrently created server and turn the collision into a raw
-    // unique-constraint error instead of this validation message (the
-    // unique index stays the hard backstop).
+    // Uniqueness pre-check for the friendly validation message; the unique
+    // index stays the hard backstop for a concurrently created server.
     let existing =
         yggdrasil_session_forward_server_repo::find_by_base_url(state.writer_db(), base_url)
             .await?;

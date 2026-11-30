@@ -139,8 +139,6 @@ where
         invalidate_profile_texture_caches_for_bindings(state, &bindings).await;
     }
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), updated.id).await?;
-    // Post-write response: derived rows come from the writer so a lagging
-    // replica cannot render the pre-write state.
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &updated, tags).await
 }
 
@@ -280,9 +278,8 @@ where
 /// Binds one of the user's wardrobe textures into a profile's `texture_type`
 /// slot, replacing any previous binding. The texture's type must match the
 /// slot, and caches are invalidated so launchers see the new texture.
-/// Builds the wardrobe metadata for a just-completed write: tags and the
-/// derived rows are read from the **writer** so the upload response reflects
-/// this upload even on a lagging replica.
+/// Builds the wardrobe metadata for a just-completed write from the writer
+/// handle.
 pub async fn wardrobe_texture_metadata_from_writer<S>(
     state: &S,
     texture: &minecraft_texture_repo::TextureAsset,
@@ -294,9 +291,8 @@ where
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), texture, tags).await
 }
 
-/// Loads a wardrobe texture's display label on the **writer** — this is a
-/// read-after-write for responses that just touched the wardrobe entry, so
-/// a lagging replica must not be consulted.
+/// Loads a wardrobe texture's display label for a response that just touched
+/// the wardrobe entry.
 pub async fn wardrobe_texture_display_name<S>(state: &S, texture_id: i64) -> Result<Option<String>>
 where
     S: DatabaseRuntimeState,

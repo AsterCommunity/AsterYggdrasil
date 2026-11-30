@@ -197,8 +197,8 @@ where
 
 /// Returns the ban record currently effective on the scope, if any; a record
 /// is effective while it is active, unrevoked, started and not expired.
-/// Reads the **writer**: this is an authorization decision, and a replica
-/// would miss a just-committed ban for the replication-lag window.
+/// Reads the writer handle: this is an authorization decision on the latest
+/// committed state.
 pub async fn active_user_ban_for_scope<S>(
     state: &S,
     user_id: i64,
@@ -612,8 +612,9 @@ async fn user_ban<C: sea_orm::ConnectionTrait>(db: &C, ban_id: i64) -> Result<us
 
 /// Rejects when any scope is already covered by a different effective ban.
 /// Takes a connection so callers run it on the writer inside the insert /
-/// update transaction — the check is a write-decision input, and a replica
-/// snapshot would let two concurrent bans on the same scope both pass.
+/// update transaction — the check is a write-decision input, and a read
+/// outside that transaction would let two concurrent bans on the same scope
+/// both pass.
 async fn reject_duplicate_effective_scopes<C: sea_orm::ConnectionTrait>(
     db: &C,
     user_id: i64,

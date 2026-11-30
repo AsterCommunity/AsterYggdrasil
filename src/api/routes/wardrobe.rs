@@ -501,8 +501,7 @@ pub async fn upload_wardrobe_texture(
     cleanup_upload_file(&upload.file_path).await;
     let stored = stored?;
     // The label was normalized and persisted inside the store transaction;
-    // the response derives from the writer so it reflects this upload even
-    // on a lagging replica.
+    // the response is projected after that commit.
     let response_texture =
         texture::wardrobe_texture_metadata_from_writer(state.get_ref(), &stored.texture).await?;
     tracing::debug!(

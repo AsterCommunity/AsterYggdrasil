@@ -383,10 +383,10 @@ where
     super::cache::invalidate_tokens(state, access_token_hashes).await;
 }
 
-/// Same as the user-scoped invalidation, scoped to one profile. The hash
-/// list is read from the **writer**: it feeds a revocation decision, so a
-/// read replica lagging behind could miss freshly issued tokens and leave
-/// their cache entries live after the revoke.
+/// Same as the user-scoped invalidation, scoped to one profile. This is an
+/// early eviction before a write; callers that revoke or invalidate tokens
+/// collect the hashes again inside their transaction, which also covers
+/// tokens issued after this read.
 pub(crate) async fn invalidate_token_cache_for_selected_profile<S>(
     state: &S,
     selected_profile_id: i64,

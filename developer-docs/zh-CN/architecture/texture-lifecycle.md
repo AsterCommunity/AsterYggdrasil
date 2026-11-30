@@ -55,11 +55,11 @@
 | 衣柜能删它吗? | owner + 该纹理存在 `wardrobe_items` 行 |
 | unreferenced 清理会删行吗? | 仅当纹理**没有**衣柜条目 且 profile 绑定为零 |
 | 存储对象能删吗? | 仅当 blob 的 `ref_count = 0` 且 CAS 成功认领该物理代次；已认领的对象永不重新采用 |
-| 删除需要缓存失效吗? | 总是——走删除网关(`services::texture::asset::deletion`),它会清 blob 反查与字节 LRU;失效在传播未知提交结果的事务错误**之前**执行 |
+| 删除需要缓存失效吗? | 总是——走删除网关(`services::texture::asset::deletion`),它把 blob 反查、字节 LRU 与 profile 失效登记为提交副作用,在提交确认成功或结果未知后执行 |
 
 ## 与删除和缓存的关系
 
-每条移除路由(profile 解绑、衣柜删除、公开库管理删除、unreferenced 清理、管理端 hash 清理)都汇入 `services::texture::asset::deletion`,它负责存储清理(按 blob 引用计数与物理代次认领)与缓存失效(blob 反查 + 字节 LRU)。删除网关同时移除显式行(衣柜条目、该纹理的全部轮次),使 `texture_id` 上的 restrictive FK 不会导致资产行删除失败;hash 级清理在快照绑定前锁定每一行资产行。moderation 拒绝**不是**删除路由:它只把轮次状态改为 `Rejected`,资产不动。preview 端点仅在 hash 不再解析到任何纹理行**且**不匹配内置默认皮肤时返回 404——同 hash 的其它行(公开库副本)会让预览继续存活,默认皮肤回退同样如此。完整失效清单见 [caching.md](caching.md)。
+每条移除路由(profile 解绑、衣柜删除、公开库管理删除、unreferenced 清理、管理端 hash 清理、档案删除、账号删除)都汇入 `services::texture::asset::deletion`,它负责存储清理(按 blob 引用计数与物理代次认领)与缓存失效(blob 反查 + 字节 LRU)。每个操作都有 `*_on(txn, effects, ..)` 形式:档案删除与账号删除把它组合进自己的事务,任何一步失败都不会留下部分删除;blob 只在确认提交后释放(见 [数据库句柄与事务](index.md#数据库句柄与事务))。账号删除会让该账号拥有的**全部**资产经过网关,包括衣柜之外保留的历史行:否则 users 外键级联会直接删掉它们而不释放 blob 引用。profile 解绑先锁资产再删绑定,与网关的加锁顺序一致。删除网关同时移除显式行(衣柜条目、该纹理的全部轮次),使 `texture_id` 上的 restrictive FK 不会导致资产行删除失败;hash 级清理在快照绑定前锁定每一行资产行。moderation 拒绝**不是**删除路由:它只把轮次状态改为 `Rejected`,资产不动。preview 端点仅在 hash 不再解析到任何纹理行**且**不匹配内置默认皮肤时返回 404——同 hash 的其它行(公开库副本)会让预览继续存活,默认皮肤回退同样如此。完整失效清单见 [caching.md](caching.md)。
 
 ## 为什么用行而不是列
 
@@ -68,7 +68,7 @@
 ## 物理对象与迁移边界
 
 - 上传先持久化 `Uploading` 预留行，再写入独占的 `{shard}/{hash}/{generation}.png`。发布、引用计数增加、资产与衣柜条目在同一事务中提交；相同 hash 的并发发布由唯一 `active_hash` 仲裁，按数据库错误分类重试完整事务。
-- 最后一个资产删除后，blob 从 `Active` CAS 到 `CleanupClaimed` 并释放 active hash。删除失败保留认领行供重试，新上传使用新代次，所以旧 worker 的延迟删除碰不到新文件。清扫保护正在上传的对象，并回收超时预留。
+- 最后一个资产删除后，blob 从 `Active` CAS 到 `CleanupClaimed` 并释放 active hash。删除失败保留认领行供重试，新上传使用新代次，所以旧 worker 的延迟删除碰不到新文件。清扫保护正在上传的对象，并回收超时预留。单个对象清理失败不会中断整轮清扫:失败计入 `failed`,留给下一轮重试。
 - 合并后的 `m20261129_000001_texture_assets_and_blobs` 不删除旧的重复资产，保留角色绑定、衣柜名、审核历史与既有对象键；旧对象 metadata/旗标列从 model 和数据库一起删除。迁移不可回滚，必须先备份。
 - migration lock 对齐 AsterDrive：复用 Forge 协调；SQLite writer 必须单连接，在外层迁移事务之前关闭 FK、提交前检查完整性，成功和失败均恢复原 FK 模式。不另建文件锁。
 - 离线 `database-migrate` 已持有独占 target session，网络数据库的 schema 迁移直接复用该会话，不再次开启启动锁会话。复制清单按外键顺序包含 blob、资产、衣柜与审核轮次；backfill marker 由目标迁移初始化，不作为产品数据复制。blob 引用外键在各数据库统一采用 `NO ACTION`。
