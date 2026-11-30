@@ -9,7 +9,7 @@ use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
     texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
 };
-use crate::errors::{AsterError, MapAsterErr, Result};
+use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
@@ -94,13 +94,19 @@ where
 /// Hits return the resident copy without touching object storage; misses read
 /// the object once (metadata for the content type, then the stream), populate
 /// the cache, and return the bytes.
+///
+/// The `texture` key may come from the hash lookup cache, which can hold a
+/// generation that was retired after the lookup filled it (a fill racing a
+/// deletion). Generation keys are immutable, so a missing object is detected
+/// structurally: the stale lookup entry is evicted, the hash is resolved again
+/// from the database, and a newer generation is read once.
 pub async fn read_texture_blob_bytes<S>(
     state: &S,
     hash: &str,
     texture: &TextureBlob,
 ) -> Result<TextureBlobBytes>
 where
-    S: TextureStorageRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     if let Some(cached) = crate::services::texture::cache::bytes::get_texture_bytes(hash) {
         tracing::debug!(hash, "texture blob bytes cache hit");
@@ -110,35 +116,71 @@ where
         });
     }
 
-    let metadata = state
-        .texture_storage()
-        .metadata(&texture.storage_key)
-        .await?;
-    let mut stream = state
-        .texture_storage()
-        .get_stream(&texture.storage_key)
-        .await?;
-    let mut bytes = Vec::new();
-    stream
-        .read_to_end(&mut bytes)
-        .await
-        .map_aster_err_ctx("read texture blob object", AsterError::internal_error)?;
-    tracing::debug!(
-        hash,
-        storage_key = %texture.storage_key,
-        size = bytes.len(),
-        "read texture blob from object storage"
-    );
+    let (bytes, content_type) = match read_texture_object(state, &texture.storage_key).await {
+        Ok(object) => object,
+        Err(aster_yggdrasil_texture_storage::TextureStoreError::NotFound { context }) => {
+            tracing::debug!(
+                hash,
+                storage_key = %texture.storage_key,
+                context,
+                "texture blob object missing; repairing hash lookup"
+            );
+            crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash)
+                .await;
+            let Some(current) = minecraft_texture_repo::find_by_hash(state.writer_db(), hash)
+                .await?
+                .filter(|current| current.storage_key != texture.storage_key)
+            else {
+                return Err(AsterError::record_not_found(format!(
+                    "texture blob object for hash {hash}"
+                )));
+            };
+            let object = read_texture_object(state, &current.storage_key).await?;
+            crate::services::texture::cache::lookup::set_texture_blob_lookup(
+                state,
+                hash,
+                &TextureBlob {
+                    storage_key: current.storage_key,
+                },
+            )
+            .await;
+            object
+        }
+        Err(error) => return Err(error.into()),
+    };
     let payload = Bytes::from(bytes);
     crate::services::texture::cache::bytes::store_texture_bytes(
         hash,
         payload.clone(),
-        metadata.content_type,
+        content_type,
     );
     Ok(TextureBlobBytes {
         bytes: payload,
-        content_type: metadata.content_type.to_owned(),
+        content_type: content_type.to_owned(),
     })
+}
+
+async fn read_texture_object<S>(
+    state: &S,
+    storage_key: &str,
+) -> std::result::Result<(Vec<u8>, &'static str), aster_yggdrasil_texture_storage::TextureStoreError>
+where
+    S: TextureStorageRuntimeState,
+{
+    let metadata = state.texture_storage().metadata(storage_key).await?;
+    let mut stream = state.texture_storage().get_stream(storage_key).await?;
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).await.map_err(|error| {
+        aster_yggdrasil_texture_storage::TextureStoreError::backend(format!(
+            "read texture blob object: {error}"
+        ))
+    })?;
+    tracing::debug!(
+        storage_key,
+        size = bytes.len(),
+        "read texture blob from object storage"
+    );
+    Ok((bytes, metadata.content_type))
 }
 
 /// Lists every texture binding on the profile, one entry per occupied slot.
@@ -503,20 +545,36 @@ where
         .collect())
 }
 
-/// Batch variant of [`public_texture_library_metadata`]; uploader avatars use
-/// the public audience rendering.
-pub async fn public_texture_library_metadata_by_texture_ids<S>(
+/// Builds the public catalog projection for textures selected as published.
+///
+/// The published round of every texture is read in one query and the
+/// projection renders exactly that round. A texture whose publication was
+/// withdrawn after the selection query is dropped, so the public catalog never
+/// returns an entry as private or with another round's review state.
+pub async fn public_texture_library_metadata_for_published<S>(
     state: &S,
     textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    texture_library_metadata_by_texture_ids(state, textures, None).await
+    let texture_ids = textures
+        .iter()
+        .map(|texture| texture.id)
+        .collect::<Vec<_>>();
+    let published =
+        texture_library_round_repo::list_published_for_texture_ids(state.reader_db(), &texture_ids)
+            .await?;
+    let textures = textures
+        .iter()
+        .filter(|texture| published.contains_key(&texture.id))
+        .cloned()
+        .collect::<Vec<_>>();
+    texture_library_metadata_by_texture_ids(state, &textures, published, None).await
 }
 
-/// Batch variant of [`admin_texture_library_metadata`]; uploader avatars point
-/// at the admin avatar API path instead of the self-service one.
+/// Batch admin projection rendering each texture's latest round; uploader
+/// avatars point at the admin avatar API path instead of the self-service one.
 pub async fn admin_texture_library_metadata_by_texture_ids<S>(
     state: &S,
     textures: &[minecraft_texture_repo::TextureAsset],
@@ -524,12 +582,26 @@ pub async fn admin_texture_library_metadata_by_texture_ids<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    texture_library_metadata_by_texture_ids(state, textures, Some(AvatarAudience::AdminUser)).await
+    let texture_ids = textures
+        .iter()
+        .map(|texture| texture.id)
+        .collect::<Vec<_>>();
+    let latest =
+        texture_library_round_repo::list_latest_for_texture_ids(state.reader_db(), &texture_ids)
+            .await?;
+    texture_library_metadata_by_texture_ids(
+        state,
+        textures,
+        latest,
+        Some(AvatarAudience::AdminUser),
+    )
+    .await
 }
 
 async fn texture_library_metadata_by_texture_ids<S>(
     state: &S,
     textures: &[minecraft_texture_repo::TextureAsset],
+    entries_by_texture: HashMap<i64, texture_library_round::Model>,
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
@@ -547,9 +619,6 @@ where
         .collect::<Vec<_>>();
     let mut tags_by_texture =
         minecraft_texture_tag_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
-    let entries_by_texture =
-        texture_library_round_repo::list_latest_for_texture_ids(state.reader_db(), &texture_ids)
-            .await?;
     let wardrobe_by_texture =
         wardrobe_item_repo::list_for_texture_ids(state.reader_db(), &texture_ids).await?;
     let users = user_repo::find_by_ids(state.reader_db(), &user_ids).await?;
@@ -578,24 +647,8 @@ where
         .collect())
 }
 
-/// Builds the publicly shown [`PublicTextureLibraryTextureMetadata`] for a
-/// library texture, resolving uploader identity and avatar when available.
-pub async fn public_texture_library_metadata<S>(
-    state: &S,
-    texture: &minecraft_texture_repo::TextureAsset,
-) -> Result<PublicTextureLibraryTextureMetadata>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    texture_library_metadata(state, texture, None).await
-}
-
-/// Like [`public_texture_library_metadata`], but uploader avatars point at
-/// the admin avatar API path (`/admin/avatars/...`) instead of the
-/// self-service profile path. The derived rows (tags, wardrobe entry,
-/// library entry) are read from the **writer**: this projection also builds
-/// review/delete responses that follow a just-committed decision, and a
-/// lagging replica would render the pre-decision state.
+/// Admin projection of one texture rendering its latest round; uploader
+/// avatars point at the admin avatar API path (`/admin/avatars/...`).
 pub async fn admin_texture_library_metadata<S>(
     state: &S,
     texture: &minecraft_texture_repo::TextureAsset,
@@ -641,17 +694,6 @@ where
         uploader_profile,
         Some(AvatarAudience::AdminUser),
     ))
-}
-
-async fn texture_library_metadata<S>(
-    state: &S,
-    texture: &minecraft_texture_repo::TextureAsset,
-    avatar_audience: Option<AvatarAudience>,
-) -> Result<PublicTextureLibraryTextureMetadata>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    texture_library_metadata_on(state, state.reader_db(), texture, avatar_audience).await
 }
 
 async fn texture_library_metadata_on<S, C>(

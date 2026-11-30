@@ -47,6 +47,29 @@ pub async fn list_latest_for_texture_ids<C: ConnectionTrait>(
     Ok(latest)
 }
 
+/// Batch-loads the currently **published** round per texture id, keyed by
+/// texture id. A texture has at most one active round, so at most one
+/// published round. Public catalog views project from exactly these rows, so
+/// a texture whose publication was withdrawn after it was selected is simply
+/// absent instead of rendering another round's state.
+pub async fn list_published_for_texture_ids<C: ConnectionTrait>(
+    db: &C,
+    texture_ids: &[i64],
+) -> Result<HashMap<i64, texture_library_round::Model>> {
+    if texture_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = texture_library_round::Entity::find()
+        .filter(texture_library_round::Column::TextureId.is_in(texture_ids.iter().copied()))
+        .filter(
+            texture_library_round::Column::Status.eq(MinecraftTextureLibraryRoundStatus::Published),
+        )
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(rows.into_iter().map(|row| (row.texture_id, row)).collect())
+}
+
 /// Loads a round by id (the review decisions' handle).
 pub async fn find_by_id<C: ConnectionTrait>(
     db: &C,
