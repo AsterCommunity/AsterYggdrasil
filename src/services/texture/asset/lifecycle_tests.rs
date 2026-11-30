@@ -850,12 +850,12 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
         storage_key: asset.texture.storage_key.clone(),
     };
     let hash = asset.texture.hash.as_str();
-    let orphan_survives = async || {
-        root.join(&orphan.storage_key).exists()
-            && texture_blob_repo::find_by_id(state.writer_db(), orphan.id)
-                .await
-                .unwrap()
-                .is_some()
+    let orphan_object_exists = || root.join(&orphan.storage_key).exists();
+    let orphan_row_exists = async || {
+        texture_blob_repo::find_by_id(state.writer_db(), orphan.id)
+            .await
+            .unwrap()
+            .is_some()
     };
 
     // A known rollback changed nothing: no invalidation, no cleanup.
@@ -874,7 +874,8 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
             .await
             .is_some()
     );
-    assert!(orphan_survives().await);
+    assert!(orphan_object_exists());
+    assert!(orphan_row_exists().await);
 
     // The server may have committed: caches are invalidated, but the blob is
     // left to the persistent sweep.
@@ -892,7 +893,8 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
             .await
             .is_none()
     );
-    assert!(orphan_survives().await);
+    assert!(orphan_object_exists());
+    assert!(orphan_row_exists().await);
 
     // Control: a confirmed commit runs the recorded cleanup.
     let second = upload(&state, owner, &root, MinecraftTextureModel::Slim, None).await;
@@ -910,6 +912,7 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
             .await
             .is_none()
     );
-    assert!(!orphan_survives().await);
+    assert!(!orphan_object_exists());
+    assert!(!orphan_row_exists().await);
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
