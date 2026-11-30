@@ -26,8 +26,13 @@ pub enum TextureErrorKind {
     InvalidDimensions,
     /// Wardrobe display name failed validation.
     InvalidDisplayName,
-    /// Object storage or an internal dependency failed; details stay server-side.
+    /// Object storage or the local upload staging files failed; details stay
+    /// server-side.
     Storage,
+    /// A database or other internal failure outside object storage (for
+    /// example a constraint violation or an unknown commit outcome). Details
+    /// stay server-side; the original error is kept as the source.
+    Internal,
 }
 
 /// Domain error for texture operations, carrying a [`TextureErrorKind`] and an
@@ -109,7 +114,9 @@ impl TextureError {
             | TextureErrorKind::InvalidPng
             | TextureErrorKind::InvalidDisplayName
             | TextureErrorKind::InvalidDimensions => actix_web::http::StatusCode::BAD_REQUEST,
-            TextureErrorKind::Storage => actix_web::http::StatusCode::INTERNAL_SERVER_ERROR,
+            TextureErrorKind::Storage | TextureErrorKind::Internal => {
+                actix_web::http::StatusCode::INTERNAL_SERVER_ERROR
+            }
         }
     }
 
@@ -128,13 +135,13 @@ impl TextureError {
             | TextureErrorKind::InvalidPng
             | TextureErrorKind::InvalidDisplayName
             | TextureErrorKind::InvalidDimensions => "IllegalArgumentException",
-            TextureErrorKind::Storage => "InternalServerError",
+            TextureErrorKind::Storage | TextureErrorKind::Internal => "InternalServerError",
         }
     }
 
     /// Yggdrasil protocol `errorMessage` field; safe for clients — internal
     /// details are only echoed for client-input kinds (`NotFound`,
-    /// `InvalidPng`, `InvalidDimensions`), never for `Storage`.
+    /// `InvalidPng`, `InvalidDimensions`), never for `Storage` or `Internal`.
     pub fn protocol_message(&self) -> String {
         match self.kind {
             TextureErrorKind::InvalidTextureType => "Invalid texture type.".to_string(),
@@ -165,6 +172,7 @@ impl TextureError {
                 .clone()
                 .unwrap_or_else(|| "Invalid texture display name.".to_string()),
             TextureErrorKind::Storage => "Object storage failed.".to_string(),
+            TextureErrorKind::Internal => "Internal server error.".to_string(),
         }
     }
 }
@@ -181,9 +189,13 @@ impl From<AsterError> for TextureError {
                 source: Some(value),
             };
         }
+        // Every other AsterError comes from the database or another internal
+        // dependency, never from object storage (that arrives as
+        // `TextureStoreError`). Reporting it as a storage failure sent
+        // investigations to the wrong layer.
         tracing::warn!(error = %value, "texture service failed");
         Self {
-            kind: TextureErrorKind::Storage,
+            kind: TextureErrorKind::Internal,
             detail: None,
             source: Some(value),
         }
@@ -213,13 +225,44 @@ mod tests {
     }
 
     #[test]
-    fn aster_errors_are_logged_but_mapped_to_generic_storage_errors() {
+    fn aster_errors_map_to_internal_errors_without_exposing_details() {
         let error = TextureError::from(AsterError::internal_error(
-            "S3 object upload failed: source=connection refused",
+            "unexpected projection state: user_id=42",
         ));
 
-        assert_eq!(error.kind(), TextureErrorKind::Storage);
+        assert_eq!(error.kind(), TextureErrorKind::Internal);
+        assert_eq!(error.protocol_message(), "Internal server error.");
+        assert_eq!(
+            error.status_code(),
+            actix_web::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(error.protocol_error_name(), "InternalServerError");
+    }
+
+    #[test]
+    fn database_errors_are_not_reported_as_object_storage_failures() {
+        let error = TextureError::from(AsterError::database_operation(
+            "FOREIGN KEY constraint failed: minecraft_profile_textures.texture_id",
+        ));
+
+        assert_eq!(error.kind(), TextureErrorKind::Internal);
+        assert!(!error.protocol_message().contains("storage"));
+        assert!(!error.protocol_message().contains("FOREIGN KEY"));
+        assert!(
+            error
+                .into_internal_error()
+                .to_string()
+                .contains("FOREIGN KEY constraint failed"),
+            "the original error stays available server-side"
+        );
+    }
+
+    #[test]
+    fn object_storage_errors_keep_the_storage_contract() {
+        let error = TextureError::new(TextureErrorKind::Storage);
+
         assert_eq!(error.protocol_message(), "Object storage failed.");
+        assert_eq!(error.protocol_error_name(), "InternalServerError");
     }
 
     #[test]
@@ -229,9 +272,9 @@ mod tests {
             None,
         ));
 
-        assert_eq!(error.kind(), TextureErrorKind::Storage);
+        assert_eq!(error.kind(), TextureErrorKind::Internal);
         assert!(error.commit_outcome_unknown());
-        assert_eq!(error.protocol_message(), "Object storage failed.");
+        assert_eq!(error.protocol_message(), "Internal server error.");
         assert!(
             error
                 .into_internal_error()

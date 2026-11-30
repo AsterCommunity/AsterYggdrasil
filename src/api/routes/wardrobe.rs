@@ -849,6 +849,9 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::MinecraftTextureStoreFailed,
             error.protocol_message(),
         ),
+        // Database and other internal failures are not object storage failures;
+        // the response stays generic and the original error is logged server-side.
+        texture::TextureErrorKind::Internal => AsterError::internal_error(error.protocol_message()),
         texture::TextureErrorKind::InvalidTextureType => AsterError::validation_error_code(
             AsterErrorCode::MinecraftTextureInvalidType,
             error.protocol_message(),
