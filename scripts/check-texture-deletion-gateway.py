@@ -29,7 +29,9 @@ DESTRUCTIVE = re.compile(r"\bdelete_by_id_admin\b")
 ENTITY_DELETE = re.compile(
     r"(?:\bMinecraftTexture|\bminecraft_texture\s*::\s*Entity)\s*::\s*delete(?:_by_id|_many)?\b"
 )
-RAW_SQL_DELETE = re.compile(r"(?i)\bdelete\s+from\s+[`\"]?minecraft_textures\b")
+RAW_SQL_DELETE = re.compile(
+    r"(?i)\bdelete\s+from\s+(?:[`\"\[]?\w+[`\"\]]?\s*\.\s*)?[`\"\[]?minecraft_textures\b"
+)
 # Test fixtures that deliberately reproduce a half-finished deletion (a worker
 # paused between the gateway's statements) may delete the entity directly.
 ENTITY_DELETE_TEST_FIXTURES = {
@@ -93,9 +95,41 @@ def _char_literal_end(source, index):
     return None
 
 
-def strip_comments_and_literals(source):
-    """Replace comments, string literals and char literals with spaces."""
+_SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
+
+
+def _decode_quoted(body):
+    """Decode the escapes of a non-raw string body; unknown escapes keep the char."""
     out = []
+    index = 0
+    while index < len(body):
+        ch = body[index]
+        if ch == "\\" and index + 1 < len(body):
+            nxt = body[index + 1]
+            if nxt == "\n":
+                # Line continuation: skip the newline and leading whitespace.
+                index += 2
+                while index < len(body) and body[index] in " \t\r\n":
+                    index += 1
+                continue
+            out.append(_SIMPLE_ESCAPES.get(nxt, nxt))
+            index += 2
+            continue
+        out.append(ch)
+        index += 1
+    return "".join(out)
+
+
+def lex(source):
+    """Split Rust source into code and string literal contents.
+
+    Returns `(code, strings)`: `code` has comments, string literals and char
+    literals replaced with spaces; `strings` holds the decoded contents of
+    every string literal (raw strings verbatim). Comments contribute to
+    neither.
+    """
+    out = []
+    strings = []
     index = 0
     length = len(source)
     while index < length:
@@ -115,12 +149,15 @@ def strip_comments_and_literals(source):
             if raw:
                 terminator = '"' + raw.group(1)
                 end = source.find(terminator, raw.end())
+                strings.append(source[raw.end() : length if end == -1 else end])
                 index = length if end == -1 else end + len(terminator)
                 out.append(" ")
                 continue
             quoted = QUOTED_STRING_START.match(source, index)
             if quoted:
-                index = _skip_quoted(source, quoted.end() - 1, '"')
+                start = quoted.end()
+                index = _skip_quoted(source, start - 1, '"')
+                strings.append(_decode_quoted(source[start : max(start, index - 1)]))
                 out.append(" ")
                 continue
             if source.startswith("b'", index):
@@ -137,16 +174,20 @@ def strip_comments_and_literals(source):
                 continue
         out.append(ch)
         index += 1
-    return "".join(out)
+    return "".join(out), strings
 
 
 def forbidden(source, *, allow_entity_delete=False):
-    code = strip_comments_and_literals(source)
+    code, strings = lex(source)
     if DESTRUCTIVE.search(code):
         return True
     if allow_entity_delete:
         return False
-    return bool(ENTITY_DELETE.search(code) or RAW_SQL_DELETE.search(source))
+    # SQL lives in string literals: match their decoded contents (so escaped
+    # quotes around the table name still match) and never comments.
+    return bool(
+        ENTITY_DELETE.search(code) or any(RAW_SQL_DELETE.search(text) for text in strings)
+    )
 
 
 class GatewayTests(unittest.TestCase):
@@ -205,6 +246,10 @@ class GatewayTests(unittest.TestCase):
             "minecraft_texture :: Entity :: delete(model)",
             'db.execute_unprepared("DELETE FROM minecraft_textures WHERE id = 1")',
             'let sql = "delete from `minecraft_textures`";',
+            'db.execute_unprepared("DELETE FROM \\"minecraft_textures\\" WHERE id = 1")',
+            'let raw = r#"DELETE FROM "minecraft_textures" WHERE id = 1"#;',
+            'let schema = "DELETE FROM main.minecraft_textures";',
+            'let continued = "DELETE \\\n    FROM minecraft_textures";',
         ]:
             with self.subTest(source=source):
                 self.assertTrue(forbidden(source))
@@ -214,6 +259,8 @@ class GatewayTests(unittest.TestCase):
             "minecraft_texture_tag::Entity::delete_by_id(id)",
             "wardrobe_item_repo::delete_for_texture(db, id).await",
             'db.execute_unprepared("CREATE TRIGGER t BEFORE DELETE ON minecraft_textures")',
+            "// DELETE FROM minecraft_textures is only described here",
+            "/* DELETE FROM minecraft_textures */ let safe = 1;",
         ]:
             with self.subTest(source=source):
                 self.assertFalse(forbidden(source))
