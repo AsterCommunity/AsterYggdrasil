@@ -5,9 +5,10 @@ use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_token_repo};
 use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
-use crate::services::commit_effects::with_commit_effects;
+use crate::services::commit_effects::CommitEffects;
 use crate::services::user;
 use aster_forge_crypto::sha256_hex;
+use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
 use aster_yggdrasil_model::types::permission::capability;
 
@@ -93,20 +94,24 @@ where
         "issuing yggdrasil token"
     );
     // Pruned tokens are evicted after a confirmed or unknown commit outcome.
-    with_commit_effects(state, async |txn, effects| {
-        let (issued, pruned_hashes) = issue_token_in_connection(
-            txn,
-            user_id,
-            client_token,
-            selected_profile_id,
-            policy,
-            user_agent.clone(),
-            ip_address.clone(),
-        )
-        .await?;
-        effects.invalidate_tokens(pruned_hashes);
-        Ok(issued)
-    })
+    with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            let (issued, pruned_hashes) = issue_token_in_connection(
+                txn,
+                user_id,
+                client_token,
+                selected_profile_id,
+                policy,
+                user_agent.clone(),
+                ip_address.clone(),
+            )
+            .await?;
+            effects.invalidate_tokens(pruned_hashes);
+            Ok(issued)
+        },
+    )
     .await
     .map_err(YggdrasilError::from)
 }
@@ -138,25 +143,29 @@ where
     // or roll back together. The old and pruned tokens are evicted after a
     // confirmed or unknown commit outcome, so a committed-but-unreported
     // refresh never leaves the revoked token accepted from the cache.
-    let refreshed = with_commit_effects(state, async |txn, effects| {
-        if !yggdrasil_token_repo::revoke_by_access_hash(txn, &old_access_token_hash).await? {
-            // Nothing was written; the empty transaction commits harmlessly.
-            return Ok(None);
-        }
-        effects.invalidate_tokens([old_access_token_hash.clone()]);
-        let (issued, pruned_hashes) = issue_token_in_connection(
-            txn,
-            user_id,
-            client_token,
-            selected_profile_id,
-            policy,
-            user_agent,
-            ip_address,
-        )
-        .await?;
-        effects.invalidate_tokens(pruned_hashes);
-        Ok(Some(issued))
-    })
+    let refreshed = with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            if !yggdrasil_token_repo::revoke_by_access_hash(txn, &old_access_token_hash).await? {
+                // Nothing was written; the empty transaction commits harmlessly.
+                return Ok(None);
+            }
+            effects.invalidate_tokens([old_access_token_hash.clone()]);
+            let (issued, pruned_hashes) = issue_token_in_connection(
+                txn,
+                user_id,
+                client_token,
+                selected_profile_id,
+                policy,
+                user_agent,
+                ip_address,
+            )
+            .await?;
+            effects.invalidate_tokens(pruned_hashes);
+            Ok(Some(issued))
+        },
+    )
     .await
     .map_err(YggdrasilError::from)?;
     let Some(issued) = refreshed else {

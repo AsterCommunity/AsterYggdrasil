@@ -52,9 +52,10 @@ Forge 直接拥有共享段的 schema 类型（`aster_forge_cache::CacheConfig`�
 
 需要防范的是「检查与使用之间的时间差」(TOCTOU),而不是延迟:
 
-- 写入的前置条件(存在性、归属、状态、唯一性、冷却、待定值)在该写入的事务**内部**、对行加锁(`lock_by_id`)后读取并复查。事务外的读取只是廉价的提前拒绝。
+- 写入的前置条件(存在性、归属、状态、唯一性、冷却、待定值)在该写入的事务**内部**、对行加锁(`lock_by_id`)后读取并复查。事务外的读取只是廉价的提前拒绝。repo 通过 Forge 的 `aster_forge_db::lock::LockingSelect`(`one_for_update`、`all_for_update`)加锁:PostgreSQL/MySQL 生成 `SELECT ... FOR UPDATE`,SQLite 保持普通读取,由单连接写池串行化写事务。不要在调用点 `match` 后端。
 - 多步变更在**同一个**事务中提交。参与更大操作的代码提供 `*_on(txn, effects, ..)` 形式,而不是自己开事务(档案删除与账号删除就是这样组合材质删除网关的)。
-- 数据库之外的副作用经由 `services::commit_effects::with_commit_effects`:缓存失效在事务中登记,在提交**确认成功或结果未知**后执行;物理对象清理只在确认提交后执行。结果未知(`DatabaseCommitOutcomeUnknown`)绝不能跳过失效。
+- 数据库之外的副作用经由 Forge 的 `aster_forge_db::transaction::with_effects(state.writer_db(), CommitEffects::new(state), ..)`。事务边界和 `TransactionOutcome` 由 Forge 负责;副作用本身由 Yggdrasil 的 `services::commit_effects::CommitEffects` 负责:事务中登记的缓存失效在提交**确认成功或结果未知**后执行,物理 blob 清理只在确认提交后执行,已确认回滚两者都不执行。结果未知(`DatabaseCommitOutcomeUnknown`)绝不能跳过失效。测试用 Forge 的 `transaction::test_support::fail_commit`(`test-support` feature,支持 SQLite 与 PostgreSQL)注入结果未知。
+- 一个响应由多条必须彼此一致的查询拼成时(选择与投影,例如公开材质库目录),在 `aster_forge_db::transaction::with_read_snapshot(state.reader_db(), ..)` 内读取。
 - 唯一冲突通过分类后的数据库错误类型识别,不解析错误消息;具体是哪个约束冲突,在事务结束后通过重新查询判断(PostgreSQL 会拒绝已中止事务里的语句)。
 
 ## 响应信封

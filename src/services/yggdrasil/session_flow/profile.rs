@@ -4,8 +4,9 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
-use crate::services::commit_effects::{CommitEffects, with_commit_effects};
+use crate::services::commit_effects::CommitEffects;
 use crate::services::{texture, user};
+use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::YggdrasilProfile;
@@ -220,14 +221,18 @@ async fn delete_profile<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let result = with_commit_effects(state, async |txn, effects| {
-        let Some(profile) =
-            minecraft_profile_repo::find_by_uuid_for_user(txn, uuid, user_id).await?
-        else {
-            return Ok(None);
-        };
-        delete_profile_on(txn, effects, &profile).await.map(Some)
-    })
+    let result = with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            let Some(profile) =
+                minecraft_profile_repo::find_by_uuid_for_user(txn, uuid, user_id).await?
+            else {
+                return Ok(None);
+            };
+            delete_profile_on(txn, effects, &profile).await.map(Some)
+        },
+    )
     .await?;
     match result.as_ref() {
         Some(result) => tracing::debug!(
@@ -346,57 +351,64 @@ where
     // while the rename runs; the transaction records the final set again.
     let token_hashes =
         super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
-    let result = with_commit_effects(state, async |txn, effects| {
-        effects.invalidate_tokens(token_hashes);
-        effects.invalidate_profile_name(&profile.name);
-        effects.invalidate_profile_name(new_name);
-        // The name actually being replaced is read on the locked row: a
-        // concurrent rename may have committed since the caller's snapshot.
-        let locked = minecraft_profile_repo::lock_by_id(txn, profile.id)
-            .await?
-            .ok_or_else(|| {
-                AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
-            })?;
-        if locked.name == new_name {
-            return Ok(RenameMinecraftProfileResult {
-                old_name: locked.name.clone(),
-                profile: locked,
-                temporarily_invalidated_token_count: 0,
-            });
-        }
-        effects.invalidate_profile_name(&locked.name);
-        // Name-uniqueness is re-checked inside the rename transaction; the
-        // unique index backstops a concurrent collision and keeps the
-        // friendly name-taken error instead of a raw DB error.
-        let existing = minecraft_profile_repo::find_by_name(txn, new_name).await?;
-        if existing.is_some_and(|existing| existing.id != profile.id) {
-            tracing::debug!(
-                profile_id = profile.id,
-                profile_uuid = %profile.uuid,
-                new_profile_name = new_name,
-                "minecraft profile rename rejected because name is taken"
-            );
-            return Err(profile_name_taken_error());
-        }
-        let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name)
-            .await?
-            .ok_or_else(|| {
-                AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
-            })?;
-        let temporarily_invalidated_token_count =
-            yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(txn, profile.id)
+    let result = with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            effects.invalidate_tokens(token_hashes);
+            effects.invalidate_profile_name(&profile.name);
+            effects.invalidate_profile_name(new_name);
+            // The name actually being replaced is read on the locked row: a
+            // concurrent rename may have committed since the caller's snapshot.
+            let locked = minecraft_profile_repo::lock_by_id(txn, profile.id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+                })?;
+            if locked.name == new_name {
+                return Ok(RenameMinecraftProfileResult {
+                    old_name: locked.name.clone(),
+                    profile: locked,
+                    temporarily_invalidated_token_count: 0,
+                });
+            }
+            effects.invalidate_profile_name(&locked.name);
+            // Name-uniqueness is re-checked inside the rename transaction; the
+            // unique index backstops a concurrent collision and keeps the
+            // friendly name-taken error instead of a raw DB error.
+            let existing = minecraft_profile_repo::find_by_name(txn, new_name).await?;
+            if existing.is_some_and(|existing| existing.id != profile.id) {
+                tracing::debug!(
+                    profile_id = profile.id,
+                    profile_uuid = %profile.uuid,
+                    new_profile_name = new_name,
+                    "minecraft profile rename rejected because name is taken"
+                );
+                return Err(profile_name_taken_error());
+            }
+            let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+                })?;
+            let temporarily_invalidated_token_count =
+                yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
+                    txn, profile.id,
+                )
                 .await?;
-        // Tokens issued for the profile while the transaction ran are cached
-        // with the pre-rename state; evict them as well after the commit.
-        effects.invalidate_tokens(
-            yggdrasil_token_repo::list_active_hashes_for_selected_profile(txn, profile.id).await?,
-        );
-        Ok(RenameMinecraftProfileResult {
-            profile: updated,
-            old_name: locked.name,
-            temporarily_invalidated_token_count,
-        })
-    })
+            // Tokens issued for the profile while the transaction ran are cached
+            // with the pre-rename state; evict them as well after the commit.
+            effects.invalidate_tokens(
+                yggdrasil_token_repo::list_active_hashes_for_selected_profile(txn, profile.id)
+                    .await?,
+            );
+            Ok(RenameMinecraftProfileResult {
+                profile: updated,
+                old_name: locked.name,
+                temporarily_invalidated_token_count,
+            })
+        },
+    )
     .await;
     match result {
         Ok(result) => Ok(result),

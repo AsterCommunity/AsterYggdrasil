@@ -10,10 +10,11 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState,
     RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
-use crate::services::commit_effects::with_commit_effects;
+use crate::services::commit_effects::CommitEffects;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 use crate::services::{auth::local, texture, yggdrasil::session_flow};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_db::transaction::with_effects;
 use aster_forge_validation::email::normalize_email;
 use aster_yggdrasil_model::entities::{user, user_profile};
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
@@ -579,35 +580,40 @@ where
 
     tracing::debug!(user_id, "deleting admin user");
     let user = get_user(state, user_id).await?;
-    let teardown = with_commit_effects(state, async |txn, effects| {
-        user_repo::lock_by_id(txn, user_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
-        let avatar_profile = user_profile_repo::find_by_user_id(txn, user_id).await?;
-        let mut deleted_profile_count = 0usize;
-        let mut deleted_profile_texture_count = 0usize;
-        let mut revoked_yggdrasil_token_count = 0u64;
-        for profile in minecraft_profile_repo::list_by_user(txn, user_id).await? {
-            let deleted = session_flow::delete_profile_on(txn, effects, &profile).await?;
-            deleted_profile_count += 1;
-            deleted_profile_texture_count += deleted.deleted_texture_count;
-            revoked_yggdrasil_token_count += deleted.revoked_token_count;
-        }
-        let deleted_assets = texture::delete_all_assets_for_user_on(txn, effects, user_id).await?;
-        let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
-        let (revoked_token_rows, token_hashes) =
-            yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
-        effects.invalidate_tokens(token_hashes);
-        user_repo::delete_by_id(txn, user_id).await?;
-        Ok(DeletedUserTeardown {
-            avatar_profile,
-            deleted_profile_count,
-            deleted_profile_texture_count,
-            deleted_wardrobe_texture_count: deleted_assets.wardrobe,
-            revoked_session_count,
-            revoked_yggdrasil_token_count: revoked_yggdrasil_token_count + revoked_token_rows,
-        })
-    })
+    let teardown = with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            user_repo::lock_by_id(txn, user_id)
+                .await?
+                .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+            let avatar_profile = user_profile_repo::find_by_user_id(txn, user_id).await?;
+            let mut deleted_profile_count = 0usize;
+            let mut deleted_profile_texture_count = 0usize;
+            let mut revoked_yggdrasil_token_count = 0u64;
+            for profile in minecraft_profile_repo::list_by_user(txn, user_id).await? {
+                let deleted = session_flow::delete_profile_on(txn, effects, &profile).await?;
+                deleted_profile_count += 1;
+                deleted_profile_texture_count += deleted.deleted_texture_count;
+                revoked_yggdrasil_token_count += deleted.revoked_token_count;
+            }
+            let deleted_assets =
+                texture::delete_all_assets_for_user_on(txn, effects, user_id).await?;
+            let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
+            let (revoked_token_rows, token_hashes) =
+                yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
+            effects.invalidate_tokens(token_hashes);
+            user_repo::delete_by_id(txn, user_id).await?;
+            Ok(DeletedUserTeardown {
+                avatar_profile,
+                deleted_profile_count,
+                deleted_profile_texture_count,
+                deleted_wardrobe_texture_count: deleted_assets.wardrobe,
+                revoked_session_count,
+                revoked_yggdrasil_token_count: revoked_yggdrasil_token_count + revoked_token_rows,
+            })
+        },
+    )
     .await?;
     if let Some(avatar_profile) = teardown.avatar_profile.as_ref() {
         profile::delete_upload_objects(state, avatar_profile).await;

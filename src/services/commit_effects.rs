@@ -1,37 +1,41 @@
-//! Transaction boundary with deferred post-commit side effects.
+//! Yggdrasil's side effects of a write transaction.
 //!
-//! Multi-step writes that also invalidate caches or release physical objects
-//! share one failure model:
+//! The transaction boundary itself is Forge's
+//! [`aster_forge_db::transaction::with_effects`]: the mutations run in **one**
+//! writer transaction, the [`CommitEffects`] collector lives outside the
+//! transaction closure, and [`TransactionEffects::finish`] runs with the
+//! [`TransactionOutcome`] the boundary observed. Code that participates in a
+//! larger operation exposes an `*_on(txn, effects, ..)` form so the caller can
+//! compose it into its own transaction instead of committing a fragment early.
 //!
-//! 1. The database mutations run inside **one** writer transaction. Code that
-//!    participates in a larger operation exposes an `*_on(txn, effects, ..)`
-//!    form so the caller can compose it into its own transaction instead of
-//!    committing a fragment early.
-//! 2. While mutating, the code records what must happen afterwards in
-//!    [`CommitEffects`]. The collector lives **outside** the transaction
-//!    closure, so the recorded effects survive every outcome.
-//! 3. After the transaction ends, [`with_commit_effects`] applies them:
-//!    - cache invalidation runs when the commit succeeded **or** its outcome
-//!      is unknown (the server may have committed although the client saw an
-//!      error), so a committed-but-unreported change never leaves stale cache
-//!      entries behind;
-//!    - physical cleanup (object deletion) runs only after a confirmed commit;
-//!      a rolled back or uncertain transaction keeps the objects, and the
-//!      persistent blob lifecycle retries them later.
+//! This module owns what the effects are and how each reacts to the outcome:
+//!
+//! - cache invalidation (tokens, profile textures properties, profile name
+//!   summaries, texture hashes) runs when the commit succeeded **or** its
+//!   outcome is unknown (the server may have committed although the client saw
+//!   an error), so a committed-but-unreported change never leaves stale cache
+//!   entries behind;
+//! - physical cleanup (blob deletion) runs only after a confirmed commit; a
+//!   rolled back or uncertain transaction keeps the objects, and the persistent
+//!   blob lifecycle retries them later.
 //!
 //! A transaction that is known to have rolled back skips both: nothing was
 //! changed, and some invalidations (profile touch) are themselves writes.
 
-use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+use crate::texture_storage::TextureStore;
+use aster_forge_cache::CacheBackend;
+use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
+use sea_orm::DatabaseConnection;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// Side effects recorded inside a write transaction and applied after it ends.
 ///
 /// Every recorded effect is idempotent, so recording the same key twice or
 /// applying an invalidation for a row that did not change is harmless.
-#[derive(Debug, Default)]
 pub(crate) struct CommitEffects {
+    handles: EffectHandles,
     token_hashes: BTreeSet<String>,
     profile_texture_ids: BTreeSet<i64>,
     profile_names: BTreeSet<String>,
@@ -39,7 +43,61 @@ pub(crate) struct CommitEffects {
     blob_cleanups: BTreeMap<i64, &'static str>,
 }
 
+/// Owned handles the effects run against once the transaction has ended.
+///
+/// The collector owns them instead of borrowing the caller's state, so the
+/// effect future is `'static` and stays `Send` under the higher-ranked
+/// lifetimes of scheduled tasks. Effects run after the transaction, so every
+/// database access goes to the writer.
+struct EffectHandles {
+    cache: Arc<dyn CacheBackend>,
+    writer: DatabaseConnection,
+    texture_storage: Arc<dyn TextureStore>,
+}
+
+impl CacheRuntimeState for EffectHandles {
+    fn cache(&self) -> &Arc<dyn CacheBackend> {
+        &self.cache
+    }
+}
+
+impl DatabaseRuntimeState for EffectHandles {
+    fn writer_db(&self) -> &DatabaseConnection {
+        &self.writer
+    }
+
+    fn reader_db(&self) -> &DatabaseConnection {
+        &self.writer
+    }
+}
+
+impl TextureStorageRuntimeState for EffectHandles {
+    fn texture_storage(&self) -> &Arc<dyn TextureStore> {
+        &self.texture_storage
+    }
+}
+
 impl CommitEffects {
+    /// Starts an empty collector whose effects run against `state`'s cache,
+    /// writer database, and texture storage.
+    pub(crate) fn new<S>(state: &S) -> Self
+    where
+        S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    {
+        Self {
+            handles: EffectHandles {
+                cache: Arc::clone(state.cache()),
+                writer: state.writer_db().clone(),
+                texture_storage: Arc::clone(state.texture_storage()),
+            },
+            token_hashes: BTreeSet::new(),
+            profile_texture_ids: BTreeSet::new(),
+            profile_names: BTreeSet::new(),
+            texture_hashes: BTreeSet::new(),
+            blob_cleanups: BTreeMap::new(),
+        }
+    }
+
     /// Evicts cached Yggdrasil access tokens by hash.
     pub(crate) fn invalidate_tokens<I>(&mut self, hashes: I)
     where
@@ -69,14 +127,14 @@ impl CommitEffects {
     pub(crate) fn cleanup_blob_after_commit(&mut self, blob_id: i64, reason: &'static str) {
         self.blob_cleanups.entry(blob_id).or_insert(reason);
     }
+}
 
-    async fn apply<S>(self, state: &S, outcome: CommitOutcome)
-    where
-        S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
-    {
-        if outcome == CommitOutcome::RolledBack {
+impl TransactionEffects for CommitEffects {
+    async fn finish(self, outcome: TransactionOutcome) {
+        if !outcome.may_have_committed() {
             return;
         }
+        let state = &self.handles;
         if !self.token_hashes.is_empty() {
             let hashes = self.token_hashes.into_iter().collect::<Vec<_>>();
             crate::services::yggdrasil::session_flow::invalidate_token_cache_hashes(state, &hashes)
@@ -94,7 +152,7 @@ impl CommitEffects {
         for hash in &self.texture_hashes {
             crate::services::texture::invalidate_texture_hash_caches(state, hash).await;
         }
-        if outcome != CommitOutcome::Committed {
+        if !outcome.is_committed() {
             if !self.blob_cleanups.is_empty() {
                 tracing::warn!(
                     blob_count = self.blob_cleanups.len(),
@@ -107,63 +165,5 @@ impl CommitEffects {
             crate::services::texture::cleanup_texture_blob_if_unreferenced(state, blob_id, reason)
                 .await;
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CommitOutcome {
-    Committed,
-    Unknown,
-    RolledBack,
-}
-
-impl CommitOutcome {
-    fn of<T>(result: &Result<T>) -> Self {
-        match result {
-            Ok(_) => Self::Committed,
-            Err(error) if error.database_commit_outcome_is_unknown() => Self::Unknown,
-            Err(_) => Self::RolledBack,
-        }
-    }
-}
-
-/// Runs `operation` in one writer transaction and applies the effects it
-/// recorded according to the transaction outcome (see the module docs).
-///
-/// The original error, including [`crate::errors::AsterError::DatabaseCommitOutcomeUnknown`],
-/// is returned unchanged after the effects ran.
-pub(crate) async fn with_commit_effects<S, T, F>(state: &S, operation: F) -> Result<T>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
-    F: AsyncFnOnce(&sea_orm::DatabaseTransaction, &mut CommitEffects) -> Result<T>,
-{
-    let mut effects = CommitEffects::default();
-    let result = aster_forge_db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> Result<T> { operation(txn, &mut effects).await },
-    )
-    .await;
-    effects.apply(state, CommitOutcome::of(&result)).await;
-    result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CommitOutcome, Result};
-    use crate::errors::AsterError;
-
-    #[test]
-    fn commit_outcome_classifies_success_unknown_and_rollback() {
-        let ok: Result<()> = Ok(());
-        assert_eq!(CommitOutcome::of(&ok), CommitOutcome::Committed);
-
-        let unknown: Result<()> = Err(AsterError::database_commit_outcome_unknown(
-            "connection closed during commit",
-            None,
-        ));
-        assert_eq!(CommitOutcome::of(&unknown), CommitOutcome::Unknown);
-
-        let rolled_back: Result<()> = Err(AsterError::database_operation("constraint failed"));
-        assert_eq!(CommitOutcome::of(&rolled_back), CommitOutcome::RolledBack);
     }
 }
