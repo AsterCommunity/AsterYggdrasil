@@ -77,6 +77,17 @@ async fn exercise_upgrade(url: &str) {
         .await,
         1
     );
+    // NO ACTION must preserve the live-asset protection on every backend,
+    // including the schema used by offline cross-database copies.
+    assert!(
+        db.execute_unprepared("DELETE FROM minecraft_texture_blobs")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_blobs").await,
+        1
+    );
     assert_eq!(
         scalar(
             &db,

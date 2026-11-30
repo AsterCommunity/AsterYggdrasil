@@ -6,7 +6,8 @@
 mod convert;
 mod copy;
 
-use sea_orm::DatabaseConnection;
+use aster_yggdrasil_migration::{Migrator, MigratorTrait};
+use sea_orm::{DatabaseConnection, DbBackend};
 
 use crate::cli::common::database::migration_database_error;
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -27,9 +28,15 @@ pub(super) async fn execute_apply_mode(ctx: ApplyModeContext<'_>) -> Result<Appl
     super::checkpoint::preflight_target(ctx.target_db, ctx.source_plans, ctx.migration_key).await?;
     ctx.progress
         .stage("structure_prepare", "preparing target schema");
-    aster_yggdrasil_migration::Migrator::up(ctx.target_db, None)
-        .await
-        .map_aster_err(migration_database_error)?;
+    match ctx.target_db.get_database_backend() {
+        DbBackend::Sqlite => Migrator::up(ctx.target_db, None).await,
+        // Offline copy already owns the exclusive TargetLock session. Forge's
+        // startup lock opens another session, which TargetLock intentionally
+        // forbids: schema preparation and all writes must use the held session.
+        // Servers must be stopped for this offline command.
+        _ => <Migrator as MigratorTrait>::up(ctx.target_db, None).await,
+    }
+    .map_aster_err(migration_database_error)?;
     let target_backend = ctx.target_db.get_database_backend();
     let target_pending_after = pending_migrations(ctx.target_db).await?;
     if !target_pending_after.is_empty() {

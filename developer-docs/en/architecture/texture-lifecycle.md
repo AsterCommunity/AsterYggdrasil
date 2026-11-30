@@ -148,3 +148,10 @@ Migration coordination follows AsterDrive: Forge owns backend locking;
 SQLite requires a single writer connection, FK mode is changed before the
 outer transaction, integrity is checked before commit and the original mode
 is restored on both success and failure. No separate file lock is introduced.
+
+The offline `database-migrate` command already owns an exclusive target
+session and applies network-backend schema migrations on that session rather
+than opening another startup-lock session. Its copy plan includes blobs,
+assets, wardrobe membership and review rounds in foreign-key order. The
+backfill marker is initialized by the target migration, not copied as product
+data. Blob references use `NO ACTION` consistently across database backends.

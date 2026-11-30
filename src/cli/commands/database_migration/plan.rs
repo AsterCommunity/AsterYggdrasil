@@ -28,7 +28,10 @@ pub(super) const COPY_TABLE_ORDER: &[&str] = &[
     "user_ban_events",
     "minecraft_profiles",
     "yggdrasil_tokens",
+    "minecraft_texture_blobs",
     "minecraft_textures",
+    "wardrobe_items",
+    "texture_library_rounds",
     "minecraft_texture_tags",
     "minecraft_profile_textures",
     "minecraft_texture_tag_bindings",
@@ -108,7 +111,9 @@ fn validate_source_tables(existing_tables: &[String]) -> Result<()> {
     let known = COPY_TABLE_ORDER
         .iter()
         .copied()
-        .chain([MIGRATION_TABLE, CHECKPOINT_TABLE])
+        // Schema backfill markers are initialized by the target Migrator, not
+        // product data to copy over an already initialized target marker.
+        .chain([MIGRATION_TABLE, CHECKPOINT_TABLE, "m20261129_stage"])
         .collect::<BTreeSet<_>>();
     let unknown = existing_tables
         .iter()

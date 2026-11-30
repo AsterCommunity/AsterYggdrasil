@@ -327,7 +327,9 @@ async fn finish_blob_foreign_key(manager: &SchemaManager<'_>) -> Result<(), DbEr
                     .name("fk_minecraft_textures_blob")
                     .from(MinecraftTextures::Table, MinecraftTextures::BlobId)
                     .to(MinecraftTextureBlobs::Table, MinecraftTextureBlobs::Id)
-                    .on_delete(ForeignKeyAction::Restrict)
+                    // NO ACTION has a consistent catalog representation on
+                    // all supported backends (MySQL aliases RESTRICT to it).
+                    .on_delete(ForeignKeyAction::NoAction)
                     .to_owned(),
             )
             .await?;
@@ -352,7 +354,7 @@ async fn rebuild_sqlite_textures(manager: &SchemaManager<'_>) -> Result<(), DbEr
         return Ok(());
     }
     let statements = [
-        "CREATE TABLE minecraft_textures_new (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, blob_id BIGINT NOT NULL REFERENCES minecraft_texture_blobs(id) ON DELETE RESTRICT, texture_type VARCHAR(16) NOT NULL, texture_model VARCHAR(16) NOT NULL DEFAULT 'default', width INTEGER NOT NULL, height INTEGER NOT NULL, visibility VARCHAR(16) NOT NULL DEFAULT 'private', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        "CREATE TABLE minecraft_textures_new (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, blob_id BIGINT NOT NULL REFERENCES minecraft_texture_blobs(id) ON DELETE NO ACTION, texture_type VARCHAR(16) NOT NULL, texture_model VARCHAR(16) NOT NULL DEFAULT 'default', width INTEGER NOT NULL, height INTEGER NOT NULL, visibility VARCHAR(16) NOT NULL DEFAULT 'private', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
         "INSERT INTO minecraft_textures_new (id, user_id, blob_id, texture_type, texture_model, width, height, visibility, created_at, updated_at) SELECT id, user_id, blob_id, texture_type, texture_model, width, height, visibility, created_at, updated_at FROM minecraft_textures",
         "DROP TABLE minecraft_textures",
         "ALTER TABLE minecraft_textures_new RENAME TO minecraft_textures",
