@@ -3,18 +3,91 @@
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
+use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::entities::wardrobe_item;
 use aster_yggdrasil_model::types::{
-    yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureLibraryStatus,
-    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility, yggdrasil::TextureTagSearchMethod,
+    yggdrasil::MinecraftTextureBlobState, yggdrasil::MinecraftTextureLibraryRoundStatus,
+    yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
+    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
+    yggdrasil::TextureTagSearchMethod,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ModelTrait,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ExprTrait, ModelTrait,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
 };
+use std::ops::Deref;
+
+/// Logical texture metadata together with the first-class physical blob it references.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextureAsset {
+    /// Logical user/profile/library asset row.
+    pub texture: minecraft_texture::Model,
+    /// Physical object row and cleanup lifecycle.
+    pub blob: texture_blob::Model,
+    /// Content identity projection owned by the blob.
+    pub hash: String,
+    /// Object storage key projection owned by the blob.
+    pub storage_key: String,
+    /// MIME type projection owned by the blob.
+    pub mime_type: String,
+    /// File size projection owned by the blob.
+    pub file_size: i64,
+}
+
+impl TextureAsset {
+    fn from_parts(texture: minecraft_texture::Model, blob: texture_blob::Model) -> Self {
+        Self {
+            hash: blob.hash.clone(),
+            storage_key: blob.storage_key.clone(),
+            mime_type: blob.mime_type.clone(),
+            file_size: blob.file_size,
+            texture,
+            blob,
+        }
+    }
+}
+
+impl Deref for TextureAsset {
+    type Target = minecraft_texture::Model;
+
+    fn deref(&self) -> &Self::Target {
+        &self.texture
+    }
+}
+
+pub(crate) async fn attach_blob<C: ConnectionTrait>(
+    db: &C,
+    texture: minecraft_texture::Model,
+) -> Result<TextureAsset> {
+    let blob = crate::db::repository::texture_blob_repo::find_by_id(db, texture.blob_id)
+        .await?
+        .ok_or_else(|| {
+            AsterError::record_not_found(format!("texture blob '{}'", texture.blob_id))
+        })?;
+    Ok(TextureAsset::from_parts(texture, blob))
+}
+
+pub(crate) async fn attach_blobs<C: ConnectionTrait>(
+    db: &C,
+    textures: Vec<minecraft_texture::Model>,
+) -> Result<Vec<TextureAsset>> {
+    let ids = textures
+        .iter()
+        .map(|texture| texture.blob_id)
+        .collect::<Vec<_>>();
+    let blobs = crate::db::repository::texture_blob_repo::find_by_ids(db, &ids).await?;
+    textures
+        .into_iter()
+        .map(|texture| {
+            let blob = blobs.get(&texture.blob_id).cloned().ok_or_else(|| {
+                AsterError::record_not_found(format!("texture blob '{}'", texture.blob_id))
+            })?;
+            Ok(TextureAsset::from_parts(texture, blob))
+        })
+        .collect()
+}
 
 /// "The texture is a wardrobe entry" filter: its id appears in
 /// `wardrobe_items`.
@@ -24,6 +97,19 @@ fn wardrobe_membership_condition() -> Condition {
             sea_orm::sea_query::Query::select()
                 .column(wardrobe_item::Column::TextureId)
                 .from(wardrobe_item::Entity)
+                .to_owned(),
+        )
+        .into()
+}
+
+pub(crate) fn blob_hash_condition(hash: &str) -> Condition {
+    minecraft_texture::Column::BlobId
+        .in_subquery(
+            sea_orm::sea_query::Query::select()
+                .column(texture_blob::Column::Id)
+                .from(texture_blob::Entity)
+                .and_where(texture_blob::Column::Hash.eq(hash))
+                .and_where(texture_blob::Column::State.eq(MinecraftTextureBlobState::Active))
                 .to_owned(),
         )
         .into()
@@ -51,72 +137,39 @@ fn library_published_condition() -> Condition {
 /// projection also renders as `Private`).
 fn library_status_condition(status: MinecraftTextureLibraryStatus) -> Condition {
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
-    // Rounds whose status is still active (in flight or publicly listed).
-    let active = || {
-        sea_orm::sea_query::Query::select()
-            .column(texture_library_round::Column::TextureId)
-            .from(texture_library_round::Entity)
-            .and_where(texture_library_round::Column::Status.is_in([
-                MinecraftTextureLibraryRoundStatus::PendingReview,
-                MinecraftTextureLibraryRoundStatus::Published,
-            ]))
-            .to_owned()
-    };
-    match status {
-        // With multi-round history a texture is "private" whenever it has
-        // no active round: never submitted, or every round has reached a
-        // terminal status (rejected / withdrawn).
-        MinecraftTextureLibraryStatus::Private => minecraft_texture::Column::Id
-            .not_in_subquery(active())
-            .into(),
-        MinecraftTextureLibraryStatus::PendingReview => minecraft_texture::Column::Id
-            .in_subquery(
-                active()
-                    .and_where(
-                        texture_library_round::Column::Status
-                            .eq(MinecraftTextureLibraryRoundStatus::PendingReview),
-                    )
-                    .to_owned(),
-            )
-            .into(),
-        MinecraftTextureLibraryStatus::Published => minecraft_texture::Column::Id
-            .in_subquery(
-                active()
-                    .and_where(
-                        texture_library_round::Column::Status
-                            .eq(MinecraftTextureLibraryRoundStatus::Published),
-                    )
-                    .to_owned(),
-            )
-            .into(),
-        MinecraftTextureLibraryStatus::Rejected => minecraft_texture::Column::Id
-            .in_subquery(
-                active()
-                    .and_where(
-                        texture_library_round::Column::Status
-                            .eq(MinecraftTextureLibraryRoundStatus::Rejected),
-                    )
-                    .to_owned(),
-            )
-            .into(),
+    let latest = sea_orm::sea_query::Query::select()
+        .expr(sea_orm::sea_query::Expr::col(texture_library_round::Column::Id).max())
+        .from(texture_library_round::Entity)
+        .group_by_col(texture_library_round::Column::TextureId)
+        .to_owned();
+    let mut matching = sea_orm::sea_query::Query::select();
+    matching
+        .column(texture_library_round::Column::TextureId)
+        .from(texture_library_round::Entity)
+        .and_where(texture_library_round::Column::Id.in_subquery(latest));
+    if status == MinecraftTextureLibraryStatus::Private {
+        matching.and_where(
+            texture_library_round::Column::Status.ne(MinecraftTextureLibraryRoundStatus::Withdrawn),
+        );
+        return minecraft_texture::Column::Id
+            .not_in_subquery(matching.to_owned())
+            .into();
     }
+    matching.and_where(texture_library_round::Column::Status.eq(status.as_str()));
+    minecraft_texture::Column::Id
+        .in_subquery(matching.to_owned())
+        .into()
 }
 
 /// Input for registering an uploaded texture file as a texture record.
 #[derive(Debug, Clone)]
-pub struct CreateMinecraftTexture<'a> {
+pub struct CreateMinecraftTexture {
     /// Owning user.
     pub user_id: i64,
     /// Texture slot type (skin, cape, ...).
     pub texture_type: MinecraftTextureType,
-    /// Content hash of the file; identical files share a hash.
-    pub hash: &'a str,
-    /// Key the file was stored under in object storage.
-    pub storage_key: &'a str,
-    /// Validated MIME type of the file.
-    pub mime_type: &'a str,
-    /// File size in bytes.
-    pub file_size: i64,
+    /// First-class physical blob backing this asset.
+    pub blob_id: i64,
     /// Image width in pixels.
     pub width: i32,
     /// Image height in pixels.
@@ -178,16 +231,30 @@ pub struct UpdateWardrobeTextureMetadata {
 /// Inserts a new texture record with `Private` library status.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
-    input: CreateMinecraftTexture<'_>,
-) -> Result<minecraft_texture::Model> {
+    input: CreateMinecraftTexture,
+) -> Result<TextureAsset> {
     let now = chrono::Utc::now();
-    minecraft_texture::ActiveModel {
+    if !crate::db::repository::texture_blob_repo::increment_ref_count(db, input.blob_id).await? {
+        return Err(AsterError::record_not_found(format!(
+            "active texture blob #{}",
+            input.blob_id
+        )));
+    }
+    insert_texture_for_blob(db, input, now).await
+}
+
+async fn insert_texture_for_blob<C: ConnectionTrait>(
+    db: &C,
+    input: CreateMinecraftTexture,
+    now: chrono::DateTime<Utc>,
+) -> Result<TextureAsset> {
+    let blob = crate::db::repository::texture_blob_repo::find_by_id(db, input.blob_id)
+        .await?
+        .ok_or_else(|| AsterError::record_not_found(format!("texture blob #{}", input.blob_id)))?;
+    let texture = minecraft_texture::ActiveModel {
         user_id: Set(input.user_id),
         texture_type: Set(input.texture_type),
-        hash: Set(input.hash.to_string()),
-        storage_key: Set(input.storage_key.to_string()),
-        mime_type: Set(input.mime_type.to_string()),
-        file_size: Set(input.file_size),
+        blob_id: Set(blob.id),
         width: Set(input.width),
         height: Set(input.height),
         texture_model: Set(input.texture_model),
@@ -198,7 +265,8 @@ pub async fn create<C: ConnectionTrait>(
     }
     .insert(db)
     .await
-    .map_aster_err(AsterError::database_operation)
+    .map_aster_err(AsterError::database_operation)?;
+    Ok(TextureAsset::from_parts(texture, blob))
 }
 
 /// Stamps `updated_at` on a texture row (used by review flows so library
@@ -212,6 +280,28 @@ pub async fn touch_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> {
         .ok_or_else(|| AsterError::record_not_found(format!("texture #{id}")))?
         .into();
     active.updated_at = Set(now);
+    active
+        .update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(())
+}
+
+#[cfg(test)]
+/// Sets both timestamps for deterministic repository-backed test fixtures.
+pub async fn set_created_and_updated_at<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    timestamp: DateTime<Utc>,
+) -> Result<()> {
+    let mut active: minecraft_texture::ActiveModel = minecraft_texture::Entity::find_by_id(id)
+        .one(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?
+        .ok_or_else(|| AsterError::record_not_found(format!("texture #{id}")))?
+        .into();
+    active.created_at = Set(timestamp);
+    active.updated_at = Set(timestamp);
     active
         .update(db)
         .await
@@ -248,44 +338,48 @@ pub async fn find_by_id_for_user<C: ConnectionTrait>(
     db: &C,
     id: i64,
     user_id: i64,
-) -> Result<Option<minecraft_texture::Model>> {
-    MinecraftTexture::find()
+) -> Result<Option<TextureAsset>> {
+    let texture = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .filter(minecraft_texture::Column::UserId.eq(user_id))
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    match texture {
+        Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Loads a texture by id, regardless of owner or visibility.
 ///
 /// Returns `None` when no texture with that id exists.
-pub async fn find_by_id<C: ConnectionTrait>(
-    db: &C,
-    id: i64,
-) -> Result<Option<minecraft_texture::Model>> {
-    MinecraftTexture::find_by_id(id)
+pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
+    let texture = MinecraftTexture::find_by_id(id)
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    match texture {
+        Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Batch-loads textures by id, ordered by id ascending.
 ///
 /// An empty `ids` slice returns an empty list without querying; unknown ids are simply absent.
-pub async fn find_by_ids<C: ConnectionTrait>(
-    db: &C,
-    ids: &[i64],
-) -> Result<Vec<minecraft_texture::Model>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    MinecraftTexture::find()
-        .filter(minecraft_texture::Column::Id.is_in(ids.iter().copied()))
-        .order_by_asc(minecraft_texture::Column::Id)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
+pub async fn find_by_ids<C: ConnectionTrait>(db: &C, ids: &[i64]) -> Result<Vec<TextureAsset>> {
+    let textures = if ids.is_empty() {
+        Vec::new()
+    } else {
+        MinecraftTexture::find()
+            .filter(minecraft_texture::Column::Id.is_in(ids.iter().copied()))
+            .order_by_asc(minecraft_texture::Column::Id)
+            .all(db)
+            .await
+            .map_aster_err(AsterError::database_operation)?
+    };
+    attach_blobs(db, textures).await
 }
 
 /// Loads a texture readable through the public wardrobe: wardrobe item, public visibility,
@@ -295,30 +389,32 @@ pub async fn find_by_ids<C: ConnectionTrait>(
 pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
-) -> Result<Option<minecraft_texture::Model>> {
-    MinecraftTexture::find()
+) -> Result<Option<TextureAsset>> {
+    let rows = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .filter(wardrobe_membership_condition())
         .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public))
         .filter(library_published_condition())
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    match rows {
+        Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Lists all wardrobe textures owned by a user, most recently updated first.
-pub async fn list_by_user<C: ConnectionTrait>(
-    db: &C,
-    user_id: i64,
-) -> Result<Vec<minecraft_texture::Model>> {
-    MinecraftTexture::find()
+pub async fn list_by_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Vec<TextureAsset>> {
+    let rows = MinecraftTexture::find()
         .filter(minecraft_texture::Column::UserId.eq(user_id))
         .filter(wardrobe_membership_condition())
         .order_by_desc(minecraft_texture::Column::UpdatedAt)
         .order_by_desc(minecraft_texture::Column::Id)
         .all(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    attach_blobs(db, rows).await
 }
 
 /// Paginates a user's wardrobe textures with filters, using the shared `(updated_at, id)`
@@ -332,7 +428,7 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
     limit: u64,
     after: Option<(DateTime<Utc>, i64)>,
     filter: WardrobeTextureListFilter,
-) -> Result<CursorSlice<minecraft_texture::Model>> {
+) -> Result<CursorSlice<TextureAsset>> {
     let base = current_user_wardrobe_query(user_id, filter);
     fetch_updated_at_cursor_slice(db, base, limit, after).await
 }
@@ -344,7 +440,7 @@ pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
     limit: u64,
     after: Option<(DateTime<Utc>, i64)>,
     filter: WardrobeTextureListFilter,
-) -> Result<CursorSlice<minecraft_texture::Model>> {
+) -> Result<CursorSlice<TextureAsset>> {
     let base = public_wardrobe_query(filter);
     fetch_updated_at_cursor_slice(db, base, limit, after).await
 }
@@ -356,7 +452,7 @@ pub async fn list_admin_library_textures_cursor<C: ConnectionTrait>(
     limit: u64,
     after: Option<(DateTime<Utc>, i64)>,
     filter: AdminTextureLibraryListFilter,
-) -> Result<CursorSlice<minecraft_texture::Model>> {
+) -> Result<CursorSlice<TextureAsset>> {
     let base = admin_library_query(filter);
     fetch_updated_at_cursor_slice(db, base, limit, after).await
 }
@@ -470,7 +566,7 @@ async fn fetch_updated_at_cursor_slice<C: ConnectionTrait>(
     base: Select<MinecraftTexture>,
     limit: u64,
     after: Option<(DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<minecraft_texture::Model>> {
+) -> Result<CursorSlice<TextureAsset>> {
     let total = base
         .clone()
         .count(db)
@@ -501,6 +597,7 @@ async fn fetch_updated_at_cursor_slice<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
+    let items = attach_blobs(db, items).await?;
     Ok(CursorSlice::from_overfetch(items, total, limit)?)
 }
 
@@ -557,17 +654,21 @@ pub async fn find_wardrobe_by_fingerprint<C: ConnectionTrait>(
     texture_type: MinecraftTextureType,
     hash: &str,
     texture_model: MinecraftTextureModel,
-) -> Result<Option<minecraft_texture::Model>> {
-    MinecraftTexture::find()
+) -> Result<Option<TextureAsset>> {
+    let rows = MinecraftTexture::find()
         .filter(minecraft_texture::Column::UserId.eq(user_id))
         .filter(minecraft_texture::Column::TextureType.eq(texture_type))
-        .filter(minecraft_texture::Column::Hash.eq(hash))
+        .filter(blob_hash_condition(hash))
         .filter(minecraft_texture::Column::TextureModel.eq(texture_model))
         .filter(wardrobe_membership_condition())
         .order_by_asc(minecraft_texture::Column::Id)
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    match rows {
+        Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Finds a user's wardrobe texture by exact display name.
@@ -578,8 +679,8 @@ pub async fn find_wardrobe_by_display_name<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
     display_name: &str,
-) -> Result<Option<minecraft_texture::Model>> {
-    MinecraftTexture::find()
+) -> Result<Option<TextureAsset>> {
+    let rows = MinecraftTexture::find()
         .filter(minecraft_texture::Column::UserId.eq(user_id))
         .filter(wardrobe_membership_condition())
         .filter(
@@ -595,90 +696,48 @@ pub async fn find_wardrobe_by_display_name<C: ConnectionTrait>(
         .order_by_asc(minecraft_texture::Column::Id)
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    match rows {
+        Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Lists every texture record across all owners, ordered by id ascending.
-pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<minecraft_texture::Model>> {
-    MinecraftTexture::find()
-        .order_by_asc(minecraft_texture::Column::Id)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
-}
-
-/// Lists every texture record sharing a content hash, ordered by id ascending.
-///
-/// Multiple records can share one stored file when users upload identical content.
-/// Loads the ids of every texture row carrying `hash` (claim helper for
-/// blob-cleanup locking).
-pub async fn list_ids_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<i64>> {
+pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<TextureAsset>> {
     let rows = MinecraftTexture::find()
-        .filter(minecraft_texture::Column::Hash.eq(hash))
+        .order_by_asc(minecraft_texture::Column::Id)
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(rows.into_iter().map(|row| row.id).collect())
+    attach_blobs(db, rows).await
 }
 
-pub async fn list_by_hash<C: ConnectionTrait>(
-    db: &C,
-    hash: &str,
-) -> Result<Vec<minecraft_texture::Model>> {
-    MinecraftTexture::find()
-        .filter(minecraft_texture::Column::Hash.eq(hash))
+/// Loads logical assets referencing active physical generations of this hash.
+pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<TextureAsset>> {
+    let rows = MinecraftTexture::find()
+        .filter(blob_hash_condition(hash))
         .order_by_asc(minecraft_texture::Column::Id)
         .all(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    attach_blobs(db, rows).await
 }
 
 /// Loads an arbitrary texture record with the given content hash.
 ///
 /// Returns `None` when the hash is unknown; used mainly to check whether a file was already
 /// uploaded by anyone.
-pub async fn find_by_hash<C: ConnectionTrait>(
-    db: &C,
-    hash: &str,
-) -> Result<Option<minecraft_texture::Model>> {
-    MinecraftTexture::find()
-        .filter(minecraft_texture::Column::Hash.eq(hash))
+pub async fn find_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Option<TextureAsset>> {
+    let rows = MinecraftTexture::find()
+        .filter(blob_hash_condition(hash))
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
-}
-
-/// Creates a texture asset row for another user pointing at the same stored file.
-///
-/// Copies file metadata (hash, storage key, size, dimensions) from the source texture while
-/// giving the copy its own owner and visibility. The caller inserts the wardrobe entry (and
-/// library entry where applicable). Used when a user picks a public library texture into
-/// their own wardrobe.
-pub async fn create_wardrobe_copy<C: ConnectionTrait>(
-    db: &C,
-    texture: &minecraft_texture::Model,
-    user_id: i64,
-    visibility: MinecraftTextureVisibility,
-) -> Result<minecraft_texture::Model> {
-    let now = chrono::Utc::now();
-    minecraft_texture::ActiveModel {
-        user_id: Set(user_id),
-        texture_type: Set(texture.texture_type),
-        hash: Set(texture.hash.clone()),
-        storage_key: Set(texture.storage_key.clone()),
-        mime_type: Set(texture.mime_type.clone()),
-        file_size: Set(texture.file_size),
-        width: Set(texture.width),
-        height: Set(texture.height),
-        texture_model: Set(texture.texture_model),
-        visibility: Set(visibility),
-        created_at: Set(now),
-        updated_at: Set(now),
-        ..Default::default()
+        .map_aster_err(AsterError::database_operation)?;
+    match rows {
+        Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
+        None => Ok(None),
     }
-    .insert(db)
-    .await
-    .map_aster_err(AsterError::database_operation)
 }
 
 /// Updates wardrobe metadata on a texture owned by `user_id`.
@@ -688,10 +747,10 @@ pub async fn create_wardrobe_copy<C: ConnectionTrait>(
 /// state (status back to `Private`, timestamps, reviewer, and note cleared).
 pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
     db: &C,
-    texture: minecraft_texture::Model,
+    texture: TextureAsset,
     user_id: i64,
     input: UpdateWardrobeTextureMetadata,
-) -> Result<Option<minecraft_texture::Model>> {
+) -> Result<Option<TextureAsset>> {
     if texture.user_id != user_id {
         return Ok(None);
     }
@@ -702,8 +761,10 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
     // waits for it — after the wait, the delete sees the new round and the
     // visibility switch withdraws it instead of orphaning a published round
     // on a private texture.
-    lock_by_id(db, texture.id).await?;
-    let mut active: minecraft_texture::ActiveModel = texture.into();
+    let Some(texture) = lock_by_id(db, texture.id).await? else {
+        return Ok(None);
+    };
+    let mut active: minecraft_texture::ActiveModel = texture.texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
     }
@@ -712,29 +773,27 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
         if visibility == MinecraftTextureVisibility::Private {
             // Leaving the wardrobe's public surface also withdraws the
             // library entry (resetting to the never-submitted state).
-            texture_library_round::Entity::delete_many()
+            texture_library_round::Entity::update_many()
+                .col_expr(
+                    texture_library_round::Column::Status,
+                    sea_orm::sea_query::Expr::value(MinecraftTextureLibraryRoundStatus::Withdrawn),
+                )
                 .filter(texture_library_round::Column::TextureId.eq(active.id.clone().unwrap()))
+                .filter(texture_library_round::Column::Status.is_in([
+                    MinecraftTextureLibraryRoundStatus::PendingReview,
+                    MinecraftTextureLibraryRoundStatus::Published,
+                ]))
                 .exec(db)
                 .await
                 .map_aster_err(AsterError::database_operation)?;
         }
     }
     active.updated_at = Set(now);
-    active
+    let row = active
         .update(db)
         .await
-        .map(Some)
-        .map_aster_err(AsterError::database_operation)
-}
-
-/// Counts texture records referencing a storage key; zero means the stored file is unreferenced
-/// and safe to delete from object storage.
-pub async fn count_by_storage_key<C: ConnectionTrait>(db: &C, storage_key: &str) -> Result<u64> {
-    MinecraftTexture::find()
-        .filter(minecraft_texture::Column::StorageKey.eq(storage_key))
-        .count(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(Some(attach_blob(db, row).await?))
 }
 
 /// Locks the texture row for the rest of the caller's transaction
@@ -743,10 +802,7 @@ pub async fn count_by_storage_key<C: ConnectionTrait>(db: &C, storage_key: &str)
 /// concurrent rows referencing this asset via foreign-key checks (e.g. a
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(
-    db: &C,
-    id: i64,
-) -> Result<Option<minecraft_texture::Model>> {
+pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
     let query = MinecraftTexture::find().filter(minecraft_texture::Column::Id.eq(id));
     let texture = match db.get_database_backend() {
         sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
@@ -755,46 +811,10 @@ pub async fn lock_by_id<C: ConnectionTrait>(
         _ => query.one(db).await,
     }
     .map_aster_err(AsterError::database_operation)?;
-    Ok(texture)
-}
-
-/// Deletes every texture record sharing a content hash, returning the removed records.
-///
-/// Callers must check [`count_by_storage_key`] afterwards before removing the stored file.
-pub(crate) async fn delete_by_hash<C: ConnectionTrait>(
-    db: &C,
-    hash: &str,
-) -> Result<Vec<minecraft_texture::Model>> {
-    let textures = list_by_hash(db, hash).await?;
-    for texture in &textures {
-        texture
-            .clone()
-            .delete(db)
-            .await
-            .map_aster_err(AsterError::database_operation)?;
+    match texture {
+        Some(row) => Ok(Some(attach_blob(db, row).await?)),
+        None => Ok(None),
     }
-    Ok(textures)
-}
-
-/// Deletes a texture owned by `user_id`, returning the removed record.
-///
-/// Returns `None` when the texture does not exist or belongs to a different user.
-/// Deletion gateway: call this only from `services::texture::deletion` (the CI
-/// guardrail enforces it), which owns the cache invalidation side effects.
-pub(crate) async fn delete_by_id_for_user<C: ConnectionTrait>(
-    db: &C,
-    id: i64,
-    user_id: i64,
-) -> Result<Option<minecraft_texture::Model>> {
-    let Some(texture) = find_by_id_for_user(db, id, user_id).await? else {
-        return Ok(None);
-    };
-    texture
-        .clone()
-        .delete(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    Ok(Some(texture))
 }
 
 /// Deletes any texture asset row by id for administrative cleanup, returning
@@ -809,23 +829,40 @@ pub(crate) async fn delete_by_id_for_user<C: ConnectionTrait>(
 pub(crate) async fn delete_by_id_admin<C: ConnectionTrait>(
     db: &C,
     id: i64,
-) -> Result<Option<minecraft_texture::Model>> {
+) -> Result<Option<TextureAsset>> {
     let Some(texture) = find_by_id(db, id).await? else {
         return Ok(None);
     };
     texture
+        .texture
         .clone()
         .delete(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
+    if !super::texture_blob_repo::decrement_ref_count(db, texture.blob_id).await? {
+        return Err(AsterError::internal_error(
+            "texture blob reference underflow",
+        ));
+    }
     Ok(Some(texture))
 }
 
 fn texture_keyword_condition(keyword: &str) -> Condition {
     let normalized = keyword.to_ascii_lowercase();
     let mut condition = Condition::any()
-        .add(minecraft_texture::Column::Hash.contains(keyword))
-        .add(minecraft_texture::Column::MimeType.contains(keyword))
+        .add(
+            minecraft_texture::Column::BlobId.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(texture_blob::Column::Id)
+                    .from(texture_blob::Entity)
+                    .cond_where(
+                        Condition::any()
+                            .add(texture_blob::Column::Hash.contains(keyword))
+                            .add(texture_blob::Column::MimeType.contains(keyword)),
+                    )
+                    .to_owned(),
+            ),
+        )
         .add(
             minecraft_texture::Column::Id.in_subquery(
                 sea_orm::sea_query::Query::select()

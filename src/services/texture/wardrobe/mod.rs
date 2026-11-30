@@ -1,19 +1,11 @@
 //! Player wardrobe: metadata editing, listing, copy-in, binding, and deletion.
 
+pub use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
 /// Filter shape accepted by the wardrobe and public-library listings;
 /// re-exported as part of this module's API so callers do not import the
 /// repository directly.
-pub use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
+use crate::services::texture::asset::deletion;
 
-use super::deletion::cleanup_texture_asset_if_unreferenced;
-use super::library::texture_next_cursor;
-use super::moderation::{
-    ensure_texture_library_enabled, normalize_texture_display_name_patch, normalize_texture_tag_ids,
-};
-use super::shared::{
-    invalidate_profile_texture_caches, invalidate_profile_texture_caches_for_bindings,
-    invalidate_texture_asset_caches,
-};
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
     wardrobe_item_repo,
@@ -22,16 +14,24 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
+use crate::services::texture::library::review::texture_next_cursor;
+use crate::services::texture::shared::{
+    invalidate_profile_texture_caches, invalidate_profile_texture_caches_for_bindings,
+    invalidate_texture_asset_caches,
+};
+use crate::services::texture::validation::{
+    ensure_texture_library_enabled, normalize_texture_display_name_patch, normalize_texture_tag_ids,
+};
 use crate::services::user;
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
-use aster_yggdrasil_model::entities::{minecraft_profile, minecraft_texture};
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
     yggdrasil::MinecraftTextureVisibility,
 };
 
-use super::*;
+use crate::services::texture::*;
 
 /// Updates a wardrobe texture's display name, skin model, or visibility on
 /// behalf of its owner. `NullablePatch` fields distinguish "clear the value"
@@ -90,7 +90,7 @@ where
     // leave a public texture without its moderation history.
     let updated = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
-        async move |txn| -> Result<Option<minecraft_texture::Model>> {
+        async move |txn| -> Result<Option<minecraft_texture_repo::TextureAsset>> {
             let updated = minecraft_texture_repo::update_wardrobe_metadata_for_user(
                 txn,
                 texture,
@@ -358,6 +358,7 @@ where
             // and a private source must not yield a wardrobe copy that
             // shares its storage key. Copy from the locked model, not the
             // stale snapshot.
+            crate::db::repository::user_repo::lock_by_id(txn, user_id).await?;
             let source = minecraft_texture_repo::lock_by_id(txn, source.id)
                 .await?
                 .filter(|locked| locked.visibility == MinecraftTextureVisibility::Public)
@@ -367,12 +368,23 @@ where
                         format!("source texture #{texture_id}"),
                     )
                 })?;
-            let copied = minecraft_texture_repo::create_wardrobe_copy(
-                txn,
-                &source,
-                user_id,
-                MinecraftTextureVisibility::Private,
-            )
+            let published = crate::db::repository::texture_library_round_repo::find_active_by_texture(txn, source.id).await?
+                .is_some_and(|round| round.status == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Published);
+            if !published || !wardrobe_item_repo::exists_for_texture(txn, source.id).await? {
+                return Err(AsterError::record_not_found_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+                    "source texture is no longer published",
+                ));
+            }
+            if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(txn, user_id, source.texture_type, &source.hash, source.texture_model).await? {
+                let tags = minecraft_texture_tag_repo::list_for_texture(txn, existing.id).await?;
+                return Ok((existing, tags));
+            }
+            let copied = minecraft_texture_repo::create(txn, minecraft_texture_repo::CreateMinecraftTexture {
+                user_id, blob_id: source.blob_id, texture_type: source.texture_type,
+                texture_model: source.texture_model, width: source.width, height: source.height,
+                visibility: MinecraftTextureVisibility::Private,
+            })
             .await?;
             wardrobe_item_repo::create(txn, user_id, copied.id, display_name.as_deref()).await?;
             let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
@@ -382,7 +394,7 @@ where
             }
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).
-            let copied_pair: Result<(minecraft_texture::Model, _)> = Ok((copied, source_tags));
+            let copied_pair: Result<(minecraft_texture_repo::TextureAsset, _)> = Ok((copied, source_tags));
             copied_pair
         })
         .await?;
@@ -403,7 +415,7 @@ pub async fn delete_wardrobe_texture<S>(
     state: &S,
     user_id: i64,
     wardrobe_texture_id: i64,
-) -> std::result::Result<minecraft_texture::Model, TextureError>
+) -> std::result::Result<minecraft_texture_repo::TextureAsset, TextureError>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
@@ -422,18 +434,17 @@ async fn delete_wardrobe_texture_unchecked<S>(
     state: &S,
     user_id: i64,
     wardrobe_texture_id: i64,
-) -> std::result::Result<minecraft_texture::Model, TextureError>
+) -> std::result::Result<minecraft_texture_repo::TextureAsset, TextureError>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let Some((deleted, _deleted_bindings)) =
-        deletion::delete_wardrobe_texture_asset_by_id_for_user(
-            state,
-            wardrobe_texture_id,
-            user_id,
-            "wardrobe texture delete",
-        )
-        .await?
+    let Some((deleted, _deleted_bindings)) = deletion::delete_asset(
+        state,
+        wardrobe_texture_id,
+        deletion::AssetDeletionGuard::OwnedWardrobe(user_id),
+        "wardrobe texture delete",
+    )
+    .await?
     else {
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
@@ -455,7 +466,7 @@ where
 pub async fn delete_all_wardrobe_textures_for_user<S>(
     state: &S,
     user_id: i64,
-) -> std::result::Result<Vec<minecraft_texture::Model>, TextureError>
+) -> std::result::Result<Vec<minecraft_texture_repo::TextureAsset>, TextureError>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
@@ -482,7 +493,7 @@ where
 /// this upload even on a lagging replica.
 pub async fn wardrobe_texture_metadata_from_writer<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -505,6 +516,7 @@ where
     )
 }
 
+/// Equips an owned wardrobe asset in the selected profile slot.
 pub async fn bind_wardrobe_texture_to_profile<S>(
     state: &S,
     user_id: i64,
@@ -586,8 +598,13 @@ where
 
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
-        && let Err(error) =
-            cleanup_texture_asset_if_unreferenced(state, &previous.texture, "wardrobe bind").await
+        && let Err(error) = deletion::delete_asset(
+            state,
+            previous.texture.id,
+            deletion::AssetDeletionGuard::Unreferenced,
+            "wardrobe bind",
+        )
+        .await
     {
         tracing::warn!(?error, "unreferenced texture asset cleanup failed");
     }

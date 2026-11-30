@@ -1,9 +1,10 @@
 //! Minecraft profile current texture binding repository.
 
+use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_model::entities::{
     minecraft_profile_texture::{self, Entity as MinecraftProfileTexture},
-    minecraft_texture::{self, Entity as MinecraftTexture},
+    minecraft_texture::Entity as MinecraftTexture,
 };
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
 use sea_orm::{
@@ -17,7 +18,7 @@ pub struct ProfileTexture {
     /// The binding row connecting a profile to a texture of one slot type.
     pub binding: minecraft_profile_texture::Model,
     /// The texture record the binding points at.
-    pub texture: minecraft_texture::Model,
+    pub texture: crate::db::repository::minecraft_texture_repo::TextureAsset,
 }
 
 /// Input for binding a texture into one of a profile's texture slots.
@@ -70,6 +71,7 @@ pub async fn upsert_for_profile<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)?
         .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", binding.texture_id)))?;
+    let texture = crate::db::repository::minecraft_texture_repo::attach_blob(db, texture).await?;
     Ok(ProfileTexture { binding, texture })
 }
 
@@ -90,6 +92,7 @@ pub async fn find_by_profile_and_type<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)?
         .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", binding.texture_id)))?;
+    let texture = crate::db::repository::minecraft_texture_repo::attach_blob(db, texture).await?;
     Ok(Some(ProfileTexture { binding, texture }))
 }
 
@@ -110,15 +113,18 @@ pub async fn list_by_profile<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)?;
 
-    rows.into_iter()
-        .map(|(binding, texture)| match texture {
-            Some(texture) => Ok(ProfileTexture { binding, texture }),
-            None => Err(AsterError::record_not_found(format!(
-                "texture '{}'",
-                binding.texture_id
-            ))),
-        })
-        .collect()
+    let mut result = Vec::with_capacity(rows.len());
+    for (binding, texture) in rows {
+        let texture = texture.ok_or_else(|| {
+            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
+        })?;
+        result.push(ProfileTexture {
+            binding,
+            texture: crate::db::repository::minecraft_texture_repo::attach_blob(db, texture)
+                .await?,
+        });
+    }
+    Ok(result)
 }
 
 /// Lists every profile texture binding across all profiles, ordered by binding id ascending.
@@ -134,15 +140,18 @@ pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<ProfileTexture>>
         .await
         .map_aster_err(AsterError::database_operation)?;
 
-    rows.into_iter()
-        .map(|(binding, texture)| match texture {
-            Some(texture) => Ok(ProfileTexture { binding, texture }),
-            None => Err(AsterError::record_not_found(format!(
-                "texture '{}'",
-                binding.texture_id
-            ))),
-        })
-        .collect()
+    let mut result = Vec::with_capacity(rows.len());
+    for (binding, texture) in rows {
+        let texture = texture.ok_or_else(|| {
+            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
+        })?;
+        result.push(ProfileTexture {
+            binding,
+            texture: crate::db::repository::minecraft_texture_repo::attach_blob(db, texture)
+                .await?,
+        });
+    }
+    Ok(result)
 }
 
 /// Lists every profile binding whose texture content hash matches `hash`, ordered by binding
@@ -155,22 +164,25 @@ pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<
             JoinType::InnerJoin,
             minecraft_profile_texture::Relation::MinecraftTexture.def(),
         )
-        .filter(minecraft_texture::Column::Hash.eq(hash))
+        .filter(minecraft_texture_repo::blob_hash_condition(hash))
         .order_by_asc(minecraft_profile_texture::Column::Id)
         .select_also(MinecraftTexture)
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
 
-    rows.into_iter()
-        .map(|(binding, texture)| match texture {
-            Some(texture) => Ok(ProfileTexture { binding, texture }),
-            None => Err(AsterError::record_not_found(format!(
-                "texture '{}'",
-                binding.texture_id
-            ))),
-        })
-        .collect()
+    let mut result = Vec::with_capacity(rows.len());
+    for (binding, texture) in rows {
+        let texture = texture.ok_or_else(|| {
+            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
+        })?;
+        result.push(ProfileTexture {
+            binding,
+            texture: crate::db::repository::minecraft_texture_repo::attach_blob(db, texture)
+                .await?,
+        });
+    }
+    Ok(result)
 }
 
 /// Counts how many profiles currently bind the given texture.
@@ -199,15 +211,17 @@ pub async fn list_by_texture_id<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)?;
 
-    rows.into_iter()
-        .map(|(binding, texture)| match texture {
-            Some(texture) => Ok(ProfileTexture { binding, texture }),
-            None => Err(AsterError::record_not_found(format!(
-                "texture '{}'",
-                binding.texture_id
-            ))),
-        })
-        .collect()
+    let mut result = Vec::with_capacity(rows.len());
+    for (binding, texture) in rows {
+        let row = texture.ok_or_else(|| {
+            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
+        })?;
+        result.push(ProfileTexture {
+            binding,
+            texture: minecraft_texture_repo::attach_blob(db, row).await?,
+        });
+    }
+    Ok(result)
 }
 
 /// Removes every profile binding pointing at the given texture, returning the removed

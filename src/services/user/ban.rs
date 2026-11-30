@@ -382,7 +382,14 @@ where
         // revokes/patches instead of racing them.
         let stale = user_ban(txn, ban_id).await?;
         user_repo::lock_by_id(txn, stale.user_id).await?;
-        let ban = user_ban(txn, ban_id).await?;
+        let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found_code(
+                    AsterErrorCode::UserBanNotFound,
+                    format!("user ban {ban_id}"),
+                )
+            })?;
         if !is_effective(&ban, Utc::now()) {
             return Err(AsterError::validation_error_code(
                 AsterErrorCode::UserBanNotActive,
@@ -521,7 +528,14 @@ where
         // sees the revoked row.
         let stale = user_ban(txn, ban_id).await?;
         user_repo::lock_by_id(txn, stale.user_id).await?;
-        let ban = user_ban(txn, ban_id).await?;
+        let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found_code(
+                    AsterErrorCode::UserBanNotFound,
+                    format!("user ban {ban_id}"),
+                )
+            })?;
         if !is_effective(&ban, Utc::now()) {
             return Err(AsterError::validation_error_code(
                 AsterErrorCode::UserBanNotActive,

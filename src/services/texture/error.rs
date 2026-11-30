@@ -24,6 +24,8 @@ pub enum TextureErrorKind {
     InvalidPng,
     /// Decoded image dimensions do not fit the texture type's allowed sizes.
     InvalidDimensions,
+    /// Wardrobe display name failed validation.
+    InvalidDisplayName,
     /// Object storage or an internal dependency failed; details stay server-side.
     Storage,
 }
@@ -75,6 +77,7 @@ impl TextureError {
             | TextureErrorKind::InvalidContentType
             | TextureErrorKind::MissingFile
             | TextureErrorKind::InvalidPng
+            | TextureErrorKind::InvalidDisplayName
             | TextureErrorKind::InvalidDimensions => actix_web::http::StatusCode::BAD_REQUEST,
             TextureErrorKind::Storage => actix_web::http::StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -93,6 +96,7 @@ impl TextureError {
             | TextureErrorKind::InvalidContentType
             | TextureErrorKind::MissingFile
             | TextureErrorKind::InvalidPng
+            | TextureErrorKind::InvalidDisplayName
             | TextureErrorKind::InvalidDimensions => "IllegalArgumentException",
             TextureErrorKind::Storage => "InternalServerError",
         }
@@ -126,6 +130,10 @@ impl TextureError {
                 .detail
                 .clone()
                 .unwrap_or_else(|| "Invalid texture dimensions.".to_string()),
+            TextureErrorKind::InvalidDisplayName => self
+                .detail
+                .clone()
+                .unwrap_or_else(|| "Invalid texture display name.".to_string()),
             TextureErrorKind::Storage => "Object storage failed.".to_string(),
         }
     }
@@ -153,8 +161,8 @@ impl From<aster_yggdrasil_texture_storage::TextureStoreError> for TextureError {
 
 #[cfg(test)]
 mod tests {
-    use super::{TextureError, TextureErrorKind};
     use crate::errors::AsterError;
+    use crate::services::texture::{TextureError, TextureErrorKind};
 
     #[test]
     fn storage_errors_do_not_expose_internal_details_to_clients() {

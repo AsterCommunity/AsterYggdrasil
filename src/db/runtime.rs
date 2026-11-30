@@ -4,8 +4,6 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_db::DbHandles;
 use aster_forge_metrics::SharedMetricsRecorder;
 
-const DATABASE_MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
-
 /// Database handles close only after every component that may touch them has
 /// stopped. Queue consumers and the leased scheduled group exist only on roles
 /// that consume tasks; process maintenance (config reload) runs on every role.
@@ -49,15 +47,9 @@ pub async fn prepare_database_handles(
     metrics: SharedMetricsRecorder,
 ) -> Result<DbHandles> {
     let writer = crate::db::connect_with_metrics(config, metrics.clone()).await?;
-    let migration_lock =
-        aster_forge_db_migration::MigrationLockOptions::new(DATABASE_MIGRATION_LOCK_NAMESPACE);
-    aster_forge_db_migration::run_migrator_with_lock::<aster_yggdrasil_migration::Migrator>(
-        &writer,
-        &migration_lock,
-        None,
-    )
-    .await
-    .map_aster_err(AsterError::database_operation)?;
+    aster_yggdrasil_migration::Migrator::up(&writer, None)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
     crate::db::connect_reader_for_writer_with_metrics(config, writer, metrics).await
 }
 

@@ -113,7 +113,11 @@ fn record_health_metrics(
     scope: HealthCheckScope,
     report: &SystemHealthReport,
 ) {
-    crate::metrics::record_health_report(metrics, scope, report);
+    #[cfg(any(feature = "metrics", feature = "otlp-metrics"))]
+    metrics.record_health(scope.as_str(), report);
+
+    #[cfg(not(any(feature = "metrics", feature = "otlp-metrics")))]
+    let _ = (metrics, scope, report);
 }
 
 /// System information shown to authenticated admin clients.

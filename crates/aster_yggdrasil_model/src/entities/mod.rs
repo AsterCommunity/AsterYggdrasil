@@ -16,6 +16,7 @@ pub mod minecraft_texture_report;
 pub mod minecraft_texture_tag;
 pub mod minecraft_texture_tag_binding;
 pub mod passkey;
+pub mod texture_blob;
 pub mod texture_library_round;
 pub mod user;
 pub mod user_ban;

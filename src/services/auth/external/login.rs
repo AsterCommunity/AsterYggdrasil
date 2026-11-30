@@ -3,9 +3,9 @@ use sea_orm::ActiveValue::Set;
 
 use crate::db::repository::{external_auth_login_flow_repo, external_auth_provider_repo};
 use crate::errors::{AsterError, Result};
-use crate::external_auth::{MapExternalAuthResult, registry};
 use crate::runtime::SharedRuntimeState;
 use aster_forge_external_auth::ExternalAuthCallback;
+use aster_forge_external_auth::default_registry;
 use aster_forge_utils::numbers::u64_to_i64;
 use aster_yggdrasil_model::entities::external_auth_login_flow;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
@@ -66,11 +66,12 @@ pub async fn start_login(
 
     let return_path = normalize_return_path(return_path)?;
     let redirect_uri = callback_redirect_uri(state, req, provider.provider_kind, &provider.key)?;
-    let auth_start = registry::default_registry()
-        .get_driver(provider.provider_kind)?
+    let auth_start = default_registry()
+        .get_driver(provider.provider_kind.into())
+        .map_err(AsterError::from)?
         .start_authorization(&external_auth_provider_config(&provider), &redirect_uri)
         .await
-        .map_external_auth()?;
+        .map_err(AsterError::from)?;
     let now = Utc::now();
     let ttl = u64_to_i64(FLOW_TTL_SECS, "external auth login flow ttl")?;
     let flow = external_auth_login_flow::ActiveModel {
@@ -187,8 +188,9 @@ pub async fn finish_callback(
         ));
     }
 
-    let user_claims = registry::default_registry()
-        .get_driver(provider.provider_kind)?
+    let user_claims = default_registry()
+        .get_driver(provider.provider_kind.into())
+        .map_err(AsterError::from)?
         .exchange_callback(
             &external_auth_provider_config(&provider),
             ExternalAuthCallback {
@@ -199,7 +201,7 @@ pub async fn finish_callback(
             },
         )
         .await
-        .map_external_auth()?;
+        .map_err(AsterError::from)?;
 
     tracing::debug!(
         provider_id = provider.id,

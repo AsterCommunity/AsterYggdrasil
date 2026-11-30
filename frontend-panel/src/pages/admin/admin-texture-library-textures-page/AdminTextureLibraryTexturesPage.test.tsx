@@ -218,11 +218,11 @@ beforeEach(() => {
 		return url;
 	});
 	URL.revokeObjectURL = vi.fn();
-	previewFetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-		new Response(new Blob(["png-bytes"], { type: "image/png" }), {
-			status: 200,
-		}),
-	);
+	previewFetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+		ok: true,
+		status: 200,
+		blob: async () => new Blob(["png-bytes"], { type: "image/png" }),
+	} as Response);
 });
 
 describe("AdminTextureLibraryTexturesPage", () => {
@@ -543,6 +543,45 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"admin.textureLibraryTexturesPage.rejectSuccess",
 		);
+	});
+
+	it("does not retarget an open review when a reload replaces the round", async () => {
+		renderPage("reviews");
+		await screen.findByText("Review Skin");
+		const refresh = screen.getByText("common.refresh").closest("button");
+		if (!refresh) throw new Error("Refresh button was not rendered");
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.approveAction",
+			}),
+		);
+		adminTextureLibraryServiceMock.listTextures.mockResolvedValue(
+			texturePage([texture({ library_round_id: 99 })]),
+		);
+		fireEvent.click(refresh);
+		await waitFor(() =>
+			expect(adminTextureLibraryServiceMock.listTextures).toHaveBeenCalledTimes(
+				2,
+			),
+		);
+		await waitFor(() =>
+			expect(
+				within(topDialog()).getByRole("button", {
+					name: "admin.textureLibraryTexturesPage.approveAction",
+				}),
+			).toBeDisabled(),
+		);
+		expect(
+			within(topDialog()).getByRole("button", { name: "common.cancel" }),
+		).toBeEnabled();
+		fireEvent.click(
+			within(topDialog()).getByRole("button", {
+				name: "admin.textureLibraryTexturesPage.approveAction",
+			}),
+		);
+		expect(
+			adminTextureLibraryServiceMock.approveTexture,
+		).not.toHaveBeenCalled();
 	});
 
 	it("disables review actions for textures without a library round", async () => {

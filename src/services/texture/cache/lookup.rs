@@ -1,7 +1,7 @@
 use crate::runtime::CacheRuntimeState;
 use aster_forge_cache::CacheExt;
 
-use super::{TextureBlob, is_valid_texture_hash};
+use crate::services::texture::{TextureBlob, is_valid_texture_hash};
 
 const TEXTURE_BLOB_LOOKUP_PREFIX: &str = "minecraft-texture:blob:";
 const TEXTURE_BLOB_LOOKUP_TTL_SECS: u64 = 600;
@@ -11,7 +11,10 @@ struct CachedTextureBlob {
     storage_key: String,
 }
 
-pub(super) async fn get_texture_blob_lookup<S>(state: &S, hash: &str) -> Option<TextureBlob>
+pub(in crate::services::texture) async fn get_texture_blob_lookup<S>(
+    state: &S,
+    hash: &str,
+) -> Option<TextureBlob>
 where
     S: CacheRuntimeState,
 {
@@ -27,8 +30,11 @@ where
         })
 }
 
-pub(super) async fn set_texture_blob_lookup<S>(state: &S, hash: &str, blob: &TextureBlob)
-where
+pub(in crate::services::texture) async fn set_texture_blob_lookup<S>(
+    state: &S,
+    hash: &str,
+    blob: &TextureBlob,
+) where
     S: CacheRuntimeState,
 {
     if !is_valid_texture_hash(hash) {
@@ -46,7 +52,7 @@ where
         .await;
 }
 
-pub(super) async fn invalidate_texture_blob_lookup<S>(state: &S, hash: &str)
+pub(in crate::services::texture) async fn invalidate_texture_blob_lookup<S>(state: &S, hash: &str)
 where
     S: CacheRuntimeState,
 {

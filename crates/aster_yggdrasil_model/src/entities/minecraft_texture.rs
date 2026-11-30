@@ -1,5 +1,6 @@
 //! User-owned Minecraft texture asset entity.
 
+use crate::entities::texture_blob;
 use crate::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
     yggdrasil::MinecraftTextureVisibility,
@@ -26,14 +27,8 @@ pub struct Model {
     pub user_id: i64,
     /// Asset kind (`skin` or `cape`).
     pub texture_type: MinecraftTextureType,
-    /// Content hash of the stored file; indexed so identical uploads can be found.
-    pub hash: String,
-    /// Storage object key the texture bytes live under.
-    pub storage_key: String,
-    /// MIME type of the stored file (PNG for accepted uploads).
-    pub mime_type: String,
-    /// File size in bytes.
-    pub file_size: i64,
+    /// First-class physical blob referenced by this logical asset.
+    pub blob_id: i64,
     /// Image width in pixels.
     pub width: i32,
     /// Image height in pixels.
@@ -66,6 +61,13 @@ pub enum Relation {
     /// Library tags attached to this texture.
     #[sea_orm(has_many = "super::minecraft_texture_tag_binding::Entity")]
     MinecraftTextureTagBindings,
+    /// Physical blob backing this logical asset.
+    #[sea_orm(
+        belongs_to = "super::texture_blob::Entity",
+        from = "Column::BlobId",
+        to = "super::texture_blob::Column::Id"
+    )]
+    TextureBlob,
 }
 
 impl Related<super::user::Entity> for Entity {
@@ -83,6 +85,12 @@ impl Related<super::minecraft_profile_texture::Entity> for Entity {
 impl Related<super::minecraft_texture_tag_binding::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::MinecraftTextureTagBindings.def()
+    }
+}
+
+impl Related<texture_blob::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TextureBlob.def()
     }
 }
 

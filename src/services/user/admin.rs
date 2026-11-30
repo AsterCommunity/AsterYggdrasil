@@ -830,7 +830,7 @@ mod tests {
         user_id: i64,
         storage_key: &str,
         enters_wardrobe: bool,
-    ) -> minecraft_texture::Model {
+    ) -> minecraft_texture_repo::TextureAsset {
         let source = std::env::temp_dir().join(format!(
             "asteryggdrasil-texture-{}.png",
             uuid::Uuid::new_v4()
@@ -845,15 +845,23 @@ mod tests {
             .expect("admin user test texture blob should store");
         let _ = tokio::fs::remove_file(&source).await;
 
-        let texture = minecraft_texture_repo::create(
+        let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            minecraft_texture_repo::CreateMinecraftTexture {
-                user_id,
-                texture_type: MinecraftTextureType::Skin,
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash: storage_key,
                 storage_key,
                 mime_type: "image/png",
                 file_size: 4,
+            },
+        )
+        .await
+        .expect("fixture blob should insert");
+        let texture = minecraft_texture_repo::create(
+            state.writer_db(),
+            minecraft_texture_repo::CreateMinecraftTexture {
+                blob_id: blob.id,
+                user_id,
+                texture_type: MinecraftTextureType::Skin,
                 width: 64,
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,

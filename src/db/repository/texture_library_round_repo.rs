@@ -8,14 +8,13 @@
 use std::collections::HashMap;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_yggdrasil_model::entities::{minecraft_texture, texture_library_round};
+use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, QuerySelect,
-    Statement,
 };
 
 /// The statuses that make a round "active": the texture is in flight or
@@ -24,37 +23,6 @@ pub const ACTIVE_STATUSES: &[MinecraftTextureLibraryRoundStatus] = &[
     MinecraftTextureLibraryRoundStatus::PendingReview,
     MinecraftTextureLibraryRoundStatus::Published,
 ];
-
-/// The `texture_id IN (SELECT ...)` subquery for library-published textures.
-pub fn published_subquery(db: &impl ConnectionTrait) -> Statement {
-    Statement::from_string(
-        db.get_database_backend(),
-        "SELECT texture_id FROM texture_library_rounds WHERE status = 'published'",
-    )
-}
-
-/// The `texture_id IN (SELECT ...)` subquery for rounds with a status.
-pub fn status_subquery(
-    db: &impl ConnectionTrait,
-    status: MinecraftTextureLibraryRoundStatus,
-) -> Statement {
-    Statement::from_string(
-        db.get_database_backend(),
-        format!(
-            "SELECT texture_id FROM texture_library_rounds WHERE status = '{}'",
-            status.as_str()
-        ),
-    )
-}
-
-/// The `texture_id IN (SELECT ...)` subquery for textures with an active
-/// round (`pending_review` or `published`).
-pub fn active_subquery(db: &impl ConnectionTrait) -> Statement {
-    Statement::from_string(
-        db.get_database_backend(),
-        "SELECT texture_id FROM texture_library_rounds WHERE status IN ('pending_review', 'published')",
-    )
-}
 
 /// Batch-loads the **latest** round per texture id, keyed by texture id.
 /// "Latest" is the highest `id` (rounds are appended, never updated in
@@ -116,7 +84,7 @@ pub async fn find_active_by_texture<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
 ) -> Result<Option<texture_library_round::Model>> {
-    texture_library_round::Entity::find()
+    let query = texture_library_round::Entity::find()
         .filter(texture_library_round::Column::TextureId.eq(texture_id))
         .filter(
             texture_library_round::Column::Status.is_in(
@@ -125,10 +93,12 @@ pub async fn find_active_by_texture<C: ConnectionTrait>(
                     .copied()
                     .map(|status| status.as_str()),
             ),
-        )
-        .one(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
+        );
+    let query = match db.get_database_backend() {
+        sea_orm::DbBackend::MySql | sea_orm::DbBackend::Postgres => query.lock_exclusive(),
+        _ => query,
+    };
+    query.one(db).await.map_err(AsterError::from)
 }
 
 /// Creates a new review round for the texture with the next per-texture
@@ -191,6 +161,10 @@ pub async fn find_latest_by_texture<C: ConnectionTrait>(
 /// Also touches the texture row so library listings ordered by `updated_at`
 /// reflect the decision — the caller must run both writes inside one
 /// transaction.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "conditional review update carries the expected round identity and decision"
+)]
 pub async fn update_review<C: ConnectionTrait>(
     db: &C,
     round_id: i64,
@@ -251,26 +225,6 @@ pub async fn update_review<C: ConnectionTrait>(
 pub async fn delete_for_texture<C: ConnectionTrait>(db: &C, texture_id: i64) -> Result<()> {
     texture_library_round::Entity::delete_many()
         .filter(texture_library_round::Column::TextureId.eq(texture_id))
-        .exec(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    Ok(())
-}
-
-/// Removes every library round whose texture row carries `hash`. Used by
-/// hash-level admin cleanup so the restrictive FK on `texture_id` cannot
-/// fail the asset row deletion.
-pub async fn delete_all_for_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<()> {
-    texture_library_round::Entity::delete_many()
-        .filter(
-            texture_library_round::Column::TextureId.in_subquery(
-                sea_orm::sea_query::Query::select()
-                    .column(minecraft_texture::Column::Id)
-                    .from(minecraft_texture::Entity)
-                    .and_where(minecraft_texture::Column::Hash.eq(hash))
-                    .to_owned(),
-            ),
-        )
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

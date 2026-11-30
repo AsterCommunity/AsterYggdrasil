@@ -8,8 +8,8 @@ table below so a stale entry cannot outlive the resource it describes.
 
 | Cache | Key | TTL | Invalidation mechanism |
 | --- | --- | --- | --- |
-| Texture blob byte LRU (`texture_bytes_cache`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_asset_caches` (deletion/unbind/unreferenced cleanup) |
-| Texture preview LRU (`preview_cache`) | storage key (hash + render fingerprint) | 1h, 64 MiB budget | None needed: identity resolution queries the DB before the cache, so a preview 404s only when the hash resolves to no texture row *and* matches no built-in default skin |
+| Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_asset_caches` (deletion/unbind/unreferenced cleanup) |
+| Texture preview LRU (`preview::cache`) | storage key (hash + render fingerprint) | 1h, 64 MiB budget | None needed: identity resolution queries the DB before the cache, so a preview 404s only when the hash resolves to no texture row *and* matches no built-in default skin |
 | Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_asset_caches` |
 | Profile properties (textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` stamp | 300s | `invalidate_profile_properties_cache` **plus** `touch_by_id` version stamp (double safeguard) |
 | Profile name summary | `yggdrasil:profile-name-summary:{name}` | 300s | Rename flow clears old and new names |
@@ -24,7 +24,7 @@ version that is bumped on update (URL cache busting).
 ## Change-path checklist
 
 - **Deleting a texture row** — the deletion must go through
-  `services::texture::deletion`. The CI guardrail
+  `services::texture::asset::deletion`. The CI guardrail
   `Guard texture deletion gateway` is a best-effort net: it matches the
   delete functions by bare name (covering grouped imports, where the
   module path would be invisible) and only `deletion.rs` and the repo

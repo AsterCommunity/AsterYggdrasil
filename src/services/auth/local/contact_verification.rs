@@ -233,7 +233,7 @@ where
         state,
         state.writer_db(),
         user.id,
-        VerificationPurpose::RegisterActivation,
+        VerificationPurpose::ContactChange,
     )
     .await?
     {

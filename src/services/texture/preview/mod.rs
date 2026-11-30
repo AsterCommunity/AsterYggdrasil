@@ -1,5 +1,7 @@
 //! Texture preview lookup, fingerprinting, cache, and rendering entrypoints.
 
+pub(super) mod cache;
+
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -11,17 +13,18 @@ use serde::Serialize;
 use sha2::Digest;
 use tokio::io::AsyncReadExt;
 
-use super::{default_skin, is_valid_texture_hash, preview_cache};
+use self::cache as preview_cache;
 use crate::api::error_code::AsterErrorCode;
 use crate::config::texture_preview::{RuntimeTexturePreviewPolicy, TexturePreviewSpec};
+use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
     AppConfigRuntimeState, AppState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
     TaskRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+use crate::services::texture::{builtin as default_skin, is_valid_texture_hash};
 use actix_web::web::Bytes;
-use aster_yggdrasil_model::entities::minecraft_texture;
 use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 
 /// `Cache-Control` for preview responses; previews are content-addressed by
@@ -81,7 +84,7 @@ pub enum TexturePreviewLookup {
 #[doc(hidden)]
 pub fn clear_texture_byte_caches_for_tests() {
     preview_cache::clear_for_tests();
-    super::texture_bytes_cache::clear_for_tests();
+    crate::services::texture::cache::bytes::clear_for_tests();
 }
 
 /// Endpoint-side preview lookup: serves cached previews and routes cache
@@ -236,7 +239,7 @@ async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<Minec
 where
     S: DatabaseRuntimeState,
 {
-    if let Some(texture) = super::texture_by_hash(state, hash).await? {
+    if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
         if texture.texture_type != MinecraftTextureType::Skin {
             return Err(texture_preview_not_found("non-skin texture"));
         }
@@ -251,7 +254,7 @@ async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSourc
 where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    if let Some(texture) = super::texture_by_hash(state, hash).await? {
+    if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
         return preview_source_from_texture(state, texture).await;
     }
     if let Some(default_skin) = default_skin::by_hash(hash) {
@@ -265,7 +268,7 @@ where
 
 async fn preview_source_from_texture<S>(
     state: &S,
-    texture: minecraft_texture::Model,
+    texture: minecraft_texture_repo::TextureAsset,
 ) -> Result<PreviewSource>
 where
     S: TextureStorageRuntimeState,
@@ -953,15 +956,23 @@ mod execution_paths_tests {
         .insert(state.writer_db())
         .await
         .expect("owner user should insert");
-        crate::db::repository::minecraft_texture_repo::create(
+        let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            crate::db::repository::minecraft_texture_repo::CreateMinecraftTexture {
-                user_id: 1,
-                texture_type: aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin,
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: corrupt_key,
                 mime_type: "image/png",
                 file_size: 28,
+            },
+        )
+        .await
+        .expect("fixture blob should insert");
+        crate::db::repository::minecraft_texture_repo::create(
+            state.writer_db(),
+            crate::db::repository::minecraft_texture_repo::CreateMinecraftTexture {
+                blob_id: blob.id,
+                user_id: 1,
+                texture_type: aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin,
                 width: 64,
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,

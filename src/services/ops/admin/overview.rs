@@ -565,9 +565,7 @@ mod tests {
     use crate::services::ops::task::{
         RuntimeTaskRunOutcome, SystemRuntimeTaskKind, record_runtime_task_run,
     };
-    use aster_yggdrasil_model::entities::{
-        auth_session, background_task, minecraft_profile, minecraft_texture, user,
-    };
+    use aster_yggdrasil_model::entities::{auth_session, background_task, minecraft_profile, user};
     use aster_yggdrasil_model::types::{
         audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
         task::BackgroundTaskStatus, task::StoredTaskPayload, task::StoredTaskResult,
@@ -710,15 +708,23 @@ mod tests {
     }
 
     async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
-        let texture = minecraft_texture_repo::create(
+        let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            minecraft_texture_repo::CreateMinecraftTexture {
-                user_id,
-                texture_type: MinecraftTextureType::Skin,
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: hash,
                 mime_type: "image/png",
                 file_size: 1,
+            },
+        )
+        .await
+        .expect("fixture blob should insert");
+        let texture = minecraft_texture_repo::create(
+            state.writer_db(),
+            minecraft_texture_repo::CreateMinecraftTexture {
+                blob_id: blob.id,
+                user_id,
+                texture_type: MinecraftTextureType::Skin,
                 width: 64,
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
@@ -743,24 +749,38 @@ mod tests {
         hash: &str,
         created_at: chrono::DateTime<Utc>,
     ) {
-        minecraft_texture::ActiveModel {
-            user_id: Set(user_id),
-            texture_type: Set(MinecraftTextureType::Skin),
-            hash: Set(hash.to_string()),
-            storage_key: Set(hash.to_string()),
-            mime_type: Set("image/png".to_string()),
-            file_size: Set(1),
-            width: Set(64),
-            height: Set(64),
-            texture_model: Set(MinecraftTextureModel::Default),
-            visibility: Set(MinecraftTextureVisibility::Private),
-            created_at: Set(created_at),
-            updated_at: Set(created_at),
-            ..Default::default()
-        }
-        .insert(state.writer_db())
+        let blob = crate::db::repository::texture_blob_repo::create(
+            state.writer_db(),
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
+                hash,
+                storage_key: hash,
+                mime_type: "image/png",
+                file_size: 1,
+            },
+        )
+        .await
+        .expect("fixture blob should insert");
+        let texture = minecraft_texture_repo::create(
+            state.writer_db(),
+            minecraft_texture_repo::CreateMinecraftTexture {
+                blob_id: blob.id,
+                user_id,
+                texture_type: MinecraftTextureType::Skin,
+                width: 64,
+                height: 64,
+                texture_model: MinecraftTextureModel::Default,
+                visibility: MinecraftTextureVisibility::Private,
+            },
+        )
         .await
         .expect("admin overview test dated texture should insert");
+        minecraft_texture_repo::set_created_and_updated_at(
+            state.writer_db(),
+            texture.id,
+            created_at,
+        )
+        .await
+        .expect("admin overview test dated texture timestamp should update");
     }
 
     async fn insert_session(

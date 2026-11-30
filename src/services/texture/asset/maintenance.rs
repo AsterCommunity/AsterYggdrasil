@@ -1,6 +1,7 @@
-use crate::db::repository::minecraft_texture_repo;
+use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::errors::Result;
 use crate::runtime::{DatabaseRuntimeState, TextureStorageRuntimeState};
+use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureBlobState;
 use std::collections::HashSet;
 
 /// Counters from an orphan texture-blob cleanup sweep over object storage.
@@ -71,16 +72,40 @@ where
     };
 
     for storage_key in texture_storage_keys {
-        let references = count_object_storage_references(state, &storage_key).await?;
-        if references > 0 {
-            result.skipped += 1;
-            continue;
+        if let Some(blob) =
+            texture_blob_repo::find_by_storage_key(state.writer_db(), &storage_key).await?
+        {
+            // An in-flight upload is not an orphan. Timed-out reservations
+            // are retired separately with a state/age CAS.
+            if blob.state == MinecraftTextureBlobState::Uploading || blob.ref_count != 0 {
+                result.skipped += 1;
+                continue;
+            }
+            if !cleanup_blob_generation(state, blob.id).await? {
+                result.skipped += 1;
+                continue;
+            }
+        } else {
+            // New uploads persist a reservation before IO and never reuse a
+            // generation key, so an untracked key cannot become adopted.
+            state.texture_storage().delete(&storage_key).await?;
         }
-
-        state.texture_storage().delete(&storage_key).await?;
         result.deleted += 1;
     }
 
+    // Retry failed deletes and reclaim crashed uploads after the IO budget.
+    let cutoff = chrono::Utc::now() - chrono::Duration::hours(1);
+    for blob in texture_blob_repo::list_all(state.writer_db()).await? {
+        if blob.ref_count != 0 {
+            continue;
+        }
+        if blob.state == MinecraftTextureBlobState::Uploading
+            && !texture_blob_repo::claim_stale_upload(state.writer_db(), blob.id, cutoff).await?
+        {
+            continue;
+        }
+        cleanup_blob_generation(state, blob.id).await?;
+    }
     Ok(result)
 }
 
@@ -135,119 +160,65 @@ fn object_storage_key_matches_hash(storage_key: &str, hash: &str) -> bool {
     let Some(prefix) = hash.get(..2) else {
         return false;
     };
-    storage_key == format!("{prefix}/{hash}.png")
+    if storage_key == format!("{prefix}/{hash}.png") {
+        return true;
+    }
+    storage_key
+        .strip_prefix(&format!("{prefix}/{hash}/"))
+        .and_then(|name| name.strip_suffix(".png"))
+        .is_some_and(|generation| {
+            generation.len() == 32 && generation.bytes().all(|b| b.is_ascii_hexdigit())
+        })
 }
 
 fn is_texture_blob_storage_key(storage_key: &str) -> bool {
-    let Some((prefix, file_name)) = storage_key.split_once('/') else {
+    let Some((prefix, rest)) = storage_key.split_once('/') else {
         return false;
     };
     if prefix.len() != 2 || !prefix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return false;
     }
-
-    let Some(hash) = file_name.strip_suffix(".png") else {
-        return false;
-    };
+    let hash = rest
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(".png");
     hash.len() == 64
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
         && hash.starts_with(prefix)
-        && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && object_storage_key_matches_hash(storage_key, hash)
 }
 
-pub(super) async fn cleanup_texture_blob_if_unreferenced<S>(
+pub(in crate::services::texture) async fn cleanup_texture_blob_if_unreferenced<S>(
     state: &S,
-    storage_key: &str,
+    blob_id: i64,
     reason: &str,
 ) where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    // Claim the blob for deletion inside a writer transaction that locks
-    // every texture row still carrying the hash: a concurrent
-    // content-addressed re-upload of the same content cannot commit its new
-    // asset row between the reference count and the storage delete, which
-    // would leave the new row pointing at a permanently missing object
-    // (AsterDrive solves the same race with a ref_count claim; we get the
-    // equivalent serialization from the row locks because every upload path
-    // inserts its asset row while holding the same locks).
-    let hash = match storage_key.rsplit('/').next() {
-        Some(stem) => stem.strip_suffix(".png").unwrap_or(stem),
-        None => {
-            tracing::warn!(
-                storage_key,
-                reason,
-                "malformed texture storage key; skipping cleanup"
-            );
-            return;
-        }
-    };
-    let claimed = match aster_forge_db::transaction::with_transaction(
-        state.writer_db(),
-        async |txn| -> crate::errors::Result<bool> {
-            let rows = minecraft_texture_repo::list_ids_by_hash(txn, hash).await?;
-            for id in &rows {
-                minecraft_texture_repo::lock_by_id(txn, *id).await?;
-            }
-            let ref_count = minecraft_texture_repo::count_by_storage_key(txn, storage_key).await?;
-            Ok(ref_count == 0)
-        },
-    )
-    .await
-    {
-        Ok(claimed) => claimed,
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                storage_key,
-                reason,
-                "failed to claim texture blob for cleanup"
-            );
-            return;
-        }
-    };
-    if !claimed {
-        tracing::debug!(
-            storage_key,
-            reason,
-            "skipping texture blob cleanup because it is still referenced"
-        );
-        return;
-    }
-
-    match state.texture_storage().delete(storage_key).await {
-        Ok(()) => {}
-        Err(error) => match state.texture_storage().exists(storage_key).await {
-            Ok(false) => {
-                tracing::warn!(
-                    error = %error,
-                    storage_key,
-                    reason,
-                    "texture blob delete failed but object is already absent"
-                );
-            }
-            Ok(true) => {
-                tracing::warn!(
-                    error = %error,
-                    storage_key,
-                    reason,
-                    "failed to delete unreferenced texture blob"
-                );
-            }
-            Err(exists_error) => {
-                tracing::warn!(
-                    error = %error,
-                    exists_error = %exists_error,
-                    storage_key,
-                    reason,
-                    "failed to delete unreferenced texture blob and verify existence"
-                );
-            }
-        },
+    if let Err(error) = cleanup_blob_generation(state, blob_id).await {
+        tracing::warn!(%error, blob_id, reason, "texture blob cleanup deferred for retry");
     }
 }
 
-async fn count_object_storage_references<S>(state: &S, storage_key: &str) -> Result<u64>
+async fn cleanup_blob_generation<S>(state: &S, blob_id: i64) -> Result<bool>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    minecraft_texture_repo::count_by_storage_key(state.writer_db(), storage_key).await
+    let Some(blob) = texture_blob_repo::find_by_id(state.writer_db(), blob_id).await? else {
+        return Ok(true);
+    };
+    if blob.ref_count != 0 {
+        return Ok(false);
+    }
+    if blob.state != MinecraftTextureBlobState::CleanupClaimed
+        && !texture_blob_repo::claim_cleanup(state.writer_db(), blob.id).await?
+    {
+        return Ok(false);
+    }
+    // Never reopen a claimed generation. A delayed worker may still delete
+    // this key; a new upload must use its own immutable generation key.
+    state.texture_storage().delete(&blob.storage_key).await?;
+    texture_blob_repo::delete_claimed(state.writer_db(), blob.id).await?;
+    Ok(true)
 }

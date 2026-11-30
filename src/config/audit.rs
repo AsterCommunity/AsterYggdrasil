@@ -143,14 +143,14 @@ mod upgrade_detection_tests {
 
     /// An upgrade that adds new `AuditAction` variants leaves a stored list
     /// without them. The stored list is executed exactly (explicit minimal
-    /// lists are a supported contract), but the missing variants are
-    /// detected and warned so operators know to update the config — issue
-    /// #100's follow-up tracks surfacing this in admin UI.
+    /// lists are a supported contract). This check detects the upgrade gap;
+    /// it does not imply a runtime warning or silently widen the stored scope.
     #[test]
     fn stored_list_missing_variants_is_detected() {
         let all_count = AuditAction::COUNT;
         let stored = serde_json::to_string(&[AuditAction::ConfigUpdate]).unwrap();
         let parsed = parse_recorded_actions_config_value(&stored).unwrap();
+        assert_eq!(parsed, vec![AuditAction::ConfigUpdate]);
         assert!(parsed.len() < all_count, "upgrade scenario applies");
     }
 }

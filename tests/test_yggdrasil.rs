@@ -19,9 +19,10 @@ use aster_yggdrasil::config::yggdrasil::{
     YGGDRASIL_TOKEN_TTL_DAYS_KEY,
 };
 use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
+use aster_yggdrasil::db::repository::texture_blob_repo;
 use aster_yggdrasil::db::repository::{minecraft_profile_repo, system_config_repo, user_repo};
 use aster_yggdrasil::entities::{
-    audit_log, minecraft_profile_texture, minecraft_texture, wardrobe_item,
+    audit_log, minecraft_profile_texture, minecraft_texture, texture_blob, wardrobe_item,
     yggdrasil_session_forward_server, yggdrasil_token,
 };
 use aster_yggdrasil::services::{ops::audit, user};
@@ -2746,16 +2747,14 @@ async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url()
     let profile_body: Value = test::read_body_json(resp).await;
     let textures = decode_textures_property(&profile_body);
     let texture_url = textures["textures"]["SKIN"]["url"].as_str().unwrap();
-    let texture_hash = texture_url
+    let key = texture_url
         .strip_prefix("https://cdn.example.test/env/production/textures/")
-        .and_then(|storage_key| storage_key.strip_suffix(".png"))
-        .and_then(|storage_key| storage_key.split_once('/'))
-        .map(|(shard, hash)| {
-            assert_eq!(shard, &hash[..2]);
-            hash
-        })
-        .expect("CDN texture URL should include sharded storage key");
-    assert_eq!(texture_hash.len(), 64);
+        .unwrap();
+    let parts = key.split('/').collect::<Vec<_>>();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[0], &parts[1][..2]);
+    assert_eq!(parts[1].len(), 64);
+    assert_eq!(parts[2].strip_suffix(".png").unwrap().len(), 32);
     assert_eq!(textures["textures"]["SKIN"]["metadata"]["model"], "slim");
 
     let default_profile_id = create_profile!(&app, &access, "CdnDefaultUser");
@@ -4159,7 +4158,15 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     assert_eq!(items[0]["id"], wardrobe_id);
 
     let texture_rows = minecraft_texture::Entity::find()
-        .filter(minecraft_texture::Column::Hash.eq(&wardrobe_hash))
+        .filter(
+            minecraft_texture::Column::BlobId.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(texture_blob::Column::Id)
+                    .from(texture_blob::Entity)
+                    .and_where(texture_blob::Column::Hash.eq(&wardrobe_hash))
+                    .to_owned(),
+            ),
+        )
         .filter(
             minecraft_texture::Column::Id.in_subquery(
                 sea_orm::sea_query::Query::select()
@@ -4327,7 +4334,15 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     assert_eq!(user_items[0]["texture_model"], "default");
 
     let all_wardrobe_rows = minecraft_texture::Entity::find()
-        .filter(minecraft_texture::Column::Hash.eq(&shared_hash))
+        .filter(
+            minecraft_texture::Column::BlobId.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(texture_blob::Column::Id)
+                    .from(texture_blob::Entity)
+                    .and_where(texture_blob::Column::Hash.eq(&shared_hash))
+                    .to_owned(),
+            ),
+        )
         .filter(
             minecraft_texture::Column::Id.in_subquery(
                 sea_orm::sea_query::Query::select()
@@ -5728,7 +5743,15 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
     assert_eq!(resp.status(), 204);
 
     let remaining_count = minecraft_texture::Entity::find()
-        .filter(minecraft_texture::Column::Hash.eq(&shared_hash))
+        .filter(
+            minecraft_texture::Column::BlobId.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(texture_blob::Column::Id)
+                    .from(texture_blob::Entity)
+                    .and_where(texture_blob::Column::Hash.eq(&shared_hash))
+                    .to_owned(),
+            ),
+        )
         .count(state.writer_db())
         .await
         .unwrap();
@@ -8664,7 +8687,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
     let app = create_test_app!(state.clone());
     let admin_access = setup_admin!(app);
     let owner_access = register_user!(app, "libpubdel", "libpubdel@example.com", "password1234");
-    let (texture_id, texture_id_round) = publish_test_library_texture(
+    let (texture_id, _) = publish_test_library_texture(
         &app,
         &admin_access,
         &owner_access,
@@ -8677,7 +8700,11 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
         .await
         .unwrap()
         .expect("published texture should exist");
-    let texture_hash = texture.hash;
+    let texture_hash = texture_blob_repo::find_by_id(state.writer_db(), texture.blob_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .hash;
 
     let req = test::TestRequest::get()
         .uri(&format!(
@@ -8846,7 +8873,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         "password1234"
     );
 
-    let (reported_texture_id, reported_texture_id_round) = publish_test_library_texture(
+    let (reported_texture_id, _) = publish_test_library_texture(
         &app,
         &admin_access,
         &publisher_access,
@@ -8854,7 +8881,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         image::Rgba([201, 41, 82, 255]),
     )
     .await;
-    let (reject_texture_id, reject_texture_id_round) = publish_test_library_texture(
+    let (reject_texture_id, _) = publish_test_library_texture(
         &app,
         &admin_access,
         &publisher_access,

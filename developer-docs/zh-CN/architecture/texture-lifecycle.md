@@ -12,7 +12,7 @@
 | 公开库审核轮次 | `texture_library_rounds` 行(`texture_id` **不唯一**——一轮一行) | 资产在公开库的审核历史;每纹理至多一个**活跃**轮次(`pending_review` 或 `published`),由提交路径在纹理行锁下保证 |
 | 装备 | `minecraft_profile_texture` 行 | 哪个角色穿哪个槽位(多个角色可共享一件资产) |
 
-资产行(`minecraft_textures`)本身只承载身份与内容数据:拥有者、hash、存储键、尺寸、可见性。衣柜展示名存放在 `wardrobe_items` 条目上。
+资产行(`minecraft_textures`)承载拥有者、`blob_id`、尺寸、模型与可见性；hash、对象键、MIME、大小和引用计数归 `minecraft_texture_blobs`。衣柜展示名存放在 `wardrobe_items` 条目上。
 
 ## 衣柜成员规则
 
@@ -20,13 +20,14 @@
 - **目前没有「移出衣柜但保留资产」的操作。**唯一出路是删除资产本身(条目随之删除)。
 - 条目行是**权限与清理守卫**,不是装饰:
   - 衣柜操作(浏览/删除)要求 owner 且该纹理存在条目行。管理端库删除端点额外要求衣橱成员资格(在锁定行上检查),仅绑定于档案的纹理会以 `NotFound` 呈现,而不是连同绑定一起被级联删除。
-  - `cleanup_texture_asset_if_unreferenced` 跳过存在条目行的纹理——收藏资产不会被 unreferenced 清理回收,只能通过显式衣柜删除移除。
+  - `asset::deletion::delete_asset` 的 `Unreferenced` 策略 跳过存在条目行的纹理——收藏资产不会被 unreferenced 清理回收,只能通过显式衣柜删除移除。
 - 展示名存放在条目行(`wardrobe_items.display_name`),创建与更新时做规范化;条目在事务中途消失的改名会显式失败,而不是提交一个没有标签的半成品。
 
 ## 公开库审核轮次
 
 每次提交都会打开一个**不可变**的轮次行。审核决定通过 `round_id` 寻址,因此决定只会落在审核者实际渲染的那一次提交上。
 
+```text
                           ┌─审批──▶ Published ──下架 / 举报处置──▶ Withdrawn
 (无活跃轮次) ── 提交 ────▶ PendingReview      (轮次保留为历史)
                           │
@@ -44,7 +45,8 @@
 - 审批 / 拒绝 / 下架通过 `round_id` 寻址,并以条件 `UPDATE` 落地(匹配 `id + status + submitted_at`,对历史回填的 NULL 提交时间戳显式感知),在纹理行锁下执行,轮次在同一事务内锁定重读并校验状态。它们记录 `reviewed_at`、`reviewer_user_id` 与可选审核备注。
 - 下架与举报处置将轮次移到 `Withdrawn`;对外协议映射为 `Private`。
 - 用户撤回同样把活跃轮次标记为 `Withdrawn`(保留为历史——与管理员下架同一语义);对没有活跃轮次的纹理是幂等 no-op。
-- 纹理在**没有活跃轮次**时对外即为 `Private`:从未提交,或所有轮次都到达终态(`rejected` / `withdrawn`)。管理端列表过滤使用同一规则——只剩终态轮次的纹理即使存在轮次行,也列在 `Private` 下。
+- 列表与响应均以最新轮次投影：无轮次或最新轮次 `Withdrawn` 映射为 `Private`；`Rejected` 保留为拒绝状态，不能一边显示拒绝一边落进私有筛选。
+- 举报保存实际被举报的 `round_id`；接受旧举报只能处置原发布轮次，不得下架之后重新审核发布的轮次。
 
 ## 组合状态判定规则
 
@@ -52,13 +54,20 @@
 | --- | --- |
 | 衣柜能删它吗? | owner + 该纹理存在 `wardrobe_items` 行 |
 | unreferenced 清理会删行吗? | 仅当纹理**没有**衣柜条目 且 profile 绑定为零 |
-| 存储对象能删吗? | 仅当 `count_by_storage_key(storage_key) == 0`(同内容的公开库副本会让对象继续存活) |
-| 删除需要缓存失效吗? | 总是——走删除网关(`services::texture::deletion`),它会清 blob 反查与字节 LRU;失效在传播未知提交结果的事务错误**之前**执行 |
+| 存储对象能删吗? | 仅当 blob 的 `ref_count = 0` 且 CAS 成功认领该物理代次；已认领的对象永不重新采用 |
+| 删除需要缓存失效吗? | 总是——走删除网关(`services::texture::asset::deletion`),它会清 blob 反查与字节 LRU;失效在传播未知提交结果的事务错误**之前**执行 |
 
 ## 与删除和缓存的关系
 
-每条移除路由(profile 解绑、衣柜删除、公开库管理删除、unreferenced 清理、管理端 hash 清理)都汇入 `services::texture::deletion`,它负责存储清理(按 storage-key 引用计数)与缓存失效(blob 反查 + 字节 LRU)。删除网关同时移除显式行(衣柜条目、该纹理的全部轮次),使 `texture_id` 上的 restrictive FK 不会导致资产行删除失败;hash 级清理在快照绑定前锁定每一行资产行。moderation 拒绝**不是**删除路由:它只把轮次状态改为 `Rejected`,资产不动。preview 端点仅在 hash 不再解析到任何纹理行**且**不匹配内置默认皮肤时返回 404——同 hash 的其它行(公开库副本)会让预览继续存活,默认皮肤回退同样如此。完整失效清单见 [caching.md](caching.md)。
+每条移除路由(profile 解绑、衣柜删除、公开库管理删除、unreferenced 清理、管理端 hash 清理)都汇入 `services::texture::asset::deletion`,它负责存储清理(按 blob 引用计数与物理代次认领)与缓存失效(blob 反查 + 字节 LRU)。删除网关同时移除显式行(衣柜条目、该纹理的全部轮次),使 `texture_id` 上的 restrictive FK 不会导致资产行删除失败;hash 级清理在快照绑定前锁定每一行资产行。moderation 拒绝**不是**删除路由:它只把轮次状态改为 `Rejected`,资产不动。preview 端点仅在 hash 不再解析到任何纹理行**且**不匹配内置默认皮肤时返回 404——同 hash 的其它行(公开库副本)会让预览继续存活,默认皮肤回退同样如此。完整失效清单见 [caching.md](caching.md)。
 
 ## 为什么用行而不是列
 
 旧模型在资产行上携带 `is_wardrobe_item`(一个没有置 false 路径的布尔)与五列 `library_*`,使「这件材质是什么」成为多个旗标的组合。行让成员关系与审核历史成为一等数据:唯一性由数据库约束保证、每一轮审核都是按 id 寻址的不可变行(决定只会落在审核者渲染的那次提交上,被取代的轮次保留为历史),未来衣柜功能(排序/分组/分享)是 `wardrobe_items` 上的新列——而不是新的旗标组合。
+
+## 物理对象与迁移边界
+
+- 上传先持久化 `Uploading` 预留行，再写入独占的 `{shard}/{hash}/{generation}.png`。发布、引用计数增加、资产与衣柜条目在同一事务中提交；相同 hash 的并发发布由唯一 `active_hash` 仲裁，按数据库错误分类重试完整事务。
+- 最后一个资产删除后，blob 从 `Active` CAS 到 `CleanupClaimed` 并释放 active hash。删除失败保留认领行供重试，新上传使用新代次，所以旧 worker 的延迟删除碰不到新文件。清扫保护正在上传的对象，并回收超时预留。
+- 合并后的 `m20261129_000001_texture_assets_and_blobs` 不删除旧的重复资产，保留角色绑定、衣柜名、审核历史与既有对象键；旧对象 metadata/旗标列从 model 和数据库一起删除。迁移不可回滚，必须先备份。
+- migration lock 对齐 AsterDrive：复用 Forge 协调；SQLite writer 必须单连接，在外层迁移事务之前关闭 FK、提交前检查完整性，成功和失败均恢复原 FK 模式。不另建文件锁。

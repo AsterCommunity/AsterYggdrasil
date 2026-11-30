@@ -242,11 +242,12 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	}, [modeDefaults, setQuery]);
 
 	function openReviewDialog(action: ReviewAction, texture: LibraryTexture) {
-		// The dialog holds the texture id and resolves the texture live from
-		// the page state on every render: a background reload immediately
-		// refreshes (or invalidates) the dialog instead of reviewing a stale
-		// snapshot (AsterDrive's confirm-dialog pattern).
-		setReviewDialog({ action, textureId: texture.id });
+		// Pin the submission identity. Reloading cannot retarget this decision.
+		setReviewDialog({
+			action,
+			textureId: texture.id,
+			roundId: texture.library_round_id ?? null,
+		});
 		setReviewNote(texture.library_review_note ?? "");
 	}
 
@@ -276,9 +277,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 			return;
 		}
 
-		// The dialog resolves the texture live from the list/detail state: a
-		// background reload refreshes the dialog's data, so the decision
-		// always carries the round id the admin is actually looking at.
+		// Reloaded data must still describe the exact round opened in the dialog.
 		const actionTexture = resolveReviewTexture(reviewDialog.textureId);
 		if (actionTexture === null) {
 			// The texture left the current page state (filter change, reload);
@@ -293,8 +292,11 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		// the row and detail actions disable themselves in that case, so
 		// this guard only fires on a round that vanished between render and
 		// submit.
-		const actionRoundId = actionTexture.library_round_id;
-		if (actionRoundId == null) {
+		const actionRoundId = reviewDialog.roundId;
+		if (
+			actionRoundId == null ||
+			actionTexture.library_round_id !== actionRoundId
+		) {
 			toast.error(t("admin.textureLibraryTexturesPage.reviewUnavailable"));
 			return;
 		}

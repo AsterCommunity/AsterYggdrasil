@@ -3,8 +3,8 @@ use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 pub const STEVE_HASH: &str = "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
 pub const ALEX_HASH: &str = "394b483392052fb28d6271c736ba0df0394223c93b6348f1f1d135fdb7412daa";
 
-const STEVE_BYTES: &[u8] = include_bytes!("../../assets/default_skins/steve.png");
-const ALEX_BYTES: &[u8] = include_bytes!("../../assets/default_skins/alex.png");
+const STEVE_BYTES: &[u8] = include_bytes!("assets/steve.png");
+const ALEX_BYTES: &[u8] = include_bytes!("assets/alex.png");
 
 /// A built-in default skin served when a profile has no texture bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +78,7 @@ fn default_skin_model(uuid: &str) -> MinecraftTextureModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 
     #[test]
     fn default_skin_selection_is_stable_from_profile_uuid() {

@@ -644,6 +644,10 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::MinecraftTextureNotFound,
             error.protocol_message(),
         ),
+        texture::TextureErrorKind::InvalidDisplayName => AsterError::validation_error_code(
+            AsterErrorCode::WardrobeTextureNameInvalid,
+            error.protocol_message(),
+        ),
         texture::TextureErrorKind::Storage => AsterError::internal_error_code(
             AsterErrorCode::MinecraftTextureStoreFailed,
             error.protocol_message(),

@@ -1,8 +1,9 @@
 use serde::Serialize;
 
 use crate::db::repository::minecraft_profile_texture_repo;
+use crate::db::repository::minecraft_texture_repo;
 use crate::services::user::profile::AvatarInfo;
-use aster_yggdrasil_model::entities::{minecraft_profile, minecraft_texture};
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
     yggdrasil::MinecraftTextureReportReason, yggdrasil::MinecraftTextureReportStatus,
@@ -29,14 +30,14 @@ pub struct StoredTexture {
     /// The Minecraft profile the binding belongs to.
     pub profile: minecraft_profile::Model,
     /// The wardrobe texture asset the binding points at.
-    pub wardrobe_texture: minecraft_texture::Model,
+    pub wardrobe_texture: minecraft_texture_repo::TextureAsset,
 }
 
 /// A wardrobe-owned texture asset without any profile binding attached.
 #[derive(Debug, Clone)]
 pub struct StoredWardrobeTexture {
     /// The stored texture asset row.
-    pub texture: minecraft_texture::Model,
+    pub texture: minecraft_texture_repo::TextureAsset,
 }
 
 /// Serialized metadata for the texture currently bound to a profile slot.
@@ -238,6 +239,8 @@ pub struct TextureReportInfo {
     pub id: i64,
     /// Reported wardrobe texture asset id.
     pub texture_id: i64,
+    /// Publication round this report targets, absent on unresolvable legacy rows.
+    pub round_id: Option<i64>,
     /// Categorized reason the reporter selected.
     pub reason: MinecraftTextureReportReason,
     /// Free-form explanation supplied by the reporter, if any.
@@ -292,7 +295,7 @@ pub struct TextureBlob {
 }
 
 /// Raw texture blob bytes ready to serve, resolved through the in-process
-/// LRU (see [`read_texture_blob_bytes`](super::query::read_texture_blob_bytes)).
+/// LRU (see [`read_texture_blob_bytes`](crate::services::texture::asset::query::read_texture_blob_bytes)).
 #[derive(Debug, Clone)]
 pub struct TextureBlobBytes {
     /// PNG payload of the texture.

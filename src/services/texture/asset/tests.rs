@@ -1,8 +1,8 @@
-use super::*;
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo, user_repo,
 };
 use crate::runtime::AppState;
+use crate::services::texture::*;
 use aster_yggdrasil_model::types::user::UserRole;
 use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
@@ -11,7 +11,7 @@ use sha2::Digest;
 use std::io::Cursor;
 use std::sync::Arc;
 
-fn png(width: u32, height: u32) -> Vec<u8> {
+pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     let image = image::RgbaImage::from_pixel(width, height, image::Rgba([0, 0, 0, 0]));
     image
@@ -20,7 +20,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
-async fn test_state(texture_root: String) -> AppState {
+pub(super) async fn test_state(texture_root: String) -> AppState {
     let db_cfg = crate::config::DatabaseConfig {
         url: "sqlite::memory:".into(),
         pool_size: 1,
@@ -79,15 +79,32 @@ async fn create_profile_texture_asset(
     storage_key: &str,
     enters_wardrobe: bool,
 ) {
+    let blob = match crate::db::repository::texture_blob_repo::find_active_by_hash(
+        state.writer_db(),
+        hash,
+    )
+    .await
+    .unwrap()
+    {
+        Some(blob) => blob,
+        None => crate::db::repository::texture_blob_repo::create(
+            state.writer_db(),
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
+                hash,
+                storage_key,
+                mime_type: "image/png",
+                file_size: 1,
+            },
+        )
+        .await
+        .unwrap(),
+    };
     let texture = minecraft_texture_repo::create(
         state.writer_db(),
         minecraft_texture_repo::CreateMinecraftTexture {
+            blob_id: blob.id,
             user_id,
             texture_type,
-            hash,
-            storage_key,
-            mime_type: "image/png",
-            file_size: 1,
             width: 64,
             height: 64,
             texture_model: MinecraftTextureModel::Default,

@@ -141,24 +141,7 @@ where
     Ok(scopes)
 }
 
-/// Hashes the password through the runtime worker and creates the account.
-pub(super) async fn create_user<C, S>(
-    state: &S,
-    db: &C,
-    username: &str,
-    email: &str,
-    password: &str,
-    role: UserRole,
-) -> Result<user::Model>
-where
-    C: ConnectionTrait,
-    S: RuntimeConfigRuntimeState + Sized,
-{
-    let password_hash = hash_password_with_runtime(state, password).await?;
-    create_user_prehashed(state, db, username, email, password, password_hash, role).await
-}
-
-/// Same as [`create_user`], but takes a pre-computed Argon2 hash so the
+/// Creates a user with a pre-computed Argon2 hash so the
 /// expensive hashing can run before the caller acquires a transaction or a
 /// lock (registration/bootstrap hold a sentinel row lock across creation).
 pub(super) async fn create_user_prehashed<C, S>(

@@ -6,8 +6,8 @@
 
 | 缓存 | 键 | TTL | 失效机制 |
 | --- | --- | --- | --- |
-| 材质字节 LRU(`texture_bytes_cache`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_asset_caches`(删除/解绑/unreferenced 清理) |
-| 材质预览 LRU(`preview_cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
+| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_asset_caches`(删除/解绑/unreferenced 清理) |
+| 材质预览 LRU(`preview::cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
 | blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_asset_caches` |
 | profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
 | profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名流程同清旧名与新名 |
@@ -20,7 +20,7 @@
 
 ## 变更路径清单
 
-- **删除材质行** —— 删除必须走 `services::texture::deletion`。CI 护栏 `Guard texture deletion gateway` 是尽力防线:按裸函数名匹配(覆盖分组导入——模块路径不可见的形态),仅 `deletion.rs` 与 repo 模块本身允许出现这些调用;带别名的导入可绕过单行 grep,代码评审是最后防线;repo 层的 `minecraft_texture_repo::delete_*` 函数为 `pub(crate)` 以缩小暴露面。删除汇入 `invalidate_texture_asset_caches`,同时清掉该 hash 的 blob 反查条目和字节 LRU 条目。
+- **删除材质行** —— 删除必须走 `services::texture::asset::deletion`。CI 护栏 `Guard texture deletion gateway` 是尽力防线:按裸函数名匹配(覆盖分组导入——模块路径不可见的形态),仅 `deletion.rs` 与 repo 模块本身允许出现这些调用;带别名的导入可绕过单行 grep,代码评审是最后防线;repo 层的 `minecraft_texture_repo::delete_*` 函数为 `pub(crate)` 以缩小暴露面。删除汇入 `invalidate_texture_asset_caches`,同时清掉该 hash 的 blob 反查条目和字节 LRU 条目。
 - **修改 profile 材质绑定**(装备/解绑/重绑/上传到角色)—— 调用 `invalidate_profile_texture_caches`;它清 properties 缓存并 touch `profile.updated_at`,使版本戳键变化。
 - **改名 profile** —— 事务提交后同清**旧名与新名**的名字摘要。
 - **轮换或撤销 Yggdrasil token** —— 按 access-token 哈希调用对应的 `invalidate_token*` 变体。

@@ -1,3 +1,4 @@
+use crate::services::texture::builtin as default_skin;
 use std::collections::{BTreeSet, HashMap};
 
 use actix_web::web::Bytes;
@@ -14,8 +15,8 @@ use crate::runtime::{
 };
 use crate::services::user::profile::{self, AvatarAudience};
 use aster_yggdrasil_model::entities::{
-    minecraft_profile, minecraft_texture, minecraft_texture_tag, texture_library_round, user,
-    user_profile, wardrobe_item,
+    minecraft_profile, minecraft_texture_tag, texture_library_round, user, user_profile,
+    wardrobe_item,
 };
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryStatus;
 
@@ -28,11 +29,10 @@ struct TextureDerivedRefs<'a> {
     library_entry: Option<&'a texture_library_round::Model>,
 }
 
-use super::{
+use crate::services::texture::{
     MinecraftTextureMetadata, MinecraftTextureMetadataSource, MinecraftTextureTagInfo,
     MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
-    PublicTextureLibraryTextureMetadata, TextureBlob, TextureBlobBytes, default_skin,
-    is_valid_texture_hash,
+    PublicTextureLibraryTextureMetadata, TextureBlob, TextureBlobBytes, is_valid_texture_hash,
 };
 
 /// Looks up a wardrobe texture asset by its SHA-256 hash; `None` for invalid
@@ -40,7 +40,7 @@ use super::{
 pub async fn texture_by_hash<S: DatabaseRuntimeState>(
     state: &S,
     hash: &str,
-) -> Result<Option<minecraft_texture::Model>> {
+) -> Result<Option<minecraft_texture_repo::TextureAsset>> {
     if !is_valid_texture_hash(hash) {
         tracing::debug!(hash, "texture lookup skipped invalid hash");
         return Ok(None);
@@ -60,7 +60,9 @@ where
         tracing::debug!(hash, "texture blob lookup skipped invalid hash");
         return Ok(None);
     }
-    if let Some(blob) = super::cache::get_texture_blob_lookup(state, hash).await {
+    if let Some(blob) =
+        crate::services::texture::cache::lookup::get_texture_blob_lookup(state, hash).await
+    {
         tracing::debug!(hash, "texture blob lookup cache hit");
         return Ok(Some(blob));
     }
@@ -70,7 +72,7 @@ where
             storage_key: texture.storage_key,
         });
     if let Some(blob) = blob.as_ref() {
-        super::cache::set_texture_blob_lookup(state, hash, blob).await;
+        crate::services::texture::cache::lookup::set_texture_blob_lookup(state, hash, blob).await;
     }
     tracing::debug!(
         hash,
@@ -84,7 +86,7 @@ pub(crate) async fn invalidate_texture_blob_lookup_cache<S>(state: &S, hash: &st
 where
     S: CacheRuntimeState,
 {
-    super::cache::invalidate_texture_blob_lookup(state, hash).await;
+    crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash).await;
 }
 
 /// Reads a texture blob's bytes for serving, through the in-process LRU.
@@ -100,7 +102,7 @@ pub async fn read_texture_blob_bytes<S>(
 where
     S: TextureStorageRuntimeState,
 {
-    if let Some(cached) = super::texture_bytes_cache::get_texture_bytes(hash) {
+    if let Some(cached) = crate::services::texture::cache::bytes::get_texture_bytes(hash) {
         tracing::debug!(hash, "texture blob bytes cache hit");
         return Ok(TextureBlobBytes {
             bytes: cached.bytes,
@@ -128,7 +130,11 @@ where
         "read texture blob from object storage"
     );
     let payload = Bytes::from(bytes);
-    super::texture_bytes_cache::store_texture_bytes(hash, payload.clone(), metadata.content_type);
+    crate::services::texture::cache::bytes::store_texture_bytes(
+        hash,
+        payload.clone(),
+        metadata.content_type,
+    );
     Ok(TextureBlobBytes {
         bytes: payload,
         content_type: metadata.content_type.to_owned(),
@@ -225,7 +231,7 @@ where
             &texture.texture.hash,
             &texture.texture.storage_key,
         ),
-        preview_url: super::current_texture_preview_url(
+        preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             &texture.texture.hash,
             texture.binding.texture_type,
@@ -265,7 +271,7 @@ where
         file_size: skin.file_size,
         mime_type: "image/png".to_string(),
         url: crate::services::yggdrasil::signature::texture_base_url(&policy, skin.hash),
-        preview_url: super::current_texture_preview_url(
+        preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             skin.hash,
             aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin,
@@ -307,7 +313,7 @@ async fn fetch_derived_rows<S: DatabaseRuntimeState>(
 /// with no library tags attached.
 pub async fn wardrobe_texture_metadata<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -319,7 +325,7 @@ where
 /// rendered into the output.
 pub async fn wardrobe_texture_metadata_with_tags<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
@@ -335,7 +341,7 @@ where
 pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
     state: &S,
     db: &C,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
@@ -359,7 +365,7 @@ where
 /// committed write into an error or a stale view.
 pub async fn wardrobe_texture_metadata_from_rows<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     wardrobe: Option<&wardrobe_item::Model>,
     library_entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
@@ -382,7 +388,7 @@ where
 /// submitted, `Withdrawn` records a prior departure).
 fn wardrobe_texture_metadata_from_parts<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     wardrobe: Option<&wardrobe_item::Model>,
     entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
@@ -442,7 +448,7 @@ where
             &texture.hash,
             &texture.storage_key,
         ),
-        preview_url: super::current_texture_preview_url(
+        preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             &texture.hash,
             texture.texture_type,
@@ -453,7 +459,10 @@ where
     }
 }
 
-fn texture_display_name(display_name: Option<&str>, texture: &minecraft_texture::Model) -> String {
+fn texture_display_name(
+    display_name: Option<&str>,
+    texture: &minecraft_texture_repo::TextureAsset,
+) -> String {
     display_name
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -466,7 +475,7 @@ fn texture_display_name(display_name: Option<&str>, texture: &minecraft_texture:
 /// queries before projecting each one.
 pub async fn wardrobe_texture_metadata_by_texture_ids<S>(
     state: &S,
-    textures: &[minecraft_texture::Model],
+    textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<MinecraftWardrobeTextureMetadata>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -498,7 +507,7 @@ where
 /// the public audience rendering.
 pub async fn public_texture_library_metadata_by_texture_ids<S>(
     state: &S,
-    textures: &[minecraft_texture::Model],
+    textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -510,7 +519,7 @@ where
 /// at the admin avatar API path instead of the self-service one.
 pub async fn admin_texture_library_metadata_by_texture_ids<S>(
     state: &S,
-    textures: &[minecraft_texture::Model],
+    textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -520,7 +529,7 @@ where
 
 async fn texture_library_metadata_by_texture_ids<S>(
     state: &S,
-    textures: &[minecraft_texture::Model],
+    textures: &[minecraft_texture_repo::TextureAsset],
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
@@ -573,7 +582,7 @@ where
 /// library texture, resolving uploader identity and avatar when available.
 pub async fn public_texture_library_metadata<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -589,7 +598,7 @@ where
 /// lagging replica would render the pre-decision state.
 pub async fn admin_texture_library_metadata<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -608,13 +617,9 @@ where
 /// uploader profile): a failed post-commit query can no longer turn a
 /// committed review decision into an error, and a concurrent withdrawal or
 /// replica lag cannot flip the response to the pre-decision state.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "review rows carried out of the transaction"
-)]
 pub async fn admin_texture_library_metadata_from_rows<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     wardrobe: Option<&wardrobe_item::Model>,
     review_entry: &texture_library_round::Model,
     review_tags: Vec<minecraft_texture_tag::Model>,
@@ -640,7 +645,7 @@ where
 
 async fn texture_library_metadata<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
@@ -652,7 +657,7 @@ where
 async fn texture_library_metadata_on<S, C>(
     state: &S,
     db: &C,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
@@ -680,7 +685,7 @@ where
 
 fn public_texture_library_metadata_with_tags<S>(
     state: &S,
-    texture: &minecraft_texture::Model,
+    texture: &minecraft_texture_repo::TextureAsset,
     derived: TextureDerivedRefs<'_>,
     tags: Vec<minecraft_texture_tag::Model>,
     uploader: Option<&user::Model>,
@@ -745,7 +750,7 @@ where
             &texture.hash,
             &texture.storage_key,
         ),
-        preview_url: super::current_texture_preview_url(
+        preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             &texture.hash,
             texture.texture_type,

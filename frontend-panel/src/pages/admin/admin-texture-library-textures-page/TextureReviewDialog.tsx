@@ -41,7 +41,7 @@ export function TextureReviewDialog({
 		reviewDialog === null ? null : resolveTexture(reviewDialog.textureId);
 
 	return (
-		<Dialog open={open} onOpenChange={onClose}>
+		<Dialog open={open && texture !== null} onOpenChange={onClose}>
 			<DialogContent keepMounted className="sm:max-w-lg">
 				<form className="grid gap-4" onSubmit={onSubmit}>
 					<DialogHeader>
@@ -99,7 +99,11 @@ export function TextureReviewDialog({
 							variant={
 								reviewDialog?.action === "reject" ? "destructive" : "default"
 							}
-							disabled={submitting}
+							disabled={
+								submitting ||
+								texture === null ||
+								texture.library_round_id !== reviewDialog?.roundId
+							}
 						>
 							{submitting ? (
 								<Icon name="Spinner" className="size-4 animate-spin" />

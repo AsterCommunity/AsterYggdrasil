@@ -19,6 +19,8 @@ use sea_orm::{
 pub struct CreateTextureReport {
     /// Texture being reported.
     pub texture_id: i64,
+    /// Publication round seen by the reporter.
+    pub round_id: i64,
     /// User submitting the report.
     pub reporter_user_id: i64,
     /// Reported violation category.
@@ -59,6 +61,7 @@ pub async fn create<C: ConnectionTrait>(
     let now = Utc::now();
     minecraft_texture_report::ActiveModel {
         texture_id: Set(input.texture_id),
+        round_id: Set(Some(input.round_id)),
         reporter_user_id: Set(input.reporter_user_id),
         reason: Set(input.reason),
         message: Set(input.message),

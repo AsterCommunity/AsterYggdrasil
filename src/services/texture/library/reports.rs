@@ -1,0 +1,220 @@
+//! Round-bound texture reports and their disposition.
+
+use crate::db::repository::{
+    minecraft_texture_repo, minecraft_texture_report_repo, texture_library_round_repo,
+};
+use crate::errors::{AsterError, Result};
+use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::services::texture::validation::admin_texture_report;
+use crate::services::texture::validation::{
+    ensure_texture_library_enabled, normalize_admin_report_note, normalize_report_message,
+    pending_admin_texture_report, texture_report_info, texture_report_infos_by_reports,
+};
+use crate::services::user;
+use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_yggdrasil_model::types::permission::capability;
+use aster_yggdrasil_model::types::{
+    yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureReportReason,
+    yggdrasil::MinecraftTextureReportStatus,
+};
+use chrono::{DateTime, Utc};
+
+use crate::services::texture::*;
+
+/// Files a report against a public library texture. Self-reports and a
+/// second pending report for the same texture by the same reporter are
+/// rejected.
+pub async fn create_texture_library_report<S>(
+    state: &S,
+    reporter_user_id: i64,
+    texture_id: i64,
+    reason: MinecraftTextureReportReason,
+    message: Option<String>,
+) -> Result<TextureReportInfo>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    ensure_texture_library_enabled(state)?;
+    user::ban::ensure_user_not_banned(
+        state,
+        reporter_user_id,
+        capability::texture_library::INTERACT,
+    )
+    .await?;
+    let message = normalize_report_message(message)?;
+    let report = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| -> Result<_> {
+        let texture = minecraft_texture_repo::lock_by_id(txn, texture_id).await?
+            .filter(|texture| texture.visibility == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Public)
+            .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer public"))?;
+        let round = texture_library_round_repo::find_active_by_texture(txn, texture_id).await?
+            .filter(|round| round.status == MinecraftTextureLibraryRoundStatus::Published)
+            .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer published"))?;
+        if texture.user_id == reporter_user_id {
+            return Err(AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportSelfReportNotAllowed, "users cannot report their own texture library entries"));
+        }
+        if minecraft_texture_report_repo::find_pending_for_reporter_and_texture(txn, reporter_user_id, texture_id).await?.is_some() {
+            return Err(AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportPendingExists, "a pending report already exists for this texture"));
+        }
+        minecraft_texture_report_repo::create(txn, minecraft_texture_report_repo::CreateTextureReport {
+            texture_id, round_id: round.id, reporter_user_id, reason, message,
+        }).await
+    }).await?;
+    texture_report_info(state, &report).await
+}
+
+/// Admin cursor listing over texture reports, filtered by the given filter
+/// set; entries carry reporter, handler, and texture snapshots.
+pub async fn list_admin_texture_library_reports_cursor<S>(
+    state: &S,
+    limit: u64,
+    filter: minecraft_texture_report_repo::AdminTextureReportListFilter,
+    cursor: Option<(DateTime<Utc>, i64)>,
+) -> Result<CursorPage<TextureReportInfo, DateTimeIdCursor>>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    let page = minecraft_texture_report_repo::list_cursor(state.reader_db(), limit, filter, cursor)
+        .await?;
+    let next_cursor = if page.has_more {
+        page.items.last().map(|report| DateTimeIdCursor {
+            value: report.created_at,
+            id: report.id,
+        })
+    } else {
+        None
+    };
+    let items = texture_report_infos_by_reports(state, &page.items).await?;
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        limit.clamp(1, 100),
+        next_cursor,
+    ))
+}
+
+/// Loads a single texture report by id for the admin report view.
+pub async fn get_admin_texture_library_report<S>(
+    state: &S,
+    report_id: i64,
+) -> Result<TextureReportInfo>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    let report = admin_texture_report(state, report_id).await?;
+    texture_report_info(state, &report).await
+}
+
+/// Upholds a pending report: unpublishes the reported texture (resetting it
+/// to private with the admin note) and marks the report accepted.
+pub async fn accept_texture_library_report<S>(
+    state: &S,
+    handler_user_id: i64,
+    report_id: i64,
+    admin_note: Option<String>,
+) -> Result<TextureReportInfo>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    ensure_texture_library_enabled(state)?;
+    let report = pending_admin_texture_report(state, report_id).await?;
+    let note = normalize_admin_report_note(admin_note)?;
+    let now = chrono::Utc::now();
+    // The takedown and the report disposition commit together. The asset
+    // row is locked first (shared lock order with the submission path), and
+    // the entry round is resolved by a locked read in the same transaction:
+    // the conditional review update only lands on the round the handler
+    // actually saw; when it matches nothing (the entry moved on or is
+    // gone), the report is accepted only after a locked re-read confirms
+    // the texture is no longer published — otherwise the whole transaction
+    // rolls back and the report stays pending for a fresh decision.
+    let report =
+        aster_forge_db::transaction::with_transaction(
+            state.writer_db(),
+            async move |txn| -> Result<
+                aster_yggdrasil_model::entities::minecraft_texture_report::Model,
+            > {
+                minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                // An old report may resolve its own publication only. It
+                // must never take down a newer reviewed publication.
+                if let Some(round_id) = report.round_id
+                    && let Some(round) =
+                        texture_library_round_repo::find_by_id_locked(txn, round_id)
+                            .await?
+                            .filter(|round| {
+                                round.texture_id == report.texture_id
+                                    && round.status == MinecraftTextureLibraryRoundStatus::Published
+                            })
+                {
+                    texture_library_round_repo::update_review(
+                        txn,
+                        round.id,
+                        MinecraftTextureLibraryRoundStatus::Withdrawn,
+                        MinecraftTextureLibraryRoundStatus::Published,
+                        round.submitted_at,
+                        now,
+                        Some(handler_user_id),
+                        note.as_deref(),
+                    )
+                    .await?
+                    .ok_or_else(|| {
+                        AsterError::validation_error("reported round changed during handling")
+                    })?;
+                }
+                minecraft_texture_report_repo::handle(
+                    txn,
+                    report,
+                    minecraft_texture_report_repo::HandleTextureReport {
+                        status: MinecraftTextureReportStatus::Accepted,
+                        admin_note: note,
+                        handled_by_user_id: handler_user_id,
+                        handled_at: now,
+                    },
+                )
+                .await?
+                .ok_or_else(|| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::TextureReportNotPending,
+                        "texture report was resolved concurrently",
+                    )
+                })
+            },
+        )
+        .await?;
+    texture_report_info(state, &report).await
+}
+
+/// Marks a pending public-library texture report as rejected on behalf of the
+/// given admin user, returning the handled report. Fails if the texture
+/// library feature is disabled or the report is not pending.
+pub async fn reject_texture_library_report<S>(
+    state: &S,
+    handler_user_id: i64,
+    report_id: i64,
+    admin_note: Option<String>,
+) -> Result<TextureReportInfo>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+{
+    ensure_texture_library_enabled(state)?;
+    let report = pending_admin_texture_report(state, report_id).await?;
+    // The conditional UPDATE only lands while the report is still pending;
+    // a concurrent resolution surfaces as a friendly not-pending error.
+    let report = minecraft_texture_report_repo::handle(
+        state.writer_db(),
+        report,
+        minecraft_texture_report_repo::HandleTextureReport {
+            status: MinecraftTextureReportStatus::Rejected,
+            admin_note: normalize_admin_report_note(admin_note)?,
+            handled_by_user_id: handler_user_id,
+            handled_at: chrono::Utc::now(),
+        },
+    )
+    .await?
+    .ok_or_else(|| {
+        AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::TextureReportNotPending,
+            "texture report was resolved concurrently",
+        )
+    })?;
+    texture_report_info(state, &report).await
+}

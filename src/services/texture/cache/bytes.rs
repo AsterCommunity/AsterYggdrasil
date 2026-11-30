@@ -21,7 +21,7 @@ use moka::sync::Cache;
 /// A cached texture blob: raw PNG bytes plus the content type reported by
 /// object storage when the blob was read.
 #[derive(Debug, Clone)]
-pub(super) struct CachedTextureBytes {
+pub(in crate::services::texture) struct CachedTextureBytes {
     pub bytes: Bytes,
     pub content_type: String,
 }
@@ -47,12 +47,16 @@ static TEXTURE_BYTES: LazyLock<Cache<String, CachedTextureBytes>> = LazyLock::ne
 /// Returns the cached blob for `hash`, if resident.
 ///
 /// The value is shared by reference count, so a hit allocates nothing.
-pub(super) fn get_texture_bytes(hash: &str) -> Option<CachedTextureBytes> {
+pub(in crate::services::texture) fn get_texture_bytes(hash: &str) -> Option<CachedTextureBytes> {
     TEXTURE_BYTES.get(&hash.to_owned())
 }
 
 /// Inserts a freshly read texture blob into the cache.
-pub(super) fn store_texture_bytes(hash: &str, bytes: Bytes, content_type: &str) {
+pub(in crate::services::texture) fn store_texture_bytes(
+    hash: &str,
+    bytes: Bytes,
+    content_type: &str,
+) {
     TEXTURE_BYTES.insert(
         hash.to_owned(),
         CachedTextureBytes {
@@ -65,12 +69,12 @@ pub(super) fn store_texture_bytes(hash: &str, bytes: Bytes, content_type: &str) 
 /// Drops the cached blob for `hash` when the texture row is deleted or
 /// unbound: the bytes are immutable while the row exists, but the *resource
 /// itself* can disappear, and a cached entry must not outlive it.
-pub(super) fn delete_texture_bytes(hash: &str) {
+pub(in crate::services::texture) fn delete_texture_bytes(hash: &str) {
     TEXTURE_BYTES.invalidate(&hash.to_owned());
 }
 
 /// Drops every cached entry; test isolation only.
-pub(super) fn clear_for_tests() {
+pub(in crate::services::texture) fn clear_for_tests() {
     TEXTURE_BYTES.invalidate_all();
     TEXTURE_BYTES.run_pending_tasks();
 }
@@ -78,6 +82,7 @@ pub(super) fn clear_for_tests() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use actix_web::web::Bytes;
 
     #[test]
     fn stores_and_returns_texture_bytes() {

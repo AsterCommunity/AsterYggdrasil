@@ -2,7 +2,7 @@
 //! rows. Ownership is inherited from the texture asset; a texture belongs to
 //! at most one wardrobe.
 
-use aster_yggdrasil_model::entities::{minecraft_texture, wardrobe_item};
+use aster_yggdrasil_model::entities::wardrobe_item;
 use std::collections::HashMap;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -101,26 +101,6 @@ pub async fn list_for_texture_ids<C: ConnectionTrait>(
                 .map(|entry| (entry.texture_id, entry))
                 .collect()
         })
-}
-
-/// Removes every wardrobe entry whose texture row carries `hash`. Used by
-/// hash-level admin cleanup so the restrictive FK on `texture_id` cannot
-/// fail the asset row deletion.
-pub async fn delete_all_for_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<()> {
-    wardrobe_item::Entity::delete_many()
-        .filter(
-            wardrobe_item::Column::TextureId.in_subquery(
-                sea_orm::sea_query::Query::select()
-                    .column(minecraft_texture::Column::Id)
-                    .from(minecraft_texture::Entity)
-                    .and_where(minecraft_texture::Column::Hash.eq(hash))
-                    .to_owned(),
-            ),
-        )
-        .exec(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    Ok(())
 }
 
 /// Removes every wardrobe entry owned by `user_id`; returns the texture ids

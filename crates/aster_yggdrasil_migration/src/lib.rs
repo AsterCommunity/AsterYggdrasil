@@ -14,6 +14,7 @@
 
 pub use sea_orm_migration::prelude::*;
 
+mod coordination;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
 mod m20260615_000002_minecraft_textures;
@@ -34,22 +35,11 @@ mod m20260626_000002_background_task_dedupe_key;
 mod m20260626_000003_scheduled_tasks;
 mod m20260626_000004_widen_mail_outbox_template_code;
 mod m20261126_000001_namespace_permission_ids;
-mod m20261129_000001_wardrobe_items_and_library_entries;
-mod m20261130_000001_texture_fingerprint_unique;
+mod m20261129_000001_texture_assets_and_blobs;
 mod time;
 
 /// Entry point for running the Yggdrasil schema migrations.
 pub struct Migrator;
-
-impl Migrator {
-    /// Applies pending migrations, optionally limited to `steps` of them.
-    pub async fn up(
-        db: &sea_orm_migration::sea_orm::DatabaseConnection,
-        steps: Option<u32>,
-    ) -> Result<(), DbErr> {
-        <Self as MigratorTrait>::up(db, steps).await
-    }
-}
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
@@ -75,8 +65,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260626_000003_scheduled_tasks::Migration),
             Box::new(m20260626_000004_widen_mail_outbox_template_code::Migration),
             Box::new(m20261126_000001_namespace_permission_ids::Migration),
-            Box::new(m20261129_000001_wardrobe_items_and_library_entries::Migration),
-            Box::new(m20261130_000001_texture_fingerprint_unique::Migration),
+            Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
         ]
     }
 }

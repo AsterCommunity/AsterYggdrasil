@@ -125,6 +125,19 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<us
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Reads the current ban row under an exclusive lock for mutation decisions.
+pub async fn find_by_id_locked<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+) -> Result<Option<user_ban::Model>> {
+    let query = UserBan::find_by_id(id);
+    let query = match db.get_database_backend() {
+        sea_orm::DbBackend::MySql | sea_orm::DbBackend::Postgres => query.lock_exclusive(),
+        _ => query,
+    };
+    query.one(db).await.map_err(AsterError::from)
+}
+
 /// Finds a ban against a user currently in force for one capability scope.
 ///
 /// "Effective" means active status with `starts_at` reached and expiry not passed at `now`.

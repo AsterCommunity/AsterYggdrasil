@@ -118,6 +118,7 @@ where
     // Argon2 runs BEFORE the sentinel lock: holding the registration lock
     // across password hashing would queue every concurrent bootstrap behind
     // a ~1s hash for no correctness benefit.
+    validate_identity_input(username, email, password)?;
     let password_hash =
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     // Serialize racing bootstrap calls on the registration sentinel row
@@ -219,6 +220,7 @@ where
     // become Admin.
     // Argon2 runs BEFORE the sentinel lock (see setup_first_admin): the
     // hashing must not extend the registration lock hold time.
+    validate_identity_input(username, email, password)?;
     let password_hash =
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let user =

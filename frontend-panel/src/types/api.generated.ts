@@ -5043,6 +5043,11 @@ export interface components {
                 /** @description Categorized reason the reporter selected. */
                 reason: components["schemas"]["MinecraftTextureReportReason"];
                 reporter?: components["schemas"]["TextureReportUserInfo"] | null;
+                /**
+                 * Format: int64
+                 * @description Publication round this report targets, absent on unresolvable legacy rows.
+                 */
+                round_id?: number | null;
                 /** @description Moderation lifecycle state (pending/handled). */
                 status: components["schemas"]["MinecraftTextureReportStatus"];
                 texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
@@ -5883,15 +5888,13 @@ export interface components {
          *     metadata used by the owner's wardrobe and the public texture library.
          */
         MinecraftTextureModelEntity: {
-            /** @description When the texture was uploaded. */
-            created_at: string;
             /**
              * Format: int64
-             * @description File size in bytes.
+             * @description First-class physical blob referenced by this logical asset.
              */
-            file_size: number;
-            /** @description Content hash of the stored file; indexed so identical uploads can be found. */
-            hash: string;
+            blob_id: number;
+            /** @description When the texture was uploaded. */
+            created_at: string;
             /**
              * Format: int32
              * @description Image height in pixels.
@@ -5902,10 +5905,6 @@ export interface components {
              * @description Auto-incrementing primary key.
              */
             id: number;
-            /** @description MIME type of the stored file (PNG for accepted uploads). */
-            mime_type: string;
-            /** @description Storage object key the texture bytes live under. */
-            storage_key: string;
             /** @description Arm model this skin is drawn with (`default` wide or `slim`). */
             texture_model: components["schemas"]["MinecraftTextureModel"];
             /** @description Asset kind (`skin` or `cape`). */
@@ -6997,6 +6996,11 @@ export interface components {
             /** @description Categorized reason the reporter selected. */
             reason: components["schemas"]["MinecraftTextureReportReason"];
             reporter?: components["schemas"]["TextureReportUserInfo"] | null;
+            /**
+             * Format: int64
+             * @description Publication round this report targets, absent on unresolvable legacy rows.
+             */
+            round_id?: number | null;
             /** @description Moderation lifecycle state (pending/handled). */
             status: components["schemas"]["MinecraftTextureReportStatus"];
             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
@@ -9977,6 +9981,11 @@ export interface operations {
                             /** @description Categorized reason the reporter selected. */
                             reason: components["schemas"]["MinecraftTextureReportReason"];
                             reporter?: components["schemas"]["TextureReportUserInfo"] | null;
+                            /**
+                             * Format: int64
+                             * @description Publication round this report targets, absent on unresolvable legacy rows.
+                             */
+                            round_id?: number | null;
                             /** @description Moderation lifecycle state (pending/handled). */
                             status: components["schemas"]["MinecraftTextureReportStatus"];
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
@@ -10062,6 +10071,11 @@ export interface operations {
                             /** @description Categorized reason the reporter selected. */
                             reason: components["schemas"]["MinecraftTextureReportReason"];
                             reporter?: components["schemas"]["TextureReportUserInfo"] | null;
+                            /**
+                             * Format: int64
+                             * @description Publication round this report targets, absent on unresolvable legacy rows.
+                             */
+                            round_id?: number | null;
                             /** @description Moderation lifecycle state (pending/handled). */
                             status: components["schemas"]["MinecraftTextureReportStatus"];
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
@@ -10154,6 +10168,11 @@ export interface operations {
                             /** @description Categorized reason the reporter selected. */
                             reason: components["schemas"]["MinecraftTextureReportReason"];
                             reporter?: components["schemas"]["TextureReportUserInfo"] | null;
+                            /**
+                             * Format: int64
+                             * @description Publication round this report targets, absent on unresolvable legacy rows.
+                             */
+                            round_id?: number | null;
                             /** @description Moderation lifecycle state (pending/handled). */
                             status: components["schemas"]["MinecraftTextureReportStatus"];
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
@@ -15864,6 +15883,11 @@ export interface operations {
                             /** @description Categorized reason the reporter selected. */
                             reason: components["schemas"]["MinecraftTextureReportReason"];
                             reporter?: components["schemas"]["TextureReportUserInfo"] | null;
+                            /**
+                             * Format: int64
+                             * @description Publication round this report targets, absent on unresolvable legacy rows.
+                             */
+                            round_id?: number | null;
                             /** @description Moderation lifecycle state (pending/handled). */
                             status: components["schemas"]["MinecraftTextureReportStatus"];
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;

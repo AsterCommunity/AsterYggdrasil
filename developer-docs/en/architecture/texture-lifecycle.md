@@ -18,7 +18,7 @@ If you add a new transition, update this page in the same change.
 | Equipment | `minecraft_profile_texture` rows | Which profile wears which slot (many profiles may share one asset) |
 
 The asset row (`minecraft_textures`) itself carries only identity and
-content data: owner, hash, storage key, dimensions, visibility. Wardrobe
+content data: owner, blob_id, dimensions, model and visibility. Hash, storage key, MIME, size and reference accounting belong to minecraft_texture_blobs. Wardrobe
 display names live on the `wardrobe_items` entry.
 
 ## Wardrobe membership rules
@@ -39,7 +39,7 @@ display names live on the `wardrobe_items` entry.
     requires wardrobe membership (checked on the locked row), so a
     profile-only texture surfaces as `NotFound` instead of being
     cascade-deleted with its bindings.
-  - `cleanup_texture_asset_if_unreferenced` skips textures with an entry
+  - the `Unreferenced` guard of `asset::deletion::delete_asset` skips textures with an entry
     row — a collected asset is never recycled by unreferenced-cleanup;
     it is only removed by explicit wardrobe deletion.
 - Display names live on the entry row (`wardrobe_items.display_name`),
@@ -87,11 +87,10 @@ reviewer rendered.
 - User withdrawal also marks the active round `Withdrawn` (kept as
   history — the same semantics an admin unpublish uses), and is
   idempotent for a texture with no active round.
-- A texture is "private" on the wire whenever it has **no active round**:
-  never submitted, or every round has reached a terminal status
-  (`rejected` / `withdrawn`). Admin library filters use the same rule, so
-  a texture with only terminal rounds is listed under `Private` even
-  though rounds exist.
+- Metadata and filters both use the latest round: missing/withdrawn maps
+  to `Private`, while rejected remains `Rejected`.
+- Reports retain the reported `round_id`; accepting an old report cannot
+  take down a newer reviewed publication.
 
 ## Combined-state decision rules
 
@@ -99,14 +98,14 @@ reviewer rendered.
 | --- | --- |
 | Can the wardrobe delete it? | Owner + a `wardrobe_items` row for the texture |
 | Can unreferenced-cleanup remove the row? | Only when the texture has NO wardrobe entry AND zero profile bindings |
-| Can the storage blob be deleted? | Only when `count_by_storage_key(storage_key) == 0` (library copies of the same content keep the blob alive) |
-| Does deletion require cache invalidation? | Always — routes through the deletion gateway (`services::texture::deletion`), which drops the blob lookup and byte LRU entries; invalidation also runs before a transaction error with unknown commit outcome is propagated |
+| Can the storage blob be deleted? | Only when `ref_count = 0` and a successful CAS cleanup claim (library copies of the same content keep the blob alive) |
+| Does deletion require cache invalidation? | Always — routes through the deletion gateway (`services::texture::asset::deletion`), which drops the blob lookup and byte LRU entries; invalidation also runs before a transaction error with unknown commit outcome is propagated |
 
 ## Relation to deletion and caching
 
 Every removal route (profile unbind, wardrobe delete, library admin delete,
 unreferenced cleanup, admin hash cleanup) funnels through
-`services::texture::deletion`, which owns storage cleanup (by storage-key
+`services::texture::asset::deletion`, which owns storage cleanup (by storage-key
 reference count) and cache invalidation (blob lookup + byte LRU). The
 deletion gateways also drop the explicit rows (wardrobe entry, all rounds
 of the texture) so the restrictive FKs on `texture_id` cannot fail the
@@ -129,3 +128,23 @@ round is an immutable row addressed by id (a decision can only land on
 the exact submission the reviewer rendered, and superseded rounds stay as
 history), and future wardrobe features (ordering, grouping, sharing) are
 new columns on `wardrobe_items` — not new flag combinations.
+
+## Physical generations and upgrade boundaries
+
+Uploads persist an `Uploading` reservation before writing their unique
+`{shard}/{hash}/{generation}.png` key. Publication, reference acquisition,
+asset insertion and wardrobe membership commit together. The unique active
+hash arbitrates concurrent publications; classified conflicts retry the whole
+transaction. Cleanup claims only zero-reference blobs and never reopens a
+claimed generation. Failed deletes retain their row for retry, in-flight
+uploads are protected, and stale reservations are reclaimable.
+
+The consolidated `m20261129_000001_texture_assets_and_blobs` preserves old
+asset duplicates, equipment, labels, reviews and object keys. Absorbed columns
+are removed from both models and schema. It is irreversible: back up before
+upgrading and restore the backup to roll back.
+
+Migration coordination follows AsterDrive: Forge owns backend locking;
+SQLite requires a single writer connection, FK mode is changed before the
+outer transaction, integrity is checked before commit and the original mode
+is restored on both success and failure. No separate file lock is introduced.

@@ -36,17 +36,17 @@ static PREVIEW_BYTES: LazyLock<Cache<String, Bytes>> = LazyLock::new(|| {
 /// Returns the cached preview PNG for `storage_key`, if resident.
 ///
 /// The value is shared by reference count, so a hit allocates nothing.
-pub(super) fn get_preview_bytes(storage_key: &str) -> Option<Bytes> {
+pub(in crate::services::texture) fn get_preview_bytes(storage_key: &str) -> Option<Bytes> {
     PREVIEW_BYTES.get(&storage_key.to_owned())
 }
 
 /// Inserts a freshly read preview PNG into the cache.
-pub(super) fn store_preview_bytes(storage_key: &str, bytes: Bytes) {
+pub(in crate::services::texture) fn store_preview_bytes(storage_key: &str, bytes: Bytes) {
     PREVIEW_BYTES.insert(storage_key.to_owned(), bytes);
 }
 
 /// Drops every cached entry; test isolation only.
-pub(super) fn clear_for_tests() {
+pub(in crate::services::texture) fn clear_for_tests() {
     PREVIEW_BYTES.invalidate_all();
     PREVIEW_BYTES.run_pending_tasks();
 }
@@ -54,6 +54,7 @@ pub(super) fn clear_for_tests() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use actix_web::web::Bytes;
 
     #[test]
     fn stores_and_returns_preview_bytes() {

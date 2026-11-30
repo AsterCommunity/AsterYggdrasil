@@ -76,7 +76,7 @@ where
         "decoded png texture header"
     );
     validate_texture_pixel_limit(width, height, max_pixels)?;
-    super::deletion::validate_texture_dimensions(texture_type, width, height)?;
+    validate_texture_dimensions(texture_type, width, height)?;
 
     reader
         .seek(SeekFrom::Start(0))
@@ -92,7 +92,7 @@ where
         "decoded png texture image"
     );
     validate_texture_pixel_limit(decoded_width, decoded_height, max_pixels)?;
-    super::deletion::validate_texture_dimensions(texture_type, decoded_width, decoded_height)?;
+    validate_texture_dimensions(texture_type, decoded_width, decoded_height)?;
 
     let rgba = image.to_rgba8();
     let (rgba, output_width, output_height) =
@@ -164,7 +164,7 @@ fn normalize_texture_canvas(
     height: u32,
 ) -> (image::RgbaImage, u32, u32) {
     if texture_type != MinecraftTextureType::Cape
-        || !super::deletion::is_multiple_texture_size(width, height, 22, 17)
+        || !is_multiple_texture_size(width, height, 22, 17)
     {
         tracing::debug!(
             texture_type = ?texture_type,
@@ -212,6 +212,45 @@ impl<W: Write> Write for HashingWriter<'_, W> {
     fn flush(&mut self) -> std::io::Result<()> {
         self.inner.flush()
     }
+}
+
+pub(in crate::services::texture) fn validate_texture_dimensions(
+    texture_type: MinecraftTextureType,
+    width: u32,
+    height: u32,
+) -> Result<()> {
+    let valid = match texture_type {
+        MinecraftTextureType::Skin => {
+            is_multiple_texture_size(width, height, 64, 32)
+                || is_multiple_texture_size(width, height, 64, 64)
+        }
+        MinecraftTextureType::Cape => {
+            is_multiple_texture_size(width, height, 64, 32)
+                || is_multiple_texture_size(width, height, 22, 17)
+        }
+    };
+    if !valid {
+        return Err(AsterError::validation_error(format!(
+            "invalid {} texture dimensions: {}x{}",
+            texture_type.as_str(),
+            width,
+            height
+        )));
+    }
+    Ok(())
+}
+
+pub(in crate::services::texture) fn is_multiple_texture_size(
+    width: u32,
+    height: u32,
+    unit_width: u32,
+    unit_height: u32,
+) -> bool {
+    width >= unit_width
+        && height >= unit_height
+        && width.is_multiple_of(unit_width)
+        && height.is_multiple_of(unit_height)
+        && width / unit_width == height / unit_height
 }
 
 #[cfg(test)]

@@ -19,7 +19,18 @@ pub fn routes(observability: &aster_forge_metrics::ObservabilityConfig) -> actix
         .route("/ready", web::get().to(ready))
         .route("/ready", web::head().to(ready));
 
-    crate::metrics::configure_route(scope, observability)
+    // OTLP pushes metrics; only the Prometheus feature mounts a scrape route.
+    #[cfg(feature = "metrics")]
+    if observability.prometheus.enabled {
+        return scope.service(
+            aster_forge_observability::actix::prometheus_resource("/metrics").wrap(
+                actix_web::middleware::from_fn(crate::api::middleware::metrics_auth::middleware),
+            ),
+        );
+    }
+    #[cfg(not(feature = "metrics"))]
+    let _ = observability;
+    scope
 }
 
 #[aster_forge_api_docs_macros::path(

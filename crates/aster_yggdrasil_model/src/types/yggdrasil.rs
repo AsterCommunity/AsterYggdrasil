@@ -185,6 +185,34 @@ impl MinecraftTextureVisibility {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[sea_orm(rs_type = "String", db_type = "String(StringLen::N(24))")]
+/// Lifecycle state of a first-class physical texture blob.
+#[serde(rename_all = "snake_case")]
+pub enum MinecraftTextureBlobState {
+    /// A unique physical generation reserved before uploading bytes.
+    #[sea_orm(string_value = "uploading")]
+    Uploading,
+    /// The object is available for new asset references.
+    #[sea_orm(string_value = "active")]
+    Active,
+    /// The final logical reference disappeared and cleanup was claimed.
+    #[sea_orm(string_value = "cleanup_claimed")]
+    CleanupClaimed,
+}
+
+impl MinecraftTextureBlobState {
+    /// Canonical storage string for this state.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::CleanupClaimed => "cleanup_claimed",
+            Self::Uploading => "uploading",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(24))")]
 /// Review lifecycle of a texture submitted to the shared library.
 #[serde(rename_all = "snake_case")]
 pub enum MinecraftTextureLibraryStatus {
