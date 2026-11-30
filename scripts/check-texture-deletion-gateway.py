@@ -98,8 +98,16 @@ def _char_literal_end(source, index):
 _SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
 
 
+_HEX_ESCAPE = re.compile(r"x([0-9A-Fa-f]{2})")
+_UNICODE_ESCAPE = re.compile(r"u\{([0-9A-Fa-f_]{1,8})\}")
+
+
 def _decode_quoted(body):
-    """Decode the escapes of a non-raw string body; unknown escapes keep the char."""
+    """Decode a non-raw string body with Rust escape semantics.
+
+    Handles the simple escapes, `\\xNN`, `\\u{...}` and `\\`-newline line
+    continuations; an unknown escape keeps its character.
+    """
     out = []
     index = 0
     while index < len(body):
@@ -111,6 +119,17 @@ def _decode_quoted(body):
                 index += 2
                 while index < len(body) and body[index] in " \t\r\n":
                     index += 1
+                continue
+            hex_escape = _HEX_ESCAPE.match(body, index + 1)
+            if hex_escape:
+                out.append(chr(int(hex_escape.group(1), 16)))
+                index = hex_escape.end()
+                continue
+            unicode_escape = _UNICODE_ESCAPE.match(body, index + 1)
+            if unicode_escape:
+                code_point = int(unicode_escape.group(1).replace("_", ""), 16)
+                out.append(chr(code_point) if code_point <= 0x10FFFF else "")
+                index = unicode_escape.end()
                 continue
             out.append(_SIMPLE_ESCAPES.get(nxt, nxt))
             index += 2
@@ -250,6 +269,10 @@ class GatewayTests(unittest.TestCase):
             'let raw = r#"DELETE FROM "minecraft_textures" WHERE id = 1"#;',
             'let schema = "DELETE FROM main.minecraft_textures";',
             'let continued = "DELETE \\\n    FROM minecraft_textures";',
+            'db.execute_unprepared("DELETE FROM \\x22minecraft_textures\\x22 WHERE id = 1")',
+            'db.execute_unprepared("DELETE FROM \\u{22}minecraft_textures\\u{22}")',
+            'let bytes = b"DELETE FROM \\x60minecraft_textures\\x60";',
+            'let spelled = "DELETE FROM \\x6dinecraft_textures";',
         ]:
             with self.subTest(source=source):
                 self.assertTrue(forbidden(source))
