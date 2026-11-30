@@ -366,15 +366,17 @@ where
     )
     .await
     .map_err(|error| {
-        // A texture deleted between the replica existence read and this
-        // write fails the FK; surface it as the NotFound the bind semantics
-        // imply instead of a raw database error.
-        let message = error.to_string();
-        if message.contains("constraint failed")
-            || message.contains("FOREIGN KEY")
-            || message.contains("foreign key")
-            || message.contains("Duplicate entry")
-        {
+        // The ownership read above happens outside the write, so the texture
+        // can be deleted before the upsert: the upsert's own texture read
+        // reports it as RecordNotFound, and a deletion racing the write
+        // itself fails the binding's foreign key. Both mean the bind target
+        // is gone. Concurrent binds of an empty slot cannot conflict (the
+        // upsert resolves the slot's unique index itself), so every other
+        // failure stays an internal error.
+        let gone = matches!(error, AsterError::RecordNotFound(_))
+            || error.database_error_kind()
+                == Some(aster_forge_db::DatabaseErrorKind::ForeignKeyConstraint);
+        if gone {
             TextureError::with_detail(
                 TextureErrorKind::NotFound,
                 format!("wardrobe texture #{}", wardrobe_texture.id),

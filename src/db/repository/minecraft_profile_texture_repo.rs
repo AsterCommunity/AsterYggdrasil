@@ -1,15 +1,16 @@
 //! Minecraft profile current texture binding repository.
 
-use crate::db::repository::minecraft_texture_repo;
+use crate::db::repository::minecraft_texture_repo::{self, TextureAsset};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_model::entities::{
     minecraft_profile_texture::{self, Entity as MinecraftProfileTexture},
     minecraft_texture::Entity as MinecraftTexture,
+    texture_blob,
 };
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
+use sea_orm::sea_query::OnConflict;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, JoinType, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set,
+    ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Select, Set,
 };
 
 /// A profile's current texture binding paired with the bound texture record.
@@ -34,45 +35,83 @@ pub struct UpsertMinecraftProfileTexture {
 
 /// Binds a texture into a profile's slot, replacing any existing binding for that slot type.
 ///
-/// Inserts when the slot is empty, otherwise rewrites the existing binding row's texture id.
-/// Returns the updated binding with its texture; a dangling `texture_id` is a
-/// `record_not_found` error. Not transactional — wrap in a transaction when atomicity matters.
+/// The texture is loaded before anything is written, so a dangling `texture_id`
+/// is a `record_not_found` error that leaves the slot unchanged. The write is a
+/// single `INSERT ... ON CONFLICT (profile_id, texture_type) DO UPDATE`, so
+/// concurrent binds of an empty slot cannot fail on the slot's unique index
+/// (the last writer wins) and a concurrent unbind cannot make it miss its row.
+/// Statement errors keep their classified kind: a texture or profile deleted
+/// between the read and the write surfaces as `ForeignKeyConstraint`.
 pub async fn upsert_for_profile<C: ConnectionTrait>(
     db: &C,
     input: UpsertMinecraftProfileTexture,
 ) -> Result<ProfileTexture> {
+    let texture = minecraft_texture_repo::find_by_id(db, input.texture_id)
+        .await?
+        .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", input.texture_id)))?;
     let now = chrono::Utc::now();
-    let binding = if let Some(existing) =
-        find_binding_by_profile_and_type(db, input.profile_id, input.texture_type).await?
-    {
-        let mut active: minecraft_profile_texture::ActiveModel = existing.into();
-        active.texture_id = Set(input.texture_id);
-        active.updated_at = Set(now);
-        active
-            .update(db)
-            .await
-            .map_aster_err(AsterError::database_operation)?
-    } else {
-        minecraft_profile_texture::ActiveModel {
-            profile_id: Set(input.profile_id),
-            texture_id: Set(input.texture_id),
-            texture_type: Set(input.texture_type),
-            created_at: Set(now),
-            updated_at: Set(now),
-            ..Default::default()
-        }
-        .insert(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?
-    };
-
-    let texture = MinecraftTexture::find_by_id(binding.texture_id)
-        .one(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?
-        .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", binding.texture_id)))?;
-    let texture = crate::db::repository::minecraft_texture_repo::attach_blob(db, texture).await?;
+    MinecraftProfileTexture::insert(minecraft_profile_texture::ActiveModel {
+        profile_id: Set(input.profile_id),
+        texture_id: Set(input.texture_id),
+        texture_type: Set(input.texture_type),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    })
+    .on_conflict(
+        OnConflict::columns([
+            minecraft_profile_texture::Column::ProfileId,
+            minecraft_profile_texture::Column::TextureType,
+        ])
+        .update_columns([
+            minecraft_profile_texture::Column::TextureId,
+            minecraft_profile_texture::Column::UpdatedAt,
+        ])
+        .to_owned(),
+    )
+    .exec_without_returning(db)
+    .await
+    .map_err(AsterError::from)?;
+    let binding = find_binding_by_profile_and_type(db, input.profile_id, input.texture_type)
+        .await?
+        .ok_or_else(|| {
+            AsterError::record_not_found(format!(
+                "profile #{} {:?} binding",
+                input.profile_id, input.texture_type
+            ))
+        })?;
     Ok(ProfileTexture { binding, texture })
+}
+
+/// Rebinds one slot from `from_texture_id` to `to_texture_id` only while the
+/// slot still points at `from_texture_id`.
+///
+/// Returns `false` without writing when the slot was cleared or rebound to a
+/// different texture since the caller's snapshot, so maintenance scans never
+/// overwrite a newer player choice.
+pub async fn rebind_if_current<C: ConnectionTrait>(
+    db: &C,
+    profile_id: i64,
+    texture_type: MinecraftTextureType,
+    from_texture_id: i64,
+    to_texture_id: i64,
+) -> Result<bool> {
+    let result = MinecraftProfileTexture::update_many()
+        .col_expr(
+            minecraft_profile_texture::Column::TextureId,
+            sea_orm::sea_query::Expr::value(to_texture_id),
+        )
+        .col_expr(
+            minecraft_profile_texture::Column::UpdatedAt,
+            sea_orm::sea_query::Expr::value(chrono::Utc::now()),
+        )
+        .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
+        .filter(minecraft_profile_texture::Column::TextureType.eq(texture_type))
+        .filter(minecraft_profile_texture::Column::TextureId.eq(from_texture_id))
+        .exec(db)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected == 1)
 }
 
 /// Loads a profile's current binding for one texture slot type.
@@ -83,17 +122,16 @@ pub async fn find_by_profile_and_type<C: ConnectionTrait>(
     profile_id: i64,
     texture_type: MinecraftTextureType,
 ) -> Result<Option<ProfileTexture>> {
-    let Some(binding) = find_binding_by_profile_and_type(db, profile_id, texture_type).await?
-    else {
-        return Ok(None);
-    };
-    let texture = MinecraftTexture::find_by_id(binding.texture_id)
-        .one(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?
-        .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", binding.texture_id)))?;
-    let texture = crate::db::repository::minecraft_texture_repo::attach_blob(db, texture).await?;
-    Ok(Some(ProfileTexture { binding, texture }))
+    // The (profile_id, texture_type) unique index allows at most one row.
+    Ok(load_profile_textures(
+        db,
+        MinecraftProfileTexture::find()
+            .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
+            .filter(minecraft_profile_texture::Column::TextureType.eq(texture_type)),
+    )
+    .await?
+    .into_iter()
+    .next())
 }
 
 /// Lists every texture binding of a profile, ordered by texture type ascending.
@@ -101,57 +139,22 @@ pub async fn list_by_profile<C: ConnectionTrait>(
     db: &C,
     profile_id: i64,
 ) -> Result<Vec<ProfileTexture>> {
-    let rows = MinecraftProfileTexture::find()
-        .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
-        .join(
-            JoinType::InnerJoin,
-            minecraft_profile_texture::Relation::MinecraftTexture.def(),
-        )
-        .order_by_asc(minecraft_profile_texture::Column::TextureType)
-        .select_also(MinecraftTexture)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-
-    let mut result = Vec::with_capacity(rows.len());
-    for (binding, texture) in rows {
-        let texture = texture.ok_or_else(|| {
-            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
-        })?;
-        result.push(ProfileTexture {
-            binding,
-            texture: crate::db::repository::minecraft_texture_repo::attach_blob(db, texture)
-                .await?,
-        });
-    }
-    Ok(result)
+    load_profile_textures(
+        db,
+        MinecraftProfileTexture::find()
+            .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
+            .order_by_asc(minecraft_profile_texture::Column::TextureType),
+    )
+    .await
 }
 
 /// Lists every profile texture binding across all profiles, ordered by binding id ascending.
 pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<ProfileTexture>> {
-    let rows = MinecraftProfileTexture::find()
-        .join(
-            JoinType::InnerJoin,
-            minecraft_profile_texture::Relation::MinecraftTexture.def(),
-        )
-        .order_by_asc(minecraft_profile_texture::Column::Id)
-        .select_also(MinecraftTexture)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-
-    let mut result = Vec::with_capacity(rows.len());
-    for (binding, texture) in rows {
-        let texture = texture.ok_or_else(|| {
-            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
-        })?;
-        result.push(ProfileTexture {
-            binding,
-            texture: crate::db::repository::minecraft_texture_repo::attach_blob(db, texture)
-                .await?,
-        });
-    }
-    Ok(result)
+    load_profile_textures(
+        db,
+        MinecraftProfileTexture::find().order_by_asc(minecraft_profile_texture::Column::Id),
+    )
+    .await
 }
 
 /// Lists every profile binding whose texture content hash matches `hash`, ordered by binding
@@ -159,30 +162,13 @@ pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<ProfileTexture>>
 ///
 /// Used to find which profiles reference a texture before deletion or invalidation.
 pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<ProfileTexture>> {
-    let rows = MinecraftProfileTexture::find()
-        .join(
-            JoinType::InnerJoin,
-            minecraft_profile_texture::Relation::MinecraftTexture.def(),
-        )
-        .filter(minecraft_texture_repo::blob_hash_condition(hash))
-        .order_by_asc(minecraft_profile_texture::Column::Id)
-        .select_also(MinecraftTexture)
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-
-    let mut result = Vec::with_capacity(rows.len());
-    for (binding, texture) in rows {
-        let texture = texture.ok_or_else(|| {
-            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
-        })?;
-        result.push(ProfileTexture {
-            binding,
-            texture: crate::db::repository::minecraft_texture_repo::attach_blob(db, texture)
-                .await?,
-        });
-    }
-    Ok(result)
+    load_profile_textures(
+        db,
+        MinecraftProfileTexture::find()
+            .filter(minecraft_texture_repo::blob_hash_condition(hash))
+            .order_by_asc(minecraft_profile_texture::Column::Id),
+    )
+    .await
 }
 
 /// Counts how many profiles currently bind the given texture.
@@ -199,29 +185,46 @@ pub async fn list_by_texture_id<C: ConnectionTrait>(
     db: &C,
     texture_id: i64,
 ) -> Result<Vec<ProfileTexture>> {
-    let rows = MinecraftProfileTexture::find()
-        .join(
-            JoinType::InnerJoin,
-            minecraft_profile_texture::Relation::MinecraftTexture.def(),
-        )
-        .filter(minecraft_profile_texture::Column::TextureId.eq(texture_id))
-        .order_by_asc(minecraft_profile_texture::Column::Id)
-        .select_also(MinecraftTexture)
+    load_profile_textures(
+        db,
+        MinecraftProfileTexture::find()
+            .filter(minecraft_profile_texture::Column::TextureId.eq(texture_id))
+            .order_by_asc(minecraft_profile_texture::Column::Id),
+    )
+    .await
+}
+
+/// Runs a binding query with each binding's texture and blob joined in the
+/// same statement, preserving the query's ordering.
+///
+/// One statement replaces the former per-row texture/blob reads (an N+1 that
+/// deletion ran while holding the asset row lock) and cannot observe a
+/// binding whose texture or blob vanished between reads. Both joins follow
+/// non-null foreign keys, so a missing side means a corrupt row.
+async fn load_profile_textures<C: ConnectionTrait>(
+    db: &C,
+    query: Select<MinecraftProfileTexture>,
+) -> Result<Vec<ProfileTexture>> {
+    query
+        .find_also_related(MinecraftTexture)
+        .and_also_related(texture_blob::Entity)
         .all(db)
         .await
-        .map_aster_err(AsterError::database_operation)?;
-
-    let mut result = Vec::with_capacity(rows.len());
-    for (binding, texture) in rows {
-        let row = texture.ok_or_else(|| {
-            AsterError::record_not_found(format!("texture '{}'", binding.texture_id))
-        })?;
-        result.push(ProfileTexture {
-            binding,
-            texture: minecraft_texture_repo::attach_blob(db, row).await?,
-        });
-    }
-    Ok(result)
+        .map_aster_err(AsterError::database_operation)?
+        .into_iter()
+        .map(|(binding, texture, blob)| {
+            let (Some(texture), Some(blob)) = (texture, blob) else {
+                return Err(AsterError::record_not_found(format!(
+                    "texture '{}' of profile binding #{}",
+                    binding.texture_id, binding.id
+                )));
+            };
+            Ok(ProfileTexture {
+                binding,
+                texture: TextureAsset::from_parts(texture, blob),
+            })
+        })
+        .collect()
 }
 
 /// Removes every profile binding pointing at the given texture, returning the removed
@@ -272,4 +275,285 @@ async fn find_binding_by_profile_and_type<C: ConnectionTrait>(
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        UpsertMinecraftProfileTexture, find_by_profile_and_type, list_all, list_by_profile,
+        list_by_texture_id, rebind_if_current, upsert_for_profile,
+    };
+    use crate::config::DatabaseConfig;
+    use crate::db::repository::{
+        minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo, user_repo,
+    };
+    use crate::errors::AsterError;
+    use aster_yggdrasil_model::types::{
+        user::UserRole,
+        yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
+    };
+
+    struct Fixture {
+        db: sea_orm::DatabaseConnection,
+        user_id: i64,
+    }
+
+    impl Fixture {
+        async fn new() -> Self {
+            let db = crate::db::connect_with_metrics(
+                &DatabaseConfig {
+                    url: "sqlite::memory:".into(),
+                    pool_size: 1,
+                    retry_count: 0,
+                },
+                aster_forge_metrics::NoopMetrics::arc(),
+            )
+            .await
+            .expect("profile texture repo test DB should connect");
+            aster_yggdrasil_migration::Migrator::up(&db, None)
+                .await
+                .expect("profile texture repo test migrations should succeed");
+            let user_id = user_repo::create(
+                &db,
+                "binding-owner",
+                "binding-owner@example.test",
+                "hash",
+                UserRole::User,
+            )
+            .await
+            .unwrap()
+            .id;
+            Self { db, user_id }
+        }
+
+        async fn profile(&self, uuid_digit: char, name: &str) -> i64 {
+            minecraft_profile_repo::create(
+                &self.db,
+                self.user_id,
+                &uuid_digit.to_string().repeat(32),
+                name,
+                MinecraftTextureModel::Default,
+                "skin,cape",
+            )
+            .await
+            .unwrap()
+            .id
+        }
+
+        async fn texture(&self, hash: &str, texture_type: MinecraftTextureType) -> i64 {
+            let blob = texture_blob_repo::create(
+                &self.db,
+                texture_blob_repo::CreateTextureBlob {
+                    hash,
+                    storage_key: &format!("{}/{hash}.png", &hash[..2]),
+                    mime_type: "image/png",
+                    file_size: 4,
+                },
+            )
+            .await
+            .unwrap();
+            minecraft_texture_repo::create(
+                &self.db,
+                minecraft_texture_repo::CreateMinecraftTexture {
+                    user_id: self.user_id,
+                    texture_type,
+                    blob_id: blob.id,
+                    width: 64,
+                    height: 64,
+                    texture_model: MinecraftTextureModel::Default,
+                    visibility: MinecraftTextureVisibility::Private,
+                },
+            )
+            .await
+            .unwrap()
+            .id
+        }
+
+        async fn bind(
+            &self,
+            profile_id: i64,
+            texture_id: i64,
+            texture_type: MinecraftTextureType,
+        ) -> crate::errors::Result<super::ProfileTexture> {
+            upsert_for_profile(
+                &self.db,
+                UpsertMinecraftProfileTexture {
+                    profile_id,
+                    texture_id,
+                    texture_type,
+                },
+            )
+            .await
+        }
+
+        async fn bound_texture(&self, profile_id: i64, texture_type: MinecraftTextureType) -> i64 {
+            find_by_profile_and_type(&self.db, profile_id, texture_type)
+                .await
+                .unwrap()
+                .unwrap()
+                .binding
+                .texture_id
+        }
+    }
+
+    #[tokio::test]
+    async fn upsert_replaces_slot_in_place_and_rejects_missing_texture_without_writing() {
+        let fx = Fixture::new().await;
+        let profile = fx.profile('a', "Binder").await;
+        let first = fx.texture("aa01", MinecraftTextureType::Skin).await;
+        let second = fx.texture("bb02", MinecraftTextureType::Skin).await;
+
+        let inserted = fx
+            .bind(profile, first, MinecraftTextureType::Skin)
+            .await
+            .unwrap();
+        assert_eq!(inserted.texture.id, first);
+        assert_eq!(inserted.texture.blob.id, inserted.texture.blob_id);
+
+        let replaced = fx
+            .bind(profile, second, MinecraftTextureType::Skin)
+            .await
+            .unwrap();
+        assert_eq!(replaced.binding.id, inserted.binding.id);
+        assert_eq!(replaced.binding.created_at, inserted.binding.created_at);
+        assert_eq!(replaced.binding.texture_id, second);
+        assert_eq!(replaced.texture.id, second);
+        assert_eq!(replaced.texture.hash, "bb02");
+
+        let error = fx
+            .bind(profile, i64::MAX, MinecraftTextureType::Skin)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AsterError::RecordNotFound(_)));
+        assert_eq!(
+            fx.bound_texture(profile, MinecraftTextureType::Skin).await,
+            second
+        );
+
+        // Statement failures keep their classified kind for callers.
+        let error = fx
+            .bind(i64::MAX, second, MinecraftTextureType::Skin)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.database_error_kind(),
+            Some(aster_forge_db::DatabaseErrorKind::ForeignKeyConstraint)
+        );
+    }
+
+    #[tokio::test]
+    async fn rebind_if_current_only_moves_slots_still_on_the_snapshot_texture() {
+        let fx = Fixture::new().await;
+        let profile = fx.profile('b', "Rebinder").await;
+        let duplicate = fx.texture("cc03", MinecraftTextureType::Skin).await;
+        let canonical = fx.texture("dd04", MinecraftTextureType::Skin).await;
+        let player_choice = fx.texture("ee05", MinecraftTextureType::Skin).await;
+        fx.bind(profile, duplicate, MinecraftTextureType::Skin)
+            .await
+            .unwrap();
+
+        // The player switches the slot after the maintenance snapshot.
+        fx.bind(profile, player_choice, MinecraftTextureType::Skin)
+            .await
+            .unwrap();
+        assert!(
+            !rebind_if_current(
+                &fx.db,
+                profile,
+                MinecraftTextureType::Skin,
+                duplicate,
+                canonical
+            )
+            .await
+            .unwrap()
+        );
+        assert_eq!(
+            fx.bound_texture(profile, MinecraftTextureType::Skin).await,
+            player_choice
+        );
+
+        // An empty slot is not recreated either.
+        assert!(
+            !rebind_if_current(
+                &fx.db,
+                profile,
+                MinecraftTextureType::Cape,
+                duplicate,
+                canonical
+            )
+            .await
+            .unwrap()
+        );
+        assert!(
+            find_by_profile_and_type(&fx.db, profile, MinecraftTextureType::Cape)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        assert!(
+            rebind_if_current(
+                &fx.db,
+                profile,
+                MinecraftTextureType::Skin,
+                player_choice,
+                canonical
+            )
+            .await
+            .unwrap()
+        );
+        assert_eq!(
+            fx.bound_texture(profile, MinecraftTextureType::Skin).await,
+            canonical
+        );
+    }
+
+    #[tokio::test]
+    async fn binding_lists_join_texture_and_blob_in_binding_order() {
+        let fx = Fixture::new().await;
+        let first_profile = fx.profile('c', "ListOne").await;
+        let second_profile = fx.profile('d', "ListTwo").await;
+        let shared = fx.texture("ff06", MinecraftTextureType::Skin).await;
+        let cape = fx.texture("ab07", MinecraftTextureType::Cape).await;
+        let mut expected = Vec::new();
+        for (profile, texture, texture_type) in [
+            (second_profile, shared, MinecraftTextureType::Skin),
+            (first_profile, cape, MinecraftTextureType::Cape),
+            (first_profile, shared, MinecraftTextureType::Skin),
+        ] {
+            let bound = fx.bind(profile, texture, texture_type).await.unwrap();
+            expected.push((bound.binding.id, texture));
+        }
+
+        let all = list_all(&fx.db).await.unwrap();
+        assert_eq!(
+            all.iter()
+                .map(|row| (row.binding.id, row.texture.id))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for row in &all {
+            assert_eq!(row.binding.texture_id, row.texture.id);
+            assert_eq!(row.texture.blob.id, row.texture.blob_id);
+            assert_eq!(row.texture.hash, row.texture.blob.hash);
+        }
+
+        let by_texture = list_by_texture_id(&fx.db, shared).await.unwrap();
+        assert_eq!(
+            by_texture
+                .iter()
+                .map(|row| row.binding.profile_id)
+                .collect::<Vec<_>>(),
+            vec![second_profile, first_profile]
+        );
+        let by_profile = list_by_profile(&fx.db, first_profile).await.unwrap();
+        assert_eq!(
+            by_profile
+                .iter()
+                .map(|row| row.binding.texture_type)
+                .collect::<Vec<_>>(),
+            vec![MinecraftTextureType::Cape, MinecraftTextureType::Skin]
+        );
+        assert_eq!(by_profile[0].texture.hash, "ab07");
+    }
 }
