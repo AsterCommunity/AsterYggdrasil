@@ -3748,3 +3748,80 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401, "anonymous access must be rejected");
 }
+
+#[actix_web::test]
+async fn change_password_returns_post_change_account_state() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap()
+        .into_active_model();
+    admin.must_change_password = Set(true);
+    admin.update(state.writer_db()).await.unwrap();
+
+    let info = aster_yggdrasil::services::auth::local::change_password(
+        &state,
+        admin_id,
+        "password1234",
+        "newpassword1234",
+    )
+    .await
+    .unwrap();
+    assert!(
+        !info.must_change_password,
+        "response must reflect the cleared forced-change flag"
+    );
+}
+
+#[actix_web::test]
+async fn concurrent_password_changes_abort_the_stale_one() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let before = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+
+    // Both calls verify the current password against the same snapshot
+    // before either commits; the loser must notice that the credentials it
+    // verified are no longer current instead of overwriting the winner.
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::change_password(
+            &state,
+            admin_id,
+            "password1234",
+            "first-new-password",
+        ),
+        aster_yggdrasil::services::auth::local::change_password(
+            &state,
+            admin_id,
+            "password1234",
+            "second-new-password",
+        ),
+    );
+    let (winner_password, loser) = match (first, second) {
+        (Ok(_), Err(error)) => ("first-new-password", error),
+        (Err(error), Ok(_)) => ("second-new-password", error),
+        other => panic!("exactly one concurrent change must succeed: {other:?}"),
+    };
+    assert_eq!(loser.api_error_code(), AsterErrorCode::AuthTokenInvalid);
+
+    let after = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+    assert!(
+        aster_yggdrasil::services::auth::local::verify_user_password(
+            &state,
+            winner_password,
+            &after.password_hash,
+        )
+        .await
+        .unwrap(),
+        "the stored hash must belong to the winning change"
+    );
+    assert!(after.session_version > before.session_version);
+}

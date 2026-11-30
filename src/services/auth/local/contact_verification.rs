@@ -1,8 +1,8 @@
 //! Contact verification flows: email change, password reset, register activation.
 
 use super::shared::{
-    AuthUserInfo, auth_user_info, ensure_email_available, is_email_verified,
-    update_password_in_connection, validate_password,
+    AuthUserInfo, auth_user_info, ensure_email_available, hash_password_with_runtime,
+    is_email_verified, store_password_hash_in_connection, validate_password,
 };
 
 use crate::api::error_code::AsterErrorCode;
@@ -332,6 +332,9 @@ where
         ));
     }
 
+    // Hash before the transaction: Argon2 must not run while the user-row
+    // lock below is held.
+    let new_hash = hash_password_with_runtime(state, new_password).await?;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Locked read: this transaction writes the user row, so the reset
@@ -364,7 +367,7 @@ where
                 "password reset link has already been used",
             ));
         }
-        update_password_in_connection(state, txn, existing_user.id, new_password).await?;
+        store_password_hash_in_connection(txn, existing_user.id, new_hash).await?;
         // Re-read so the response carries the post-write
         // must_change_password=false.
         let updated = user_repo::find_by_id(txn, existing_user.id).await?;

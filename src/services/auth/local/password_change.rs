@@ -1,9 +1,8 @@
 //! Password change service.
 
 use actix_web::HttpRequest;
-use sea_orm::ConnectionTrait;
 
-use super::shared::{is_email_verified, update_password_in_connection};
+use super::shared::{is_email_verified, store_password_hash_in_connection, validate_password};
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
@@ -15,48 +14,33 @@ use crate::services::{auth::local, ops::audit};
 use aster_forge_db::transaction;
 use aster_yggdrasil_model::entities::user;
 
-async fn verify_change_password_input<S>(
-    state: &S,
-    db: &impl ConnectionTrait,
-    user_id: i64,
-    current_password: &str,
-    new_password: &str,
-) -> Result<user::Model>
-where
-    S: RuntimeConfigRuntimeState,
-{
-    // Locked read: the caller writes the user row in the same transaction,
-    // so the password decision must serialize against concurrent admin
-    // writes instead of stacking a stale snapshot on top of them.
-    let user = user_repo::lock_by_id(db, user_id)
-        .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+fn ensure_password_change_allowed(user: &user::Model) -> Result<()> {
     if !user.status.is_active() {
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthUserDisabled,
             "user is disabled",
         ));
     }
-    if !is_email_verified(&user) {
+    if !is_email_verified(user) {
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthPendingActivation,
             "account email activation is pending",
         ));
     }
-    if !local::verify_user_password(state, current_password, &user.password_hash).await? {
-        return Err(AsterError::auth_invalid_credentials("wrong password"));
-    }
-    if current_password == new_password {
-        return Err(AsterError::validation_error(
-            "new password must be different from current password",
-        ));
-    }
-    Ok(user)
+    Ok(())
 }
 
 /// Changes a user's password after verifying the current one: rehashes the
 /// new password, bumps the session version, and revokes all sessions so other
-/// devices must re-authenticate.
+/// devices must re-authenticate. Returns the post-change account state.
+///
+/// Both Argon2 operations (verifying the current password, hashing the new
+/// one) run before the transaction so the user-row lock is never held across
+/// them. The transaction then locks the row and requires `password_hash` and
+/// `session_version` to be unchanged since verification; a concurrent
+/// password change, reset or session revocation aborts with
+/// `auth.token_invalid`, because the verified credentials (and the caller's
+/// session) are no longer current.
 pub async fn change_password<S>(
     state: &S,
     user_id: i64,
@@ -66,16 +50,38 @@ pub async fn change_password<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
+    let verified = user_repo::find_by_id(state.writer_db(), user_id).await?;
+    ensure_password_change_allowed(&verified)?;
+    if !local::verify_user_password(state, current_password, &verified.password_hash).await? {
+        return Err(AsterError::auth_invalid_credentials("wrong password"));
+    }
+    if current_password == new_password {
+        return Err(AsterError::validation_error(
+            "new password must be different from current password",
+        ));
+    }
+    validate_password(new_password)?;
+    let new_hash = local::hash_password_with_runtime(state, new_password).await?;
+
     let user = transaction::with_transaction(state.writer_db(), async |txn| {
-        let user =
-            verify_change_password_input(state, txn, user_id, current_password, new_password)
-                .await?;
-        update_password_in_connection(state, txn, user.id, new_password).await?;
-        // The tail expression is a concrete `Result`, anchoring the
-        // closure's inferred error type (same shape as AsterDrive).
-        user_repo::revoke_sessions_for_user(txn, user.id)
-            .await
-            .map(|_| user)
+        let locked = user_repo::lock_by_id(txn, user_id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+        if locked.password_hash != verified.password_hash
+            || locked.session_version != verified.session_version
+        {
+            return Err(AsterError::auth_unauthorized_code(
+                AsterErrorCode::AuthTokenInvalid,
+                "account credentials changed during the password change; sign in again",
+            ));
+        }
+        // Status can change while Argon2 runs; decide on the locked row.
+        ensure_password_change_allowed(&locked)?;
+        store_password_hash_in_connection(txn, user_id, new_hash).await?;
+        user_repo::revoke_sessions_for_user(txn, user_id).await?;
+        // Re-read so the response carries the post-write
+        // must_change_password=false and bumped session_version.
+        user_repo::find_by_id(txn, user_id).await
     })
     .await?;
     local::auth_user_info(state, user).await
