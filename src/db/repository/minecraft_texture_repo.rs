@@ -235,12 +235,37 @@ pub async fn create<C: ConnectionTrait>(
 ) -> Result<TextureAsset> {
     let now = chrono::Utc::now();
     if !crate::db::repository::texture_blob_repo::increment_ref_count(db, input.blob_id).await? {
-        return Err(AsterError::record_not_found(format!(
-            "active texture blob #{}",
-            input.blob_id
-        )));
+        return Err(blob_reference_refused(db, input.blob_id).await?);
     }
     insert_texture_for_blob(db, input, now).await
+}
+
+/// Explains why `increment_ref_count` refused a blob reference.
+///
+/// The blob id always comes from an earlier read; if the generation was
+/// claimed for cleanup (or already deleted) since then, the caller lost a
+/// race with retirement rather than referencing a missing row. That outcome
+/// is classified as a serialization failure so publication retry loops start
+/// over with a fresh lookup (which then publishes a new generation) instead
+/// of failing the request.
+async fn blob_reference_refused<C: ConnectionTrait>(db: &C, blob_id: i64) -> Result<AsterError> {
+    let blob = crate::db::repository::texture_blob_repo::find_by_id(db, blob_id).await?;
+    Ok(match blob {
+        None => AsterError::database_operation_classified(
+            format!("texture blob #{blob_id} was deleted concurrently"),
+            aster_forge_db::DatabaseErrorKind::SerializationFailure,
+        ),
+        Some(blob) if blob.state == MinecraftTextureBlobState::CleanupClaimed => {
+            AsterError::database_operation_classified(
+                format!("texture blob #{blob_id} was claimed for cleanup concurrently"),
+                aster_forge_db::DatabaseErrorKind::SerializationFailure,
+            )
+        }
+        Some(blob) if blob.ref_count == i32::MAX => {
+            AsterError::internal_error(format!("texture blob #{blob_id} reference overflow"))
+        }
+        Some(_) => AsterError::record_not_found(format!("active texture blob #{blob_id}")),
+    })
 }
 
 async fn insert_texture_for_blob<C: ConnectionTrait>(
@@ -1000,5 +1025,56 @@ mod tests {
         }
         assert_eq!(list_by_hash(&db, "aa11").await.unwrap().len(), 3);
         assert_eq!(list_by_hash(&db, "bb22").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn create_on_retired_blob_is_a_retryable_conflict() {
+        let db = build_test_db().await;
+        let user_id = owner(&db).await;
+
+        let claimed = blob(&db, "cc33").await;
+        assert!(
+            texture_blob_repo::claim_cleanup(&db, claimed)
+                .await
+                .unwrap()
+        );
+        let error = create(&db, texture_input(user_id, claimed))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.database_error_kind(),
+            Some(aster_forge_db::DatabaseErrorKind::SerializationFailure)
+        );
+
+        assert!(
+            texture_blob_repo::delete_claimed(&db, claimed)
+                .await
+                .unwrap()
+        );
+        let error = create(&db, texture_input(user_id, claimed))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.database_error_kind(),
+            Some(aster_forge_db::DatabaseErrorKind::SerializationFailure)
+        );
+
+        // An unpublished reservation is caller misuse, not a lost race.
+        let reserved = texture_blob_repo::reserve_upload(
+            &db,
+            texture_blob_repo::CreateTextureBlob {
+                hash: "dd44",
+                storage_key: "dd/dd44/0.png",
+                mime_type: "image/png",
+                file_size: 4,
+            },
+        )
+        .await
+        .unwrap();
+        let error = create(&db, texture_input(user_id, reserved.id))
+            .await
+            .unwrap_err();
+        assert_eq!(error.database_error_kind(), None);
+        assert_eq!(error.status_code(), actix_web::http::StatusCode::NOT_FOUND);
     }
 }
