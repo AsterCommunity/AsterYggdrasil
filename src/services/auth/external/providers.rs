@@ -3,16 +3,14 @@ use sea_orm::{ActiveValue::Set, IntoActiveModel};
 
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
-use crate::external_auth::{
-    MapExternalAuthResult, external_auth_provider_config_from_model, map_external_auth_error,
-    registry,
-};
 use crate::runtime::SharedRuntimeState;
 use crate::utils::OUTBOUND_HTTP_USER_AGENT;
 use aster_forge_api::{CursorPage, NullablePatch, StringIdCursor};
-use aster_forge_external_auth::ExternalAuthProviderConfig;
 use aster_forge_external_auth::providers::microsoft::{
     normalize_microsoft_tenant_input, normalize_microsoft_tenant_or_issuer_url,
+};
+use aster_forge_external_auth::{
+    ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, default_registry,
 };
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::{
@@ -34,12 +32,10 @@ use super::{
     ExternalAuthProviderTestResult, ExternalAuthPublicProvider, UpdateExternalAuthProviderInput,
 };
 
-fn descriptor_to_info(
-    descriptor: crate::external_auth::ExternalAuthProviderDescriptor,
-) -> ExternalAuthProviderKindInfo {
+fn descriptor_to_info(descriptor: ExternalAuthProviderDescriptor) -> ExternalAuthProviderKindInfo {
     ExternalAuthProviderKindInfo {
-        kind: descriptor.kind,
-        protocol: descriptor.protocol,
+        kind: descriptor.kind.into(),
+        protocol: descriptor.protocol.into(),
         display_name: descriptor.display_name.to_string(),
         description: descriptor.description.to_string(),
         default_scopes: descriptor.default_scopes.to_string(),
@@ -183,13 +179,40 @@ fn admin_manual_endpoint(
 pub(super) fn external_auth_provider_config(
     provider: &external_auth_provider::Model,
 ) -> ExternalAuthProviderConfig {
-    external_auth_provider_config_from_model(provider)
+    ExternalAuthProviderConfig {
+        id: provider.id,
+        key: provider.key.clone(),
+        provider_kind: provider.provider_kind.into(),
+        protocol: provider.protocol.into(),
+        options: aster_yggdrasil_model::types::external_auth::parse_external_auth_provider_options(
+            provider.options.as_ref(),
+        )
+        .into(),
+        issuer_url: provider.issuer_url.clone(),
+        authorization_url: provider.authorization_url.clone(),
+        token_url: provider.token_url.clone(),
+        userinfo_url: provider.userinfo_url.clone(),
+        client_id: provider.client_id.clone(),
+        client_secret: provider.client_secret.clone(),
+        scopes: provider.scopes.clone(),
+        subject_claim: provider.subject_claim.clone(),
+        username_claim: provider.username_claim.clone(),
+        display_name_claim: provider.display_name_claim.clone(),
+        email_claim: provider.email_claim.clone(),
+        email_verified_claim: provider.email_verified_claim.clone(),
+        groups_claim: provider.groups_claim.clone(),
+        avatar_url_claim: provider.avatar_url_claim.clone(),
+        outbound_http_user_agent: Some(OUTBOUND_HTTP_USER_AGENT.to_owned()),
+        outbound_http_client: None,
+    }
 }
 
 fn external_auth_provider_config_from_test_params(
     input: ExternalAuthProviderTestParamsInput,
 ) -> Result<ExternalAuthProviderConfig> {
-    let descriptor = registry::default_registry().descriptor_for(input.provider_kind)?;
+    let descriptor = default_registry()
+        .descriptor_for(input.provider_kind.into())
+        .map_err(AsterError::from)?;
     let options = normalize_provider_options_from_test_params(
         input.provider_kind,
         input.options,
@@ -199,7 +222,7 @@ fn external_auth_provider_config_from_test_params(
         id: 0,
         key: "draft".to_string(),
         provider_kind: input.provider_kind.into(),
-        protocol: descriptor.protocol.into(),
+        protocol: descriptor.protocol,
         options: options.into(),
         issuer_url: normalize_provider_issuer_url_input(
             input.provider_kind,
@@ -230,7 +253,7 @@ fn external_auth_provider_config_from_test_params(
         scopes: normalize_scopes_with_default(
             input.scopes.as_deref(),
             descriptor.default_scopes,
-            descriptor.protocol,
+            descriptor.protocol.into(),
         )?,
         subject_claim: None,
         username_claim: None,
@@ -387,7 +410,7 @@ pub async fn list_public_providers(
     Ok(external_auth_provider_repo::find_enabled(state.writer_db())
         .await?
         .into_iter()
-        .filter(|provider| registry::default_registry().contains(provider.provider_kind))
+        .filter(|provider| default_registry().contains(provider.provider_kind.into()))
         .map(provider_to_public)
         .collect())
 }
@@ -404,7 +427,7 @@ pub async fn list_public_providers_paginated(
         state.writer_db(),
         limit,
         after,
-        registry::default_registry().supported_kinds(),
+        default_registry().supported_kinds().map(Into::into),
     )
     .await?;
     let next_cursor = provider_next_cursor(&page.items, page.has_more);
@@ -421,7 +444,7 @@ pub async fn list_public_providers_by_kind(
         external_auth_provider_repo::find_enabled_by_kind(state.writer_db(), provider_kind)
             .await?
             .into_iter()
-            .filter(|provider| registry::default_registry().contains(provider.provider_kind))
+            .filter(|provider| default_registry().contains(provider.provider_kind.into()))
             .map(provider_to_public)
             .collect(),
     )
@@ -447,7 +470,7 @@ pub async fn list_public_providers_by_kind_paginated(
     let items = page
         .items
         .into_iter()
-        .filter(|provider| registry::default_registry().contains(provider.provider_kind))
+        .filter(|provider| default_registry().contains(provider.provider_kind.into()))
         .map(provider_to_public)
         .collect();
     Ok(CursorPage::new(items, page.total, limit, next_cursor))
@@ -466,7 +489,7 @@ pub async fn list_admin_providers(
         state.writer_db(),
         limit,
         after,
-        registry::default_registry().supported_kinds(),
+        default_registry().supported_kinds().map(Into::into),
     )
     .await?;
     let next_cursor = provider_next_cursor(&page.items, page.has_more);
@@ -494,7 +517,7 @@ fn provider_next_cursor(
 /// Returns capability metadata for every provider kind registered in the
 /// default external auth registry; backs the admin "new provider" form.
 pub fn list_provider_kinds() -> Vec<ExternalAuthProviderKindInfo> {
-    registry::default_registry()
+    default_registry()
         .descriptors()
         .into_iter()
         .map(descriptor_to_info)
@@ -508,7 +531,7 @@ pub async fn get_admin_provider(
     id: i64,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
-    if !registry::default_registry().contains(provider.provider_kind) {
+    if !default_registry().contains(provider.provider_kind.into()) {
         return Err(AsterError::record_not_found(format!(
             "external auth provider #{id}"
         )));
@@ -523,7 +546,9 @@ pub async fn create_provider(
     state: &impl SharedRuntimeState,
     input: CreateExternalAuthProviderInput,
 ) -> Result<AdminExternalAuthProviderInfo> {
-    let descriptor = registry::default_registry().descriptor_for(input.provider_kind)?;
+    let descriptor = default_registry()
+        .descriptor_for(input.provider_kind.into())
+        .map_err(AsterError::from)?;
     let key =
         aster_forge_utils::id::new_best_effort_uuid("external auth provider key", |candidate| {
             let db = state.writer_db();
@@ -570,7 +595,7 @@ pub async fn create_provider(
     let scopes = normalize_scopes_with_default(
         input.scopes.as_deref(),
         descriptor.default_scopes,
-        descriptor.protocol,
+        descriptor.protocol.into(),
     )?;
     let allowed_domains = normalize_allowed_domains(input.allowed_domains)?;
     let now = Utc::now();
@@ -579,7 +604,7 @@ pub async fn create_provider(
         display_name: Set(display_name),
         icon_url: Set(icon_url),
         provider_kind: Set(provider_kind),
-        protocol: Set(descriptor.protocol),
+        protocol: Set(descriptor.protocol.into()),
         options: Set(serialize_options(&options)?),
         issuer_url: Set(issuer_url),
         authorization_url: Set(authorization_url),
@@ -639,12 +664,14 @@ pub async fn update_provider(
     input: UpdateExternalAuthProviderInput,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let existing = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
-    if !registry::default_registry().contains(existing.provider_kind) {
+    if !default_registry().contains(existing.provider_kind.into()) {
         return Err(AsterError::record_not_found(format!(
             "external auth provider #{id}"
         )));
     }
-    let descriptor = registry::default_registry().descriptor_for(existing.provider_kind)?;
+    let descriptor = default_registry()
+        .descriptor_for(existing.provider_kind.into())
+        .map_err(AsterError::from)?;
     let mut active = existing.clone().into_active_model();
     if let Some(display_name) = input.display_name {
         active.display_name = Set(normalize_required(&display_name, "display_name", 128)?);
@@ -752,7 +779,7 @@ pub async fn update_provider(
 /// registered driver.
 pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result<()> {
     let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
-    if !registry::default_registry().contains(provider.provider_kind) {
+    if !default_registry().contains(provider.provider_kind.into()) {
         return Err(AsterError::record_not_found(format!(
             "external auth provider #{id}"
         )));
@@ -768,11 +795,12 @@ pub async fn test_provider(
     id: i64,
 ) -> Result<ExternalAuthProviderTestResult> {
     let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
-    let result = registry::default_registry()
-        .get_driver(provider.provider_kind)?
+    let result = default_registry()
+        .get_driver(provider.provider_kind.into())
+        .map_err(AsterError::from)?
         .test_provider(&external_auth_provider_config(&provider))
         .await
-        .map_external_auth()?;
+        .map_err(AsterError::from)?;
     external_auth_provider_repo::touch_updated_at(state.writer_db(), id, Utc::now()).await?;
     Ok(map_driver_test_result(result))
 }
@@ -786,9 +814,9 @@ pub async fn test_provider_params(
     let provider = external_auth_provider_config_from_test_params(input)?;
     let result = aster_forge_external_auth::default_registry()
         .get_driver(provider.provider_kind)
-        .map_err(map_external_auth_error)?
+        .map_err(AsterError::from)?
         .test_provider(&provider)
         .await
-        .map_external_auth()?;
+        .map_err(AsterError::from)?;
     Ok(map_driver_test_result(result))
 }

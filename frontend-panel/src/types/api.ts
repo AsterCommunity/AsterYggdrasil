@@ -4,9 +4,9 @@
 import type {
 	operations as ApiOperations,
 	components,
-} from "@/types/api.generated";
+} from "@/services/api.generated";
 
-export type { operations, paths } from "@/types/api.generated";
+export type { operations, paths } from "@/services/api.generated";
 
 type OperationJsonContent<
 	Operation extends keyof ApiOperations,

@@ -46,7 +46,8 @@ pub async fn create<C: ConnectionTrait>(
     }
     .insert(db)
     .await
-    .map_aster_err(AsterError::database_operation)
+    // Keep the classified database error kind: callers map name collisions.
+    .map_err(AsterError::from)
 }
 
 /// Counts all Minecraft profiles.
@@ -149,6 +150,24 @@ pub async fn delete_by_id<C: ConnectionTrait>(
     Ok(Some(existing))
 }
 
+/// Locks the profile row for the rest of the caller's transaction
+/// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite, where
+/// the single-writer model provides the same serialization). Returns `None`
+/// when the id is unknown.
+pub async fn lock_by_id<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+) -> Result<Option<minecraft_profile::Model>> {
+    let query = MinecraftProfile::find_by_id(id);
+    match db.get_database_backend() {
+        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
+            query.lock_exclusive().one(db).await
+        }
+        _ => query.one(db).await,
+    }
+    .map_aster_err(AsterError::database_operation)
+}
+
 /// Renames a profile in place, stamping `updated_at`; the UUID stays fixed across renames.
 ///
 /// Returns `None` when no profile with that id exists.
@@ -167,10 +186,8 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
     active.updated_at = Set(chrono::Utc::now());
-    let updated = active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    // Keep the classified database error kind: callers map name collisions.
+    let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
 }
 
@@ -190,10 +207,8 @@ pub async fn touch_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.updated_at = Set(chrono::Utc::now());
-    let updated = active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    // Keep the classified database error kind: callers map name collisions.
+    let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
 }
 

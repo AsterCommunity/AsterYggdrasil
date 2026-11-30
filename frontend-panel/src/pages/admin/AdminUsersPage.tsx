@@ -48,7 +48,7 @@ import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
 import { parsePageSizeOption } from "@/lib/pagination";
 import { inviteUserSchema } from "@/lib/validation";
-import { adminUserPath } from "@/routes/routePaths";
+import { adminUserPath } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import type {
 	AdminUserInfo,

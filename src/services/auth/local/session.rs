@@ -143,7 +143,7 @@ where
     tracing::debug!(user_id, session_id, "revoking auth session");
     let current_refresh_jti = optional_refresh_jti_from_token(state, current_refresh_token);
     let revoked_current =
-        crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             let session = auth_session_repo::find_by_id_for_user(txn, user_id, session_id)
                 .await?
                 .ok_or_else(|| {
@@ -155,8 +155,9 @@ where
             let revoked_current = current_refresh_jti
                 .as_deref()
                 .is_some_and(|refresh_jti| refresh_jti == session.current_refresh_jti);
-            auth_session_repo::revoke_by_id_for_user(txn, user_id, session_id, Utc::now()).await?;
-            Ok(revoked_current)
+            auth_session_repo::revoke_by_id_for_user(txn, user_id, session_id, Utc::now())
+                .await
+                .map(|_| revoked_current)
         })
         .await?;
 
@@ -201,7 +202,7 @@ where
 {
     tracing::debug!(user_id, "revoking other auth sessions");
     let current_refresh_jti = refresh_jti_from_token(state, current_refresh_token)?;
-    let removed = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let removed = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let current_session = auth_session_repo::find_by_refresh_jti(txn, &current_refresh_jti)
             .await?
             .ok_or_else(|| AsterError::auth_token_invalid("missing current session"))?;
@@ -285,7 +286,10 @@ where
 {
     tracing::debug!("resolving current user from access token");
     let claims = decode_access_claims(state, token)?;
-    let user = user_repo::find_by_id(state.reader_db(), claims.user_id).await?;
+    // Authorization read of the latest committed user row: the
+    // session_version check must see a bump committed just before this
+    // request.
+    let user = user_repo::find_by_id(state.writer_db(), claims.user_id).await?;
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,

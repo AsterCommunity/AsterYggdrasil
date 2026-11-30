@@ -17,7 +17,9 @@ export type ReviewAction = "approve" | "reject" | "unpublish";
 
 export type ReviewDialogState = {
 	action: ReviewAction;
-	texture: LibraryTexture;
+	/** Resolve live presentation while retaining the opened round identity. */
+	textureId: number;
+	roundId: number | null;
 };
 
 export type DeleteDialogState = {

@@ -22,7 +22,7 @@ pub(super) async fn resolve_login_target<S: DatabaseRuntimeState>(
         allow_profile_name_login = policy.allow_profile_name_login,
         "resolving yggdrasil login target"
     );
-    if let Some(user) = user_repo::find_by_identifier(state.reader_db(), identifier)
+    if let Some(user) = user_repo::find_by_identifier(state.writer_db(), identifier)
         .await
         .map_err(YggdrasilError::from)?
     {
@@ -44,7 +44,7 @@ pub(super) async fn resolve_login_target<S: DatabaseRuntimeState>(
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
 
-    let Some(profile) = minecraft_profile_repo::find_by_name(state.reader_db(), identifier)
+    let Some(profile) = minecraft_profile_repo::find_by_name(state.writer_db(), identifier)
         .await
         .map_err(YggdrasilError::from)?
     else {
@@ -54,7 +54,7 @@ pub(super) async fn resolve_login_target<S: DatabaseRuntimeState>(
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     };
-    let user = user_repo::find_by_id(state.reader_db(), profile.user_id)
+    let user = user_repo::find_by_id(state.writer_db(), profile.user_id)
         .await
         .map_err(YggdrasilError::from)?;
     tracing::debug!(

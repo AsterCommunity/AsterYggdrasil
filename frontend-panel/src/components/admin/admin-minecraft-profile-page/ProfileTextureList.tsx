@@ -4,7 +4,7 @@ import { RefreshButton } from "@/components/common/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { adminTextureLibraryPath } from "@/routes/routePaths";
+import { adminTextureLibraryPath } from "@/router/routePaths";
 import type { MinecraftTextureMetadata } from "./types";
 
 export function ProfileTextureList({

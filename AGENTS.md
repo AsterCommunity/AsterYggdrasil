@@ -20,8 +20,6 @@ src/components.rs            runtime 组件身份常量（shutdown 依赖图与�
 src/config/                  静态配置 schema（TOML）、运行时配置、配置定义注册表；纯定义层，不调用 services
 src/db/                      数据库连接、重试、事务、repository；不依赖 runtime
 src/errors.rs                统一错误类型（AsterError）、稳定错误码映射
-src/external_auth/           Forge external-auth SDK 适配边界：把 Forge 枚举/错误映射成应用类型，route/service 不直接触碰 Forge 枚举
-src/metrics/                 Forge observability 薄桥接（metrics/otlp feature 下挂 /metrics 端点、健康报告转发）
 src/runtime/                 AppState、启动装配（startup/）、runtime 组件图组装、关闭、后台任务循环、进程角色（role）
 src/services/                领域平面组织：auth/（local、external、passkey、captcha、request——access token 提取）、user/（profile 含 Minecraft 档案产品读、ban、invitation、admin）、ops/（admin、audit、config、health、task）、texture/、yggdrasil/（session_flow、session_forward、signature）、mail/
 src/texture_storage/         TextureStore 的具体 local/S3 实现与后端选择；契约（trait、错误、配置类型）在 aster_yggdrasil_texture_storage crate
@@ -104,6 +102,12 @@ bun run test:e2e
 
 不要用“文件存储/分享/团队/回收站/缩略图”这类旧云盘领域名来表达新业务。需要保存材质文件时，也要从 Minecraft 材质域建模，而不是复活云盘的文件模型。
 
+## 材质与集成模块归属
+
+- `services/texture/` 按 `asset`、`upload`、`wardrobe`、`library`、`preview`、`builtin`、`cache` 组织完整 use case；内置默认皮肤位于 `builtin/assets/`。不保留旧目录路径的转发模块。
+- 外部认证 provider driver/registry 直接使用 Forge；产品持久化配置和枚举转换在 `services/auth/external/providers.rs` 完成，错误由 `AsterError::from` 映射。
+- Prometheus HTTP 路由归 `api/routes/health.rs`，健康指标记录归 `services/ops/health/`；recorder 的创建和关闭仍归 `runtime/metrics.rs`。
+
 ## 玩家档案生命周期
 
 - Minecraft profile name 当前支持受控改名。用户和管理员 rename API 必须保持 UUID、材质绑定和审计链路不变，并临时失效已绑定该 profile 的 Yggdrasil token，让启动器通过 refresh 获取新名称。
@@ -139,6 +143,7 @@ Yggdrasil/authlib-injector 兼容端点必须优先满足协议响应格式，�
 - DTO 放在 `src/api/dto/`，领域共享类型放在 `crates/aster_yggdrasil_model/src/types/`，不要在 handler 里散落匿名 JSON 拼装。
 - 业务逻辑放 `src/services/`，数据库访问放 `src/db/repository/`，handler 只做认证、参数提取、调用 service、返回响应。
 - 新表必须有 SeaORM entity 和 migration，测试覆盖 SQLite；涉及数据库差异时同时考虑 MySQL/PostgreSQL。
+- 启动迁移统一调用 migration crate 的 `Migrator::up(db, None)`：Forge 负责跨进程锁与事务机制，产品层负责 SQLite 重建所需的外键模式设置、提交前检查和原状态恢复。保留 `aster_yggdrasil:database_migrations` 锁身份；`Some(steps)` 是直接运行 SeaORM 的历史 schema/测试入口，不用于启动升级。
 - 配置项统一定义在 `src/config/definitions.rs`，由 `services::ops::config::ensure_defaults()` 在启动装配时初始化。不要在业务代码里写散落默认值。
 - 运行时共享状态走现有 `AppState`/runtime 初始化路径，不要引入全局可变单例。
 - 需要后台异步处理的用户可见任务，优先复用 `services::ops::task` 的 task record/dispatch/retry/presentation 结构。

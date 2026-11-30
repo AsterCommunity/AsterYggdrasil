@@ -5,7 +5,7 @@ import { MinecraftTextureImagePreview } from "@/components/yggdrasil/MinecraftTe
 import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
 import { formatBytes } from "@/lib/numberUnit";
-import { publicTexturePath } from "@/routes/routePaths";
+import { publicTexturePath } from "@/router/routePaths";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 
 export function PublicTextureCard({

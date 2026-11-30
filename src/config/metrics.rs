@@ -51,7 +51,9 @@ pub fn create_provider(
 #[cfg(test)]
 mod tests {
     use crate::config::Config;
+    #[cfg(any(feature = "metrics", feature = "otlp-metrics"))]
     use aster_forge_config::ValidatableConfig as _;
+    #[cfg(any(feature = "metrics", feature = "otlp-metrics"))]
     use aster_forge_metrics::ObservabilityConfig;
 
     #[test]

@@ -218,6 +218,12 @@ async fn run_scheduled_runtime_group(
                 Some(MAINTENANCE_CLEANUP_JITTER_CAP),
                 run_yggdrasil_texture_cleanup,
             );
+            runtime.scheduled(
+                SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
+                maintenance_cleanup_interval_for_web_state,
+                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                run_contact_verification_token_cleanup,
+            );
         })
         .await;
 }
@@ -379,6 +385,26 @@ async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> RuntimeTa
     }
 }
 
+async fn run_contact_verification_token_cleanup(
+    state: web::Data<AppState>,
+) -> RuntimeTaskRunOutcome {
+    match crate::services::auth::local::cleanup_expired_contact_verification_tokens(state.get_ref())
+        .await
+    {
+        Ok(count) if count > 0 => {
+            tracing::info!(count, "cleaned up expired contact verification tokens");
+            RuntimeTaskRunOutcome::succeeded(Some(format!(
+                "cleaned up {count} expired contact verification tokens"
+            )))
+        }
+        Ok(_) => RuntimeTaskRunOutcome::quiet(),
+        Err(error) => RuntimeTaskRunOutcome::failed(
+            Some("Contact verification token cleanup failed".to_string()),
+            error.to_string(),
+        ),
+    }
+}
+
 async fn run_yggdrasil_token_cleanup(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
     match crate::services::yggdrasil::session_flow::cleanup_expired_or_revoked_tokens(
         state.get_ref(),
@@ -518,6 +544,30 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> RuntimeTas
     };
 
     match crate::services::texture::cleanup_orphan_texture_blobs(state.get_ref()).await {
+        Ok(result) if result.failed > 0 => {
+            // The sweep finished every other object; the failed ones stay
+            // claimed or untracked and are retried by the next run.
+            tracing::warn!(
+                scanned = result.scanned,
+                deleted = result.deleted,
+                skipped = result.skipped,
+                failed = result.failed,
+                "Yggdrasil texture blob cleanup finished with failures"
+            );
+            RuntimeTaskRunOutcome::failed(
+                Some("Yggdrasil texture cleanup failed".to_string()),
+                format!(
+                    "registered {} bound textures, rebound {}, removed {} duplicates; scanned {}, deleted {}, skipped {}, failed {} texture blobs",
+                    registration.converted_textures,
+                    registration.rebound_bindings,
+                    registration.removed_duplicate_textures,
+                    result.scanned,
+                    result.deleted,
+                    result.skipped,
+                    result.failed
+                ),
+            )
+        }
         Ok(result)
             if registration.converted_textures > 0
                 || registration.rebound_bindings > 0

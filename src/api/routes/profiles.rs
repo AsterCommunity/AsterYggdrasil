@@ -126,11 +126,14 @@ pub async fn bind_minecraft_profile_texture(
         texture_type = ?texture_type,
         "current user minecraft profile texture bound"
     );
+    let wardrobe_display_name =
+        texture::wardrobe_texture_display_name(state.get_ref(), stored.texture.texture.id).await?;
     Ok(
         HttpResponse::Ok().json(ApiResponse::ok(texture::texture_metadata(
             state.get_ref(),
             &stored.profile,
             &stored.texture,
+            wardrobe_display_name.as_deref(),
         ))),
     )
 }
@@ -639,6 +642,10 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
         ),
         texture::TextureErrorKind::NotFound => AsterError::record_not_found_code(
             AsterErrorCode::MinecraftTextureNotFound,
+            error.protocol_message(),
+        ),
+        texture::TextureErrorKind::InvalidDisplayName => AsterError::validation_error_code(
+            AsterErrorCode::WardrobeTextureNameInvalid,
             error.protocol_message(),
         ),
         texture::TextureErrorKind::Storage => AsterError::internal_error_code(

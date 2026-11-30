@@ -1,8 +1,9 @@
 //! User-owned Minecraft texture asset entity.
 
+use crate::entities::texture_blob;
 use crate::types::{
-    yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
-    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
+    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
+    yggdrasil::MinecraftTextureVisibility,
 };
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -26,14 +27,8 @@ pub struct Model {
     pub user_id: i64,
     /// Asset kind (`skin` or `cape`).
     pub texture_type: MinecraftTextureType,
-    /// Content hash of the stored file; indexed so identical uploads can be found.
-    pub hash: String,
-    /// Storage object key the texture bytes live under.
-    pub storage_key: String,
-    /// MIME type of the stored file (PNG for accepted uploads).
-    pub mime_type: String,
-    /// File size in bytes.
-    pub file_size: i64,
+    /// First-class physical blob referenced by this logical asset.
+    pub blob_id: i64,
     /// Image width in pixels.
     pub width: i32,
     /// Image height in pixels.
@@ -42,24 +37,6 @@ pub struct Model {
     pub texture_model: MinecraftTextureModel,
     /// Owner-selected listing mode (`private` or `public`).
     pub visibility: MinecraftTextureVisibility,
-    /// Marks the asset as a wardrobe entry that can be browsed and re-equipped,
-    /// distinct from textures currently bound to profiles.
-    pub is_wardrobe_item: bool,
-    /// Owner-chosen label shown in their texture list.
-    pub display_name: Option<String>,
-    /// Moderation state in the public texture library (`private`, `pending_review`,
-    /// `published`, or `rejected`).
-    pub library_status: MinecraftTextureLibraryStatus,
-    /// When the texture was submitted for library review.
-    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
-    pub library_submitted_at: Option<DateTimeUtc>,
-    /// When the library review was completed.
-    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
-    pub library_reviewed_at: Option<DateTimeUtc>,
-    /// Admin who performed the library review.
-    pub library_reviewer_user_id: Option<i64>,
-    /// Note the reviewer recorded alongside the decision.
-    pub library_review_note: Option<String>,
     /// When the texture was uploaded.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: DateTimeUtc,
@@ -84,6 +61,13 @@ pub enum Relation {
     /// Library tags attached to this texture.
     #[sea_orm(has_many = "super::minecraft_texture_tag_binding::Entity")]
     MinecraftTextureTagBindings,
+    /// Physical blob backing this logical asset.
+    #[sea_orm(
+        belongs_to = "super::texture_blob::Entity",
+        from = "Column::BlobId",
+        to = "super::texture_blob::Column::Id"
+    )]
+    TextureBlob,
 }
 
 impl Related<super::user::Entity> for Entity {
@@ -101,6 +85,12 @@ impl Related<super::minecraft_profile_texture::Entity> for Entity {
 impl Related<super::minecraft_texture_tag_binding::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::MinecraftTextureTagBindings.def()
+    }
+}
+
+impl Related<texture_blob::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TextureBlob.def()
     }
 }
 

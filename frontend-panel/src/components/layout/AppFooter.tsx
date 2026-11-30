@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { Icon } from "@/components/ui/icon";
-import { accountPaths, publicPaths } from "@/routes/routePaths";
+import { accountPaths, publicPaths } from "@/router/routePaths";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 const footerLinks = [

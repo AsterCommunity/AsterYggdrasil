@@ -109,31 +109,6 @@ pub async fn create_login_flow<C: ConnectionTrait>(
     .map_aster_err(AsterError::database_operation)
 }
 
-pub async fn consume_login_flow<C: ConnectionTrait>(
-    db: &C,
-    state: &str,
-) -> Result<external_auth_login_flow::Model> {
-    let flow = external_auth_login_flow::Entity::find()
-        .filter(external_auth_login_flow::Column::State.eq(state))
-        .one(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?
-        .ok_or_else(|| AsterError::external_auth_error("invalid external auth state"))?;
-
-    if flow.consumed_at.is_some() || flow.expires_at <= chrono::Utc::now() {
-        return Err(AsterError::external_auth_error(
-            "external auth state expired or consumed",
-        ));
-    }
-
-    let mut active: external_auth_login_flow::ActiveModel = flow.into();
-    active.consumed_at = Set(Some(chrono::Utc::now()));
-    active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
-}
-
 pub async fn cleanup_expired_login_flows<C: ConnectionTrait>(
     db: &C,
     now: chrono::DateTime<chrono::Utc>,

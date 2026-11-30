@@ -15,9 +15,7 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::texture::WardrobeTextureListFilter;
 use crate::services::{auth::local, ops::audit, texture, user};
-use aster_forge_api::{
-    LimitQuery, NullablePatch, parse_datetime_id_cursor, parse_sort_order_name_id_cursor,
-};
+use aster_forge_api::{LimitQuery, parse_datetime_id_cursor, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -495,25 +493,17 @@ pub async fn upload_wardrobe_texture(
         texture_type,
         upload.texture_model,
         upload.visibility,
+        upload.display_name.as_deref(),
         upload.file_path.clone(),
     )
     .await
     .map_err(texture_error_to_api_error);
     cleanup_upload_file(&upload.file_path).await;
     let stored = stored?;
-    let response_texture = if let Some(display_name) = upload.display_name {
-        texture::update_wardrobe_texture_metadata(
-            state.get_ref(),
-            user.id,
-            stored.texture.id,
-            Some(NullablePatch::Value(display_name)),
-            None,
-            None,
-        )
-        .await?
-    } else {
-        texture::wardrobe_texture_metadata(state.get_ref(), &stored.texture)
-    };
+    // The label was normalized and persisted inside the store transaction;
+    // the response is projected after that commit.
+    let response_texture =
+        texture::wardrobe_texture_metadata_from_writer(state.get_ref(), &stored.texture).await?;
     tracing::debug!(
         user_id = user.id,
         texture_id = stored.texture.id,
@@ -849,6 +839,10 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
         ),
         texture::TextureErrorKind::NotFound => AsterError::record_not_found_code(
             AsterErrorCode::WardrobeTextureNotFound,
+            error.protocol_message(),
+        ),
+        texture::TextureErrorKind::InvalidDisplayName => AsterError::validation_error_code(
+            AsterErrorCode::WardrobeTextureNameInvalid,
             error.protocol_message(),
         ),
         texture::TextureErrorKind::Storage => AsterError::internal_error_code(

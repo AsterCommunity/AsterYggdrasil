@@ -7,7 +7,6 @@ mod common;
 
 use std::process::{Command, Output, Stdio};
 
-use aster_yggdrasil_migration::MigratorTrait;
 use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, FromQueryResult, Statement};
 use serde_json::Value;
@@ -28,7 +27,10 @@ const TABLES: &[&str] = &[
     "user_ban_events",
     "minecraft_profiles",
     "yggdrasil_tokens",
+    "minecraft_texture_blobs",
     "minecraft_textures",
+    "wardrobe_items",
+    "texture_library_rounds",
     "minecraft_texture_tags",
     "minecraft_profile_textures",
     "minecraft_texture_tag_bindings",
@@ -46,7 +48,7 @@ async fn assert_all_table_values(db: &DatabaseConnection, expected_users: usize)
     let (_guard, reference_url) = temp_sqlite_url("migration-reference");
     let reference = seed_database(&reference_url, expected_users).await;
     let tables = reference.query_all_raw(Statement::from_string(sea_orm::DbBackend::Sqlite,
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name <> 'seaql_migrations' ORDER BY name"
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT IN ('seaql_migrations', 'm20261129_stage') ORDER BY name"
     )).await.unwrap();
     let discovered: std::collections::BTreeSet<String> = tables
         .iter()
@@ -107,6 +109,27 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
         .collect();
     values.sort_by_key(Value::to_string);
     values
+}
+
+/// Every `sqlite_schema` row (tables, indexes, triggers, views) of a SQLite
+/// database, so rejection tests can prove no DDL ran at all.
+async fn sqlite_schema_snapshot(db: &DatabaseConnection) -> Vec<Value> {
+    assert_eq!(db.get_database_backend(), sea_orm::DbBackend::Sqlite);
+    let rows: Vec<Value> = db
+        .query_all_raw(Statement::from_string(
+            sea_orm::DbBackend::Sqlite,
+            "SELECT type, name, tbl_name, rootpage, sql FROM sqlite_schema ORDER BY type, name",
+        ))
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| Value::from_query_result(row, "").unwrap())
+        .collect();
+    assert!(
+        rows.iter().any(|row| row["name"] == "minecraft_textures"),
+        "schema snapshot must cover product tables"
+    );
+    rows
 }
 
 fn cli() -> Command {
@@ -200,7 +223,12 @@ async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
         .await
         .expect("Yggdrasil token fixture should insert");
         db.execute_unprepared(&format!(
-            "INSERT INTO minecraft_textures (id, user_id, texture_type, hash, storage_key, mime_type, file_size, width, height, texture_model, visibility, is_wardrobe_item, created_at, updated_at) VALUES (11, 1, 'skin', '0123456789abcdef', 'textures/0123456789abcdef.png', 'image/png', 4096, 64, 64, 'default', 'private', 1, '{now}', '{now}')"
+            "INSERT INTO minecraft_texture_blobs (id, hash, active_hash, storage_key, mime_type, file_size, ref_count, state, created_at, updated_at) VALUES (1, '0123456789abcdef', '0123456789abcdef', 'textures/0123456789abcdef.png', 'image/png', 4096, 1, 'active', '{now}', '{now}')"
+        ))
+        .await
+        .expect("texture blob fixture should insert");
+        db.execute_unprepared(&format!(
+            "INSERT INTO minecraft_textures (id, user_id, blob_id, texture_type, width, height, texture_model, visibility, created_at, updated_at) VALUES (11, 1, 1, 'skin', 64, 64, 'default', 'private', '{now}', '{now}')"
         ))
         .await
         .expect("texture metadata fixture should insert");
@@ -278,9 +306,10 @@ async fn assert_migrated_product_rows(url: &str, expected_users: usize) {
         let row = db
             .query_one_raw(Statement::from_string(
                 backend,
-                "SELECT u.username, p.display_name, p.created_at, t.storage_key \
+                "SELECT u.username, p.display_name, p.created_at, b.storage_key \
                  FROM users u JOIN user_profiles p ON p.user_id = u.id \
-                 JOIN minecraft_textures t ON t.user_id = u.id WHERE u.id = 1",
+                 JOIN minecraft_textures t ON t.user_id = u.id \
+                 JOIN minecraft_texture_blobs b ON b.id = t.blob_id WHERE u.id = 1",
             ))
             .await
             .expect("migrated rows should query")
@@ -355,7 +384,7 @@ fn assert_ready_report(output: &Output) -> Value {
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let data = &report["data"];
-    assert_eq!(data["ready_to_cutover"], true);
+    assert_eq!(data["ready_to_cutover"], true, "{data:#}");
     assert_eq!(data["totals"]["tables"], TABLES.len());
     assert_eq!(data["verification"]["checked"], true);
     assert_eq!(data["verification"]["constraint_checks_performed"], true);
@@ -1364,12 +1393,15 @@ async fn verify_only_rejects_unfinished_finalization_after_last_committed_batch(
     let (_guard, source) = temp_sqlite_url("migration-finalize-source");
     seed_database(&source, 1).await.close().await.unwrap();
     let target = common::postgres_test_database_url().await;
+    // The fixture has one batch per table; follow the product table registry
+    // rather than a historical count that drifts when new tables are added.
+    let last_batch = TABLES.len().to_string();
     let failed = run_migration(
         &source,
         &target,
         &[
             ("ASTER_CLI_COPY_BATCH_SIZE", "70000"),
-            ("ASTER_CLI_FAIL_AFTER_BATCHES", "27"),
+            ("ASTER_CLI_FAIL_AFTER_BATCHES", &last_batch),
         ],
     )
     .await;
@@ -1498,9 +1530,12 @@ async fn nonempty_target_with_pending_schema_is_rejected_before_schema_mutation(
     let (_target_guard, target) = temp_sqlite_url("migration-pre-ddl-target");
     seed_database(&source, 1).await.close().await.unwrap();
     let db = seed_database(&target, 1).await;
-    aster_yggdrasil_migration::Migrator::down(&db, Some(1))
-        .await
-        .unwrap();
+    // Model pending history without invoking an irreversible schema rollback.
+    db.execute_unprepared(
+        "DELETE FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'",
+    )
+    .await
+    .unwrap();
     async fn history(db: &DatabaseConnection) -> Vec<String> {
         db.query_all_raw(Statement::from_string(
             db.get_database_backend(),
@@ -1513,11 +1548,13 @@ async fn nonempty_target_with_pending_schema_is_rejected_before_schema_mutation(
         .collect()
     }
     let before = history(&db).await;
+    let schema = sqlite_schema_snapshot(&db).await;
     let users = table_snapshot(&db, "users").await;
     let output = run_migration(&source, &target, &[]).await;
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("must be empty"));
     assert_eq!(history(&db).await, before);
+    assert_eq!(sqlite_schema_snapshot(&db).await, schema);
     assert_eq!(table_snapshot(&db, "users").await, users);
     db.close().await.unwrap();
 }
@@ -1829,7 +1866,7 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
     .await;
     assert!(!failed.status.success());
     let target_db = Database::connect(&target).await.unwrap();
-    aster_yggdrasil_migration::Migrator::down(&target_db, Some(1))
+    target_db.execute_unprepared("DELETE FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'")
         .await
         .unwrap();
     let before: i64 = target_db
@@ -1842,6 +1879,7 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
         .unwrap()
         .try_get_by_index(0)
         .unwrap();
+    let schema = sqlite_schema_snapshot(&target_db).await;
     source_db
         .execute_unprepared("ALTER TABLE users ADD COLUMN new_source_column TEXT")
         .await
@@ -1874,6 +1912,7 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
             .try_get_by_index(0)
             .unwrap();
         assert_eq!(before, after);
+        assert_eq!(sqlite_schema_snapshot(&target_db).await, schema, "{mode}");
     }
     target_db.close().await.unwrap();
 }

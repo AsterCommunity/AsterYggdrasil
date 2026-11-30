@@ -13,7 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Build identity** — `aster_yggdrasil version [--json]` reports the package version, Git revision and working-tree state when known, target, profile, compiled features, and build time without loading instance configuration. Like AsterDrive, Cargo watches `src/`, `crates/`, known Git files and Git metadata; commits and explicit revision overrides refresh the identity, while `target/` artifacts and newly created root-level scratch files do not trigger it. (#68)
 
+### Breaking Changes
+
+- **Texture schema and review addressing** — The consolidated, irreversible `m20261129_000001_texture_assets_and_blobs` migration moves object metadata into `minecraft_texture_blobs`, collection membership into `wardrobe_items`, and moderation history into `texture_library_rounds`, removing the absorbed texture columns. Startup upgrades retain the existing Forge migration lock; SQLite upgrades use a single writer connection, validate foreign keys before commit, and restore the original enforcement mode on success or failure. Back up the database and object store before upgrading; rollback requires restoring that backup. Review endpoints now address `/admin/texture-library/rounds/{round_id}/approve|reject|unpublish`; rebuild the panel and update clients. New uploads use immutable `{shard}/{hash}/{generation}.png` object keys; existing object keys remain readable.
+
 ### Changed
+
+- **Explicit texture lifecycles** — Logical assets share reference-counted physical blobs; upload reservation, publication, and retryable cleanup are separate states, so a delayed cleanup cannot delete a re-uploaded generation. Asset deletion removes dependent records transactionally and invalidates cached projections even when commit confirmation is lost. Review dialogs retain the opened round identity, and reports target the publication that was actually reported rather than a later resubmission. Historical duplicate assets, profile bindings, labels, and moderation records survive migration. Offline database migration copies the new product tables in dependency order while retaining its exclusive target session.
 
 - **Operator CLI builds** — Default builds, release binaries, and published images include `operations-cli`. A build with `--no-default-features --features server` keeps `serve`, `version`, and piped `hash-password` input. Masked terminal input requires `operations-cli`. (#70)
 

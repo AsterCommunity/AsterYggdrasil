@@ -4,10 +4,12 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
+use crate::services::commit_effects::{CommitEffects, with_commit_effects};
 use crate::services::{texture, user};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::YggdrasilProfile;
+use sea_orm::DatabaseTransaction;
 use serde::Serialize;
 
 /// Outcome of deleting a Minecraft profile: the profile snapshot plus the
@@ -59,6 +61,37 @@ pub struct MinecraftProfileInfo {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
+fn profile_name_taken_error() -> AsterError {
+    AsterError::validation_error_code(
+        crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
+        "profile name already exists",
+    )
+}
+
+/// Resolves which constraint a failed profile write violated, following the
+/// same approach as account creation: the classified database error kind
+/// tells a unique violation apart, and a fresh lookup decides whether the
+/// name is the colliding value. The lookup runs after the transaction ended
+/// (PostgreSQL rejects statements in an aborted transaction). Anything else —
+/// UUID collisions included — propagates unchanged.
+async fn map_profile_name_conflict<S>(
+    state: &S,
+    error: AsterError,
+    name: &str,
+    profile_id: Option<i64>,
+) -> AsterError
+where
+    S: DatabaseRuntimeState,
+{
+    if error.database_error_kind() != Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint) {
+        return error;
+    }
+    match minecraft_profile_repo::find_by_name(state.writer_db(), name).await {
+        Ok(Some(existing)) if Some(existing.id) != profile_id => profile_name_taken_error(),
+        _ => error,
+    }
+}
+
 /// Projects a profile row into the minimal Yggdrasil profile shape
 /// (`id`/`name`, no properties) used in profile listings.
 pub fn profile_summary(profile: &minecraft_profile::Model) -> YggdrasilProfile {
@@ -98,30 +131,38 @@ where
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
     validate_profile_name(name)?;
-    if minecraft_profile_repo::find_by_name(state.reader_db(), name)
-        .await?
-        .is_some()
-    {
-        tracing::debug!(
-            user_id,
-            profile_name = name,
-            "minecraft profile creation rejected because name is taken"
-        );
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
-            "profile name already exists",
-        ));
-    }
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let profile = minecraft_profile_repo::create(
-        state.writer_db(),
-        user_id,
-        &aster_forge_utils::id::new_short_token(),
-        name,
-        aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
-        &policy.uploadable_textures_value(),
-    )
-    .await?;
+    // Name-uniqueness check and insert share one writer transaction: the
+    // unique index is the hard backstop for a concurrent collision, and it
+    // surfaces as the friendly "name taken" error instead of a raw DB
+    // error.
+    let profile = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        if minecraft_profile_repo::find_by_name(txn, name)
+            .await?
+            .is_some()
+        {
+            tracing::debug!(
+                user_id,
+                profile_name = name,
+                "minecraft profile creation rejected because name is taken"
+            );
+            return Err(profile_name_taken_error());
+        }
+        minecraft_profile_repo::create(
+            txn,
+            user_id,
+            &aster_forge_utils::id::new_short_token(),
+            name,
+            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
+            &policy.uploadable_textures_value(),
+        )
+        .await
+    })
+    .await;
+    let profile = match profile {
+        Ok(profile) => profile,
+        Err(error) => return Err(map_profile_name_conflict(state, error, name, None).await),
+    };
     tracing::debug!(
         user_id,
         profile_id = profile.id,
@@ -133,8 +174,8 @@ where
 }
 
 /// Deletes one of the user's profiles by UUID: removes its texture bindings
-/// and assets, revokes tokens bound to it, then deletes the row. `None` when
-/// the UUID does not belong to this user.
+/// and assets, revokes tokens bound to it, then deletes the row, all in one
+/// transaction. `None` when the UUID does not belong to this user.
 pub async fn delete_profile_for_user<S>(
     state: &S,
     user_id: i64,
@@ -149,41 +190,88 @@ where
         "deleting minecraft profile for user"
     );
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
-    let Some(profile) =
-        minecraft_profile_repo::find_by_uuid_for_user(state.reader_db(), uuid, user_id).await?
-    else {
-        tracing::debug!(
+    delete_profile(state, user_id, uuid).await
+}
+
+/// Administrative profile deletion: same lifecycle as
+/// [`delete_profile_for_user`] without the owner's capability-ban check, so an
+/// administrator can remove profiles of restricted accounts.
+pub async fn delete_profile_as_admin<S>(
+    state: &S,
+    user_id: i64,
+    uuid: &str,
+) -> Result<Option<DeleteMinecraftProfileResult>>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    tracing::debug!(
+        user_id,
+        profile_uuid = uuid,
+        "admin deleting minecraft profile"
+    );
+    delete_profile(state, user_id, uuid).await
+}
+
+async fn delete_profile<S>(
+    state: &S,
+    user_id: i64,
+    uuid: &str,
+) -> Result<Option<DeleteMinecraftProfileResult>>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let result = with_commit_effects(state, async |txn, effects| {
+        let Some(profile) =
+            minecraft_profile_repo::find_by_uuid_for_user(txn, uuid, user_id).await?
+        else {
+            return Ok(None);
+        };
+        delete_profile_on(txn, effects, &profile).await.map(Some)
+    })
+    .await?;
+    match result.as_ref() {
+        Some(result) => tracing::debug!(
+            user_id,
+            profile_id = result.profile.id,
+            profile_uuid = %result.profile.uuid,
+            deleted_texture_count = result.deleted_texture_count,
+            revoked_token_count = result.revoked_token_count,
+            "deleted minecraft profile"
+        ),
+        None => tracing::debug!(
             user_id,
             profile_uuid = uuid,
             "minecraft profile delete skipped because profile was not found"
-        );
-        return Ok(None);
-    };
+        ),
+    }
+    Ok(result)
+}
 
-    super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
-    let deleted_textures = texture::delete_all_textures_for_profile(state, &profile)
-        .await
-        .map_err(|error| AsterError::internal_error(error.protocol_message()))?;
-    let revoked_token_count =
-        yggdrasil_token_repo::revoke_all_for_selected_profile(state.writer_db(), profile.id)
+/// Deletes a profile inside the caller's transaction: texture bindings and
+/// unreferenced assets, every token that selected it, and the row itself. The
+/// cache invalidations are recorded in `effects`, so a committed-but-unreported
+/// deletion never leaves cached tokens or properties behind.
+pub(crate) async fn delete_profile_on(
+    txn: &DatabaseTransaction,
+    effects: &mut CommitEffects,
+    profile: &minecraft_profile::Model,
+) -> Result<DeleteMinecraftProfileResult> {
+    let deleted_textures =
+        texture::delete_all_textures_for_profile_on(txn, effects, profile.id).await?;
+    let (revoked_token_count, token_hashes) =
+        yggdrasil_token_repo::revoke_all_for_selected_profile_returning_hashes(txn, profile.id)
             .await?;
-    let deleted_profile = minecraft_profile_repo::delete_by_id(state.writer_db(), profile.id)
+    effects.invalidate_tokens(token_hashes);
+    effects.invalidate_profile_textures(profile.id);
+    effects.invalidate_profile_name(&profile.name);
+    let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
         .await?
         .unwrap_or_else(|| profile.clone());
-
-    tracing::debug!(
-        user_id,
-        profile_id = deleted_profile.id,
-        profile_uuid = %deleted_profile.uuid,
-        deleted_texture_count = deleted_textures.len(),
-        revoked_token_count,
-        "deleted minecraft profile"
-    );
-    Ok(Some(DeleteMinecraftProfileResult {
+    Ok(DeleteMinecraftProfileResult {
         profile: deleted_profile,
         deleted_texture_count: deleted_textures.len(),
         revoked_token_count,
-    }))
+    })
 }
 
 /// User-facing rename: checks ban status and name validity, verifies the
@@ -196,7 +284,7 @@ pub async fn rename_profile_for_user<S>(
     new_name: &str,
 ) -> Result<Option<RenameMinecraftProfileResult>>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     tracing::debug!(
         user_id,
@@ -229,7 +317,7 @@ pub async fn rename_profile<S>(
     new_name: &str,
 ) -> Result<RenameMinecraftProfileResult>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     validate_profile_name(new_name)?;
     if profile.name == new_name {
@@ -245,24 +333,51 @@ where
         });
     }
 
-    let existing = minecraft_profile_repo::find_by_name(state.reader_db(), new_name).await?;
-    if existing.is_some_and(|existing| existing.id != profile.id) {
-        tracing::debug!(
-            profile_id = profile.id,
-            profile_uuid = %profile.uuid,
-            new_profile_name = new_name,
-            "minecraft profile rename rejected because name is taken"
-        );
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameTaken,
-            "profile name already exists",
-        ));
+    // Cheap writer-side pre-check before any cache churn: a name already
+    // taken by another profile fails here without evicting token cache
+    // entries. The in-transaction re-check below still guards races.
+    let name_taken = minecraft_profile_repo::find_by_name(state.writer_db(), new_name)
+        .await?
+        .is_some_and(|existing| existing.id != profile.id);
+    if name_taken {
+        return Err(profile_name_taken_error());
     }
-
-    let old_name = profile.name.clone();
+    // Evict before the transaction so launchers stop using cached entries
+    // while the rename runs; the transaction records the final set again.
     let token_hashes =
         super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
-    let result = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let result = with_commit_effects(state, async |txn, effects| {
+        effects.invalidate_tokens(token_hashes);
+        effects.invalidate_profile_name(&profile.name);
+        effects.invalidate_profile_name(new_name);
+        // The name actually being replaced is read on the locked row: a
+        // concurrent rename may have committed since the caller's snapshot.
+        let locked = minecraft_profile_repo::lock_by_id(txn, profile.id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+            })?;
+        if locked.name == new_name {
+            return Ok(RenameMinecraftProfileResult {
+                old_name: locked.name.clone(),
+                profile: locked,
+                temporarily_invalidated_token_count: 0,
+            });
+        }
+        effects.invalidate_profile_name(&locked.name);
+        // Name-uniqueness is re-checked inside the rename transaction; the
+        // unique index backstops a concurrent collision and keeps the
+        // friendly name-taken error instead of a raw DB error.
+        let existing = minecraft_profile_repo::find_by_name(txn, new_name).await?;
+        if existing.is_some_and(|existing| existing.id != profile.id) {
+            tracing::debug!(
+                profile_id = profile.id,
+                profile_uuid = %profile.uuid,
+                new_profile_name = new_name,
+                "minecraft profile rename rejected because name is taken"
+            );
+            return Err(profile_name_taken_error());
+        }
         let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name)
             .await?
             .ok_or_else(|| {
@@ -271,27 +386,24 @@ where
         let temporarily_invalidated_token_count =
             yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(txn, profile.id)
                 .await?;
+        // Tokens issued for the profile while the transaction ran are cached
+        // with the pre-rename state; evict them as well after the commit.
+        effects.invalidate_tokens(
+            yggdrasil_token_repo::list_active_hashes_for_selected_profile(txn, profile.id).await?,
+        );
         Ok(RenameMinecraftProfileResult {
             profile: updated,
-            old_name,
+            old_name: locked.name,
             temporarily_invalidated_token_count,
         })
     })
-    .await?;
-    // Clear the same cache entries again after commit so tokens repopulated
-    // during the rename transaction observe the temporary invalidation state.
-    super::token::invalidate_token_cache_hashes(state, &token_hashes).await;
-    crate::services::yggdrasil::session_flow::invalidate_profile_name_summary_cache(
-        state,
-        &result.old_name,
-    )
     .await;
-    crate::services::yggdrasil::session_flow::invalidate_profile_name_summary_cache(
-        state,
-        &result.profile.name,
-    )
-    .await;
-    Ok(result)
+    match result {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            Err(map_profile_name_conflict(state, error, new_name, Some(profile.id)).await)
+        }
+    }
 }
 
 /// Validates a player name against the shared Yggdrasil rule: 3-16 ASCII
@@ -303,5 +415,51 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
         Err(AsterError::validation_error(
             "profile name must be 3-16 ASCII letters, numbers, or underscores",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rename_profile;
+    use crate::db::repository::{minecraft_profile_repo, user_repo};
+    use aster_yggdrasil_model::types::{user::UserRole, yggdrasil::MinecraftTextureModel};
+
+    #[tokio::test]
+    async fn rename_reports_the_name_it_actually_replaced() {
+        let state = crate::runtime::test_support::setup_state().await;
+        let user = user_repo::create(
+            state.writer_db(),
+            "renamer",
+            "renamer@example.test",
+            "hash",
+            UserRole::User,
+        )
+        .await
+        .unwrap();
+        let snapshot = minecraft_profile_repo::create(
+            state.writer_db(),
+            user.id,
+            "33333333333333333333333333333333",
+            "NameA",
+            MinecraftTextureModel::Default,
+            "skin,cape",
+        )
+        .await
+        .unwrap();
+        // A concurrent rename commits after the caller read `snapshot`.
+        rename_profile(&state, snapshot.clone(), "NameB")
+            .await
+            .unwrap();
+
+        let renamed = rename_profile(&state, snapshot.clone(), "NameC")
+            .await
+            .unwrap();
+        assert_eq!(renamed.old_name, "NameB");
+        assert_eq!(renamed.profile.name, "NameC");
+
+        // Renaming to the current name is a no-op even from a stale snapshot.
+        let unchanged = rename_profile(&state, snapshot, "NameC").await.unwrap();
+        assert_eq!(unchanged.old_name, "NameC");
+        assert_eq!(unchanged.temporarily_invalidated_token_count, 0);
     }
 }

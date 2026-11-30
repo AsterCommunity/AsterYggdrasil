@@ -137,15 +137,15 @@ pub fn routes(
                             web::delete().to(delete_texture_library_texture),
                         )
                         .route(
-                            "/textures/{texture_id}/approve",
+                            "/rounds/{round_id}/approve",
                             web::post().to(approve_texture_library_texture),
                         )
                         .route(
-                            "/textures/{texture_id}/reject",
+                            "/rounds/{round_id}/reject",
                             web::post().to(reject_texture_library_texture),
                         )
                         .route(
-                            "/textures/{texture_id}/unpublish",
+                            "/rounds/{round_id}/unpublish",
                             web::post().to(unpublish_texture_library_texture),
                         )
                         .route(
@@ -276,39 +276,124 @@ pub fn routes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{App, http::StatusCode, test};
+    use actix_web::{App, HttpRequest, test};
 
-    async fn route_is_registered(path: &str) -> bool {
+    const PROBE_PATH: &str = "/__resource-map-probe";
+
+    /// Answers with the full resource pattern each requested path resolves
+    /// to. The app-wide resource map follows actix's routing rules (a scope
+    /// whose prefix matches is never searched sideways) but sits beneath the
+    /// middleware stack, so `JwtAuth` rejecting every unauthenticated request
+    /// cannot make an unregistered path look registered.
+    async fn resolve_patterns(
+        req: HttpRequest,
+        paths: web::Json<Vec<String>>,
+    ) -> web::Json<Vec<Option<String>>> {
+        let resource_map = req.resource_map();
+        web::Json(
+            paths
+                .iter()
+                .map(|path| resource_map.match_pattern(path))
+                .collect(),
+        )
+    }
+
+    async fn resolved_patterns(paths: &[&str]) -> Vec<Option<String>> {
         let rate_limit = RateLimitConfig {
             enabled: false,
             ..Default::default()
         };
         let network_trust = NetworkTrustConfig::default();
-        let app = test::init_service(App::new().service(routes(&rate_limit, &network_trust))).await;
-        let req = test::TestRequest::get().uri(path).to_request();
-        match test::try_call_service(&app, req).await {
-            Ok(response) => response.status() != StatusCode::NOT_FOUND,
-            Err(_) => true,
-        }
+        let app = test::init_service(
+            App::new()
+                .service(routes(&rate_limit, &network_trust))
+                .route(PROBE_PATH, web::post().to(resolve_patterns)),
+        )
+        .await;
+        let req = test::TestRequest::post()
+            .uri(PROBE_PATH)
+            .set_json(paths)
+            .to_request();
+        test::call_and_read_body_json(&app, req).await
     }
 
     #[actix_web::test]
     async fn admin_prefixed_scopes_do_not_shadow_each_other() {
-        for path in [
-            "/admin/overview",
-            "/admin/config",
-            "/admin/tasks",
-            "/admin/texture-library/tags",
-            "/admin/texture-library/textures",
-            "/admin/texture-library/textures/1",
+        let cases = [
+            ("/admin/overview", "/admin/overview"),
+            ("/admin/config", "/admin/config"),
+            ("/admin/config/schema", "/admin/config/schema"),
+            ("/admin/tasks", "/admin/tasks"),
+            ("/admin/tasks/1/retry", "/admin/tasks/{id}/retry"),
+            ("/admin/texture-library/tags", "/admin/texture-library/tags"),
+            (
+                "/admin/texture-library/textures",
+                "/admin/texture-library/textures",
+            ),
+            (
+                "/admin/texture-library/textures/1",
+                "/admin/texture-library/textures/{texture_id}",
+            ),
+            (
+                "/admin/texture-library/rounds/1/approve",
+                "/admin/texture-library/rounds/{round_id}/approve",
+            ),
+            (
+                "/admin/texture-library/rounds/1/reject",
+                "/admin/texture-library/rounds/{round_id}/reject",
+            ),
+            (
+                "/admin/texture-library/rounds/1/unpublish",
+                "/admin/texture-library/rounds/{round_id}/unpublish",
+            ),
+            ("/admin/users", "/admin/users"),
+            ("/admin/users/invitations", "/admin/users/invitations"),
+            ("/admin/users/1", "/admin/users/{id}"),
+            ("/admin/user-bans", "/admin/user-bans"),
+            (
+                "/admin/avatars/users/1/512",
+                "/admin/avatars/users/{id}/{size}",
+            ),
+            ("/admin/minecraft-profiles", "/admin/minecraft-profiles"),
+            (
+                "/admin/minecraft-textures/abc",
+                "/admin/minecraft-textures/{hash}",
+            ),
+            (
+                "/admin/external-auth/providers",
+                "/admin/external-auth/providers",
+            ),
+            (
+                "/admin/external-auth/providers/test",
+                "/admin/external-auth/providers/test",
+            ),
+            (
+                "/admin/yggdrasil/session-forward-servers",
+                "/admin/yggdrasil/session-forward-servers",
+            ),
+        ];
+        let paths: Vec<&str> = cases.iter().map(|(path, _)| *path).collect();
+        let resolved = resolved_patterns(&paths).await;
+        for ((path, expected), actual) in cases.iter().zip(resolved) {
+            assert_eq!(actual.as_deref(), Some(*expected), "{path}");
+        }
+    }
+
+    #[actix_web::test]
+    async fn admin_unregistered_paths_do_not_resolve() {
+        // Negative control: every one of these sits under the `JwtAuth`
+        // scope, so a status-based probe would see a rejection and wrongly
+        // report them as registered.
+        let paths = [
+            "/admin/not-a-route",
+            // Retired pre-round moderation path.
             "/admin/texture-library/textures/1/approve",
-            "/admin/users",
-            "/admin/avatars/users/1/512",
-            "/admin/minecraft-profiles",
-            "/admin/external-auth/providers",
-            "/admin/yggdrasil/session-forward-servers",
-        ] {
-            assert!(route_is_registered(path).await, "{path}");
+            "/admin/texture-library/rounds/1",
+            "/admin/users/1/unknown",
+        ];
+        let resolved = resolved_patterns(&paths).await;
+        for (path, actual) in paths.iter().zip(resolved) {
+            assert_eq!(actual, None, "{path}");
         }
     }
 }

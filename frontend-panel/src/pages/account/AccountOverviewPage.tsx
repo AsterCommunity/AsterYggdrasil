@@ -17,7 +17,7 @@ import {
 	permissionLabels,
 	useRegistryPermissions,
 } from "@/lib/permissionRegistry";
-import { accountPaths, adminPaths } from "@/routes/routePaths";
+import { accountPaths, adminPaths } from "@/router/routePaths";
 import { accountService } from "@/services/accountService";
 import { useAuthStore } from "@/stores/authStore";
 import type {

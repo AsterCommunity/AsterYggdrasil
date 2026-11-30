@@ -152,7 +152,7 @@
         "label": "Scope: Textures",
         "paths": [
           "src/services/texture/**",
-          "src/services/texture/preview.rs",
+          "src/services/texture/preview/**",
           "src/api/routes/wardrobe.rs",
           "src/api/routes/texture_preview.rs",
           "src/texture_storage/**",
@@ -169,10 +169,9 @@
         "paths": [
           "src/api/routes/texture_library.rs",
           "src/api/routes/admin/texture_library.rs",
-          "src/services/texture/library.rs",
-          "src/services/texture/reports.rs",
-          "src/services/texture/moderation.rs",
-          "src/services/texture/wardrobe.rs",
+          "src/services/texture/library/**",
+          "src/services/texture/upload/**",
+          "src/services/texture/wardrobe/**",
           "crates/aster_yggdrasil_model/src/entities/minecraft_texture_report.rs",
           "crates/aster_yggdrasil_model/src/entities/minecraft_texture_tag.rs",
           "crates/aster_yggdrasil_model/src/entities/minecraft_texture_tag_binding.rs",
@@ -184,7 +183,6 @@
         "label": "Scope: External Auth",
         "paths": [
           "src/services/auth/external/**",
-          "src/external_auth/**",
           "src/api/routes/auth/external.rs",
           "src/api/routes/admin/external_auth.rs",
           "crates/aster_yggdrasil_model/src/entities/external_auth_provider.rs",
@@ -278,7 +276,7 @@
         "Cargo.toml",
         "Cargo.lock",
         "frontend-panel/package.json",
-        "frontend-panel/src/types/api.generated.ts",
+        "frontend-panel/src/services/api.generated.ts",
         "scripts/coverage-summary.mjs",
         ".github/workflows/rust.yml"
       ]

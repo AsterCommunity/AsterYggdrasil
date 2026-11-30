@@ -11,8 +11,9 @@ on:
       - '.config/nextest.toml'
       - 'frontend-panel/package.json'
       - 'frontend-panel/generated/openapi.json'
-      - 'frontend-panel/src/types/api.generated.ts'
+      - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
+      - 'scripts/check-texture-deletion-gateway.py'
       - '.github/workflows/rust.yml'
     branches: [master]
   pull_request:
@@ -25,8 +26,9 @@ on:
       - '.config/nextest.toml'
       - 'frontend-panel/package.json'
       - 'frontend-panel/generated/openapi.json'
-      - 'frontend-panel/src/types/api.generated.ts'
+      - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
+      - 'scripts/check-texture-deletion-gateway.py'
       - '.github/workflows/rust.yml'
     branches: [master, develop]
 
@@ -70,6 +72,11 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Guard texture deletion gateway
+        run: |
+          python3 scripts/check-texture-deletion-gateway.py --self-test
+          python3 scripts/check-texture-deletion-gateway.py
 
   cli-feature-matrix:
     name: CLI (${{ matrix.name }})
@@ -140,7 +147,7 @@ jobs:
         run: |
           git diff --exit-code -- \
             frontend-panel/generated/openapi.json \
-            frontend-panel/src/types/api.generated.ts
+            frontend-panel/src/services/api.generated.ts
 
   coverage:
     name: Tests and coverage

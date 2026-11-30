@@ -298,15 +298,3 @@ where
     );
     Ok(bytes)
 }
-
-/// Removes any stored uploaded avatar objects for the account; used on
-/// account deletion and source switches that leave uploads behind.
-pub async fn delete_uploaded_avatar_for_user<S>(state: &S, user_id: i64) -> Result<()>
-where
-    S: DatabaseRuntimeState + TextureStorageRuntimeState,
-{
-    if let Some(profile) = user_profile_repo::find_by_user_id(state.reader_db(), user_id).await? {
-        delete_upload_objects(state, &profile).await;
-    }
-    Ok(())
-}

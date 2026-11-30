@@ -1,8 +1,8 @@
 //! Contact verification flows: email change, password reset, register activation.
 
 use super::shared::{
-    AuthUserInfo, auth_user_info, ensure_email_available, is_email_verified,
-    update_password_in_connection, validate_password,
+    AuthUserInfo, auth_user_info, ensure_email_available, hash_password_with_runtime,
+    is_email_verified, store_password_hash_in_connection, validate_password,
 };
 
 use crate::api::error_code::AsterErrorCode;
@@ -20,7 +20,8 @@ use aster_forge_validation::email::normalize_email;
 use aster_yggdrasil_model::entities::{contact_verification_token, user};
 use aster_yggdrasil_model::types::{auth::VerificationChannel, auth::VerificationPurpose};
 use chrono::{Duration, Utc};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait};
+use sea_orm::{ActiveValue::Set, ConnectionTrait};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -86,49 +87,75 @@ where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let normalized_email = normalize_email(new_email)?;
-    let existing = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    if !existing.status.is_active() {
-        return Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::AuthUserDisabled,
-            "user is disabled",
-        ));
-    }
-    if !is_email_verified(&existing) {
-        return Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::AuthPendingActivation,
-            "account must be activated before changing email",
-        ));
-    }
-    if existing.email == normalized_email {
-        return Err(AsterError::validation_error(
-            "new email must be different from current email",
-        ));
-    }
-    crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-        state.runtime_config(),
-    )
-    .check(&normalized_email)?;
-    ensure_email_available(state.writer_db(), &normalized_email, Some(existing.id)).await?;
-    if existing.pending_email.as_deref() == Some(normalized_email.as_str())
-        && !register_activation_resend_allowed(state, state.writer_db(), existing.id).await?
-    {
-        return Err(AsterError::rate_limited(
-            "please wait before resending verification email",
-        ));
-    }
-
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let mut active: user::ActiveModel = existing.into();
-        active.pending_email = Set(Some(normalized_email.clone()));
-        active.updated_at = Set(Utc::now());
-        let updated = active
-            .update(txn)
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Every eligibility decision reads the locked row: an unlocked
+        // pre-transaction snapshot would let a concurrent email change,
+        // verification or cooldown-resetting issuance slip in between the
+        // check and the token replacement (two mails, stale target).
+        let existing = lock_active_user(txn, user_id).await?;
+        if !is_email_verified(&existing) {
+            return Err(AsterError::auth_forbidden_code(
+                AsterErrorCode::AuthPendingActivation,
+                "account must be activated before changing email",
+            ));
+        }
+        if existing.email == normalized_email {
+            return Err(AsterError::validation_error(
+                "new email must be different from current email",
+            ));
+        }
+        crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
+            state.runtime_config(),
+        )
+        .check(&normalized_email)?;
+        ensure_email_available(txn, &normalized_email, Some(existing.id)).await?;
+        if existing.pending_email.as_deref() == Some(normalized_email.as_str())
+            && !resend_cooldown_allowed(state, txn, existing.id, VerificationPurpose::ContactChange)
+                .await?
+        {
+            return Err(AsterError::rate_limited(
+                "please wait before resending verification email",
+            ));
+        }
+        // Targeted update: only the pending-email fields change; writing
+        // the row back from a snapshot would revert concurrent admin
+        // changes (ban/disable/password).
+        //
+        // Two users racing the same new address: the loser hits the
+        // idx_users_pending_email unique index; map it to the friendly
+        // email-exists error instead of a raw database error.
+        user::Entity::update_many()
+            .col_expr(
+                user::Column::PendingEmail,
+                sea_orm::sea_query::Expr::value(Some(normalized_email.clone())),
+            )
+            .col_expr(
+                user::Column::UpdatedAt,
+                sea_orm::sea_query::Expr::value(Some(Utc::now())),
+            )
+            .filter(user::Column::Id.eq(existing.id))
+            .exec(txn)
             .await
-            .map_aster_err(AsterError::database_operation)?;
+            .map_err(|error| {
+                let message = error.to_string();
+                if message.contains("idx_users_pending_email")
+                    || message.contains("UNIQUE")
+                    || message.contains("unique")
+                {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::AuthEmailExists,
+                        "email is already in use by another account",
+                    )
+                } else {
+                    AsterError::from(error)
+                }
+            })?;
+        // Re-read so the response carries the new pending_email.
+        let updated = user_repo::find_by_id(txn, existing.id).await?;
         let token = issue_contact_verification_token(
             txn,
             updated.id,
@@ -137,14 +164,16 @@ where
             policy.contact_change_ttl_secs,
         )
         .await?;
+        // The tail expression is a concrete `Result`: it anchors the
+        // closure's inferred error type (same shape as AsterDrive).
         enqueue(
             txn,
             &normalized_email,
             Some(&updated.username),
             MailTemplatePayload::contact_change_confirmation(&updated.username, &token, &site_name),
         )
-        .await?;
-        Ok(updated)
+        .await
+        .map(|_| updated)
     })
     .await?;
     auth_user_info(state, user).await
@@ -156,37 +185,37 @@ pub async fn resend_email_change<S>(state: &S, user_id: i64) -> Result<Option<Au
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    let pending_email = user
-        .pending_email
-        .clone()
-        .ok_or_else(|| AsterError::validation_error("no pending email change request"))?;
-    if !user.status.is_active() {
-        return Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::AuthUserDisabled,
-            "user is disabled",
-        ));
-    }
-    if !is_email_verified(&user) {
-        return Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::AuthPendingActivation,
-            "account must be activated before changing email",
-        ));
-    }
-    crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-        state.runtime_config(),
-    )
-    .check_not_blocked(&pending_email)?;
-    ensure_email_available(state.writer_db(), &pending_email, Some(user.id)).await?;
-    if !register_activation_resend_allowed(state, state.writer_db(), user.id).await? {
-        return Ok(None);
-    }
-
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let sent = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // The pending address is read from the locked row, never from an
+        // earlier snapshot: a concurrent change to a newer address would
+        // otherwise have its token deleted and replaced by one for the
+        // stale address.
+        let user = lock_active_user(txn, user_id).await?;
+        let pending_email = user
+            .pending_email
+            .clone()
+            .ok_or_else(|| AsterError::validation_error("no pending email change request"))?;
+        if !is_email_verified(&user) {
+            return Err(AsterError::auth_forbidden_code(
+                AsterErrorCode::AuthPendingActivation,
+                "account must be activated before changing email",
+            ));
+        }
+        // Same allowlist + blocklist policy as submit and confirm, so a
+        // resend never mails a link the confirmation step would reject.
+        crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
+            state.runtime_config(),
+        )
+        .check(&pending_email)?;
+        ensure_email_available(txn, &pending_email, Some(user.id)).await?;
+        if !resend_cooldown_allowed(state, txn, user.id, VerificationPurpose::ContactChange).await?
+        {
+            return Ok(None);
+        }
         let token = issue_contact_verification_token(
             txn,
             user.id,
@@ -201,11 +230,14 @@ where
             Some(&user.username),
             MailTemplatePayload::contact_change_confirmation(&user.username, &token, &site_name),
         )
-        .await?;
-        Ok(())
+        .await
+        .map(|_| Some(user))
     })
     .await?;
-    auth_user_info(state, user).await.map(Some)
+    match sent {
+        Some(user) => auth_user_info(state, user).await.map(Some),
+        None => Ok(None),
+    }
 }
 
 /// Emails a password reset link when the address belongs to an active,
@@ -216,22 +248,30 @@ where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let normalized_email = normalize_email(email)?;
-    let Some(user) = user_repo::find_by_email(state.writer_db(), &normalized_email).await? else {
+    let Some(candidate) = user_repo::find_by_email(state.writer_db(), &normalized_email).await?
+    else {
         return Ok(PasswordResetRequestResult { user: None });
     };
-    if !user.status.is_active() || !is_email_verified(&user) {
-        return Ok(PasswordResetRequestResult { user: None });
-    }
-    if !password_reset_request_allowed(state, state.writer_db(), user.id).await? {
-        return Ok(PasswordResetRequestResult {
-            user: Some(auth_user_info(state, user).await?),
-        });
-    }
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    // `None`: ineligible, nothing sent. `Some`: a reset email was queued or
+    // the request hit the cooldown; both are audited the same way.
+    let eligible = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Eligibility and cooldown are decided on the locked row so two
+        // concurrent requests cannot both pass the cooldown and send two
+        // mails, and a concurrent email change cannot redirect the link to
+        // an address the account no longer owns.
+        let Some(user) = user_repo::lock_by_id(txn, candidate.id).await? else {
+            return Ok(None);
+        };
+        if !user.status.is_active() || !is_email_verified(&user) || user.email != normalized_email {
+            return Ok(None);
+        }
+        if !password_reset_request_allowed(state, txn, user.id).await? {
+            return Ok(Some(user));
+        }
         let token = issue_contact_verification_token(
             txn,
             user.id,
@@ -246,13 +286,15 @@ where
             Some(&user.username),
             MailTemplatePayload::password_reset(&user.username, &token, &site_name),
         )
-        .await?;
-        Ok(())
+        .await
+        .map(|_| Some(user))
     })
     .await?;
-    Ok(PasswordResetRequestResult {
-        user: Some(auth_user_info(state, user).await?),
-    })
+    let user = match eligible {
+        Some(user) => Some(auth_user_info(state, user).await?),
+        None => None,
+    };
+    Ok(PasswordResetRequestResult { user })
 }
 
 /// Consumes a single-use password reset token, sets the new password
@@ -290,9 +332,17 @@ where
         ));
     }
 
+    // Hash before the transaction: Argon2 must not run while the user-row
+    // lock below is held.
+    let new_hash = hash_password_with_runtime(state, new_password).await?;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let existing_user = user_repo::find_by_id(txn, record.user_id).await?;
+    let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Locked read: this transaction writes the user row, so the reset
+        // decision serializes against concurrent admin writes and other
+        // confirmations instead of stacking a stale snapshot on top.
+        let existing_user = user_repo::lock_by_id(txn, record.user_id)
+            .await?
+            .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
         if !existing_user.status.is_active() {
             return Err(AsterError::auth_forbidden_code(
                 AsterErrorCode::AuthUserDisabled,
@@ -304,21 +354,31 @@ where
                 "password reset request no longer exists",
             ));
         }
+        // Re-check the expiry after the user-row lock: the wait for the
+        // lock can outlive the token, and the consume CAS only guards
+        // consumption, not validity.
+        if record.expires_at <= Utc::now() {
+            return Err(AsterError::contact_verification_expired(
+                "password reset link has expired",
+            ));
+        }
         if !contact_verification_token_repo::mark_consumed_if_unused(txn, record.id).await? {
             return Err(AsterError::contact_verification_invalid(
                 "password reset link has already been used",
             ));
         }
-        let updated =
-            update_password_in_connection(state, txn, existing_user, new_password).await?;
+        store_password_hash_in_connection(txn, existing_user.id, new_hash).await?;
+        // Re-read so the response carries the post-write
+        // must_change_password=false.
+        let updated = user_repo::find_by_id(txn, existing_user.id).await?;
         enqueue(
             txn,
             &updated.email,
             Some(&updated.username),
             MailTemplatePayload::password_reset_notice(&updated.username, &site_name),
         )
-        .await?;
-        Ok(updated)
+        .await
+        .map(|_| updated)
     })
     .await?;
     auth_user_info(state, updated).await
@@ -352,33 +412,40 @@ pub async fn resend_register_activation<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let Some(user) = user_repo::find_by_identifier(state.writer_db(), identifier).await? else {
+    let Some(candidate) = user_repo::find_by_identifier(state.writer_db(), identifier).await?
+    else {
         return Ok(RegisterActivationResendOutcome::EmailNotFound);
     };
-
-    if !user.status.is_active() {
-        return Ok(RegisterActivationResendOutcome::AccountDisabled);
-    }
-    if is_email_verified(&user) {
-        return Ok(RegisterActivationResendOutcome::AlreadyActive);
-    }
-    if crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-        state.runtime_config(),
-    )
-    .check(&user.email)
-    .is_err()
-    {
-        return Ok(RegisterActivationResendOutcome::EmailPolicyRejected);
-    }
-    if !register_activation_resend_allowed(state, state.writer_db(), user.id).await? {
-        return Ok(RegisterActivationResendOutcome::Cooldown);
-    }
 
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
     );
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Decided on the locked row: concurrent resends serialize here, so
+        // only the first one passes the cooldown and sends a mail.
+        let Some(user) = user_repo::lock_by_id(txn, candidate.id).await? else {
+            return Ok(RegisterActivationResendOutcome::EmailNotFound);
+        };
+        if !user.status.is_active() {
+            return Ok(RegisterActivationResendOutcome::AccountDisabled);
+        }
+        if is_email_verified(&user) {
+            return Ok(RegisterActivationResendOutcome::AlreadyActive);
+        }
+        if crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
+            state.runtime_config(),
+        )
+        .check(&user.email)
+        .is_err()
+        {
+            return Ok(RegisterActivationResendOutcome::EmailPolicyRejected);
+        }
+        if !resend_cooldown_allowed(state, txn, user.id, VerificationPurpose::RegisterActivation)
+            .await?
+        {
+            return Ok(RegisterActivationResendOutcome::Cooldown);
+        }
         let token = issue_contact_verification_token(
             txn,
             user.id,
@@ -393,13 +460,10 @@ where
             Some(&user.username),
             MailTemplatePayload::register_activation(&user.username, &token, &site_name),
         )
-        .await?;
-        Ok(())
+        .await
+        .map(|_| RegisterActivationResendOutcome::Sent(AuthUserInfo::from(user)))
     })
-    .await?;
-    Ok(RegisterActivationResendOutcome::Sent(AuthUserInfo::from(
-        user,
-    )))
+    .await
 }
 
 /// Consumes a single-use contact verification token. Register activation
@@ -433,8 +497,14 @@ where
     let target = record.target.clone();
     let purpose = record.purpose;
     let user_id = record.user_id;
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let user = user_repo::find_by_id(txn, user_id).await?;
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Locked read: both confirmation branches write the user row, so
+        // the decision serializes against concurrent admin writes and the
+        // other confirmation flow instead of stacking stale snapshots
+        // (which would silently revert a concurrent email change).
+        let user = user_repo::lock_by_id(txn, user_id)
+            .await?
+            .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
         if !user.status.is_active() {
             return Err(AsterError::auth_forbidden_code(
                 AsterErrorCode::AuthUserDisabled,
@@ -444,6 +514,14 @@ where
         if purpose == VerificationPurpose::PasswordReset {
             return Err(AsterError::contact_verification_invalid(
                 "password reset token cannot be confirmed from this endpoint",
+            ));
+        }
+        // Re-check the expiry after the user-row lock: the wait for the
+        // lock can outlive the token, and the consume CAS only guards
+        // double-consumption, not validity.
+        if record.expires_at <= Utc::now() {
+            return Err(AsterError::contact_verification_expired(
+                "contact verification link has expired",
             ));
         }
         if !contact_verification_token_repo::mark_consumed_if_unused(txn, record.id).await? {
@@ -460,11 +538,18 @@ where
                     ));
                 }
                 if user.email_verified_at.is_none() {
-                    let mut active: user::ActiveModel = user.into();
-                    active.email_verified_at = Set(Some(now));
-                    active.updated_at = Set(now);
-                    active
-                        .update(txn)
+                    // Targeted update: only the verification stamp changes.
+                    user::Entity::update_many()
+                        .col_expr(
+                            user::Column::EmailVerifiedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .col_expr(
+                            user::Column::UpdatedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .filter(user::Column::Id.eq(user.id))
+                        .exec(txn)
                         .await
                         .map_aster_err(AsterError::database_operation)?;
                 }
@@ -475,19 +560,42 @@ where
                         "contact change request no longer exists",
                     ));
                 }
+                // Policy is re-checked at confirmation time, not just at
+                // request time: a domain blocklisted between the request and
+                // the click must not land as the account email
+                // ("never grandfather a block", AsterDrive's rule).
+                crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
+                    state.runtime_config(),
+                )
+                .check(&target)?;
                 ensure_email_available(txn, &target, Some(user.id)).await?;
                 if user.email != target {
                     let previous_email = user.email.clone();
                     let username = user.username.clone();
                     let site_name =
                         crate::config::branding::title_or_default(state.runtime_config());
-                    let mut active: user::ActiveModel = user.into();
-                    active.email = Set(target.clone());
-                    active.pending_email = Set(None);
-                    active.email_verified_at = Set(Some(now));
-                    active.updated_at = Set(now);
-                    active
-                        .update(txn)
+                    // Targeted update: only the contact fields change; a
+                    // full-row write-back would revert concurrent admin
+                    // changes (role/status/password).
+                    user::Entity::update_many()
+                        .col_expr(
+                            user::Column::Email,
+                            sea_orm::sea_query::Expr::value(target.clone()),
+                        )
+                        .col_expr(
+                            user::Column::PendingEmail,
+                            sea_orm::sea_query::Expr::value::<Option<String>>(None),
+                        )
+                        .col_expr(
+                            user::Column::EmailVerifiedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .col_expr(
+                            user::Column::UpdatedAt,
+                            sea_orm::sea_query::Expr::value(Some(now)),
+                        )
+                        .filter(user::Column::Id.eq(user.id))
+                        .exec(txn)
                         .await
                         .map_aster_err(AsterError::database_operation)?;
                     enqueue(
@@ -510,7 +618,12 @@ where
                 ));
             }
         }
-        Ok(())
+        // A no-op success: the branch above already wrote the row (or
+        // needed no write). The typed binding anchors the closure's error
+        // type to AsterError instead of leaving it to inference from an
+        // untyped `Ok(())` tail (same shape as AsterDrive).
+        let completed: Result<()> = Ok(());
+        completed
     })
     .await?;
 
@@ -529,7 +642,17 @@ pub async fn cleanup_expired_contact_verification_tokens<S: DatabaseRuntimeState
     contact_verification_token_repo::delete_expired(state.writer_db()).await
 }
 
-async fn register_activation_resend_allowed<S, C>(state: &S, db: &C, user_id: i64) -> Result<bool>
+/// Cooldown gate for re-issuing a contact verification token. The purpose
+/// must match the flow that issued the token: the email-change paths query
+/// `ContactChange`, the activation path queries `RegisterActivation`
+/// (querying a different purpose silently disables the cooldown, because a
+/// consumed activation token never blocks a contact change).
+async fn resend_cooldown_allowed<S, C>(
+    state: &S,
+    db: &C,
+    user_id: i64,
+    purpose: VerificationPurpose,
+) -> Result<bool>
 where
     S: RuntimeConfigRuntimeState,
     C: ConnectionTrait,
@@ -541,7 +664,7 @@ where
         db,
         user_id,
         VerificationChannel::Email,
-        VerificationPurpose::RegisterActivation,
+        purpose,
     )
     .await?
     else {
@@ -554,6 +677,17 @@ where
     Ok(latest.created_at + cooldown <= Utc::now())
 }
 
+/// Locks the user row inside the caller's transaction and requires an active
+/// account. Missing and inactive accounts both report `AuthUserDisabled`.
+async fn lock_active_user<C: ConnectionTrait>(txn: &C, user_id: i64) -> Result<user::Model> {
+    user_repo::lock_by_id(txn, user_id)
+        .await?
+        .filter(|locked| locked.status.is_active())
+        .ok_or_else(|| {
+            AsterError::auth_forbidden_code(AsterErrorCode::AuthUserDisabled, "user is disabled")
+        })
+}
+
 pub(super) async fn issue_contact_verification_token<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
@@ -561,6 +695,14 @@ pub(super) async fn issue_contact_verification_token<C: ConnectionTrait>(
     target: &str,
     ttl_secs: u64,
 ) -> Result<String> {
+    // Lock the user row FIRST (inside the caller's transaction): the insert
+    // below takes a foreign-key share lock on it, and taking it up front
+    // keeps the same user-row -> token-row order the confirmation flow
+    // uses, so an issuance racing a confirmation cannot deadlock.
+    user_repo::lock_by_id(db, user_id).await?;
+    // Timestamps are taken after the lock: the wait can be long, and a
+    // pre-lock `now` would backdate `created_at` (shortening the cooldown)
+    // and `expires_at`.
     let now = Utc::now();
     let token = mail::sender::build_verification_token();
     let token_hash = sha256_hex(token.as_bytes());

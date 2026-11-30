@@ -19,7 +19,7 @@ import {
 	useManagedListQueryState,
 } from "@/hooks/useManagedListQueryState";
 import { usePendingId } from "@/hooks/usePendingId";
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import { adminTextureLibraryService } from "@/services/adminService";
 import type {
 	MinecraftTextureLibraryStatus,
@@ -242,7 +242,12 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	}, [modeDefaults, setQuery]);
 
 	function openReviewDialog(action: ReviewAction, texture: LibraryTexture) {
-		setReviewDialog({ action, texture });
+		// Pin the submission identity. Reloading cannot retarget this decision.
+		setReviewDialog({
+			action,
+			textureId: texture.id,
+			roundId: texture.library_round_id ?? null,
+		});
 		setReviewNote(texture.library_review_note ?? "");
 	}
 
@@ -251,6 +256,27 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		setReviewDialog(null);
 		setReviewNote("");
 	}
+
+	function resolveReviewTexture(textureId: number): LibraryTexture | null {
+		return (
+			list.items.find((candidate) => candidate.id === textureId) ??
+			(detailTexture?.id === textureId ? detailTexture : null)
+		);
+	}
+
+	// The dialog hides itself as soon as its texture leaves the page data, but
+	// the pinned review target and draft note would otherwise survive and
+	// reopen the dialog if the texture shows up again later. Drop them once
+	// the texture is gone; an in-flight submit keeps its state until it
+	// settles, then this re-runs.
+	const reviewTextureMissing =
+		reviewDialog !== null &&
+		resolveReviewTexture(reviewDialog.textureId) === null;
+	useEffect(() => {
+		if (!reviewTextureMissing || submittingTextureId !== null) return;
+		setReviewDialog(null);
+		setReviewNote("");
+	}, [reviewTextureMissing, submittingTextureId]);
 
 	function closeDeleteDialog(open: boolean) {
 		if (open || submittingTextureId !== null) return;
@@ -265,7 +291,29 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 			return;
 		}
 
-		const actionTextureId = reviewDialog.texture.id;
+		// Reloaded data must still describe the exact round opened in the dialog.
+		const actionTexture = resolveReviewTexture(reviewDialog.textureId);
+		if (actionTexture === null) {
+			// The texture left the current page state (filter change, reload);
+			// the server may still know an active round, so ask for a reload
+			// rather than guessing.
+			toast.error(t("admin.textureLibraryTexturesPage.reviewUnavailable"));
+			return;
+		}
+		const actionTextureId = actionTexture.id;
+		// Review decisions target the texture's current review round.
+		// Textures that never joined the library have no round to act on;
+		// the row and detail actions disable themselves in that case, so
+		// this guard only fires on a round that vanished between render and
+		// submit.
+		const actionRoundId = reviewDialog.roundId;
+		if (
+			actionRoundId == null ||
+			actionTexture.library_round_id !== actionRoundId
+		) {
+			toast.error(t("admin.textureLibraryTexturesPage.reviewUnavailable"));
+			return;
+		}
 		const payload: ReviewTextureLibraryTextureRequest = {
 			review_note: reviewNote.trim() || null,
 		};
@@ -274,16 +322,16 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				const updated =
 					reviewDialog.action === "approve"
 						? await adminTextureLibraryService.approveTexture(
-								actionTextureId,
+								actionRoundId,
 								payload,
 							)
 						: reviewDialog.action === "reject"
 							? await adminTextureLibraryService.rejectTexture(
-									actionTextureId,
+									actionRoundId,
 									payload,
 								)
 							: await adminTextureLibraryService.unpublishTexture(
-									actionTextureId,
+									actionRoundId,
 									payload,
 								);
 				list.setItems((current) =>
@@ -354,6 +402,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		loadDetailTexture,
 		openReviewDialog,
 		resetFilters,
+		resolveReviewTexture,
 		reviewDialog,
 		reviewNote,
 		setDeleteDialog,

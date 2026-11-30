@@ -18,7 +18,7 @@ import {
 } from "@/lib/audit";
 import { formatDurationSeconds } from "@/lib/dateTime";
 import { cn } from "@/lib/utils";
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import { adminOverviewService } from "@/services/adminService";
 import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";

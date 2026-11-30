@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 
 const DIST_DIR = path.resolve("dist");
 const ASSET_PREFIX = "assets/";
-const ROUTES_DIR = path.resolve("src/routes");
+const ROUTES_DIR = path.resolve("src/router");
 const WARMUP_SOURCE = path.resolve("src/lib/pwaWarmupLoaders.ts");
 
 const BUDGETS = {

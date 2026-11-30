@@ -12,6 +12,8 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - [服务模块所有权](./architecture/service-ownership.md) —— 子域布局、state trait、Forge 委托
 - [配置模型](./architecture/config-model.md) —— 三轨及其归属
 - [认证模型](./architecture/auth-model.md) —— 身份链、角色、operator 区域授权、玩家能力封禁
+- [缓存与失效](./architecture/caching.md) —— 缓存清单、写路径失效清单、删除网关护栏
+- [材质生命周期](./architecture/texture-lifecycle.md) —— 衣柜成员关系、公开库审核轮次、删除规则
 
 ## 核心原则
 
@@ -218,7 +220,7 @@ bun run generate-api
 约定：
 
 - `src/services/` 放 API wrapper。
-- `src/types/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
+- `src/services/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
 - `src/lib/presentation.ts` 放稳定 audit/task 展示格式化。
 - `src/pages/account/` 放登录后账号页面。
 - `src/pages/admin/` 放管理员页面。

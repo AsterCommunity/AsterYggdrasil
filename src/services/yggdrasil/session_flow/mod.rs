@@ -18,16 +18,17 @@ pub use minecraft_services::{
     minecraft_services_player_attributes, minecraft_services_privacy_blocklist,
     minecraft_services_privileges, profile_key_certificate,
 };
+pub(crate) use profile::delete_profile_on;
 pub use profile::{
     DeleteMinecraftProfileResult, MinecraftProfileInfo, RenameMinecraftProfileResult,
-    create_profile, delete_profile_for_user, profile_info, profile_summary, rename_profile,
-    rename_profile_for_user, validate_profile_name,
+    create_profile, delete_profile_as_admin, delete_profile_for_user, profile_info,
+    profile_summary, rename_profile, rename_profile_for_user, validate_profile_name,
 };
 pub(crate) use properties::invalidate_profile_properties_cache;
 pub(crate) use session::invalidate_session_forward_server_cache;
 pub use session::{forwarded_texture_url, has_joined, join};
+pub(crate) use token::invalidate_token_cache_hashes;
 pub use token::{active_token_for_protocol, cleanup_expired_or_revoked_tokens};
-pub(crate) use token::{invalidate_token_cache_for_user, invalidate_token_cache_hashes};
 
 use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};

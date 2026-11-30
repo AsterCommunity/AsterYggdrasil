@@ -11,10 +11,8 @@ import {
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Textarea } from "@/components/ui/textarea";
-import {
-	type ReviewDialogState,
-	textureDisplayName,
-} from "./libraryTextureView";
+import type { LibraryTexture, ReviewDialogState } from "./libraryTextureView";
+import { textureDisplayName } from "./libraryTextureView";
 
 export function TextureReviewDialog({
 	onClose,
@@ -23,6 +21,7 @@ export function TextureReviewDialog({
 	open,
 	reviewDialog,
 	reviewNote,
+	resolveTexture,
 	submitting,
 }: {
 	onClose: () => void;
@@ -31,12 +30,26 @@ export function TextureReviewDialog({
 	open: boolean;
 	reviewDialog: ReviewDialogState | null;
 	reviewNote: string;
+	/** Resolves the dialog's texture id against the live page state; `null`
+	 * means the texture left the page (filter change/reload) and the dialog
+	 * renders its closed state. */
+	resolveTexture: (textureId: number) => LibraryTexture | null;
 	submitting: boolean;
 }) {
 	const { t } = useTranslation();
+	const texture =
+		reviewDialog === null ? null : resolveTexture(reviewDialog.textureId);
+	// The dialog pins the round it was opened for. Once the live texture moves
+	// to another round, the pinned decision no longer applies; the submit
+	// button is disabled and the notice explains why instead of failing
+	// silently.
+	const roundOutdated =
+		texture !== null &&
+		reviewDialog !== null &&
+		texture.library_round_id !== reviewDialog.roundId;
 
 	return (
-		<Dialog open={open} onOpenChange={onClose}>
+		<Dialog open={open && texture !== null} onOpenChange={onClose}>
 			<DialogContent keepMounted className="sm:max-w-lg">
 				<form className="grid gap-4" onSubmit={onSubmit}>
 					<DialogHeader>
@@ -52,7 +65,7 @@ export function TextureReviewDialog({
 								? t(
 										`admin.textureLibraryTexturesPage.${reviewDialog.action}Description`,
 										{
-											name: textureDisplayName(reviewDialog.texture),
+											name: texture === null ? "" : textureDisplayName(texture),
 										},
 									)
 								: t("admin.textureLibraryTexturesPage.reviewDescription")}
@@ -80,6 +93,15 @@ export function TextureReviewDialog({
 								: t("admin.textureLibraryTexturesPage.reviewNoteHint")}
 						</p>
 					</div>
+					{roundOutdated ? (
+						<div
+							role="alert"
+							className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+						>
+							<Icon name="Warning" className="mt-0.5 size-4 shrink-0" />
+							<p>{t("admin.textureLibraryTexturesPage.reviewOutdated")}</p>
+						</div>
+					) : null}
 					<DialogFooter>
 						<Button
 							type="button"
@@ -94,7 +116,7 @@ export function TextureReviewDialog({
 							variant={
 								reviewDialog?.action === "reject" ? "destructive" : "default"
 							}
-							disabled={submitting}
+							disabled={submitting || texture === null || roundOutdated}
 						>
 							{submitting ? (
 								<Icon name="Spinner" className="size-4 animate-spin" />

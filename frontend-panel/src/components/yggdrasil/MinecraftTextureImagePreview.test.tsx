@@ -17,11 +17,11 @@ beforeEach(() => {
 		}),
 		revokeObjectURL: vi.fn(),
 	});
-	vi.spyOn(globalThis, "fetch").mockResolvedValue(
-		new Response(new Blob(["png-bytes"], { type: "image/png" }), {
-			status: 200,
-		}),
-	);
+	vi.spyOn(globalThis, "fetch").mockResolvedValue({
+		ok: true,
+		status: 200,
+		blob: async () => new Blob(["png-bytes"], { type: "image/png" }),
+	} as Response);
 });
 
 afterEach(() => {

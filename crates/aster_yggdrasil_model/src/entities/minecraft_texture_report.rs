@@ -18,6 +18,8 @@ pub struct Model {
     pub id: i64,
     /// Reported texture.
     pub texture_id: i64,
+    /// Exact publication round being reported; NULL for unresolvable legacy reports.
+    pub round_id: Option<i64>,
     /// Account that filed the report.
     pub reporter_user_id: i64,
     /// Reported problem category (`inappropriate`, `offensive`, `copyright`,

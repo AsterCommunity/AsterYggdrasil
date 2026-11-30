@@ -16,7 +16,7 @@ import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibra
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
 import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import type { LibraryTexture } from "./libraryTextureView";
 import { LibraryStatusBadge, textureDisplayName } from "./libraryTextureView";
 
@@ -58,10 +58,15 @@ export function AdminTextureDetailContent({
 		);
 	}
 
+	// Review decisions are issued against the texture's current review round;
+	// a texture that never joined the library has no round to act on.
+	const hasReviewRound = texture?.library_round_id != null;
 	const canApprove =
 		texture?.visibility === "public" &&
-		texture.library_status === "pending_review";
-	const canUnpublish = texture?.library_status === "published";
+		texture.library_status === "pending_review" &&
+		hasReviewRound;
+	const canUnpublish =
+		texture?.library_status === "published" && hasReviewRound;
 
 	return (
 		<>

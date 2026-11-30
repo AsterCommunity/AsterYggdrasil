@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { parsePageSizeOption } from "@/lib/pagination";
-import { adminTextureLibraryPath } from "@/routes/routePaths";
+import { adminTextureLibraryPath } from "@/router/routePaths";
 import type {
 	MinecraftTextureLibraryStatus,
 	MinecraftTextureType,
@@ -57,6 +57,7 @@ export default function AdminTextureLibraryTexturesPage({
 		detailLoading,
 		detailMode,
 		detailTexture,
+		resolveReviewTexture,
 		filtered,
 		filters,
 		list,
@@ -144,6 +145,7 @@ export default function AdminTextureLibraryTexturesPage({
 					open={reviewDialog !== null}
 					reviewDialog={reviewDialog}
 					reviewNote={reviewNote}
+					resolveTexture={resolveReviewTexture}
 					submitting={submittingTextureId !== null}
 					onClose={closeReviewDialog}
 					onNoteChange={setReviewNote}
@@ -323,6 +325,7 @@ export default function AdminTextureLibraryTexturesPage({
 				open={reviewDialog !== null}
 				reviewDialog={reviewDialog}
 				reviewNote={reviewNote}
+				resolveTexture={resolveReviewTexture}
 				submitting={submittingTextureId !== null}
 				onClose={closeReviewDialog}
 				onNoteChange={setReviewNote}

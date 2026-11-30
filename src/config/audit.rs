@@ -137,6 +137,24 @@ fn parse_action_mask_for_runtime(value: &str) -> [u64; AUDIT_ACTION_MASK_WORDS] 
     }
 }
 
+#[cfg(test)]
+mod upgrade_detection_tests {
+    use super::*;
+
+    /// An upgrade that adds new `AuditAction` variants leaves a stored list
+    /// without them. The stored list is executed exactly (explicit minimal
+    /// lists are a supported contract). This check detects the upgrade gap;
+    /// it does not imply a runtime warning or silently widen the stored scope.
+    #[test]
+    fn stored_list_missing_variants_is_detected() {
+        let all_count = AuditAction::COUNT;
+        let stored = serde_json::to_string(&[AuditAction::ConfigUpdate]).unwrap();
+        let parsed = parse_recorded_actions_config_value(&stored).unwrap();
+        assert_eq!(parsed, vec![AuditAction::ConfigUpdate]);
+        assert!(parsed.len() < all_count, "upgrade scenario applies");
+    }
+}
+
 fn empty_action_mask() -> [u64; AUDIT_ACTION_MASK_WORDS] {
     [0; AUDIT_ACTION_MASK_WORDS]
 }

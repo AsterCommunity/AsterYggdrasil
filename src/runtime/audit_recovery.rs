@@ -31,6 +31,7 @@ mod tests {
     use std::io;
 
     use super::{finish_audit, recovery_directory};
+    use crate::services::ops::audit::AuditEntityType;
     use aster_forge_audit::AuditWriter;
     use aster_forge_db::AuditLogCreate;
 
@@ -42,7 +43,7 @@ mod tests {
             .record(AuditLogCreate {
                 user_id: 0,
                 action: "server_shutdown".into(),
-                entity_type: "system_config".into(),
+                entity_type: AuditEntityType::SystemConfig.as_str().into(),
                 entity_id: None,
                 entity_name: Some("original name".into()),
                 details: Some(r#"{"safe":true}"#.into()),

@@ -155,37 +155,47 @@ pub fn sign_texture_property(
 /// Loads the persistent signature private key from system config, deriving
 /// and syncing its public key; when none exists, generates a 4096-bit RSA
 /// key pair and stores the private key PEM. Returns `Some` only for a newly
-/// generated key.
-pub async fn ensure_signature_key<C: ConnectionTrait>(db: &C) -> Result<Option<String>> {
+/// generated key. Called from startup so a signature key always exists
+/// before the server starts answering protocol requests.
+///
+/// Key generation is serialized on the key's own config row (which startup
+/// config seeding always creates, empty): two concurrent first boots must
+/// not each mint a different RSA key and have the second upsert overwrite
+/// the first — the overwritten key's runtime copy and signed artifacts
+/// would then mismatch the published public key. The row lock requires the
+/// check-and-generate to run inside one transaction.
+pub async fn ensure_signature_key<C>(db: &C) -> Result<Option<String>>
+where
+    C: sea_orm::TransactionTrait,
+{
     tracing::debug!("ensuring persistent yggdrasil signature key");
-    let existing = system_config_repo::find_by_key(db, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
-    if let Some(config) = existing
-        .as_ref()
-        .filter(|config| !config.value.trim().is_empty())
-    {
-        sync_public_key_config(db, config.value.trim(), None).await?;
-        tracing::debug!("persistent yggdrasil signature key already exists");
-        return Ok(None);
-    }
+    aster_forge_db::transaction::with_transaction(db, async |txn| {
+        system_config_repo::lock_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
+        let existing =
+            system_config_repo::find_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
+        if let Some(config) = existing
+            .as_ref()
+            .filter(|config| !config.value.trim().is_empty())
+        {
+            sync_public_key_config(txn, config.value.trim(), None).await?;
+            tracing::debug!("persistent yggdrasil signature key already exists");
+            return Ok(None);
+        }
 
-    let private_key = generate_private_key_pem(SIGNATURE_KEY_BITS)?;
-    let saved = system_config_repo::upsert_with_options(
-        db,
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-        &private_key,
-        None,
-        None,
-    )
-    .await?;
-    sync_public_key_config(db, &private_key, None).await?;
-    tracing::info!("generated persistent Yggdrasil signature key");
-    Ok(Some(saved.value))
-}
-
-/// Runtime startup hook wrapping [`ensure_signature_key`] so a signature key
-/// always exists before the server starts answering protocol requests.
-pub async fn prepare_runtime_signature_key<C: ConnectionTrait>(db: &C) -> Result<Option<String>> {
-    ensure_signature_key(db).await
+        let private_key = generate_private_key_pem(SIGNATURE_KEY_BITS)?;
+        let saved = system_config_repo::upsert_with_options(
+            txn,
+            YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+            &private_key,
+            None,
+            None,
+        )
+        .await?;
+        sync_public_key_config(txn, &private_key, None).await?;
+        tracing::info!("generated persistent Yggdrasil signature key");
+        Ok(Some(saved.value))
+    })
+    .await
 }
 
 /// Generates an RSA private key of the given size and returns it as

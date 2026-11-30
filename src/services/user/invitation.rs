@@ -96,41 +96,50 @@ where
     let expires_in = format_mail_duration_seconds(ttl_secs);
     let site_name = branding::title_or_default(state.runtime_config());
 
-    let invitation = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        ensure_email_available(txn, &email).await?;
-        for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
-            user_invitation_repo::mark_revoked_if_pending(txn, existing.id).await?;
-        }
+    let invitation =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            ensure_email_available(txn, &email).await?;
+            for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
+                user_invitation_repo::mark_revoked_if_pending(txn, existing.id).await?;
+            }
 
-        let invitation = user_invitation_repo::create(
-            txn,
-            user_invitation::ActiveModel {
-                email: Set(email.clone()),
-                token_hash: Set(token_hash),
-                status: Set(UserInvitationStatus::Pending),
-                invited_by: Set(invited_by),
-                accepted_user_id: Set(None),
-                expires_at: Set(expires_at),
-                created_at: Set(now),
-                updated_at: Set(now),
-                accepted_at: Set(None),
-                revoked_at: Set(None),
-                ..Default::default()
-            },
-        )
+            let invitation = user_invitation_repo::create(
+                txn,
+                user_invitation::ActiveModel {
+                    email: Set(email.clone()),
+                    token_hash: Set(token_hash),
+                    status: Set(UserInvitationStatus::Pending),
+                    invited_by: Set(invited_by),
+                    accepted_user_id: Set(None),
+                    expires_at: Set(expires_at),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    accepted_at: Set(None),
+                    revoked_at: Set(None),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+            crate::services::mail::outbox::enqueue(
+                txn,
+                &email,
+                None,
+                MailTemplatePayload::user_invitation(
+                    &email,
+                    &invitation_url,
+                    &site_name,
+                    &expires_in,
+                ),
+            )
+            .await?;
+
+            // The typed binding anchors the closure's inferred error type
+            // without a bare `Ok(...)` tail (same shape as AsterDrive).
+            let created: Result<user_invitation::Model> = Ok(invitation);
+            created
+        })
         .await?;
-
-        crate::services::mail::outbox::enqueue(
-            txn,
-            &email,
-            None,
-            MailTemplatePayload::user_invitation(&email, &invitation_url, &site_name, &expires_in),
-        )
-        .await?;
-
-        Ok(invitation)
-    })
-    .await?;
 
     Ok(to_admin_info(invitation, Some(invitation_url), true))
 }
@@ -215,7 +224,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let token_hash = invitation_token_hash(token)?;
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let Some(invitation) = user_invitation_repo::find_by_token_hash(txn, &token_hash).await?
         else {
             return Err(invitation_invalid_error());
@@ -231,6 +240,7 @@ where
             state,
             CreateUserWithRoleInput {
                 username,
+                password_hash: None,
                 email: &invitation.email,
                 password,
                 role: UserRole::User,

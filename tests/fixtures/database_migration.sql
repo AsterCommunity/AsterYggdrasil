@@ -13,7 +13,9 @@ INSERT INTO passkeys (id,user_id,credential_id,user_handle,credential,name,backu
 INSERT INTO user_operator_scopes (id,user_id,scope,created_at) VALUES (1,1,'com.astercosm.yggdrasil.permission.admin.texture_library','{now}');
 INSERT INTO user_bans (id,user_id,scopes,status,reason,created_by_user_id,starts_at,created_at,updated_at) VALUES (1,1,'["com.astercosm.yggdrasil.capability.yggdrasil.join"]','active','原因',1,'{now}','{now}','{now}');
 INSERT INTO user_ban_events (id,ban_id,actor_user_id,event_type,next_status,next_scopes,note,created_at) VALUES (1,1,1,'created','active','["com.astercosm.yggdrasil.capability.yggdrasil.join"]','历史','{now}');
-INSERT INTO minecraft_texture_reports (id,texture_id,reporter_user_id,reason,message,status,created_at,updated_at) VALUES (1,11,1,'other','测试举报','pending','{now}','{now}');
+INSERT INTO wardrobe_items (id,user_id,texture_id,display_name,created_at) VALUES (1,1,11,'迁移衣柜','{now}');
+INSERT INTO texture_library_rounds (id,texture_id,origin,status,round_no,submitted_at,created_at,updated_at) VALUES (1,11,'user_submission','published',1,'{now}','{now}','{now}');
+INSERT INTO minecraft_texture_reports (id,texture_id,round_id,reporter_user_id,reason,message,status,created_at,updated_at) VALUES (1,11,1,1,'other','测试举报','pending','{now}','{now}');
 INSERT INTO yggdrasil_session_forward_servers (id,display_name,provider_kind,endpoint_kind,base_url,builtin,enabled,priority,weight,timeout_ms,texture_forward_enabled,created_at,updated_at) VALUES (1,'上游','remote','authlib_injector','https://upstream.example.test',0,1,10,1,3000,0,'{now}','{now}');
 INSERT INTO system_config (id,"key",value,value_type,requires_restart,is_sensitive,source,visibility,namespace,category,description,updated_at,updated_by) VALUES (1,'fixture.secret','配置内容','string',0,1,'system','private','','fixture','描述','{now}',1);
 INSERT INTO audit_logs (id,user_id,action,entity_type,entity_id,details,created_at) VALUES (1,1,'user_login','user',1,'{"message":"迁移审计"}','{now}');

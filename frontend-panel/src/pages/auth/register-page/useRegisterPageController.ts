@@ -13,7 +13,7 @@ import {
 	passwordSchema,
 	usernameSchema,
 } from "@/lib/validation";
-import { accountPaths, publicPaths } from "@/routes/routePaths";
+import { accountPaths, publicPaths } from "@/router/routePaths";
 import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";

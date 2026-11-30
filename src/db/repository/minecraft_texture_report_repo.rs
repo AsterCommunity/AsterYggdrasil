@@ -10,8 +10,8 @@ use aster_yggdrasil_model::types::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set,
 };
 
 /// Input for submitting a report against a public texture library entry.
@@ -19,6 +19,8 @@ use sea_orm::{
 pub struct CreateTextureReport {
     /// Texture being reported.
     pub texture_id: i64,
+    /// Publication round seen by the reporter.
+    pub round_id: i64,
     /// User submitting the report.
     pub reporter_user_id: i64,
     /// Reported violation category.
@@ -59,6 +61,7 @@ pub async fn create<C: ConnectionTrait>(
     let now = Utc::now();
     minecraft_texture_report::ActiveModel {
         texture_id: Set(input.texture_id),
+        round_id: Set(Some(input.round_id)),
         reporter_user_id: Set(input.reporter_user_id),
         reason: Set(input.reason),
         message: Set(input.message),
@@ -146,55 +149,98 @@ pub async fn list_cursor<C: ConnectionTrait>(
 }
 
 /// Applies an admin resolution to a single report row and returns the updated model.
+/// Resolves one report, recording the decision, handler, and timestamp.
+/// The `UPDATE` is conditional (`status = pending`) so a decision made on a
+/// stale pending snapshot cannot overwrite a concurrent resolution (e.g. a
+/// rejection being flipped to accepted, with its audit fields lost).
+/// Returns `None` when zero rows matched (the report was resolved
+/// concurrently or is no longer pending).
 pub async fn handle<C: ConnectionTrait>(
     db: &C,
     report: minecraft_texture_report::Model,
     input: HandleTextureReport,
-) -> Result<minecraft_texture_report::Model> {
-    let mut active: minecraft_texture_report::ActiveModel = report.into();
-    active.status = Set(input.status);
-    active.admin_note = Set(input.admin_note);
-    active.handled_by_user_id = Set(Some(input.handled_by_user_id));
-    active.handled_at = Set(Some(input.handled_at));
-    active.updated_at = Set(Utc::now());
-    active
-        .update(db)
+) -> Result<Option<minecraft_texture_report::Model>> {
+    use sea_orm::sea_query::Expr;
+    let outcome = MinecraftTextureReport::update_many()
+        .col_expr(
+            minecraft_texture_report::Column::Status,
+            Expr::value(input.status.as_str()),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::AdminNote,
+            Expr::value(input.admin_note),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledByUserId,
+            Expr::value(Some(input.handled_by_user_id)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledAt,
+            Expr::value(Some(input.handled_at)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::UpdatedAt,
+            Expr::value(Some(Utc::now())),
+        )
+        .filter(minecraft_texture_report::Column::Id.eq(report.id))
+        .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Ok(None);
+    }
+    MinecraftTextureReport::find_by_id(report.id)
+        .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Resolves every pending report against a texture at once, returning the updated rows.
+/// Resolves every pending report filed against one library round at once,
+/// returning how many rows this call resolved.
 ///
-/// Used when a texture decision (e.g. removal) closes all open reports. Not transactional —
-/// each row updates in its own statement, so wrap in a transaction when atomicity matters.
-pub async fn handle_pending_for_texture<C: ConnectionTrait>(
+/// Used when a decision on that publication (unpublish) closes its open
+/// reports. Reports bound to other rounds of the same texture stay pending
+/// for their own decision. The
+/// resolution is a single conditional `UPDATE` (`status = pending`), so a
+/// concurrent per-report resolution that landed between the caller's read
+/// and this write keeps its decision and audit fields instead of being
+/// overwritten by a stale loop. Not transactional — wrap in a transaction
+/// when atomicity matters.
+pub async fn handle_pending_for_round<C: ConnectionTrait>(
     db: &C,
-    texture_id: i64,
+    round_id: i64,
     input: HandleTextureReport,
-) -> Result<Vec<minecraft_texture_report::Model>> {
-    let reports = MinecraftTextureReport::find()
-        .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
+) -> Result<u64> {
+    use sea_orm::sea_query::Expr;
+    let now = Utc::now();
+    let outcome = MinecraftTextureReport::update_many()
+        .col_expr(
+            minecraft_texture_report::Column::Status,
+            Expr::value(input.status.as_str()),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::AdminNote,
+            Expr::value(input.admin_note),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledByUserId,
+            Expr::value(Some(input.handled_by_user_id)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::HandledAt,
+            Expr::value(Some(input.handled_at)),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::UpdatedAt,
+            Expr::value(Some(now)),
+        )
+        .filter(minecraft_texture_report::Column::RoundId.eq(round_id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
-        .all(db)
+        .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let mut updated = Vec::with_capacity(reports.len());
-    let now = Utc::now();
-    for report in reports {
-        let mut active = report.into_active_model();
-        active.status = Set(input.status);
-        active.admin_note = Set(input.admin_note.clone());
-        active.handled_by_user_id = Set(Some(input.handled_by_user_id));
-        active.handled_at = Set(Some(input.handled_at));
-        active.updated_at = Set(now);
-        updated.push(
-            active
-                .update(db)
-                .await
-                .map_aster_err(AsterError::database_operation)?,
-        );
-    }
-    Ok(updated)
+    Ok(outcome.rows_affected)
 }
 
 fn filtered_query(

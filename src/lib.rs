@@ -20,8 +20,6 @@ pub mod components;
 pub mod config;
 pub mod db;
 pub mod errors;
-pub mod external_auth;
-pub mod metrics;
 pub mod runtime;
 pub mod services;
 pub mod texture_storage;

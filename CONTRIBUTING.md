@@ -136,7 +136,7 @@ mismatches at compile time.
 - Linting: `biome`, not ESLint
 - No TS enums (`erasableSyntaxOnly`), use `as const` objects
 - Type imports must use `import type` (`verbatimModuleSyntax`)
-- Frontend types in `src/types/api.ts` derive from `src/types/api.generated.ts`, which is regenerated from the backend OpenAPI document — never hand-edit the generated file
+- Frontend types in `src/types/api.ts` derive from `src/services/api.generated.ts`, which is regenerated from the backend OpenAPI document — never hand-edit the generated file
 
 ## Architecture
 

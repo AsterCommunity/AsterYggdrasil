@@ -18,7 +18,7 @@ import { useAuthRedirectToast } from "@/hooks/useAuthRedirectToast";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { passwordChangeSchema } from "@/lib/validation";
 import { Loading } from "@/router/Loading";
-import { accountPaths, publicPaths } from "@/routes/routePaths";
+import { accountPaths, publicPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 

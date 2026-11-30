@@ -26,7 +26,7 @@ import {
 	passwordSchema,
 	usernameSchema,
 } from "@/lib/validation";
-import { publicPaths } from "@/routes/routePaths";
+import { publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";

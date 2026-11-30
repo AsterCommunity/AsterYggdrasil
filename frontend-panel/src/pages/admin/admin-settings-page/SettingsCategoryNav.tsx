@@ -4,7 +4,7 @@ import { AdminSurface } from "@/components/layout/AdminSurface";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { adminSettingsCategoryPath } from "@/routes/routePaths";
+import { adminSettingsCategoryPath } from "@/router/routePaths";
 import type { SystemConfig } from "@/types/api";
 import { categoryMeta, rootCategory } from "./settingsCategories";
 

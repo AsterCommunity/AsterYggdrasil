@@ -275,7 +275,7 @@ export default defineConfig(({ command }) => {
 				exclude: [
 					"src/**/*.test.{ts,tsx}",
 					"src/test/**",
-					"src/types/api.generated.ts",
+					"src/services/api.generated.ts",
 					"src/types/**/*.d.ts",
 				],
 				reporter: ["text", "json-summary", "lcov", "html"],

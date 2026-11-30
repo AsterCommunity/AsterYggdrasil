@@ -9,7 +9,7 @@ import { useAuthRedirectToast } from "@/hooks/useAuthRedirectToast";
 import { readStorageItem, STORAGE_KEYS, writeStorageItem } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AdminRouteFallback, AppRouteFallback } from "@/router/RouteFallback";
-import { adminPaths, publicPaths } from "@/routes/routePaths";
+import { adminPaths, publicPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 

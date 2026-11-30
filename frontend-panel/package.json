@@ -6,7 +6,7 @@
 	"scripts": {
 		"dev": "vite",
 		"build": "bun run typecheck && vite build && node ./scripts/audit-startup.mjs",
-		"generate-api": "bunx --package 'typescript@npm:@typescript/typescript6@6.0.2' --package 'openapi-typescript@7.13.0' openapi-typescript ./generated/openapi.json -o ./src/types/api.generated.ts",
+		"generate-api": "bunx --package 'typescript@npm:@typescript/typescript6@6.0.2' --package 'openapi-typescript@7.13.0' openapi-typescript ./generated/openapi.json -o ./src/services/api.generated.ts",
 		"typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json",
 		"check": "bun run typecheck && biome check .",
 		"check:fix": "biome check --write .",

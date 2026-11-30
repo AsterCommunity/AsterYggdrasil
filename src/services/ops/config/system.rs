@@ -281,7 +281,9 @@ pub(crate) async fn set_with_audit_and_visibility_result(
     updated_by: i64,
     audit_ctx: &AuditContext,
 ) -> Result<SystemConfigUpdateResult> {
-    let prior_visibility = system_config_repo::find_by_key(state.reader_db(), key)
+    // The prior visibility feeds the audit record for this write; it is read
+    // right before the save.
+    let prior_visibility = system_config_repo::find_by_key(state.writer_db(), key)
         .await?
         .map(|config| config.visibility);
     let saved = save_config(state, key, value, visibility, Some(updated_by)).await?;

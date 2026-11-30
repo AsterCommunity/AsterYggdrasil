@@ -11,6 +11,8 @@ These docs describe the current implementation and extension contracts. New work
 - [Service module ownership](./architecture/service-ownership.md) — subdomain layout, state traits, Forge delegation
 - [Config model](./architecture/config-model.md) — three tracks and their owners
 - [Auth model](./architecture/auth-model.md) — identity chain, roles, operator area grants, capability bans
+- [Caching and invalidation](./architecture/caching.md) — cache inventory, write-path invalidation checklist, deletion gateway guardrail
+- [Texture lifecycle](./architecture/texture-lifecycle.md) — wardrobe flag, library moderation states, deletion rules
 
 ## Core Principles
 
@@ -217,7 +219,7 @@ The frontend lives in `frontend-panel/`. It is not a marketing site or a templat
 Use:
 
 - `src/services/` for API wrappers.
-- `src/types/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
+- `src/services/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
 - `src/lib/presentation.ts` for stable audit/task display formatting.
 - `src/pages/account/` for signed-in account pages.
 - `src/pages/admin/` for administrator pages.

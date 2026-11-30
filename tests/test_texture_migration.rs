@@ -1,0 +1,356 @@
+//! Upgrade preservation and restart boundaries for the unreleased texture migration.
+
+#[macro_use]
+mod common;
+
+use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+
+async fn scalar(db: &DatabaseConnection, sql: &str) -> i64 {
+    db.query_one_raw(Statement::from_string(db.get_database_backend(), sql))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get_by_index(0)
+        .unwrap()
+}
+
+async fn exercise_upgrade(url: &str) {
+    let mut options = sea_orm::ConnectOptions::new(url);
+    options
+        .max_connections(if url.starts_with("sqlite:") { 1 } else { 4 })
+        .min_connections(1);
+    let db = sea_orm::Database::connect(options).await.unwrap();
+    let previous = u32::try_from(Migrator::migrations().len() - 1).unwrap();
+    Migrator::up(&db, Some(previous)).await.unwrap();
+    db.execute_unprepared(
+        "INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,must_change_password,session_version,created_at,updated_at) VALUES
+         (1,'migration-owner','owner','owner@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00'),
+         (2,'migration-reporter','reporter','reporter@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00')",
+    ).await.unwrap();
+    db.execute_unprepared(
+        "INSERT INTO minecraft_profiles (id,user_id,uuid,name,texture_model,uploadable_textures,created_at,updated_at)
+         VALUES (1,1,'11111111111111111111111111111111','Migrated','default','skin,cape','2026-11-01 00:00:00','2026-11-01 00:00:00')",
+    ).await.unwrap();
+    for (id, status, wardrobe) in [
+        (1, "published", "TRUE"),
+        (2, "rejected", "TRUE"),
+        (3, "private", "FALSE"),
+    ] {
+        db.execute_unprepared(&format!(
+            "INSERT INTO minecraft_textures (id,user_id,texture_type,hash,storage_key,mime_type,file_size,width,height,texture_model,visibility,is_wardrobe_item,library_status,library_submitted_at,library_reviewed_at,created_at,updated_at)
+             VALUES ({id},1,'skin','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','aa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png','image/png',10,64,64,'default','public',{wardrobe},'{status}','2026-11-01 00:00:00','2026-11-02 00:00:00','2026-11-01 00:00:00','2026-11-02 00:00:00')"
+        )).await.unwrap();
+    }
+    db.execute_unprepared(
+        "INSERT INTO minecraft_profile_textures (profile_id,texture_id,texture_type,created_at,updated_at)
+         VALUES (1,2,'skin','2026-11-01 00:00:00','2026-11-01 00:00:00')",
+    ).await.unwrap();
+    db.execute_unprepared(
+        "INSERT INTO minecraft_texture_reports (texture_id,reporter_user_id,reason,status,created_at,updated_at)
+         VALUES (1,2,'other','pending','2026-11-03 00:00:00','2026-11-03 00:00:00')",
+    ).await.unwrap();
+
+    Migrator::up(&db, None).await.unwrap();
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
+        3
+    );
+    assert_eq!(
+        scalar(
+            &db,
+            "SELECT COUNT(*) FROM minecraft_profile_textures WHERE texture_id=2"
+        )
+        .await,
+        1
+    );
+    assert_eq!(scalar(&db, "SELECT COUNT(*) FROM wardrobe_items").await, 2);
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM texture_library_rounds").await,
+        3
+    );
+    assert_eq!(
+        scalar(
+            &db,
+            "SELECT COUNT(*) FROM minecraft_texture_blobs WHERE ref_count=3"
+        )
+        .await,
+        1
+    );
+    // NO ACTION must preserve the live-asset protection on every backend,
+    // including the schema used by offline cross-database copies.
+    assert!(
+        db.execute_unprepared("DELETE FROM minecraft_texture_blobs")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_blobs").await,
+        1
+    );
+    // Every fixture texture owns a round, so a non-null round_id alone
+    // cannot catch a report linked to another texture's round: the report
+    // must point at texture 1's published round.
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_reports").await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            &db,
+            "SELECT COUNT(*) FROM minecraft_texture_reports rpt
+             JOIN texture_library_rounds lr ON lr.id = rpt.round_id
+             WHERE rpt.texture_id = 1 AND lr.texture_id = 1 AND lr.status = 'published'"
+        )
+        .await,
+        1
+    );
+    let manager = SchemaManager::new(&db);
+    for column in [
+        "hash",
+        "storage_key",
+        "mime_type",
+        "file_size",
+        "is_wardrobe_item",
+        "display_name",
+        "library_status",
+        "library_submitted_at",
+        "library_reviewed_at",
+        "library_reviewer_user_id",
+        "library_review_note",
+    ] {
+        assert!(
+            !manager
+                .has_column("minecraft_textures", column)
+                .await
+                .unwrap(),
+            "{column}"
+        );
+    }
+    // Re-executing after every old column is gone must be harmless, including
+    // a database whose backfill legitimately produced no wardrobe rows.
+    let migrations = Migrator::migrations();
+    migrations.last().unwrap().up(&manager).await.unwrap();
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
+        3
+    );
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM texture_library_rounds").await,
+        3
+    );
+    assert!(Migrator::down(&db, Some(1)).await.is_err());
+    assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
+    if db.get_database_backend() == DbBackend::Sqlite {
+        assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
+        assert!(
+            db.query_all_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "PRAGMA foreign_key_check"
+            ))
+            .await
+            .unwrap()
+            .is_empty()
+        );
+    }
+    db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn sqlite_texture_upgrade_preserves_duplicates_bindings_and_history() {
+    let path = format!("/tmp/ygg-texture-migration-{}.sqlite", uuid::Uuid::new_v4());
+    exercise_upgrade(&format!("sqlite://{path}?mode=rwc")).await;
+    tokio::fs::remove_file(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn postgres_texture_upgrade_preserves_duplicates_bindings_and_history() {
+    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("postgres") {
+        return;
+    }
+    exercise_upgrade(&common::empty_postgres_test_database_url().await).await;
+}
+
+#[tokio::test]
+async fn mysql_texture_upgrade_preserves_duplicates_bindings_and_history() {
+    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("mysql") {
+        return;
+    }
+    exercise_upgrade(&common::empty_mysql_test_database_url().await).await;
+}
+
+async fn exercise_migration_lock_contention(url: &str) {
+    use std::time::Duration;
+
+    use aster_forge_db_migration::{MigrationLockOptions, with_migration_lock};
+    use tokio::sync::oneshot;
+    use tokio::time::timeout;
+
+    let holder = sea_orm::Database::connect(url).await.unwrap();
+    let waiter = sea_orm::Database::connect(url).await.unwrap();
+    let (acquired_tx, acquired_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    // Reproduce the previously released runtime's lock, not a private test
+    // namespace. The product Migrator must wait on this same lock.
+    let holding = tokio::spawn(async move {
+        let result = with_migration_lock(
+            &holder,
+            &MigrationLockOptions::new("aster_yggdrasil:database_migrations"),
+            |_| {
+                Box::pin(async move {
+                    acquired_tx.send(()).unwrap();
+                    release_rx.await.unwrap();
+                    Ok(())
+                })
+            },
+        )
+        .await;
+        holder.close().await.unwrap();
+        result
+    });
+    timeout(Duration::from_secs(30), acquired_rx)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let mut waiting = tokio::spawn(async move {
+        let result = Migrator::up(&waiter, None).await;
+        (waiter, result)
+    });
+    let blocked = timeout(Duration::from_millis(200), &mut waiting)
+        .await
+        .is_err();
+    // Always release the holder before asserting, even if coordination failed.
+    release_tx.send(()).unwrap();
+    timeout(Duration::from_secs(30), holding)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(blocked, "migration bypassed the existing product lock");
+    let (database, result) = timeout(Duration::from_secs(30), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    result.unwrap();
+    assert_eq!(
+        usize::try_from(scalar(&database, "SELECT COUNT(*) FROM seaql_migrations").await).unwrap(),
+        Migrator::migrations().len()
+    );
+    // A subsequent upgrade must acquire the lock again and see no pending work.
+    Migrator::up(&database, None).await.unwrap();
+    database
+        .execute_unprepared(
+            "INSERT INTO seaql_migrations (version, applied_at) VALUES ('unknown', 1)",
+        )
+        .await
+        .unwrap();
+    let error = timeout(Duration::from_secs(30), Migrator::up(&database, None))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("unknown"));
+    database
+        .execute_unprepared("DELETE FROM seaql_migrations WHERE version='unknown'")
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(30), Migrator::up(&database, None))
+        .await
+        .unwrap()
+        .unwrap();
+    database.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn postgres_product_migrator_waits_on_existing_runtime_lock() {
+    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("postgres") {
+        return;
+    }
+    exercise_migration_lock_contention(&common::empty_postgres_test_database_url().await).await;
+}
+
+#[tokio::test]
+async fn mysql_product_migrator_waits_on_existing_runtime_lock() {
+    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("mysql") {
+        return;
+    }
+    exercise_migration_lock_contention(&common::empty_mysql_test_database_url().await).await;
+}
+
+#[tokio::test]
+async fn empty_texture_upgrade_is_restartable() {
+    let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+    Migrator::up(&db, None).await.unwrap();
+    let migrations = Migrator::migrations();
+    migrations
+        .last()
+        .unwrap()
+        .up(&SchemaManager::new(&db))
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_blobs").await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl() {
+    let path = format!("/tmp/ygg-migration-pool-{}.sqlite", uuid::Uuid::new_v4());
+    let mut options = sea_orm::ConnectOptions::new(format!("sqlite://{path}?mode=rwc"));
+    options.max_connections(2);
+    let db = sea_orm::Database::connect(options).await.unwrap();
+    let error = Migrator::up(&db, None).await.unwrap_err();
+    assert!(error.to_string().contains("single-connection writer pool"));
+    assert!(
+        !SchemaManager::new(&db)
+            .has_table("seaql_migrations")
+            .await
+            .unwrap()
+    );
+    db.close().await.unwrap();
+    tokio::fs::remove_file(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
+    let mut options = sea_orm::ConnectOptions::new("sqlite::memory:");
+    options.max_connections(1);
+    let db = sea_orm::Database::connect(options).await.unwrap();
+    let prefix = u32::try_from(Migrator::migrations().len() - 1).unwrap();
+    Migrator::up(&db, Some(prefix)).await.unwrap();
+    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+        .await
+        .unwrap();
+    db.execute_unprepared("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
+        .await
+        .unwrap();
+    db.execute_unprepared("INSERT INTO broken_child VALUES (999)")
+        .await
+        .unwrap();
+    db.execute_unprepared("PRAGMA foreign_keys=ON")
+        .await
+        .unwrap();
+    assert!(Migrator::up(&db, None).await.is_err());
+    assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
+    assert!(
+        SchemaManager::new(&db)
+            .has_column("minecraft_textures", "hash")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !SchemaManager::new(&db)
+            .has_table("minecraft_texture_blobs")
+            .await
+            .unwrap()
+    );
+    db.execute_unprepared("DELETE FROM broken_child")
+        .await
+        .unwrap();
+    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+        .await
+        .unwrap();
+    Migrator::up(&db, None).await.unwrap();
+    assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 0);
+}

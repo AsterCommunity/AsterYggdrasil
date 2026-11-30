@@ -1,4 +1,4 @@
-import { adminPaths } from "@/routes/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import type { PermissionId } from "@/types/api";
 
 export const OPERATOR_SCOPES = [

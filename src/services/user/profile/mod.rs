@@ -9,9 +9,9 @@ mod minecraft;
 mod shared;
 
 pub use avatar::{
-    AVATAR_CACHE_CONTROL, AVATAR_CONTENT_TYPE, delete_uploaded_avatar_for_user, get_avatar_bytes,
-    set_avatar_source, upload_avatar,
+    AVATAR_CACHE_CONTROL, AVATAR_CONTENT_TYPE, get_avatar_bytes, set_avatar_source, upload_avatar,
 };
+pub(crate) use avatar_storage::delete_upload_objects;
 pub use details::{get_profile_info, update_profile};
 pub use info::{
     AvatarAudience, AvatarInfo, UserProfileInfo, build_profile_info, get_profile_info_map,

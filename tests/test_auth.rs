@@ -3536,6 +3536,142 @@ async fn email_change_rejects_conflicts_and_pending_activation() {
 }
 
 #[actix_web::test]
+async fn email_change_resend_applies_the_same_allowlist_as_confirmation() {
+    let state = common::setup().await;
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
+        "0",
+    ));
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/auth/email/change")
+        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
+        .insert_header(common::csrf_header(&csrf))
+        .set_json(serde_json::json!({ "new_email": "new-admin@example.com" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    common::flush_mail_outbox(&state).await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
+        .expect("test state should use memory mail sender");
+    let sent_before = sender.messages().len();
+
+    // The pending domain falls out of the allowlist without being
+    // blocklisted: confirmation would reject it, so resend must too.
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::local_email_policy::AUTH_LOCAL_EMAIL_ALLOWLIST_KEY,
+        r#"["allowed.test"]"#,
+    ));
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/auth/email/change/resend")
+        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
+        .insert_header(common::csrf_header(&csrf))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "auth.email_not_allowlisted");
+
+    common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        sender.messages().len(),
+        sent_before,
+        "resend must not mail a link the confirmation step would reject"
+    );
+}
+
+#[actix_web::test]
+async fn concurrent_contact_verification_requests_send_one_email_per_cooldown() {
+    let state = common::setup().await;
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
+        "3600",
+    ));
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::auth_runtime::AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
+        "3600",
+    ));
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
+        .expect("test state should use memory mail sender");
+
+    // Password reset: both requests race the cooldown; only the one that
+    // wins the user-row lock may issue a token.
+    common::flush_mail_outbox(&state).await;
+    let sent_before = sender.messages().len();
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::request_password_reset(&state, "admin@example.com"),
+        aster_yggdrasil::services::auth::local::request_password_reset(&state, "admin@example.com"),
+    );
+    assert!(first.unwrap().user.is_some());
+    assert!(second.unwrap().user.is_some());
+    common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        sender.messages().len() - sent_before,
+        1,
+        "concurrent password reset requests must send exactly one email"
+    );
+
+    // Email change resend: same race on the contact-change cooldown. The
+    // pending address is seeded directly so no token exists yet.
+    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap()
+        .into_active_model();
+    admin.pending_email = Set(Some("pending-admin@example.com".to_string()));
+    admin.update(state.writer_db()).await.unwrap();
+    let sent_before = sender.messages().len();
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::resend_email_change(&state, admin_id),
+        aster_yggdrasil::services::auth::local::resend_email_change(&state, admin_id),
+    );
+    let sent = [first.unwrap(), second.unwrap()]
+        .into_iter()
+        .filter(Option::is_some)
+        .count();
+    assert_eq!(
+        sent, 1,
+        "exactly one concurrent resend may pass the cooldown"
+    );
+    common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        sender.messages().len() - sent_before,
+        1,
+        "concurrent email change resends must send exactly one email"
+    );
+}
+
+#[actix_web::test]
+async fn email_change_request_rejects_current_email() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+
+    let error = aster_yggdrasil::services::auth::local::request_email_change(
+        &state,
+        admin_id,
+        "  Admin@Example.com ",
+    )
+    .await
+    .expect_err("requesting the current email must be rejected");
+    assert_eq!(
+        error.message(),
+        "new email must be different from current email"
+    );
+    let admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+    assert_eq!(admin.pending_email, None);
+}
+
+#[actix_web::test]
 async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
@@ -3611,4 +3747,90 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401, "anonymous access must be rejected");
+}
+
+#[actix_web::test]
+async fn change_password_returns_post_change_account_state() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap()
+        .into_active_model();
+    admin.must_change_password = Set(true);
+    admin.update(state.writer_db()).await.unwrap();
+
+    let info = aster_yggdrasil::services::auth::local::change_password(
+        &state,
+        admin_id,
+        "password1234",
+        "newpassword1234",
+    )
+    .await
+    .unwrap();
+    assert!(
+        !info.must_change_password,
+        "response must reflect the cleared forced-change flag"
+    );
+}
+
+#[actix_web::test]
+async fn concurrent_password_changes_abort_the_stale_one() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let before = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+
+    // The scheduler decides whether the loser verifies before or after the
+    // winner commits. Before: it must notice at commit that the verified
+    // credentials changed (`auth.token_invalid`). After: the old password no
+    // longer verifies (`auth.credentials_failed`). Either way it must never
+    // overwrite the winner. The commit-time abort itself is covered
+    // deterministically by the password_change unit test.
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::change_password(
+            &state,
+            admin_id,
+            "password1234",
+            "first-new-password",
+        ),
+        aster_yggdrasil::services::auth::local::change_password(
+            &state,
+            admin_id,
+            "password1234",
+            "second-new-password",
+        ),
+    );
+    let (winner_password, loser) = match (first, second) {
+        (Ok(_), Err(error)) => ("first-new-password", error),
+        (Err(error), Ok(_)) => ("second-new-password", error),
+        other => panic!("exactly one concurrent change must succeed: {other:?}"),
+    };
+    assert!(
+        matches!(
+            loser.api_error_code(),
+            AsterErrorCode::AuthTokenInvalid | AsterErrorCode::AuthCredentialsFailed
+        ),
+        "unexpected loser error: {loser:?}"
+    );
+
+    let after = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+    assert!(
+        aster_yggdrasil::services::auth::local::verify_user_password(
+            &state,
+            winner_password,
+            &after.password_hash,
+        )
+        .await
+        .unwrap(),
+        "the stored hash must belong to the winning change"
+    );
+    assert!(after.session_version > before.session_version);
 }

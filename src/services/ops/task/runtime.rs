@@ -66,6 +66,8 @@ pub enum SystemRuntimeTaskKind {
     YggdrasilStorageConsistencyCheck,
     /// Removes orphaned texture objects left by failed uploads.
     YggdrasilTextureCleanup,
+    /// Deletes expired contact verification tokens.
+    ContactVerificationTokenCleanup,
 }
 
 aster_forge_tasks::runtime_task_registry! {
@@ -122,6 +124,11 @@ aster_forge_tasks::runtime_task_registry! {
                 wire: "yggdrasil-texture-cleanup",
                 display: "Yggdrasil texture cleanup",
                 presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskYggdrasilTextureCleanup,
+            },
+            super::SystemRuntimeTaskKind::ContactVerificationTokenCleanup => {
+                wire: "contact-verification-token-cleanup",
+                display: "Contact verification token cleanup",
+                presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
             },
         }
     }
@@ -758,5 +765,40 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(payload.as_ref()).unwrap(),
             serde_json::json!({ "task_name": "external-auth-flow-cleanup" })
         );
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::SystemRuntimeTaskKind;
+
+    /// Every scheduled runtime task kind must map to a distinct, non-empty
+    /// wire name: the admin task registry keys by wire name, so a collision
+    /// or empty value would silently merge or hide a scheduled task.
+    #[test]
+    fn scheduled_task_wires_are_unique_and_non_empty() {
+        let kinds = [
+            SystemRuntimeTaskKind::BackgroundTaskDispatch,
+            SystemRuntimeTaskKind::SystemHealthCheck,
+            SystemRuntimeTaskKind::AuthSessionCleanup,
+            SystemRuntimeTaskKind::ExternalAuthFlowCleanup,
+            SystemRuntimeTaskKind::MailOutboxDispatch,
+            SystemRuntimeTaskKind::AuditCleanup,
+            SystemRuntimeTaskKind::TaskCleanup,
+            SystemRuntimeTaskKind::YggdrasilTokenCleanup,
+            SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
+            SystemRuntimeTaskKind::YggdrasilTextureCleanup,
+            SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for kind in kinds {
+            assert!(!kind.as_str().is_empty(), "empty wire name for {kind:?}");
+            assert!(
+                seen.insert(kind.as_str()),
+                "duplicate wire name: {}",
+                kind.as_str()
+            );
+        }
+        assert_eq!(seen.len(), kinds.len());
     }
 }

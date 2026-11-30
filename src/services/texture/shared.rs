@@ -1,16 +1,16 @@
 //! Shared texture-service helpers: parsing, cache invalidation, and storage guards.
 
-use crate::db::repository::{minecraft_profile_repo, minecraft_profile_texture_repo};
+use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
-use aster_yggdrasil_model::entities::{minecraft_profile, minecraft_texture};
+use crate::services::texture::asset::query;
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
 };
 use serde::Serialize;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::*;
+use crate::services::texture::*;
 
 pub(crate) const PNG_CONTENT_TYPE: &str = "image/png";
 pub(crate) const TEXTURE_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
@@ -37,7 +37,7 @@ pub fn parse_skin_model(
     }
 }
 
-pub(super) async fn invalidate_profile_texture_caches<S>(state: &S, profile_id: i64)
+pub(crate) async fn invalidate_profile_texture_caches<S>(state: &S, profile_id: i64)
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
@@ -54,31 +54,20 @@ where
     }
 }
 
-pub(super) async fn invalidate_profile_texture_caches_for_bindings<S>(
-    state: &S,
-    bindings: &[minecraft_profile_texture_repo::ProfileTexture],
-) where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    for profile_id in bindings
-        .iter()
-        .map(|binding| binding.binding.profile_id)
-        .collect::<BTreeSet<_>>()
-    {
-        invalidate_profile_texture_caches(state, profile_id).await;
-    }
-}
-
-pub(super) async fn invalidate_texture_asset_caches<S>(
-    state: &S,
-    texture: &minecraft_texture::Model,
-) where
+/// Evicts the hash → blob lookup and this process's hash-keyed byte cache.
+///
+/// The lookup cache is shared (Redis in cluster deployments), so the eviction
+/// is cluster-wide. The byte LRU is process-local and is only consulted after
+/// the lookup resolved the hash. A lookup fill re-checks the database after
+/// writing, so a fill racing a deletion cannot outlive the deletion's own
+/// invalidation; another node may serve a deleted texture's bytes only while
+/// such a fill is in flight, never for the lookup TTL.
+pub(crate) async fn invalidate_texture_hash_caches<S>(state: &S, hash: &str)
+where
     S: CacheRuntimeState,
 {
-    query::invalidate_texture_blob_lookup_cache(state, &texture.hash).await;
-    // The blob byte LRU keys on the hash; a deleted row must not keep being
-    // served from it until the TTL expires.
-    super::texture_bytes_cache::delete_texture_bytes(&texture.hash);
+    query::invalidate_texture_blob_lookup_cache(state, hash).await;
+    crate::services::texture::cache::bytes::delete_texture_bytes(hash);
 }
 
 /// Response payload after creating, updating, or deleting a texture-library tag.
@@ -116,12 +105,12 @@ pub(crate) fn ensure_upload_allowed(
     }
 }
 
-pub(super) fn object_storage_key(hash: &str) -> String {
+pub(in crate::services::texture) fn object_storage_key(hash: &str) -> String {
     let prefix = &hash[..2];
-    format!("{prefix}/{hash}.png")
+    format!("{prefix}/{hash}/{}.png", uuid::Uuid::new_v4().simple())
 }
 
-pub(super) fn temporary_processed_path(source_path: &Path) -> PathBuf {
+pub(in crate::services::texture) fn temporary_processed_path(source_path: &Path) -> PathBuf {
     let mut path = source_path.to_path_buf();
     path.set_extension("processed.png");
     path

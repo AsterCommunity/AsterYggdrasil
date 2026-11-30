@@ -24,22 +24,35 @@ pub enum TextureErrorKind {
     InvalidPng,
     /// Decoded image dimensions do not fit the texture type's allowed sizes.
     InvalidDimensions,
+    /// Wardrobe display name failed validation.
+    InvalidDisplayName,
     /// Object storage or an internal dependency failed; details stay server-side.
     Storage,
 }
 
 /// Domain error for texture operations, carrying a [`TextureErrorKind`] and an
 /// optional internal detail that is never exposed to protocol clients.
+///
+/// Every error converted from [`AsterError`] (storage failures and capability
+/// bans alike) keeps the original error as its source, so internal callers can
+/// recover its classification (an unknown transaction commit outcome, a ban
+/// code) instead of a generic storage failure. Errors built directly from a
+/// [`TextureErrorKind`] carry no source.
 #[derive(Debug, Clone)]
 pub struct TextureError {
     kind: TextureErrorKind,
     detail: Option<String>,
+    source: Option<AsterError>,
 }
 
 impl TextureError {
     /// Creates an error of `kind` without extra internal detail.
     pub const fn new(kind: TextureErrorKind) -> Self {
-        Self { kind, detail: None }
+        Self {
+            kind,
+            detail: None,
+            source: None,
+        }
     }
 
     /// Creates an error of `kind` with an internal detail string for logging;
@@ -48,12 +61,31 @@ impl TextureError {
         Self {
             kind,
             detail: Some(detail.into()),
+            source: None,
         }
     }
 
     /// Returns the failure category of this error.
     pub const fn kind(&self) -> TextureErrorKind {
         self.kind
+    }
+
+    /// Returns true when the underlying database transaction may have
+    /// committed although the operation reported a failure.
+    pub fn commit_outcome_unknown(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(AsterError::database_commit_outcome_is_unknown)
+    }
+
+    /// Converts the error back into the internal error model for non-protocol
+    /// callers: the original [`AsterError`] when there is one, otherwise an
+    /// internal error carrying the protocol message.
+    pub fn into_internal_error(self) -> AsterError {
+        match self.source {
+            Some(source) => source,
+            None => AsterError::internal_error(self.protocol_message()),
+        }
     }
 
     /// HTTP status the Yggdrasil texture endpoints must respond with.
@@ -75,6 +107,7 @@ impl TextureError {
             | TextureErrorKind::InvalidContentType
             | TextureErrorKind::MissingFile
             | TextureErrorKind::InvalidPng
+            | TextureErrorKind::InvalidDisplayName
             | TextureErrorKind::InvalidDimensions => actix_web::http::StatusCode::BAD_REQUEST,
             TextureErrorKind::Storage => actix_web::http::StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -93,6 +126,7 @@ impl TextureError {
             | TextureErrorKind::InvalidContentType
             | TextureErrorKind::MissingFile
             | TextureErrorKind::InvalidPng
+            | TextureErrorKind::InvalidDisplayName
             | TextureErrorKind::InvalidDimensions => "IllegalArgumentException",
             TextureErrorKind::Storage => "InternalServerError",
         }
@@ -126,6 +160,10 @@ impl TextureError {
                 .detail
                 .clone()
                 .unwrap_or_else(|| "Invalid texture dimensions.".to_string()),
+            TextureErrorKind::InvalidDisplayName => self
+                .detail
+                .clone()
+                .unwrap_or_else(|| "Invalid texture display name.".to_string()),
             TextureErrorKind::Storage => "Object storage failed.".to_string(),
         }
     }
@@ -137,10 +175,18 @@ impl From<AsterError> for TextureError {
             == Some(crate::api::error_code::AsterErrorCode::UserBanForbidden)
         {
             tracing::debug!(error = %value, "texture service rejected by user capability ban");
-            return Self::new(TextureErrorKind::UserBanForbidden);
+            return Self {
+                kind: TextureErrorKind::UserBanForbidden,
+                detail: None,
+                source: Some(value),
+            };
         }
         tracing::warn!(error = %value, "texture service failed");
-        Self::new(TextureErrorKind::Storage)
+        Self {
+            kind: TextureErrorKind::Storage,
+            detail: None,
+            source: Some(value),
+        }
     }
 }
 
@@ -153,8 +199,8 @@ impl From<aster_yggdrasil_texture_storage::TextureStoreError> for TextureError {
 
 #[cfg(test)]
 mod tests {
-    use super::{TextureError, TextureErrorKind};
     use crate::errors::AsterError;
+    use crate::services::texture::{TextureError, TextureErrorKind};
 
     #[test]
     fn storage_errors_do_not_expose_internal_details_to_clients() {
@@ -177,6 +223,23 @@ mod tests {
     }
 
     #[test]
+    fn unknown_commit_outcomes_survive_the_texture_error_round_trip() {
+        let error = TextureError::from(AsterError::database_commit_outcome_unknown(
+            "connection closed during commit",
+            None,
+        ));
+
+        assert_eq!(error.kind(), TextureErrorKind::Storage);
+        assert!(error.commit_outcome_unknown());
+        assert_eq!(error.protocol_message(), "Object storage failed.");
+        assert!(
+            error
+                .into_internal_error()
+                .database_commit_outcome_is_unknown()
+        );
+    }
+
+    #[test]
     fn user_ban_errors_keep_their_own_texture_error_kind() {
         let error = TextureError::from(AsterError::auth_forbidden_code(
             crate::api::error_code::AsterErrorCode::UserBanForbidden,
@@ -187,6 +250,10 @@ mod tests {
         assert_eq!(
             error.protocol_message(),
             "Texture upload is restricted for this account."
+        );
+        assert_eq!(
+            error.into_internal_error().api_error_code_override(),
+            Some(crate::api::error_code::AsterErrorCode::UserBanForbidden)
         );
     }
 }
