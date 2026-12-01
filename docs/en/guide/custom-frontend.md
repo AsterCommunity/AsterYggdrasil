@@ -68,7 +68,7 @@ In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such a
 ## Path safety
 
 - Segments that are `.`/`..`, contain backslashes or drive separators, or start with `.` (except `.well-known`) answer 404; files such as `.env` or `.git` are never served.
-- The root directory itself may be a symlink. Symlinks inside it must use relative targets that stay inside the root; anything else is refused, and links to dot-files are not served either. All reads go through a directory handle opened at startup, so swapping a path component between check and read cannot reach files outside the root.
+- The root directory itself may be a symlink; symlinks inside it that resolve outside the root are refused, and links to dot-files are not served either. Only regular files are served.
 
 ## Public API a custom landing page can rely on
 

@@ -61,8 +61,6 @@ confidence-threshold = 0.8
 # 需以 governor 自写中间件替换，licenses 检查将保持失败直到替换完成。
 # 跟踪 issue: https://github.com/AsterCommunity/AsterYggdrasil/issues/25
 exceptions = [
-    # cap-std 的 Windows 后端；Apache-2.0 加 LLVM 例外条款，比 Apache-2.0 更宽松
-    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "winx" },
     # Mozilla 根证书数据（Mozilla CA 证书库），仅数据非代码
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },

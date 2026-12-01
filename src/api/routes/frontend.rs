@@ -40,7 +40,6 @@ use actix_web::{
 use aster_forge_utils::html::escape_html;
 use rust_embed::Embed;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 #[derive(Embed)]
 #[folder = "frontend-panel/dist/"]
@@ -152,24 +151,9 @@ pub fn is_reserved_backend_path(path: &str) -> bool {
 enum AssetRoot {
     /// The app build compiled into the binary.
     Embedded,
-    /// A deployment-provided directory; every served file must resolve inside it.
-    Directory(DirectoryRoot),
-}
-
-/// A configured frontend directory: its canonical path (for policy checks)
-/// and a capability handle that all reads go through.
-#[derive(Clone)]
-struct DirectoryRoot {
-    path: PathBuf,
-    dir: Arc<cap_std::fs::Dir>,
-}
-
-impl std::fmt::Debug for DirectoryRoot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DirectoryRoot")
-            .field("path", &self.path)
-            .finish_non_exhaustive()
-    }
+    /// A deployment-provided directory, canonicalized at startup; every
+    /// served file must resolve inside it.
+    Directory(PathBuf),
 }
 
 /// A frontend file ready to serve, with its validator.
@@ -211,29 +195,15 @@ fn hex_digest(digest: &[u8]) -> String {
         })
 }
 
-/// Reads a file below a configured root.
-///
-/// The read goes through a capability handle opened on the root at startup
-/// (`cap-std` resolves the path beneath it, refusing `..` and symlinks that
-/// leave the root at open time), and type check and contents come from that
-/// same open file, so swapping a path component for an escaping symlink
-/// between checks cannot expose files outside the root. Before that, the
-/// resolved target is held to the same dot-file rule as request paths, so an
-/// innocently named in-root symlink cannot serve `.env` and the like.
-async fn load_from_directory(root: &DirectoryRoot, relative: &str) -> Option<LoadedFrontendFile> {
-    let root = root.clone();
-    let relative = relative.to_string();
-    tokio::task::spawn_blocking(move || read_confined(&root, &relative))
-        .await
-        .ok()
-        .flatten()
-}
-
-fn read_confined(root: &DirectoryRoot, relative: &str) -> Option<LoadedFrontendFile> {
-    use std::io::Read as _;
-
-    let resolved = std::fs::canonicalize(root.path.join(relative)).ok()?;
-    let Ok(inside) = resolved.strip_prefix(&root.path) else {
+/// Reads a file below a canonical root, refusing anything whose real path
+/// (after resolving symlinks) leaves the root, lands on a dot-file (so an
+/// innocently named in-root symlink cannot serve `.env`), or is not a regular
+/// file. The directories are operator-configured, so these request-path
+/// checks are the boundary; swaps inside the directory itself are out of
+/// scope (whoever can make them can already change what is served).
+async fn load_from_directory(root: &Path, relative: &str) -> Option<LoadedFrontendFile> {
+    let resolved = tokio::fs::canonicalize(root.join(relative)).await.ok()?;
+    let Ok(inside) = resolved.strip_prefix(root) else {
         tracing::warn!(
             path = relative,
             "frontend file resolves outside its configured root; refusing to serve"
@@ -246,16 +216,11 @@ fn read_confined(root: &DirectoryRoot, relative: &str) -> Option<LoadedFrontendF
     {
         return None;
     }
-    // Refuse non-regular files before opening: opening a FIFO would block.
-    if !root.dir.metadata(relative).ok()?.is_file() {
+    // Only regular files, checked before opening: opening a FIFO would block.
+    if !tokio::fs::metadata(&resolved).await.ok()?.is_file() {
         return None;
     }
-    let mut file = root.dir.open(relative).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut data = Vec::new();
-    file.read_to_end(&mut data).ok()?;
+    let data = tokio::fs::read(&resolved).await.ok()?;
     // Hash the bytes actually served: size and mtime can repeat across
     // deployments of different content.
     let etag = weak_etag_for_bytes(&data);
@@ -519,7 +484,7 @@ fn legacy_override_root() -> Result<Option<AssetRoot>> {
         );
         return Ok(None);
     };
-    let index = std::fs::read_to_string(root.path.join("index.html")).unwrap_or_default();
+    let index = std::fs::read_to_string(root.join("index.html")).unwrap_or_default();
     if !is_app_base_build(&index) {
         tracing::warn!(
             directory = LEGACY_FRONTEND_OVERRIDE_DIR,
@@ -559,7 +524,7 @@ fn is_app_base_build(index_html: &str) -> bool {
     })
 }
 
-fn resolve_root(path: &Path, setting: &str) -> Result<DirectoryRoot> {
+fn resolve_root(path: &Path, setting: &str) -> Result<PathBuf> {
     let root = std::fs::canonicalize(path).map_err(|error| {
         AsterError::config_error(format!(
             "{setting} '{}' cannot be resolved: {error}",
@@ -590,18 +555,7 @@ fn resolve_root(path: &Path, setting: &str) -> Result<DirectoryRoot> {
             root.display()
         )));
     }
-    let dir = cap_std::fs::Dir::open_ambient_dir(&root, cap_std::ambient_authority()).map_err(
-        |error| {
-            AsterError::config_error(format!(
-                "{setting} '{}' cannot be opened: {error}",
-                root.display()
-            ))
-        },
-    )?;
-    Ok(DirectoryRoot {
-        path: root,
-        dir: Arc::new(dir),
-    })
+    Ok(root)
 }
 
 fn render_template(html: &str, state: &AppState) -> String {

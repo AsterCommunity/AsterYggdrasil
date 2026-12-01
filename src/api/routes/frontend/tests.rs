@@ -597,8 +597,6 @@ async fn directory_etags_follow_content_not_size_and_mtime() {
 #[actix_web::test]
 async fn in_root_symlinks_cannot_expose_dot_files() {
     let landing = landing_root();
-    // Relative targets: links inside a served directory must stay relative
-    // (absolute targets count as leaving the root).
     std::os::unix::fs::symlink(".env", landing.path().join("config.txt")).unwrap();
     std::os::unix::fs::symlink("robots.txt", landing.path().join("bots.txt")).unwrap();
     let site =
