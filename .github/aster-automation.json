@@ -268,7 +268,9 @@
         ".github/aster-automation.json",
         "clippy.toml",
         "Cargo.lock",
-        "developer-docs/zh-CN/contributing/github-automation.md"
+        "developer-docs/zh-CN/contributing/github-automation.md",
+        "src/**/*.rs",
+        "crates/*/src/**/*.rs"
       ]
     },
     {
@@ -370,5 +372,11 @@
   ],
   "clippyContract": {
     "path": "clippy.toml"
+  },
+  "messageClassificationGuard": {
+    "paths": [
+      "src/**/*.rs",
+      "crates/*/src/**/*.rs"
+    ]
   }
 }

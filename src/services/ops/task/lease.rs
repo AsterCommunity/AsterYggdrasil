@@ -23,16 +23,22 @@ pub(super) fn task_lease_lost(lease: TaskLease) -> AsterError {
     })
 }
 
+// aster-allow(message-classification): lease loss is recognised by message prefix; tracked in
+// https://github.com/AsterCommunity/AsterYggdrasil/issues/124
 pub(super) fn is_task_lease_lost(error: &AsterError) -> bool {
     error.message().starts_with(TASK_LEASE_LOST_MESSAGE_PREFIX)
 }
 
+// aster-allow(message-classification): lease renewal timeout is recognised by message prefix;
+// tracked in https://github.com/AsterCommunity/AsterYggdrasil/issues/124
 pub(super) fn is_task_lease_renewal_timed_out(error: &AsterError) -> bool {
     error
         .message()
         .starts_with(TASK_LEASE_RENEWAL_TIMEOUT_MESSAGE_PREFIX)
 }
 
+// aster-allow(message-classification): worker shutdown is recognised by message prefix; tracked in
+// https://github.com/AsterCommunity/AsterYggdrasil/issues/124
 pub(super) fn is_task_worker_shutdown_requested(error: &AsterError) -> bool {
     error
         .message()

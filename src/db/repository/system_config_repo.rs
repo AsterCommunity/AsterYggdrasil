@@ -14,6 +14,8 @@ use sea_orm::ConnectionTrait;
 static STORE: SystemConfigDbBinding =
     SystemConfigDbBinding::new(&CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS);
 
+// aster-allow(message-classification): system_config errors are not structured in aster_forge_db
+// yet; tracked in https://github.com/AsterCommunity/AsterForge/issues/133
 fn map_store_error(error: aster_forge_db::DbError) -> AsterError {
     let message = error.to_string();
     if message.contains("cannot delete system configuration") {
@@ -25,6 +27,8 @@ fn map_store_error(error: aster_forge_db::DbError) -> AsterError {
     AsterError::from(error)
 }
 
+// aster-allow(message-classification): parses the config key out of the aster_forge_db message;
+// tracked in https://github.com/AsterCommunity/AsterForge/issues/133
 fn config_key_from_message(message: &str) -> Option<&str> {
     let prefix = "config key '";
     let start = message.find(prefix)? + prefix.len();
