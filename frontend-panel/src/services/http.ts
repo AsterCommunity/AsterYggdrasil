@@ -127,7 +127,12 @@ export function transportErrorKind(
 	return null;
 }
 
-function isTransientRefreshFailure(error: unknown) {
+/**
+ * A failure worth retrying with the same credentials: the server was not
+ * reached, or it answered with a retryable error (rate limited, temporarily
+ * unavailable). Anything else is a definitive answer.
+ */
+export function isTransientApiFailure(error: unknown) {
 	return (
 		isApiConnectionError(error) ||
 		(error instanceof ApiError && error.retryable === true)
@@ -373,7 +378,7 @@ client.interceptors.response.use(
 				// Only a refresh the server rejected ends the session. A transient
 				// failure (offline, timeout, rate limited, temporarily unavailable)
 				// keeps the still-valid refresh cookie for the next attempt.
-				if (!isTransientRefreshFailure(apiRefreshError)) {
+				if (!isTransientApiFailure(apiRefreshError)) {
 					const { useAuthStore } = await import("@/stores/authStore");
 					useAuthStore.getState().clear();
 				}

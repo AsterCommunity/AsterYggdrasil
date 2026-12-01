@@ -17,6 +17,7 @@ import {
 	ApiError,
 	formatUnknownError,
 	isApiConnectionError,
+	isTransientApiFailure,
 } from "@/services/http";
 import type {
 	AdminUserInfo,
@@ -369,6 +370,50 @@ function apiErrorCode(error: unknown): ApiClientErrorCode | null {
 	return error instanceof ApiError ? error.code : null;
 }
 
+/** Back-off between `/auth/me` re-checks after a refresh; the last repeats. */
+const IDENTITY_RECHECK_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const;
+
+let identityRecheck: Promise<void> | null = null;
+
+function delay(ms: number) {
+	return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Re-reads `/auth/me` until it answers after a refresh whose identity read
+ * failed transiently. Until then the store holds no user (`checking`), so no
+ * screen can show the previous account's data under the new cookie.
+ */
+function recheckIdentityAfterRefresh(
+	set: (state: Partial<AuthState>) => void,
+	get: () => AuthState,
+	expiresAt: number | null,
+): Promise<void> {
+	if (identityRecheck) return identityRecheck;
+	identityRecheck = (async () => {
+		for (let attempt = 0; ; attempt += 1) {
+			await delay(
+				IDENTITY_RECHECK_DELAYS_MS[
+					Math.min(attempt, IDENTITY_RECHECK_DELAYS_MS.length - 1)
+				],
+			);
+			try {
+				const user = await authService.me();
+				setAuthenticatedState(set, user, expiresAt);
+				return;
+			} catch (error) {
+				if (!isTransientApiFailure(error)) {
+					get().clear();
+					return;
+				}
+			}
+		}
+	})().finally(() => {
+		identityRecheck = null;
+	});
+	return identityRecheck;
+}
+
 const initialUser = readStoredUser();
 const initialFlags = deriveAuthFlags(initialUser);
 const initialExpiresAt = readStoredExpiresAt();
@@ -536,7 +581,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// replaced the shared refresh cookie, so the cached profile cannot be
 		// trusted across a refresh: always re-read the identity the new cookie
 		// actually belongs to.
-		const user = await authService.me();
+		let user: AuthUserInfo;
+		try {
+			user = await authService.me();
+		} catch (error) {
+			// The session is valid but its owner is unknown: drop the old
+			// identity and hold the guards in the checking state instead of
+			// showing it. A transient failure re-checks in the background; a
+			// definitive one ends the session through the caller.
+			persistUser(null);
+			set({
+				...authStateFromUser(null),
+				checking: true,
+				error: formatUnknownError(error),
+				errorCode: apiErrorCode(error),
+				expiresAt,
+				isAuthStale: true,
+				bootOffline: false,
+			});
+			if (isTransientApiFailure(error)) {
+				void recheckIdentityAfterRefresh(set, get, expiresAt);
+			}
+			throw error;
+		}
 		setAuthenticatedState(set, user, expiresAt);
 	},
 	async logout() {
