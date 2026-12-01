@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Explicit texture lifecycles** — Logical assets share reference-counted physical blobs; upload reservation, publication, and retryable cleanup are separate states, so a delayed cleanup cannot delete a re-uploaded generation. Asset deletion removes dependent records transactionally and invalidates cached projections even when commit confirmation is lost. Review dialogs retain the opened round identity, and reports target the publication that was actually reported rather than a later resubmission. Historical duplicate assets, profile bindings, labels, and moderation records survive migration. Offline database migration copies the new product tables in dependency order while retaining its exclusive target session.
 
+- **Self-validating texture blob lookup** — A hit in the shared hash → blob lookup cache is now confirmed against the database (one indexed query) before it is served; a stale entry is dropped and refilled. A lost or racing invalidation can no longer serve a deleted texture or a retired blob generation on any node sharing the cache. The content-addressed byte LRU is unchanged. AsterDrive's event-bus invalidation was evaluated and not adopted: `CommitEffects` already centralizes invalidation per transaction outcome (see `developer-docs/en/architecture/caching.md`). (#89)
+
 - **Operator CLI builds** — Default builds, release binaries, and published images include `operations-cli`. A build with `--no-default-features --features server` keeps `serve`, `version`, and piped `hash-password` input. Masked terminal input requires `operations-cli`. (#70)
 
 ## [v0.1.0-beta.2] - 2026-11-28

@@ -2,7 +2,6 @@
 
 use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
-use crate::services::texture::asset::query;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -57,16 +56,18 @@ where
 /// Evicts the hash → blob lookup and this process's hash-keyed byte cache.
 ///
 /// The lookup cache is shared (Redis in cluster deployments), so the eviction
-/// is cluster-wide. The byte LRU is process-local and is only consulted after
-/// the lookup resolved the hash. A lookup fill re-checks the database after
-/// writing, so a fill racing a deletion cannot outlive the deletion's own
-/// invalidation; another node may serve a deleted texture's bytes only while
-/// such a fill is in flight, never for the lookup TTL.
+/// is cluster-wide. It is also not load-bearing for correctness: every lookup
+/// hit is validated against the database (see
+/// [`texture_blob_by_hash`](crate::services::texture::texture_blob_by_hash)), so an
+/// eviction that never runs (a crash between commit and invalidation, or a
+/// fill racing a deletion) costs an extra read, never a stale answer. The
+/// byte LRU is process-local and only consulted after a validated lookup
+/// resolved the hash, so it cannot serve a deleted texture either.
 pub(crate) async fn invalidate_texture_hash_caches<S>(state: &S, hash: &str)
 where
     S: CacheRuntimeState,
 {
-    query::invalidate_texture_blob_lookup_cache(state, hash).await;
+    crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash).await;
     crate::services::texture::cache::bytes::delete_texture_bytes(hash);
 }
 
