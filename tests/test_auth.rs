@@ -3750,13 +3750,17 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
 }
 
 /// Fetches the permission label bundle; returns status, headers and the
-/// parsed body (`Value::Null` for bodiless responses).
+/// parsed body (`None` only when the response body is empty).
 async fn get_permission_localizations<S, B, E>(
     app: &S,
     token: &str,
     locale: Option<&str>,
     if_none_match: Option<header::HeaderValue>,
-) -> (actix_web::http::StatusCode, header::HeaderMap, Value)
+) -> (
+    actix_web::http::StatusCode,
+    header::HeaderMap,
+    Option<Value>,
+)
 where
     S: actix_web::dev::Service<
             actix_http::Request,
@@ -3780,11 +3784,7 @@ where
     let status = resp.status();
     let headers = resp.headers().clone();
     let bytes = test::read_body(resp).await;
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).expect("json body")
-    };
+    let body = (!bytes.is_empty()).then(|| serde_json::from_slice(&bytes).expect("json body"));
     (status, headers, body)
 }
 
@@ -3822,6 +3822,7 @@ async fn permission_localizations_resolve_locales_and_cover_every_descriptor() {
     let (status, headers, zh) =
         get_permission_localizations(&app, &token, Some("zh-CN"), None).await;
     assert_eq!(status, 200);
+    let zh = zh.expect("zh body");
     assert_eq!(
         header_str(&headers, header::CACHE_CONTROL),
         "private, no-cache"
@@ -3839,11 +3840,13 @@ async fn permission_localizations_resolve_locales_and_cover_every_descriptor() {
     );
 
     let (status, _, fr) = get_permission_localizations(&app, &token, Some("fr-FR"), None).await;
+    let fr = fr.expect("fr body");
     assert_eq!(status, 200);
     assert_eq!(fr["data"]["requested_locale"], "fr-FR");
     assert_eq!(fr["data"]["resolved_locale"], "en");
 
     let (status, _, default) = get_permission_localizations(&app, &token, None, None).await;
+    let default = default.expect("default body");
     assert_eq!(status, 200);
     assert_eq!(default["data"]["requested_locale"], "en");
     assert_eq!(default["data"]["resolved_locale"], "en");
@@ -3902,7 +3905,7 @@ async fn permission_localizations_negotiate_strong_etag() {
             header_str(&headers, header::CACHE_CONTROL),
             "private, no-cache"
         );
-        assert_eq!(body, Value::Null, "304 must not carry a body");
+        assert!(body.is_none(), "304 must not carry a body: {body:?}");
     }
 
     // Mismatch or malformed: full 200 with body.
@@ -3922,6 +3925,7 @@ async fn permission_localizations_negotiate_strong_etag() {
         .await;
         assert_eq!(status, 200, "If-None-Match {candidate:?} must not match");
         assert_eq!(header_str(&headers, header::ETAG), etag);
+        let body = body.expect("200 must carry the bundle");
         assert_eq!(body["data"]["resolved_locale"], "zh");
     }
 
@@ -3950,6 +3954,7 @@ async fn permission_localizations_reject_malformed_locale_and_anonymous_access()
         let (status, headers, body) =
             get_permission_localizations(&app, &admin_token, Some(locale), None).await;
         assert_eq!(status, 400, "locale {locale:?} must be rejected");
+        let body = body.expect("400 must carry an error envelope");
         assert_eq!(body["code"], "request.malformed", "unexpected body: {body}");
         assert!(headers.get(header::ETAG).is_none());
     }
