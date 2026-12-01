@@ -87,10 +87,14 @@ fn build_http_service_component(
     let role_health = web::Data::new(role_health);
     let role = role_health.role;
     let observability = state.config().observability.clone();
-    let frontend = web::Data::new(
+    // Only roles that serve the API mount the frontend; workers must not fail
+    // to start (and lose their health probes) over a directory they never use.
+    let frontend = web::Data::new(if role.serves_api() {
         crate::api::routes::frontend::FrontendSite::from_config(&state.config().frontend)
-            .map_err(io::Error::other)?,
-    );
+            .map_err(io::Error::other)?
+    } else {
+        crate::api::routes::frontend::FrontendSite::embedded()
+    });
     // One scrape-auth checker per process, shared by all HTTP workers and
     // independent of login's Argon2 work budget.
     #[cfg(feature = "metrics")]

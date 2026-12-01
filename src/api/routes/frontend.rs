@@ -25,7 +25,7 @@
 //! `ApiLocation` via `HEAD`), which is why the external-redirect landing mode
 //! answers `/` with a 200 bridge page instead of a 3xx.
 
-use crate::api::cache::{conditional_response, weak_etag_for_sha256_hash};
+use crate::api::cache::{conditional_response, weak_etag_for_bytes, weak_etag_for_sha256_hash};
 use crate::config::frontend::{
     APP_BASE_PATH, FrontendConfig, LEGACY_FRONTEND_OVERRIDE_DIR, LandingMode,
 };
@@ -210,12 +210,9 @@ async fn load_from_directory(root: &Path, relative: &str) -> Option<LoadedFronte
         return None;
     }
     let data = tokio::fs::read(&resolved).await.ok()?;
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |duration| duration.as_nanos());
-    let etag = format!("W/\"fs-{:x}-{modified:x}\"", data.len());
+    // Hash the bytes actually served: size and mtime can repeat across
+    // deployments of different content.
+    let etag = weak_etag_for_bytes(&data);
     Some(LoadedFrontendFile {
         bytes: Bytes::from(data),
         etag,
@@ -428,21 +425,37 @@ impl FrontendSite {
     }
 }
 
-/// Honours the deprecated `./frontend-override` directory for one release.
+/// Honours the deprecated `./frontend-override` directory for one release,
+/// but only for builds made for the `/app/` base: an older build there still
+/// loads `/assets/...` and would leave the panel blank, so it is skipped in
+/// favour of the embedded app with a warning to rebuild.
 fn legacy_override_root() -> Result<Option<AssetRoot>> {
     let legacy = Path::new(LEGACY_FRONTEND_OVERRIDE_DIR);
-    if !legacy.join("index.html").is_file() {
+    let Ok(index) = std::fs::read_to_string(legacy.join("index.html")) else {
+        return Ok(None);
+    };
+    if !is_app_base_build(&index) {
+        tracing::warn!(
+            directory = LEGACY_FRONTEND_OVERRIDE_DIR,
+            "ignoring ./frontend-override: it was not built for the /app/ base path; \
+             rebuild it with base \"/app/\" and set frontend.app_dir (the directory is deprecated)"
+        );
         return Ok(None);
     }
     tracing::warn!(
         directory = LEGACY_FRONTEND_OVERRIDE_DIR,
         "the ./frontend-override directory is deprecated and will be removed in the next release; \
-         set frontend.app_dir instead and rebuild the app with the /app/ base path"
+         set frontend.app_dir instead"
     );
     Ok(Some(AssetRoot::Directory(resolve_root(
         legacy,
         "./frontend-override",
     )?)))
+}
+
+/// Whether an app `index.html` loads its entry from the `/app/` base.
+fn is_app_base_build(index_html: &str) -> bool {
+    index_html.contains(&format!("\"{APP_BASE_PATH}/assets/"))
 }
 
 fn resolve_root(path: &Path, setting: &str) -> Result<PathBuf> {
@@ -458,9 +471,13 @@ fn resolve_root(path: &Path, setting: &str) -> Result<PathBuf> {
             root.display()
         )));
     }
-    if !root.join("index.html").is_file() {
+    // Same confinement as request-time lookups: an index.html symlinked to a
+    // file outside the root would pass `is_file` but never be served.
+    let index_in_root = std::fs::canonicalize(root.join("index.html"))
+        .is_ok_and(|index| index.starts_with(&root) && index.is_file());
+    if !index_in_root {
         return Err(AsterError::config_error(format!(
-            "{setting} '{}' does not contain index.html",
+            "{setting} '{}' does not contain an index.html inside the directory",
             root.display()
         )));
     }

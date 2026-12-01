@@ -148,7 +148,14 @@ export default defineConfig(({ command }) => {
 					globIgnores: isDevServer ? [] : STARTUP_FORBIDDEN_PRECACHE_GLOBS,
 					navigateFallback: "/app/index.html",
 					navigateFallbackAllowlist: [/^\/app(\/|$)/],
-					navigateFallbackDenylist: [/^\/api\//, /^\/health\//],
+					// Missing hashed assets and PWA files must keep the server's 404
+					// instead of turning into the app shell.
+					navigateFallbackDenylist: [
+						/^\/api\//,
+						/^\/health\//,
+						/^\/app\/assets\//,
+						/^\/app\/(?:sw\.js|registerSW\.js|manifest\.webmanifest|workbox-[^/]*)$/,
+					],
 					runtimeCaching: [
 						{
 							urlPattern: ({ request, url }) =>

@@ -27,8 +27,12 @@ export function GuestOnlyGate() {
 		void bootstrap();
 	}, [bootstrap, isAuthenticated, isAuthStale]);
 
+	// Only a verified session may leave the login page for `next`; a cached
+	// session that is still being revalidated could turn out to be signed out.
 	if (
 		isAuthenticated &&
+		!checking &&
+		!isAuthStale &&
 		!mustChangePassword &&
 		searchParams.has(RETURN_TO_PARAM)
 	) {

@@ -103,6 +103,18 @@ describe("app route tree", () => {
 		);
 	});
 
+	it("keeps a still-unverified cached session on the login page", async () => {
+		signIn();
+		useAuthStore.setState({ checking: true, isAuthStale: true });
+		authServiceMock.me.mockImplementation(() => new Promise(() => undefined));
+		const router = renderAt(
+			`/app/login?next=${encodeURIComponent("/app/tos")}`,
+		);
+		// The guard keeps its pre-existing state instead of following `next`.
+		expect(await screen.findByText("Already signed in")).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/app/login");
+	});
+
 	it("returns signed-in visitors of the login page to the requested app path", async () => {
 		signIn();
 		const router = renderAt(
@@ -118,6 +130,8 @@ describe("post-login return targets", () => {
 		expect(safeReturnTo("/app/account/wardrobe?x=1")).toBe(
 			"/app/account/wardrobe?x=1",
 		);
+		// Dot segments are only rejected in the path, not in the query.
+		expect(safeReturnTo("/app/textures?q=..")).toBe("/app/textures?q=..");
 		for (const value of [
 			null,
 			"",
@@ -129,6 +143,8 @@ describe("post-login return targets", () => {
 			"/app/login",
 			"/app/login?next=/app",
 			"/application",
+			"/app/../tos",
+			"/app/./account/../../x",
 		]) {
 			expect(safeReturnTo(value)).toBe("/app/account");
 		}

@@ -499,3 +499,49 @@ fn from_config_rejects_missing_or_incomplete_directories() {
         .to_string();
     assert!(error.contains("index.html"), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn from_config_rejects_an_index_symlinked_outside_the_root() {
+    let outside = TempRoot::new("outside-index");
+    outside.write("index.html", "<html></html>");
+    let root = TempRoot::new("linked-index");
+    std::os::unix::fs::symlink(
+        outside.path().join("index.html"),
+        root.path().join("index.html"),
+    )
+    .unwrap();
+
+    let error = FrontendSite::from_config(&config(Some(root.path()), LandingMode::Builtin, None))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("inside the directory"), "{error}");
+}
+
+#[test]
+fn legacy_override_is_only_adopted_for_app_base_builds() {
+    assert!(super::is_app_base_build(
+        r#"<script type="module" src="/app/assets/index-abc.js"></script>"#
+    ));
+    assert!(!super::is_app_base_build(
+        r#"<script type="module" src="/assets/index-abc.js"></script>"#
+    ));
+}
+
+#[actix_web::test]
+async fn directory_etags_follow_content_not_size_and_mtime() {
+    let landing = landing_root();
+    let site =
+        FrontendSite::from_config(&config(None, LandingMode::Dir, Some(landing.path()))).unwrap();
+    let app = frontend_app!(site);
+
+    let first = call(&app, Method::GET, "/assets/site.css").await;
+    let first_etag = header_value(&first, header::ETAG).unwrap().to_string();
+    // Same length, different bytes.
+    landing.write("assets/site.css", "main{}");
+    let second = call(&app, Method::GET, "/assets/site.css").await;
+    assert_ne!(
+        header_value(&second, header::ETAG),
+        Some(first_etag.as_str())
+    );
+}

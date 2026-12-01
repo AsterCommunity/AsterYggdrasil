@@ -69,6 +69,12 @@ export function adminSettingsCategoryPath(category: string) {
 	return `/app/admin/settings/${encodeURIComponent(category)}`;
 }
 
+/** Whether the path part (before `?`/`#`) contains a `.` or `..` segment. */
+function hasDotSegment(value: string) {
+	const path = value.split(/[?#]/, 1)[0] ?? "";
+	return path.split("/").some((segment) => segment === "." || segment === "..");
+}
+
 /** Query parameter carrying the app route to return to after signing in. */
 export const RETURN_TO_PARAM = "next";
 
@@ -86,6 +92,7 @@ export function safeReturnTo(value: string | null | undefined) {
 			value.startsWith(`${APP_BASE_PATH}?`)
 		) ||
 		value.includes("\\") ||
+		hasDotSegment(value) ||
 		[...value].some((char) => char.charCodeAt(0) < 0x20) ||
 		value === publicPaths.login ||
 		value.startsWith(`${publicPaths.login}?`)
