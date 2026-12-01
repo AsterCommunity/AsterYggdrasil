@@ -347,9 +347,17 @@ impl FrontendSite {
                 "frontend.landing_dir",
             )?)),
             LandingMode::Disabled => LandingSite::Disabled,
-            LandingMode::Redirect => {
-                LandingSite::Redirect(config.landing_redirect_url.trim().to_string())
-            }
+            // Send the parsed absolute URL, not the configured spelling:
+            // `https:host/path` parses but browsers resolve it relative to us.
+            LandingMode::Redirect => LandingSite::Redirect(
+                url::Url::parse(config.landing_redirect_url.trim())
+                    .map_err(|_| {
+                        AsterError::config_error(
+                            "frontend.landing_redirect_url must be an absolute http(s) URL",
+                        )
+                    })?
+                    .to_string(),
+            ),
         };
         let landing_csp = Some(config.landing_csp.trim())
             .filter(|csp| !csp.is_empty())
@@ -471,11 +479,13 @@ impl FrontendSite {
         if let Some(file) = root.load(&format!("{relative}/index.html")).await {
             if !req.path().ends_with('/') {
                 // Relative URLs in the page resolve against the directory.
+                // Built from the sanitized path (single leading slash), never
+                // the raw request path: `//host` would be protocol-relative.
                 let query = req.query_string();
                 let location = if query.is_empty() {
-                    format!("{}/", req.path())
+                    format!("/{relative}/")
                 } else {
-                    format!("{}/?{query}", req.path())
+                    format!("/{relative}/?{query}")
                 };
                 return redirect_response(&location);
             }
@@ -564,8 +574,16 @@ fn resolve_root(path: &Path, setting: &str) -> Result<DirectoryRoot> {
     }
     // Same confinement as request-time lookups: an index.html symlinked to a
     // file outside the root would pass `is_file` but never be served.
-    let index_in_root = std::fs::canonicalize(root.join("index.html"))
-        .is_ok_and(|index| index.starts_with(&root) && index.is_file());
+    // The entry must also pass the dot-file rule requests use, so a link to
+    // `.index.html` cannot be accepted here and then 404 at runtime.
+    let index_in_root = std::fs::canonicalize(root.join("index.html")).is_ok_and(|index| {
+        index.is_file()
+            && index.strip_prefix(&root).is_ok_and(|inside| {
+                !inside
+                    .components()
+                    .any(|part| part.as_os_str().to_str().is_none_or(is_hidden_segment))
+            })
+    });
     if !index_in_root {
         return Err(AsterError::config_error(format!(
             "{setting} '{}' does not contain an index.html inside the directory",

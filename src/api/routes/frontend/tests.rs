@@ -615,3 +615,44 @@ async fn in_root_symlinks_cannot_expose_dot_files() {
         StatusCode::OK
     );
 }
+
+#[actix_web::test]
+async fn directory_index_redirects_stay_on_this_site() {
+    let landing = landing_root();
+    landing.write("evil.example/index.html", "<html></html>");
+    let site =
+        FrontendSite::from_config(&config(None, LandingMode::Dir, Some(landing.path()))).unwrap();
+    let app = frontend_app!(site);
+
+    let resp = call(&app, Method::GET, "//evil.example").await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert_eq!(
+        header_value(&resp, header::LOCATION),
+        Some("/evil.example/")
+    );
+}
+
+#[test]
+fn redirect_target_is_sent_as_the_parsed_absolute_url() {
+    let mut cfg = config(None, LandingMode::Redirect, None);
+    cfg.landing_redirect_url = "https:mc.example.com/home".to_string();
+    let site = FrontendSite::from_config(&cfg).unwrap();
+    assert!(
+        matches!(&site.landing, super::LandingSite::Redirect(url) if url == "https://mc.example.com/home"),
+        "{:?}",
+        site.landing
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn from_config_rejects_an_index_linked_to_a_dot_file() {
+    let root = TempRoot::new("dot-index");
+    root.write(".index.html", "<html></html>");
+    std::os::unix::fs::symlink(".index.html", root.path().join("index.html")).unwrap();
+
+    let error = FrontendSite::from_config(&config(Some(root.path()), LandingMode::Builtin, None))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("index.html"), "{error}");
+}

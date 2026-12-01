@@ -150,6 +150,7 @@ describe("post-login return targets", () => {
 			"/app/.%2e/privacy",
 			"/app/login#retry",
 			"/app/login/",
+			"/app/LOGIN",
 		]) {
 			expect(safeReturnTo(value)).toBe("/app/account");
 		}

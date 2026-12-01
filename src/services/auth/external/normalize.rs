@@ -126,7 +126,12 @@ pub(super) fn default_return_path() -> String {
     crate::config::frontend::app_path("/")
 }
 
+/// Normalizes a client-supplied return path; a missing or blank one becomes
+/// the app home (Forge's own default would be `/`, the landing page).
 pub(super) fn normalize_return_path(value: Option<&str>) -> Result<String> {
+    if value.map(str::trim).is_none_or(str::is_empty) {
+        return Ok(default_return_path());
+    }
     forge_normalize::normalize_return_path(value, EXTERNAL_AUTH_URL_MAX_LEN)
         .map_err(crate::errors::AsterError::from)
 }
@@ -192,5 +197,16 @@ mod tests {
     #[test]
     fn default_return_path_is_the_app_home() {
         assert_eq!(default_return_path(), "/app");
+    }
+
+    #[test]
+    fn missing_or_blank_return_paths_default_to_the_app_home() {
+        assert_eq!(super::normalize_return_path(None).unwrap(), "/app");
+        assert_eq!(super::normalize_return_path(Some("  ")).unwrap(), "/app");
+        assert_eq!(
+            super::normalize_return_path(Some("/app/account")).unwrap(),
+            "/app/account"
+        );
+        assert!(super::normalize_return_path(Some("//evil.example")).is_err());
     }
 }

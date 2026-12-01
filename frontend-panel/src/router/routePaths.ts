@@ -102,7 +102,8 @@ export function safeReturnTo(value: string | null | undefined) {
 	if (
 		!pathname ||
 		!(pathname === APP_BASE_PATH || pathname.startsWith(`${APP_BASE_PATH}/`)) ||
-		pathname.replace(/\/+$/, "") === publicPaths.login
+		// Route matching is case-insensitive, so compare the same way.
+		pathname.replace(/\/+$/, "").toLowerCase() === publicPaths.login
 	) {
 		return accountPaths.home;
 	}
