@@ -290,6 +290,7 @@ pub async fn delete_passkey(
     responses(
         (status = 200, description = "Passkey login challenge", body = inline(ApiResponse<passkey::PasskeyLoginStartResp>)),
         (status = 401, description = "Invalid credentials"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Begins a passkey login, returning a WebAuthn assertion challenge scoped to
@@ -328,6 +329,7 @@ pub async fn start_passkey_login(
     responses(
         (status = 200, description = "Passkey login successful, tokens set in HttpOnly cookies", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "Invalid credentials"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Verifies a passkey assertion, issues the session cookies, and writes a

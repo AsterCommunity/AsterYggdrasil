@@ -64,7 +64,6 @@ mod tests {
 
     #[actix_web::test]
     async fn disabled_metrics_leave_health_up_and_scrape_unavailable() {
-        crate::runtime::test_support::ensure_static_config();
         let config = ObservabilityConfig::default();
         assert!(
             create_metrics_recorder(&config, "test-instance")
@@ -74,7 +73,12 @@ mod tests {
         );
 
         let app = actix_test::init_service(App::new().configure(|cfg| {
-            crate::api::configure(cfg, &config, &test_frontend());
+            crate::api::configure(
+                cfg,
+                &config,
+                &test_frontend(),
+                &crate::runtime::test_support::default_ip_rate_limits(),
+            );
         }))
         .await;
         for (uri, expected) in [
@@ -106,7 +110,6 @@ mod tests {
     #[cfg(feature = "metrics")]
     #[actix_web::test]
     async fn configured_prometheus_route_exports_metrics_and_environment() {
-        crate::runtime::test_support::ensure_static_config();
         let mut config = ObservabilityConfig {
             environment: "staging".into(),
             ..ObservabilityConfig::default()
@@ -118,7 +121,14 @@ mod tests {
             App::new()
                 .app_data(web::Data::new(recorder.provider().unwrap()))
                 .app_data(scrape_auth_data(&Default::default()))
-                .configure(|cfg| crate::api::configure(cfg, &config, &test_frontend())),
+                .configure(|cfg| {
+                    crate::api::configure(
+                        cfg,
+                        &config,
+                        &test_frontend(),
+                        &crate::runtime::test_support::default_ip_rate_limits(),
+                    )
+                }),
         )
         .await;
         let req = actix_test::TestRequest::get()
@@ -167,8 +177,6 @@ mod tests {
     async fn otlp_push_works_independently_of_the_prometheus_route() {
         use actix_web::{HttpResponse, HttpServer};
         use std::{net::TcpListener, time::Duration};
-
-        crate::runtime::test_support::ensure_static_config();
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/v1/metrics", listener.local_addr().unwrap());
@@ -235,9 +243,14 @@ mod tests {
             let app = App::new().app_data(web::Data::new(provider.clone()));
             #[cfg(feature = "metrics")]
             let app = app.app_data(scrape_auth_data(&Default::default()));
-            let app = actix_test::init_service(
-                app.configure(|cfg| crate::api::configure(cfg, &config, &test_frontend())),
-            )
+            let app = actix_test::init_service(app.configure(|cfg| {
+                crate::api::configure(
+                    cfg,
+                    &config,
+                    &test_frontend(),
+                    &crate::runtime::test_support::default_ip_rate_limits(),
+                )
+            }))
             .await;
             let request = actix_test::TestRequest::get()
                 .uri("/health/metrics")
@@ -273,7 +286,6 @@ mod tests {
             )
         }
 
-        crate::runtime::test_support::ensure_static_config();
         let state = crate::runtime::test_support::setup_state().await;
         let config = ObservabilityConfig {
             prometheus: aster_forge_metrics::PrometheusSettings {
@@ -294,7 +306,14 @@ mod tests {
                 .app_data(scrape_auth_data(
                     config.prometheus.basic_auth.as_ref().unwrap(),
                 ))
-                .configure(|cfg| crate::api::configure(cfg, &config, &test_frontend())),
+                .configure(|cfg| {
+                    crate::api::configure(
+                        cfg,
+                        &config,
+                        &test_frontend(),
+                        &crate::runtime::test_support::default_ip_rate_limits(),
+                    )
+                }),
         )
         .await;
 

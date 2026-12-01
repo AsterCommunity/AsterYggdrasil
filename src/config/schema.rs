@@ -317,21 +317,37 @@ pub struct RateLimitConfig {
     /// protected out of the box.
     #[serde(default = "RateLimitConfig::default_enabled")]
     pub enabled: bool,
-    /// Tier for authentication and password verification; defaults to 2
-    /// seconds per request with a burst of 5.
-    #[serde(default = "RateLimitConfig::default_auth")]
+    /// Per-client-IP tier for the credential and auth-flow endpoints (site
+    /// login, registration, password and email flows, passkey login,
+    /// external-auth flows, Yggdrasil `authenticate`/`signout`); defaults to
+    /// 2 seconds per request with a burst of 5. Yggdrasil `refresh`,
+    /// `validate` and `invalidate` are exempt, so launcher token traffic never
+    /// reaches it. Also the per-username Yggdrasil bucket's thresholds.
+    #[serde(
+        default = "RateLimitConfig::default_auth",
+        deserialize_with = "RateLimitConfig::deserialize_auth"
+    )]
     pub auth: RateLimitTier,
     /// Tier for unauthenticated public endpoints; defaults to 1 second per
     /// request with a burst of 30.
-    #[serde(default = "RateLimitConfig::default_public")]
+    #[serde(
+        default = "RateLimitConfig::default_public",
+        deserialize_with = "RateLimitConfig::deserialize_public"
+    )]
     pub public: RateLimitTier,
     /// Tier for general authenticated reads and writes; defaults to 1 second
     /// per request with a burst of 120.
-    #[serde(default = "RateLimitConfig::default_api")]
+    #[serde(
+        default = "RateLimitConfig::default_api",
+        deserialize_with = "RateLimitConfig::deserialize_api"
+    )]
     pub api: RateLimitTier,
     /// Tier for expensive write or administrative operations; defaults to 2
     /// seconds per request with a burst of 10.
-    #[serde(default = "RateLimitConfig::default_write")]
+    #[serde(
+        default = "RateLimitConfig::default_write",
+        deserialize_with = "RateLimitConfig::deserialize_write"
+    )]
     pub write: RateLimitTier,
 }
 
@@ -375,6 +391,46 @@ impl RateLimitConfig {
             burst_size: non_zero_u32(10),
         }
     }
+
+    // A tier section that sets only one field takes the other from that
+    // tier's own default, so `[rate_limit.auth]` with just
+    // `seconds_per_request` keeps the auth burst of 5 instead of a generic
+    // field default.
+    fn deserialize_auth<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_auth()))
+    }
+    fn deserialize_public<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_public()))
+    }
+    fn deserialize_api<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_api()))
+    }
+    fn deserialize_write<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_write()))
+    }
+}
+
+/// A tier section as written in the config file; omitted fields fall back to
+/// the enclosing tier's default (see [`RateLimitConfig`]).
+#[derive(Deserialize)]
+struct PartialRateLimitTier {
+    seconds_per_request: Option<NonZeroU64>,
+    burst_size: Option<NonZeroU32>,
+}
+
+impl PartialRateLimitTier {
+    fn or(self, defaults: RateLimitTier) -> RateLimitTier {
+        RateLimitTier {
+            seconds_per_request: self
+                .seconds_per_request
+                .unwrap_or(defaults.seconds_per_request),
+            burst_size: self.burst_size.unwrap_or(defaults.burst_size),
+        }
+    }
 }
 
 impl ValidatableConfig for RateLimitConfig {
@@ -385,34 +441,17 @@ impl ValidatableConfig for RateLimitConfig {
 }
 
 /// One rate limit tier: a refill interval plus a bucket depth.
+///
+/// Fields omitted in the config file take the enclosing tier's default, not a
+/// generic one; [`RateLimitConfig`] resolves them per tier.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct RateLimitTier {
     /// Sustained rate: at least this many seconds must pass between requests
     /// for the bucket to fully refill. Must be non-zero.
-    #[serde(default = "RateLimitTier::default_seconds")]
     pub seconds_per_request: NonZeroU64,
     /// Allowed short-term burst on top of the sustained rate, in requests.
     /// Must be non-zero.
-    #[serde(default = "RateLimitTier::default_burst")]
     pub burst_size: NonZeroU32,
-}
-
-impl Default for RateLimitTier {
-    fn default() -> Self {
-        Self {
-            seconds_per_request: Self::default_seconds(),
-            burst_size: Self::default_burst(),
-        }
-    }
-}
-
-impl RateLimitTier {
-    fn default_seconds() -> NonZeroU64 {
-        non_zero_u64(1)
-    }
-    fn default_burst() -> NonZeroU32 {
-        non_zero_u32(60)
-    }
 }
 
 #[cfg(test)]

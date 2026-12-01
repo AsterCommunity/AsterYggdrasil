@@ -4,6 +4,7 @@ pub(crate) mod minecraft_services;
 pub(crate) mod texture;
 
 use crate::api::dto::validate_request;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::runtime::AppState;
 use crate::services::{
     ops::audit::AuditRequestInfo,
@@ -22,16 +23,33 @@ const YGGDRASIL_METADATA_CACHE_CONTROL: &str = "no-cache, no-store, must-revalid
 /// Registers the Yggdrasil/authlib-injector protocol endpoints: service
 /// metadata, authserver token lifecycle, sessionserver join/hasJoined/profile
 /// lookup, texture upload/read, and minecraftservices.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+///
+/// Per-IP `auth` tier on `authserver`: only `authenticate` and `signout`
+/// carry it, because only they take a password. `refresh`, `validate` and
+/// `invalidate` are exempt: they carry a server-issued random access token
+/// that cannot be guessed and reveals nothing about which accounts exist,
+/// while launchers (HMCL, PCL) call `validate`/`refresh` on every launch and
+/// account switch, often for several accounts at once and from addresses
+/// shared behind NAT. A `429` there would block a game launch for a player
+/// with a valid session, which the limit exists to protect.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.route("", web::get().to(metadata))
         .route("/", web::get().to(metadata))
         .service(
             web::scope("/authserver")
-                .route("/authenticate", web::post().to(authenticate))
+                .service(
+                    web::resource("/authenticate")
+                        .wrap(rate_limits.yggdrasil_auth())
+                        .route(web::post().to(authenticate)),
+                )
                 .route("/refresh", web::post().to(refresh))
                 .route("/validate", web::post().to(validate))
                 .route("/invalidate", web::post().to(invalidate))
-                .route("/signout", web::post().to(signout)),
+                .service(
+                    web::resource("/signout")
+                        .wrap(rate_limits.yggdrasil_auth())
+                        .route(web::post().to(signout)),
+                ),
         )
         .service(
             web::scope("/sessionserver/session/minecraft")
@@ -111,12 +129,16 @@ pub async fn metadata(state: web::Data<AppState>) -> HttpResponse {
         (status = 200, description = "Yggdrasil access token and available profiles", body = aster_yggdrasil_protocol::YggdrasilAuthenticateResp),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials or forbidden profile", body = YggdrasilErrorBody),
-        (status = 429, description = "Per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP rate limit, per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
     ),
 )]
 /// Authenticates a player by name and password (`authserver/authenticate`),
-/// returning a Yggdrasil access token and the account's available profiles;
-/// per-username rate limited and subject to the per-account failure backoff.
+/// returning a Yggdrasil access token and the account's available profiles.
+///
+/// Order: per-IP limit (route middleware) -> per-username token bucket ->
+/// request validation -> per-account failure backoff -> credentials. A
+/// request the IP limit rejects never reaches the backoff, so it neither
+/// counts as a failure nor extends a running block.
 pub async fn authenticate(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -332,10 +354,12 @@ pub async fn invalidate(
         (status = 204, description = "All tokens for the account were revoked"),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP or per-username rate limit", body = YggdrasilErrorBody),
     ),
 )]
 /// Revokes all Yggdrasil tokens for an account using name and password instead
-/// of a token (`authserver/signout`); per-username rate limited.
+/// of a token (`authserver/signout`); per-IP limited (route middleware), then
+/// per-username rate limited.
 pub async fn signout(
     state: web::Data<AppState>,
     body: web::Json<YggdrasilSignoutReq>,

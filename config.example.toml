@@ -103,6 +103,10 @@ trusted_proxies = []
 [rate_limit]
 enabled = true
 
+# Per client IP on login, registration, password/email flows, passkey login,
+# external-auth flows and Yggdrasil authenticate/signout. Launcher token
+# traffic (Yggdrasil refresh/validate/invalidate) is exempt. Behind a reverse
+# proxy, list it in network_trust.trusted_proxies or all players share its IP.
 [rate_limit.auth]
 seconds_per_request = 2
 burst_size = 5

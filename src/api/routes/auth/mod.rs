@@ -15,6 +15,7 @@ pub mod public;
 pub mod session;
 
 use crate::api::middleware::csrf;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::config::auth_runtime::RuntimeAuthPolicy;
 use crate::errors::Result;
@@ -30,7 +31,18 @@ use self::cookies::{build_access_cookie, build_csrf_cookie, build_refresh_cookie
 
 /// Configures the user-facing account endpoints under `/auth`: registration and
 /// login, password and email flows, profile/avatar, sessions, and passkeys.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+///
+/// The per-IP `auth` tier wraps every endpoint that takes a credential or a
+/// single-use auth-flow token, or that sends account mail: setup, login,
+/// registration and its resend, contact verification, invitations, password
+/// reset and change, email change and its resend, and passkey login. They
+/// share one bucket per client IP. Exempt: `refresh` (a server-issued random
+/// refresh token the SPA presents whenever its access token expires, often
+/// from several tabs at once), `logout`, the bootstrap `check`, the captcha
+/// policy and challenge
+/// (the challenge is solved by the login it precedes, which is limited), and
+/// the session-authenticated profile, session and passkey management routes.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/auth")
             .route("/check", web::get().to(public::check))
@@ -39,36 +51,58 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                     .route("/policy", web::get().to(public::captcha_policy))
                     .route("", web::post().to(public::issue_captcha)),
             )
-            .route("/setup", web::post().to(public::setup))
-            .route("/register", web::post().to(public::register))
-            .route(
-                "/register/resend",
-                web::post().to(public::resend_register_activation),
+            .service(
+                web::resource("/setup")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(public::setup)),
             )
-            .route(
-                "/contact-verification/confirm",
-                web::get().to(public::confirm_contact_verification),
+            .service(
+                web::resource("/register")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(public::register)),
+            )
+            .service(
+                web::resource("/register/resend")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(public::resend_register_activation)),
+            )
+            .service(
+                web::resource("/contact-verification/confirm")
+                    .wrap(rate_limits.auth())
+                    .route(web::get().to(public::confirm_contact_verification)),
             )
             .service(
                 web::scope("/password/reset")
+                    .wrap(rate_limits.auth())
                     .route("/request", web::post().to(public::request_password_reset))
                     .route("/confirm", web::post().to(public::confirm_password_reset)),
             )
-            .route("/password", web::put().to(session::change_password))
-            .route(
-                "/invitations/{token}",
-                web::get().to(public::verify_user_invitation),
+            .service(
+                web::resource("/password")
+                    .wrap(rate_limits.auth())
+                    .route(web::put().to(session::change_password)),
             )
-            .route(
-                "/invitations/{token}/accept",
-                web::post().to(public::accept_user_invitation),
+            .service(
+                web::resource("/invitations/{token}")
+                    .wrap(rate_limits.auth())
+                    .route(web::get().to(public::verify_user_invitation)),
             )
-            .route("/login", web::post().to(session::login))
+            .service(
+                web::resource("/invitations/{token}/accept")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(public::accept_user_invitation)),
+            )
+            .service(
+                web::resource("/login")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(session::login)),
+            )
             .route("/refresh", web::post().to(session::refresh))
             .route("/logout", web::post().to(session::logout))
             .route("/me", web::get().to(session::me))
             .service(
                 web::scope("/email/change")
+                    .wrap(rate_limits.auth())
                     .route("", web::post().to(profile::request_email_change))
                     .route("/resend", web::post().to(profile::resend_email_change)),
             )
@@ -102,13 +136,15 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                         "/register/finish",
                         web::post().to(passkeys::finish_passkey_registration),
                     )
-                    .route(
-                        "/login/start",
-                        web::post().to(passkeys::start_passkey_login),
+                    .service(
+                        web::resource("/login/start")
+                            .wrap(rate_limits.auth())
+                            .route(web::post().to(passkeys::start_passkey_login)),
                     )
-                    .route(
-                        "/login/finish",
-                        web::post().to(passkeys::finish_passkey_login),
+                    .service(
+                        web::resource("/login/finish")
+                            .wrap(rate_limits.auth())
+                            .route(web::post().to(passkeys::finish_passkey_login)),
                     )
                     .route("/{id}", web::patch().to(passkeys::rename_passkey))
                     .route("/{id}", web::delete().to(passkeys::delete_passkey)),
