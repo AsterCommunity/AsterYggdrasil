@@ -28,7 +28,7 @@ MySQL 索引在 `innodb_ft_enable_stopword = OFF` 下创建。ngram 解析器会
 
 | 后端 | 三个及以上字符 | 一到两个字符 |
 | --- | --- | --- |
-| SQLite | 对带引号短语执行 FTS5 trigram `MATCH`;Unicode 大小写折叠 | `LOWER(column) LIKE`;仅 ASCII 大小写折叠 |
+| SQLite | 对带引号短语执行 FTS5 trigram `MATCH`;Unicode 大小写折叠——`user_profiles.display_name` 除外,它始终用 `LOWER(column) LIKE`(仅 ASCII 大小写折叠) | `LOWER(column) LIKE`;仅 ASCII 大小写折叠 |
 | PostgreSQL | `ILIKE '%q%'`,走 trigram 索引 | `ILIKE`(不走索引) |
 | MySQL | 查询只含字母和数字时用 `MATCH ... AGAINST`(布尔模式、带引号短语),否则 `LOWER(column) LIKE` | `LOWER(column) LIKE` |
 

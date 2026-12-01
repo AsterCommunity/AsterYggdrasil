@@ -28,7 +28,7 @@ The query is trimmed; a blank `q` means no search. It is at most 96 characters a
 
 | Backend | Three or more characters | One or two characters |
 | --- | --- | --- |
-| SQLite | FTS5 trigram `MATCH` on a quoted phrase; Unicode case folding | `LOWER(column) LIKE`; ASCII-only case folding |
+| SQLite | FTS5 trigram `MATCH` on a quoted phrase; Unicode case folding — except `user_profiles.display_name`, which always uses `LOWER(column) LIKE` (ASCII-only case folding) | `LOWER(column) LIKE`; ASCII-only case folding |
 | PostgreSQL | `ILIKE '%q%'` with the trigram index | `ILIKE` (no index) |
 | MySQL | `MATCH ... AGAINST` (boolean mode, quoted phrase) when the query is only letters and digits, otherwise `LOWER(column) LIKE` | `LOWER(column) LIKE` |
 

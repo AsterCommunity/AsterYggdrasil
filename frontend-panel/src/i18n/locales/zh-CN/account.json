@@ -293,7 +293,7 @@
 		"eyebrow": "公开材质",
 		"description": "浏览其他玩家公开分享的皮肤和披风，复制到自己的衣柜后再绑定到角色。",
 		"heroAside": "{{count}} 个公开材质",
-		"searchPlaceholder": "搜索名称、哈希或模型",
+		"searchPlaceholder": "搜索名称、标签或上传者",
 		"searchAction": "搜索",
 		"emptyTitle": "暂无公开材质",
 		"emptyDescription": "当用户把衣柜材质设为公开后，会出现在这里。",
