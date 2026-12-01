@@ -35,6 +35,8 @@ PR 使用 GitHub 原生 closing keyword（例如 `Fixes #123`）关联 Issue 后
 
 错误分类必须基于结构化信息（variant、`StorageErrorKind`、错误码、`DatabaseErrorKind` 等），不能读取错误渲染后的文本。`Repository Automation` 的 `validate-repository` 按 `.github/aster-automation.json` 的 `messageClassificationGuard.paths` 扫描非测试 Rust 代码，拒绝对 `error.to_string()`、`.message()`、`format!` 出的错误文本或 `message`/`msg` 一类变量做 `contains`/`starts_with`/`ends_with`/`find` 或与字符串字面量比较等分类判断（规则见 aster-automation README 的 Message classification guard）。确实无法结构化的地方（例如上游只返回文本），在该行、所在语句上方或所在 `fn` 上方写 `// aster-allow(message-classification): <原因和跟踪 issue 链接>`；没有原因或已经不覆盖任何命中的标记同样会失败，修复对应 issue 时一并删除标记。
 
+测试专用 feature（`aster_forge_db` 的 `test-support`、`database-container-tests`，清单见 aster-automation 的 `contracts/test-only-features.json`）只能在 `[dev-dependencies]` 中启用。`.github/aster-automation.json` 配置了 `testOnlyFeatureGuard` 后，`validate-repository` 用 `cargo tree --edges features,normal --all-features --target all` 检查所有 workspace 成员的正常依赖图，只要有成员（直接、经其他成员或经自身 feature 转发）启用了这些 feature 就失败，并给出成员和启用路径（规则见 aster-automation README 的 Test-only feature guard）。不发布的测试辅助 crate 必须是 `publish = false`，并在 `testOnlyFeatureGuard.exclude` 中按包名显式排除。
+
 ## 默认分支与定时任务故障
 
 默认分支或 scheduled workflow 失败时，自动化使用 `workflow + branch + failed job set` 生成稳定 fingerprint：
