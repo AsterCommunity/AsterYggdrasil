@@ -6291,8 +6291,8 @@ export interface components {
             /** @description Semantic class; must agree with the namespace boundary of `id`. */
             kind: components["schemas"]["PermissionKind"];
             /**
-             * @description Message key of the label in the backend-owned
-             *     [`PermissionLocalization`]; the frontend renders it through i18n.
+             * @description Message key of the label in the backend-owned permission label
+             *     translation table; the frontend renders it through i18n.
              */
             label_i18n_key: string;
         };
