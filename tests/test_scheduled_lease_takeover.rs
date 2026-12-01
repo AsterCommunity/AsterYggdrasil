@@ -125,6 +125,30 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
     })
 }
 
+/// `created_at` of the lease row: it identifies the row itself, which a
+/// release deletes and an expired takeover keeps (Forge updates the owner and
+/// expiry in place).
+async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    let backend = state.writer_db().get_database_backend();
+    let placeholder = match backend {
+        sea_orm::DatabaseBackend::MySql => "?",
+        _ => "$1",
+    };
+    state
+        .writer_db()
+        .query_one_raw(sea_orm::Statement::from_sql_and_values(
+            backend,
+            format!("SELECT created_at FROM runtime_leases WHERE lease_id = {placeholder}"),
+            [LEASE_ID.into()],
+        ))
+        .await
+        .expect("runtime lease query should succeed")
+        .map(|row| {
+            row.try_get::<chrono::DateTime<Utc>>("", "created_at")
+                .expect("created_at should decode as a timestamp")
+        })
+}
+
 /// Reads the scheduled_tasks catalog row for the cleanup task; `last_finished_at`
 /// advancing is the authoritative signal that the current lease holder keeps
 /// executing it. Quiet runs do not create task-history records, so the
@@ -192,6 +216,10 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         lease_owner_and_expiry(&state).await
     });
 
+    let held_row_created_at = lease_created_at(&state)
+        .await
+        .expect("the holder must own the lease row");
+
     let standby = spawn_group(state_data.clone(), standby_status, standby_stop.clone());
 
     // The holder crashes: its runner future is aborted, so it can neither
@@ -206,6 +234,13 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         }
     });
     assert_ne!(second_owner, first_owner, "a new owner must hold the lease");
+    // Control for the graceful-handover test: taking over an expired lease
+    // keeps the row (and its `created_at`); only a release replaces it.
+    assert_eq!(
+        lease_created_at(&state).await,
+        Some(held_row_created_at),
+        "an expired takeover must update the lease row in place"
+    );
 
     // The new owner keeps renewing: the same owner still holds the lease well
     // past one TTL window after takeover, and the stored expiry stays in the
@@ -396,6 +431,9 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
     let (lease_owner, _) = lease_owner_and_expiry(&instances[standby])
         .await
         .expect("the primary must hold the lease row");
+    let held_row_created_at = lease_created_at(&instances[standby])
+        .await
+        .expect("the primary must hold the lease row");
 
     // The primary stops gracefully: it drains its group, then releases the
     // lease, so the standby can take over before the TTL would expire.
@@ -405,16 +443,16 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         .expect("the primary should stop within the drain budget")
         .expect("the primary group should not panic");
     let leader_final = runs[leader].load(Ordering::SeqCst);
-    // The supervisor releases (deletes) its row before the group returns, so
-    // the old owner is gone right now rather than after its TTL: the row is
-    // either absent or already re-acquired by the standby. A holder that
-    // merely stopped renewing would still own the row here.
-    let after_stop = lease_owner_and_expiry(&instances[standby]).await;
-    assert!(
-        after_stop
-            .as_ref()
-            .is_none_or(|(owner, _)| owner != &lease_owner),
-        "a graceful stop must release the lease, not let it expire: {after_stop:?}"
+    // Forge's release deletes the row, so the standby's next claim inserts a
+    // fresh one; taking over an *expired* lease updates the existing row in
+    // place and keeps its `created_at`. Comparing the row identity therefore
+    // proves an explicit release however long the stop took, without
+    // depending on when the old TTL ran out.
+    let after_stop = lease_created_at(&instances[standby]).await;
+    assert_ne!(
+        after_stop,
+        Some(held_row_created_at),
+        "a graceful stop must delete the lease row, not leave it to expire"
     );
 
     wait_for!("the standby to take over scheduled work", {
