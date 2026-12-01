@@ -62,7 +62,8 @@ where
 /// eviction that never runs (a crash between commit and invalidation, or a
 /// fill racing a deletion) costs an extra read, never a stale answer. The
 /// byte LRU is process-local and only consulted after a validated lookup
-/// resolved the hash, so it cannot serve a deleted texture either.
+/// resolved the hash, so a request whose lookup starts after the deletion
+/// committed cannot get the deleted texture's bytes either.
 pub(crate) async fn invalidate_texture_hash_caches<S>(state: &S, hash: &str)
 where
     S: CacheRuntimeState,

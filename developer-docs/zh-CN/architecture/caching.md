@@ -6,7 +6,7 @@
 
 | 缓存 | 键 | TTL | 失效机制 |
 | --- | --- | --- | --- |
-| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_hash_caches`(删除/解绑/unreferenced 清理)。进程内缓存,只在 blob 反查解析出该 hash 之后才读取;由于每次反查命中都会回 DB 自校验(见下一行),删除提交后任何节点都不会再返回已删除材质的字节 |
+| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_hash_caches`(删除/解绑/unreferenced 清理)。进程内缓存,只在 blob 反查解析出该 hash 之后才读取;由于每次反查命中都会回 DB 自校验(见下一行),在删除提交之后才开始反查的请求,在任何节点上都不会返回已删除材质的字节 |
 | 材质预览 LRU(`preview::cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
 | blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`,外加**命中自校验**:命中后用一条走索引的查询确认该 hash 仍解析到缓存中的 storage key;不一致时删除条目并从数据库重新回填。失效丢失或与写入竞争最多多一次读,不会返回错值;读取对象返回不存在时,也会清掉条目并重新解析一次 hash |
 | profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
