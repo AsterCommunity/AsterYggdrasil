@@ -719,9 +719,10 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
 }
 
 /// Loads the assets of `ids` in that order through the listing's own filtered
-/// query, so a row that stopped matching the filters (made private, left the
-/// library, deleted) between the ranking read and this one drops out of the
-/// page instead of being returned unfiltered. Callers that need both reads
+/// query (without the search match), so a row that stopped passing the
+/// listing filters (made private, left the library, deleted) between the
+/// ranking read and this one drops out of the page instead of being returned
+/// unfiltered. Callers that need both reads
 /// consistent run them in one read snapshot.
 async fn load_ranked_assets<C: ConnectionTrait>(
     db: &C,
@@ -759,6 +760,11 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         });
     }
     let exprs = super::texture_search::texture_search_exprs(db.get_database_backend(), search);
+    // The reload below keeps the listing filters (visibility, ownership,
+    // moderation) but not the match itself: the ranking read already
+    // evaluated it, and re-running MySQL FULLTEXT searches inside a
+    // differently planned second query is what we must not depend on.
+    let listing = base.clone();
     let base = base.filter(exprs.matched);
     let total = base
         .clone()
@@ -810,7 +816,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
     let ranked = CursorSlice::from_overfetch(ranked, total, limit)?;
 
     let ids = ranked.items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
-    let items = load_ranked_assets(db, base, &ids).await?;
+    let items = load_ranked_assets(db, listing, &ids).await?;
     let next =
         ranked
             .has_more
