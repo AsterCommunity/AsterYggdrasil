@@ -137,6 +137,17 @@ Yggdrasil/authlib-injector 兼容端点必须优先满足协议响应格式，�
 - 如果协议错误格式与 `AsterError` 不一致，单独建协议错误映射层，不要污染全局错误系统。
 - 所有协议字段必须有测试覆盖，尤其是 UUID 格式、accessToken/clientToken 行为、selectedProfile、textures property、签名和时间戳。
 
+## 约束优先级：能编译器挡就编译器挡，不能再用 clippy
+
+规则能机械检查的，就放到能表达它的**最强一层**，不要只停留在文档或 review：
+
+1. **编译器**：类型和所有权（让错误状态无法表示：newtype、私有构造、typestate、`#[must_use]`、sealed trait、穷尽 match）、`cfg` + `compile_error!`、`build.rs` 检查 feature 和 profile。例：Forge 的 `aster_forge_db` 在 release profile 下开启 `test-support` 时拒绝编译。
+2. **clippy**：编译器表达不了的，用共享的 `disallowed-methods` 契约（由 aster-automation 管理）和 workspace 级 `deny` lint；例外只能写 `#[expect(..., reason = "...")]`。
+3. **CI 守卫**：需要整个仓库或依赖图才能判断的，交给 aster-automation 仓库契约（workflow 与 Gate 漂移、按错误消息分类守卫、test-only feature 守卫）和仓库脚本。
+4. **文档和 review**：只用于任何工具都查不了的规则，并且要写明"这条只靠文档"。
+
+review 第二次发现同一类 bug 时，在同一个改动里把机械检查加到能拦住它的最高一层（或开 issue 跟踪），不要只修这一处。
+
 ## 后端代码约定
 
 - 路由模块放在 `src/api/routes/`，每个模块暴露 `configure(cfg: &mut web::ServiceConfig)` 或 `routes()`，按现有注册方式接入 `src/api/routes/mod.rs`。
