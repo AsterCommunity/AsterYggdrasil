@@ -19,6 +19,7 @@ pub(super) fn default_retry_class(error: &AsterError) -> aster_forge_tasks::Task
         | AsterError::DatabaseOperationClassified { .. }
         | AsterError::ConfigError(_)
         | AsterError::ExternalAuthError(_)
+        | AsterError::TaskInterrupted { .. }
         | AsterError::InternalError(_) => aster_forge_tasks::TaskRetryClass::Manual,
         AsterError::DatabaseCommitOutcomeUnknown { .. }
         | AsterError::ValidationError(_)
@@ -59,6 +60,10 @@ mod tests {
             AsterError::config_error("config failed"),
             AsterError::external_auth_error("provider failed"),
             AsterError::internal_error("internal failed"),
+            AsterError::from(aster_forge_tasks::TaskCoreError::CancellationRequested {
+                task_id: 1,
+                processing_token: 2,
+            }),
             AsterError::internal_error_code(
                 crate::api::error_code::AsterErrorCode::InternalServerError,
                 "internal failed",

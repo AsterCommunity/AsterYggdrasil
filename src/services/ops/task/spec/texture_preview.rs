@@ -92,10 +92,14 @@ impl
             // The classified variant is what SeaORM transaction paths raise for
             // ordinary operation failures; InternalError covers storage IO
             // (S3/local upload, read) where a transient outage or a flaky
-            // upstream must not permanently kill the task.
+            // upstream must not permanently kill the task. A task interruption
+            // (lease or worker control) is handled by the runner before the
+            // retry class is consulted; it stays retryable as when it was an
+            // InternalError.
             AsterError::DatabaseConnection(_)
             | AsterError::DatabaseOperation(_)
             | AsterError::DatabaseOperationClassified { .. }
+            | AsterError::TaskInterrupted { .. }
             | AsterError::InternalError(_) => aster_forge_tasks::TaskRetryClass::Auto,
             // A deterministic render failure (corrupt source, invalid PNG —
             // mapped to ValidationError by render_error) will fail again and
