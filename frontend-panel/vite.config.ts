@@ -109,9 +109,12 @@ export default defineConfig(({ command }) => {
 				// them, so lazy chunks referencing old hashed assets keep working.
 				registerType: "prompt",
 				includeAssets: ["favicon.svg"],
+				// The app owns only `/app/`; the landing page and the backend live
+				// outside this scope, so the worker never intercepts them.
+				scope: "/app/",
 				devOptions: {
 					enabled: true,
-					navigateFallbackAllowlist: [/^\/$/],
+					navigateFallbackAllowlist: [/^\/app\/?$/],
 				},
 				manifest: {
 					name: "AsterYggdrasil",
@@ -121,6 +124,8 @@ export default defineConfig(({ command }) => {
 					theme_color: "#0F172A",
 					background_color: "#ffffff",
 					display: "standalone",
+					scope: "/app/",
+					start_url: "/app/",
 					icons: [
 						{
 							src: "/favicon.svg",
@@ -141,19 +146,30 @@ export default defineConfig(({ command }) => {
 						? []
 						: ["index.html", "assets/**/*.{js,css,mjs,woff2}"],
 					globIgnores: isDevServer ? [] : STARTUP_FORBIDDEN_PRECACHE_GLOBS,
-					navigateFallback: "index.html",
-					navigateFallbackDenylist: [/^\/api\//, /^\/health\//],
+					navigateFallback: "/app/index.html",
+					navigateFallbackAllowlist: [/^\/app(\/|$)/],
+					// Missing hashed assets and PWA files must keep the server's 404
+					// instead of turning into the app shell.
+					navigateFallbackDenylist: [
+						/^\/api\//,
+						/^\/health\//,
+						/^\/app\/assets\//,
+						// Workbox matches pathname + search, so allow a query string.
+						/^\/app\/(?:sw\.js|registerSW\.js|manifest\.webmanifest|workbox-[^/?]*)(?:\?|$)/,
+					],
 					runtimeCaching: [
 						{
 							urlPattern: ({ request, url }) =>
-								url.pathname.startsWith("/assets/") &&
+								url.pathname.startsWith("/app/assets/") &&
 								(request.destination === "script" ||
 									request.destination === "style" ||
 									request.destination === "font" ||
 									request.destination === "worker"),
 							handler: "CacheFirst",
 							options: {
-								cacheName: "asset-chunks",
+								// Distinct from the legacy root worker's "asset-chunks",
+								// which the retiring `/sw.js` deletes.
+								cacheName: "app-asset-chunks",
 								expiration: {
 									maxEntries: 128,
 									maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -164,7 +180,7 @@ export default defineConfig(({ command }) => {
 				},
 			}),
 		],
-		base: "/",
+		base: "/app/",
 		resolve: {
 			alias: [
 				{ find: "@", replacement: path.resolve(__dirname, "./src") },

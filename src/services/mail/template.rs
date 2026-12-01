@@ -713,7 +713,10 @@ fn verification_link(runtime_config: &RuntimeConfig, token: &str) -> String {
 fn password_reset_link(runtime_config: &RuntimeConfig, token: &str) -> String {
     site_url::public_app_url_or_path(
         runtime_config,
-        &format!("/reset-password?token={}", urlencoding::encode(token)),
+        &crate::config::frontend::app_path(&format!(
+            "/reset-password?token={}",
+            urlencoding::encode(token)
+        )),
     )
 }
 
@@ -763,6 +766,22 @@ mod tests {
             updated_at: Utc::now(),
             updated_by: None,
         }
+    }
+
+    #[test]
+    fn render_password_reset_links_into_the_app() {
+        let runtime_config = RuntimeConfig::new();
+        let payload = MailTemplatePayload::password_reset("steve", "token-123", "Skins");
+        let stored = payload.to_stored().unwrap();
+        let rendered = render(&runtime_config, MailTemplateCode::PasswordReset, &stored).unwrap();
+
+        assert!(
+            rendered
+                .text_body
+                .contains("/app/reset-password?token=token-123"),
+            "{}",
+            rendered.text_body
+        );
     }
 
     #[test]

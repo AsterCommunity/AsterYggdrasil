@@ -892,7 +892,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
     assert_eq!(metadata["meta"]["links"]["homepage"], "http://localhost/");
     assert_eq!(
         metadata["meta"]["links"]["register"],
-        "http://localhost/register"
+        "http://localhost/app/register"
     );
     assert!(
         metadata["meta"].get("feature").is_none(),
@@ -1047,7 +1047,7 @@ async fn yggdrasil_metadata_links_respect_registration_policy() {
     assert_eq!(metadata["meta"]["links"]["homepage"], "http://localhost/");
     assert_eq!(
         metadata["meta"]["links"]["register"],
-        "http://localhost/register"
+        "http://localhost/app/register"
     );
 
     let saved = system_config_repo::upsert_with_options(

@@ -159,15 +159,15 @@ function renderPage(mode: "all" | "reviews" = "reviews") {
 
 function renderListRoute(mode: "all" | "reviews" = "reviews") {
 	render(
-		<MemoryRouter initialEntries={["/admin/texture-library"]}>
+		<MemoryRouter initialEntries={["/app/admin/texture-library"]}>
 			<LocationProbe />
 			<Routes>
 				<Route
-					path="/admin/texture-library"
+					path="/app/admin/texture-library"
 					element={<AdminTextureLibraryTexturesPage mode={mode} />}
 				/>
 				<Route
-					path="/admin/texture-library/:textureId"
+					path="/app/admin/texture-library/:textureId"
 					element={<div data-testid="texture-detail-route" />}
 				/>
 			</Routes>
@@ -177,14 +177,14 @@ function renderListRoute(mode: "all" | "reviews" = "reviews") {
 
 function renderDetailRoute(textureId = "12") {
 	render(
-		<MemoryRouter initialEntries={[`/admin/texture-library/${textureId}`]}>
+		<MemoryRouter initialEntries={[`/app/admin/texture-library/${textureId}`]}>
 			<Routes>
 				<Route
-					path="/admin/texture-library"
+					path="/app/admin/texture-library"
 					element={<AdminTextureLibraryTexturesPage mode="all" />}
 				/>
 				<Route
-					path="/admin/texture-library/:textureId"
+					path="/app/admin/texture-library/:textureId"
 					element={<AdminTextureLibraryTexturesPage mode="detail" />}
 				/>
 			</Routes>
@@ -331,7 +331,7 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		fireEvent.click(screen.getByText("Review Skin").closest("tr") as Element);
 
 		expect(screen.getByTestId("current-path")).toHaveTextContent(
-			"/admin/texture-library/12",
+			"/app/admin/texture-library/12",
 		);
 		expect(screen.getByTestId("texture-detail-route")).toBeInTheDocument();
 	});
@@ -347,7 +347,7 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		);
 
 		expect(screen.getByTestId("current-path")).toHaveTextContent(
-			"/admin/texture-library",
+			"/app/admin/texture-library",
 		);
 		expect(
 			screen.queryByTestId("texture-detail-route"),
@@ -368,7 +368,7 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		);
 
 		expect(screen.getByTestId("current-path")).toHaveTextContent(
-			"/admin/texture-library",
+			"/app/admin/texture-library",
 		);
 		const dialog = topDialog();
 		expect(
@@ -395,7 +395,7 @@ describe("AdminTextureLibraryTexturesPage", () => {
 			"admin.textureLibraryTexturesPage.deleteSuccess",
 		);
 		expect(screen.getByTestId("current-path")).toHaveTextContent(
-			"/admin/texture-library",
+			"/app/admin/texture-library",
 		);
 	});
 

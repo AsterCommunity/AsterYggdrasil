@@ -101,7 +101,9 @@ pub async fn link_with_password(
     Ok(ExternalAuthPasswordLinkResult {
         primary_login: ExternalAuthPrimaryLogin {
             user: resolved.user,
-            return_path: flow.return_path.unwrap_or_else(|| "/".to_string()),
+            return_path: flow
+                .return_path
+                .unwrap_or_else(super::normalize::default_return_path),
             provider_key: provider.key,
             issuer: claims.identity_namespace,
             subject: claims.subject,

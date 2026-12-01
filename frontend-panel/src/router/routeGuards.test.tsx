@@ -67,23 +67,23 @@ function renderAuthenticatedRoute(initialEntry: string) {
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
 				<Route element={<AuthenticatedGate />}>
-					<Route path="/account" element={<div>account route</div>} />
+					<Route path="/app/account" element={<div>account route</div>} />
 					<Route
-						path="/force-password-change"
+						path="/app/force-password-change"
 						element={<div>force route</div>}
 					/>
 				</Route>
-				<Route path="/login" element={<div>login route</div>} />
+				<Route path="/app/login" element={<div>login route</div>} />
 			</Routes>
 		</MemoryRouter>,
 	);
 }
 
-function renderAdminRoute(initialEntry = "/admin") {
+function renderAdminRoute(initialEntry = "/app/admin") {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
-				<Route path="/admin" element={<AdminOnlyGate />}>
+				<Route path="/app/admin" element={<AdminOnlyGate />}>
 					<Route index element={<div>admin route</div>} />
 					<Route path="users" element={<div>admin users route</div>} />
 					<Route
@@ -91,7 +91,10 @@ function renderAdminRoute(initialEntry = "/admin") {
 						element={<div>admin profile route</div>}
 					/>
 				</Route>
-				<Route path="/force-password-change" element={<div>force route</div>} />
+				<Route
+					path="/app/force-password-change"
+					element={<div>force route</div>}
+				/>
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -99,9 +102,9 @@ function renderAdminRoute(initialEntry = "/admin") {
 
 function renderGuestRoute() {
 	return render(
-		<MemoryRouter initialEntries={["/login"]}>
+		<MemoryRouter initialEntries={["/app/login"]}>
 			<Routes>
-				<Route path="/login" element={<GuestOnlyGate />}>
+				<Route path="/app/login" element={<GuestOnlyGate />}>
 					<Route index element={<div>login route</div>} />
 				</Route>
 			</Routes>
@@ -144,7 +147,7 @@ describe("route guards", () => {
 		authState.isAuthenticated = true;
 		authState.user = { must_change_password: false, role: "user" };
 
-		renderAuthenticatedRoute("/account");
+		renderAuthenticatedRoute("/app/account");
 
 		expect(await screen.findByText("account route")).toBeInTheDocument();
 	});
@@ -153,7 +156,7 @@ describe("route guards", () => {
 		authState.isAuthenticated = true;
 		authState.user = { must_change_password: true, role: "user" };
 
-		renderAuthenticatedRoute("/account");
+		renderAuthenticatedRoute("/app/account");
 
 		expect(await screen.findByText("force route")).toBeInTheDocument();
 		expect(screen.queryByText("account route")).not.toBeInTheDocument();
@@ -163,7 +166,7 @@ describe("route guards", () => {
 		authState.isAuthenticated = true;
 		authState.user = { must_change_password: true, role: "user" };
 
-		renderAuthenticatedRoute("/force-password-change");
+		renderAuthenticatedRoute("/app/force-password-change");
 
 		expect(await screen.findByText("force route")).toBeInTheDocument();
 	});
@@ -201,7 +204,7 @@ describe("route guards", () => {
 		];
 		authState.user = { must_change_password: false, role: "operator" };
 
-		renderAdminRoute("/admin/users");
+		renderAdminRoute("/app/admin/users");
 
 		expect(
 			await screen.findByText("Admin access required"),
@@ -217,7 +220,7 @@ describe("route guards", () => {
 		];
 		authState.user = { must_change_password: false, role: "operator" };
 
-		renderAdminRoute("/admin/minecraft-profiles/profile-uuid");
+		renderAdminRoute("/app/admin/minecraft-profiles/profile-uuid");
 
 		expect(await screen.findByText("admin profile route")).toBeInTheDocument();
 	});
@@ -229,7 +232,7 @@ describe("route guards", () => {
 		authState.user = { must_change_password: false, role: "admin" };
 		i18nMock.pending = deferred<void>();
 
-		renderAdminRoute("/admin");
+		renderAdminRoute("/app/admin");
 
 		expect(screen.queryByText("admin route")).not.toBeInTheDocument();
 		i18nMock.pending.resolve();
@@ -247,7 +250,7 @@ describe("route guards", () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: "Change password" }),
-		).toHaveAttribute("href", "/force-password-change");
+		).toHaveAttribute("href", "/app/force-password-change");
 		expect(screen.queryByText("login route")).not.toBeInTheDocument();
 	});
 });
@@ -268,14 +271,14 @@ describe("route guards: init gate", () => {
 					element: <InitializedGate />,
 					children: [
 						{
-							path: "/register",
+							path: "/app/register",
 							element: <div>register-route</div>,
 						},
 					],
 				},
-				{ path: "/init", element: <div>init-route</div> },
+				{ path: "/app/init", element: <div>init-route</div> },
 			],
-			{ initialEntries: ["/register"] },
+			{ initialEntries: ["/app/register"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -283,7 +286,7 @@ describe("route guards: init gate", () => {
 		expect(screen.getByText("Setup required")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Start setup" })).toHaveAttribute(
 			"href",
-			"/init",
+			"/app/init",
 		);
 		expect(screen.queryByText("register-route")).not.toBeInTheDocument();
 		expect(screen.queryByText("init-route")).not.toBeInTheDocument();
@@ -296,31 +299,29 @@ describe("route guards: authenticated gate", () => {
 		resetInitStatus();
 	});
 
-	it("shows login required state for protected routes when unauthenticated", async () => {
+	it("sends unauthenticated deep links to login with a return target", async () => {
 		const router = createMemoryRouter(
 			[
 				{
 					element: <AuthenticatedGate />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account/wardrobe",
 							element: <Outlet />,
 						},
 					],
 				},
-				{ path: "/login", element: <div>login-route</div> },
+				{ path: "/app/login", element: <div>login-route</div> },
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account/wardrobe?tab=capes"] },
 		);
 
 		render(<RouterProvider router={router} />);
 
-		expect(await screen.findByText("Login required")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Go to login" })).toHaveAttribute(
-			"href",
-			"/login",
+		expect(await screen.findByText("login-route")).toBeInTheDocument();
+		expect(router.state.location.search).toBe(
+			`?next=${encodeURIComponent("/app/account/wardrobe?tab=capes")}`,
 		);
-		expect(screen.queryByText("login-route")).not.toBeInTheDocument();
 	});
 
 	it("shows network error state for protected routes when auth hydration cannot reach the server", async () => {
@@ -336,14 +337,14 @@ describe("route guards: authenticated gate", () => {
 					element: <AuthenticatedGate />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <Outlet />,
 						},
 					],
 				},
-				{ path: "/login", element: <div>login-route</div> },
+				{ path: "/app/login", element: <div>login-route</div> },
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -365,14 +366,14 @@ describe("route guards: authenticated gate", () => {
 					element: <AuthenticatedGate />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <Outlet />,
 						},
 					],
 				},
-				{ path: "/login", element: <div>login-route</div> },
+				{ path: "/app/login", element: <div>login-route</div> },
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -386,7 +387,7 @@ describe("route guards: authenticated gate", () => {
 		// The login escape hatch mirrors Drive's boot fallback affordance.
 		expect(
 			screen.getByRole("link", { name: "Go to login anyway" }),
-		).toHaveAttribute("href", "/login");
+		).toHaveAttribute("href", "/app/login");
 		expect(screen.queryByText("Connection lost")).not.toBeInTheDocument();
 		expect(screen.queryByText("Login required")).not.toBeInTheDocument();
 
@@ -401,7 +402,7 @@ describe("route guards: authenticated gate", () => {
 		authState.user = { must_change_password: false, role: "user" };
 		i18nMock.pending = deferred<void>();
 
-		renderAuthenticatedRoute("/account");
+		renderAuthenticatedRoute("/app/account");
 
 		expect(screen.queryByText("account route")).not.toBeInTheDocument();
 		i18nMock.pending.resolve();
@@ -413,7 +414,7 @@ describe("route guards: authenticated gate", () => {
 		authState.user = { must_change_password: false, role: "user" };
 		i18nMock.pending = deferred<void>();
 
-		renderAuthenticatedRoute("/account");
+		renderAuthenticatedRoute("/app/account");
 
 		i18nMock.pending.reject(new Error("locale module unavailable"));
 		// A failed load must not mount the area with missing copy; the error
@@ -446,18 +447,18 @@ describe("route guards: guest-only gate", () => {
 		const router = createMemoryRouter(
 			[
 				{
-					path: "/login",
+					path: "/app/login",
 					element: <GuestOnlyGate />,
 					children: [{ index: true, element: <div>login-route</div> }],
 				},
 				{
-					path: "/register",
+					path: "/app/register",
 					element: <GuestOnlyGate />,
 					children: [{ index: true, element: <div>register-route</div> }],
 				},
-				{ path: "/account", element: <div>account-route</div> },
+				{ path: "/app/account", element: <div>account-route</div> },
 			],
-			{ initialEntries: ["/register"] },
+			{ initialEntries: ["/app/register"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -465,7 +466,7 @@ describe("route guards: guest-only gate", () => {
 		expect(await screen.findByText("Already signed in")).toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: "Open workbench" }),
-		).toHaveAttribute("href", "/account");
+		).toHaveAttribute("href", "/app/account");
 		expect(screen.queryByText("account-route")).not.toBeInTheDocument();
 		expect(screen.queryByText("login-route")).not.toBeInTheDocument();
 		expect(screen.queryByText("register-route")).not.toBeInTheDocument();
@@ -477,12 +478,12 @@ describe("route guards: guest-only gate", () => {
 		const router = createMemoryRouter(
 			[
 				{
-					path: "/login",
+					path: "/app/login",
 					element: <GuestOnlyGate />,
 					children: [{ index: true, element: <div>login-route</div> }],
 				},
 			],
-			{ initialEntries: ["/login"] },
+			{ initialEntries: ["/app/login"] },
 		);
 
 		render(<RouterProvider router={router} />);

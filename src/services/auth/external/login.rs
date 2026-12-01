@@ -232,7 +232,9 @@ pub async fn finish_callback(
                 ExternalAuthCallbackResult {
                     primary_login: ExternalAuthPrimaryLogin {
                         user: resolved.user,
-                        return_path: flow.return_path.unwrap_or_else(|| "/".to_string()),
+                        return_path: flow
+                            .return_path
+                            .unwrap_or_else(super::normalize::default_return_path),
                         provider_key: provider.key,
                         issuer: user_claims.identity_namespace,
                         subject: user_claims.subject,
@@ -296,7 +298,9 @@ pub async fn finish_callback(
         ExternalAuthCallbackResult {
             primary_login: ExternalAuthPrimaryLogin {
                 user: resolved.user,
-                return_path: flow.return_path.unwrap_or_else(|| "/".to_string()),
+                return_path: flow
+                    .return_path
+                    .unwrap_or_else(super::normalize::default_return_path),
                 provider_key: provider.key,
                 issuer: user_claims.identity_namespace,
                 subject: user_claims.subject,

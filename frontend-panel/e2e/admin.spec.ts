@@ -31,7 +31,7 @@ test.describe("admin console", () => {
 		const username = uniqueUsername("adm");
 		const password = `Ad6-${uniqueUsername("pw")}!x`;
 
-		await page.goto("/admin/users");
+		await page.goto("/app/admin/users");
 		await expect(
 			page.getByRole("heading", { name: "User Management" }),
 		).toBeVisible();
@@ -102,7 +102,7 @@ test.describe("admin console", () => {
 			await playerContext.dispose();
 		}
 
-		await page.goto("/admin/texture-library/reviews");
+		await page.goto("/app/admin/texture-library/reviews");
 		await expect(
 			page.getByRole("heading", { name: "Texture Reviews" }),
 		).toBeVisible();
@@ -145,7 +145,7 @@ test.describe("admin console", () => {
 				await apiGet(admin, configUrl),
 			).value;
 
-			await page.goto("/admin/settings/auth");
+			await page.goto("/app/admin/settings/auth");
 			await expect(
 				page.getByRole("heading", { name: "Settings" }),
 			).toBeVisible();

@@ -147,7 +147,7 @@ function topDialog() {
 
 async function renderPage() {
 	render(
-		<MemoryRouter initialEntries={["/admin/external-auth"]}>
+		<MemoryRouter initialEntries={["/app/admin/external-auth"]}>
 			<AdminExternalAuthPage />
 		</MemoryRouter>,
 	);

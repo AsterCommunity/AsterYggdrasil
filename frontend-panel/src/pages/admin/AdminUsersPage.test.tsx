@@ -44,7 +44,7 @@ function ExternalNavigateProbe() {
 	return (
 		<button
 			type="button"
-			onClick={() => navigate("/admin/users?keyword=external")}
+			onClick={() => navigate("/app/admin/users?keyword=external")}
 		>
 			navigate external
 		</button>
@@ -55,18 +55,18 @@ function renderPage(options?: {
 	initialEntries?: string[];
 	withExternalNavigateProbe?: boolean;
 }) {
-	const { initialEntries = ["/admin/users"], withExternalNavigateProbe } =
+	const { initialEntries = ["/app/admin/users"], withExternalNavigateProbe } =
 		options ?? {};
 	return render(
 		<MemoryRouter initialEntries={initialEntries}>
 			{withExternalNavigateProbe ? <ExternalNavigateProbe /> : null}
 			<Routes>
-				<Route path="/admin/users" element={<AdminUsersPage />} />
+				<Route path="/app/admin/users" element={<AdminUsersPage />} />
 				<Route
-					path="/admin/users/invitations"
+					path="/app/admin/users/invitations"
 					element={<div>invitations</div>}
 				/>
-				<Route path="/admin/users/:id" element={<div>user detail</div>} />
+				<Route path="/app/admin/users/:id" element={<div>user detail</div>} />
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -115,11 +115,11 @@ describe("AdminUsersPage", () => {
 
 		expect(
 			await screen.findByRole("link", { name: /Invitation records/ }),
-		).toHaveAttribute("href", "/admin/users/invitations");
+		).toHaveAttribute("href", "/app/admin/users/invitations");
 	});
 
 	it("adopts a restored URL keyword as the filter on mount", async () => {
-		renderPage({ initialEntries: ["/admin/users?keyword=deep-link"] });
+		renderPage({ initialEntries: ["/app/admin/users?keyword=deep-link"] });
 
 		// The filter panel starts collapsed; the input mounts on expand.
 		// A restored keyword shows as a count badge in the toggle name.
@@ -236,7 +236,7 @@ describe("AdminUsersPage", () => {
 
 	it("does not re-submit a trim-equal settled draft over an external navigation", async () => {
 		renderPage({
-			initialEntries: ["/admin/users?keyword=alice"],
+			initialEntries: ["/app/admin/users?keyword=alice"],
 			withExternalNavigateProbe: true,
 		});
 

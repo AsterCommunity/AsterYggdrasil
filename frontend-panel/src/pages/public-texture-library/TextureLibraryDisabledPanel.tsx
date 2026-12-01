@@ -20,6 +20,7 @@ export function TextureLibraryDisabledPanel() {
 					{t("library.disabledDescription")}
 				</p>
 				<Link
+					reloadDocument
 					to={publicPaths.home}
 					className={cn(buttonVariants({ variant: "outline" }), "mt-5")}
 				>

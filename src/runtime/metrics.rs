@@ -58,6 +58,10 @@ mod tests {
         ))
     }
 
+    fn test_frontend() -> actix_web::web::Data<crate::api::routes::frontend::FrontendSite> {
+        actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded())
+    }
+
     #[actix_web::test]
     async fn disabled_metrics_leave_health_up_and_scrape_unavailable() {
         crate::runtime::test_support::ensure_static_config();
@@ -70,7 +74,7 @@ mod tests {
         );
 
         let app = actix_test::init_service(App::new().configure(|cfg| {
-            crate::api::configure(cfg, &config);
+            crate::api::configure(cfg, &config, &test_frontend());
         }))
         .await;
         for (uri, expected) in [
@@ -114,7 +118,7 @@ mod tests {
             App::new()
                 .app_data(web::Data::new(recorder.provider().unwrap()))
                 .app_data(scrape_auth_data(&Default::default()))
-                .configure(|cfg| crate::api::configure(cfg, &config)),
+                .configure(|cfg| crate::api::configure(cfg, &config, &test_frontend())),
         )
         .await;
         let req = actix_test::TestRequest::get()
@@ -231,9 +235,10 @@ mod tests {
             let app = App::new().app_data(web::Data::new(provider.clone()));
             #[cfg(feature = "metrics")]
             let app = app.app_data(scrape_auth_data(&Default::default()));
-            let app =
-                actix_test::init_service(app.configure(|cfg| crate::api::configure(cfg, &config)))
-                    .await;
+            let app = actix_test::init_service(
+                app.configure(|cfg| crate::api::configure(cfg, &config, &test_frontend())),
+            )
+            .await;
             let request = actix_test::TestRequest::get()
                 .uri("/health/metrics")
                 .to_request();
@@ -289,7 +294,7 @@ mod tests {
                 .app_data(scrape_auth_data(
                     config.prometheus.basic_auth.as_ref().unwrap(),
                 ))
-                .configure(|cfg| crate::api::configure(cfg, &config)),
+                .configure(|cfg| crate::api::configure(cfg, &config, &test_frontend())),
         )
         .await;
 

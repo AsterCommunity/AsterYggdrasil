@@ -24,6 +24,10 @@ const toastMock = vi.hoisted(() => ({
 	warning: vi.fn(),
 }));
 
+const goToLandingMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/landing", () => ({ goToLanding: goToLandingMock }));
+
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
 }));
@@ -73,13 +77,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/admin/settings",
+							path: "/app/admin/settings",
 							element: <div>admin-settings-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/admin/settings"] },
+			{ initialEntries: ["/app/admin/settings"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -91,21 +95,21 @@ describe("AppLayout", () => {
 		expect(sidebarNav).toBeTruthy();
 		const sidebarLinks = within(sidebarNav as HTMLElement).getAllByRole("link");
 		expect(sidebarLinks.map((link) => link.getAttribute("href"))).toEqual([
-			"/account",
-			"/account/profiles",
-			"/account/wardrobe",
-			"/textures",
-			"/account/audit",
-			"/account/settings",
-			"/admin",
-			"/admin/users",
-			"/admin/external-auth",
-			"/admin/yggdrasil-forwarding",
-			"/admin/texture-library",
-			"/admin/audit",
-			"/admin/tasks",
-			"/admin/settings",
-			"/admin/about",
+			"/app/account",
+			"/app/account/profiles",
+			"/app/account/wardrobe",
+			"/app/textures",
+			"/app/account/audit",
+			"/app/account/settings",
+			"/app/admin",
+			"/app/admin/users",
+			"/app/admin/external-auth",
+			"/app/admin/yggdrasil-forwarding",
+			"/app/admin/texture-library",
+			"/app/admin/audit",
+			"/app/admin/tasks",
+			"/app/admin/settings",
+			"/app/admin/about",
 		]);
 		for (const link of sidebarLinks) {
 			expect(link.className).not.toContain("translate-y");
@@ -127,13 +131,13 @@ describe("AppLayout", () => {
 					element: <AppLayout scope="account" />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <div>account-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/account?auth_redirect=login_success&kept=1"] },
+			{ initialEntries: ["/app/account?auth_redirect=login_success&kept=1"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -142,7 +146,7 @@ describe("AppLayout", () => {
 		await waitFor(() =>
 			expect(toastMock.success).toHaveBeenCalledWith("Welcome back"),
 		);
-		expect(router.state.location.pathname).toBe("/account");
+		expect(router.state.location.pathname).toBe("/app/account");
 		expect(router.state.location.search).toBe("?kept=1");
 	});
 
@@ -155,7 +159,7 @@ describe("AppLayout", () => {
 					element: <AppLayout scope="account" />,
 					children: [
 						{
-							path: "/account/wardrobe",
+							path: "/app/account/wardrobe",
 							element: <div>wardrobe-route</div>,
 						},
 					],
@@ -163,7 +167,7 @@ describe("AppLayout", () => {
 			],
 			{
 				initialEntries: [
-					"/account/wardrobe?auth_redirect=external_auth_linked#skins",
+					"/app/account/wardrobe?auth_redirect=external_auth_linked#skins",
 				],
 			},
 		);
@@ -174,7 +178,7 @@ describe("AppLayout", () => {
 		await waitFor(() =>
 			expect(toastMock.success).toHaveBeenCalledWith("External account linked"),
 		);
-		expect(router.state.location.pathname).toBe("/account/wardrobe");
+		expect(router.state.location.pathname).toBe("/app/account/wardrobe");
 		expect(router.state.location.search).toBe("");
 		expect(router.state.location.hash).toBe("#skins");
 	});
@@ -186,10 +190,12 @@ describe("AppLayout", () => {
 			[
 				{
 					element: <AppLayout />,
-					children: [{ path: "/account", element: <div>compact-route</div> }],
+					children: [
+						{ path: "/app/account", element: <div>compact-route</div> },
+					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		const { unmount } = render(<RouterProvider router={compactRouter} />);
@@ -205,10 +211,12 @@ describe("AppLayout", () => {
 			[
 				{
 					element: <AppLayout />,
-					children: [{ path: "/account", element: <div>expanded-route</div> }],
+					children: [
+						{ path: "/app/account", element: <div>expanded-route</div> },
+					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={expandedRouter} />);
@@ -226,10 +234,12 @@ describe("AppLayout", () => {
 			[
 				{
 					element: <AppLayout />,
-					children: [{ path: "/account", element: <div>account-route</div> }],
+					children: [
+						{ path: "/app/account", element: <div>account-route</div> },
+					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -266,17 +276,17 @@ describe("AppLayout", () => {
 		const router = createMemoryRouter(
 			[
 				{
-					path: "/account",
+					path: "/app/account",
 					element: <AppLayout key="account" scope="account" />,
 					children: [{ index: true, element: <div>account-route</div> }],
 				},
 				{
-					path: "/admin/users",
+					path: "/app/admin/users",
 					element: <AppLayout key="admin" scope="admin" />,
 					children: [{ index: true, element: <div>admin-users-route</div> }],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -304,29 +314,29 @@ describe("AppLayout", () => {
 					element: <AppLayout scope="admin" />,
 					children: [
 						{
-							path: "/admin/users/1",
+							path: "/app/admin/users/1",
 							element: (
 								<div>
 									admin-user-detail-route
-									<Link to="/admin/minecraft-profiles/16eb7a7fa2124230959738ebe4e1b2d0">
+									<Link to="/app/admin/minecraft-profiles/16eb7a7fa2124230959738ebe4e1b2d0">
 										open-minecraft-profile
 									</Link>
 								</div>
 							),
 						},
 						{
-							path: "/admin/minecraft-profiles/:uuid",
+							path: "/app/admin/minecraft-profiles/:uuid",
 							element: (
 								<div>
 									admin-minecraft-profile-route
-									<Link to="/admin/users/1">open-user-detail</Link>
+									<Link to="/app/admin/users/1">open-user-detail</Link>
 								</div>
 							),
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/admin/users/1"] },
+			{ initialEntries: ["/app/admin/users/1"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -371,11 +381,14 @@ describe("AppLayout", () => {
 				{
 					element: <AppLayout />,
 					children: [
-						{ path: "/account", element: <div>stored-collapsed-route</div> },
+						{
+							path: "/app/account",
+							element: <div>stored-collapsed-route</div>,
+						},
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		const { unmount } = render(<RouterProvider router={collapsedRouter} />);
@@ -394,11 +407,11 @@ describe("AppLayout", () => {
 				{
 					element: <AppLayout />,
 					children: [
-						{ path: "/account", element: <div>stored-expanded-route</div> },
+						{ path: "/app/account", element: <div>stored-expanded-route</div> },
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={expandedRouter} />);
@@ -419,10 +432,12 @@ describe("AppLayout", () => {
 			[
 				{
 					element: <AppLayout />,
-					children: [{ path: "/account", element: <div>account-route</div> }],
+					children: [
+						{ path: "/app/account", element: <div>account-route</div> },
+					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -455,10 +470,12 @@ describe("AppLayout", () => {
 			[
 				{
 					element: <AppLayout />,
-					children: [{ path: "/account", element: <div>account-route</div> }],
+					children: [
+						{ path: "/app/account", element: <div>account-route</div> },
+					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -490,13 +507,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <div>account-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -523,13 +540,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/admin/settings",
+							path: "/app/admin/settings",
 							element: <div>admin-settings-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/admin/settings"] },
+			{ initialEntries: ["/app/admin/settings"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -558,13 +575,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <div>account-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -581,7 +598,7 @@ describe("AppLayout", () => {
 		).toBeVisible();
 		expect(
 			within(drawer as HTMLElement).getByRole("link", { name: "Users" }),
-		).toHaveAttribute("href", "/admin/users");
+		).toHaveAttribute("href", "/app/admin/users");
 
 		fireEvent.click(
 			within(drawer as HTMLElement).getByRole("button", { name: "Close" }),
@@ -599,13 +616,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/admin/settings",
+							path: "/app/admin/settings",
 							element: <div>admin-settings-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/admin/settings"] },
+			{ initialEntries: ["/app/admin/settings"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -624,7 +641,7 @@ describe("AppLayout", () => {
 			within(menu as HTMLElement).getByRole("menuitem", {
 				name: "Personal settings",
 			}),
-		).toHaveAttribute("href", "/account/settings");
+		).toHaveAttribute("href", "/app/account/settings");
 		expect(
 			within(menu as HTMLElement).queryByRole("menuitem", {
 				name: "Admin",
@@ -644,13 +661,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <div>account-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -685,13 +702,13 @@ describe("AppLayout", () => {
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <div>account-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -704,8 +721,8 @@ describe("AppLayout", () => {
 			expect(authServiceMock.logout).toHaveBeenCalled();
 		});
 		expect(toastMock.success).toHaveBeenCalledWith("Logged out");
-		expect(await screen.findByText("home-route")).toBeInTheDocument();
-		expect(router.state.location.pathname).toBe("/");
+		// Leaving the app is a full navigation: `/` may be a custom landing page.
+		await waitFor(() => expect(goToLandingMock).toHaveBeenCalledTimes(1));
 	});
 
 	it("warns but still leaves the shell when logout revocation fails", async () => {
@@ -715,20 +732,20 @@ describe("AppLayout", () => {
 		const router = createMemoryRouter(
 			[
 				{
-					path: "/",
-					element: <div>home-route</div>,
+					path: "/app/login",
+					element: <div>login-route</div>,
 				},
 				{
 					element: <AppLayout />,
 					children: [
 						{
-							path: "/account",
+							path: "/app/account",
 							element: <div>account-route</div>,
 						},
 					],
 				},
 			],
-			{ initialEntries: ["/account"] },
+			{ initialEntries: ["/app/account"] },
 		);
 
 		render(<RouterProvider router={router} />);
@@ -743,6 +760,10 @@ describe("AppLayout", () => {
 			);
 		});
 		expect(toastMock.success).not.toHaveBeenCalled();
-		expect(router.state.location.pathname).toBe("/");
+		// Stay inside the app (a full navigation would drop the warning toast)
+		// but leave the protected area.
+		expect(await screen.findByText("login-route")).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/app/login");
+		expect(goToLandingMock).not.toHaveBeenCalled();
 	});
 });

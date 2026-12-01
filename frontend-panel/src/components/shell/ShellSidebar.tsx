@@ -121,6 +121,7 @@ export function ShellSidebarBrand({
 			)}
 		>
 			<Link
+				reloadDocument
 				to="/"
 				className={cn(
 					"group flex min-w-0 items-center gap-3",

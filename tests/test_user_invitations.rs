@@ -158,7 +158,7 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     assert_eq!(invitation["status"], "pending");
     assert_eq!(invitation["mail_queued"], true);
     let invitation_url = invitation["invitation_url"].as_str().unwrap();
-    assert!(invitation_url.starts_with("https://drive.example.test/invite/"));
+    assert!(invitation_url.starts_with("https://drive.example.test/app/invite/"));
     let token = extract_invitation_token(&invitation);
 
     let list = list_invitations!(app, admin_token);

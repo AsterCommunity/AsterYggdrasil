@@ -24,6 +24,8 @@ pub mod cors;
 pub mod definitions;
 /// Deployment profile handling for the static config file.
 pub mod deployment;
+/// Static `[frontend]` section: app/landing serving roots and app URL helpers.
+pub mod frontend;
 /// Static config file discovery, loading, and default generation.
 pub mod loader;
 /// Local SMTP delivery policy for outbound mail.

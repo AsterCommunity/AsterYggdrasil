@@ -17,7 +17,7 @@ vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
 }));
 
-function renderLoginPage(initialEntry = "/login") {
+function renderLoginPage(initialEntry = "/app/login") {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<LoginPage />

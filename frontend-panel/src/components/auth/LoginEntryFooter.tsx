@@ -23,6 +23,7 @@ export function LoginEntryFooter({ brandTitle }: { brandTitle: string }) {
 				{t("login.protocolFooter")}
 			</div>
 			<Link
+				reloadDocument
 				to="/"
 				className={cn(
 					buttonVariants({ variant: "ghost", size: "sm" }),

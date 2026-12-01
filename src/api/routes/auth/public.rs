@@ -232,6 +232,8 @@ fn contact_verification_redirect_url(
     status: ContactVerificationRedirectStatus,
     email: Option<&str>,
 ) -> String {
+    // `path` is an app route; the browser lands in the app under `/app`.
+    let path = crate::config::frontend::app_path(path);
     let mut location = format!("{path}?contact_verification={}", status.as_query_value());
     if let Some(email) = email {
         location.push_str("&email=");

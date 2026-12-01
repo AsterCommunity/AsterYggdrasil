@@ -37,7 +37,11 @@ export function PublicEntryShell({
 					data-theme-surface="chrome"
 					className="mx-auto flex h-20 w-full min-w-0 max-w-[92rem] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12"
 				>
-					<Link to="/" className="flex min-w-0 flex-1 items-center gap-3">
+					<Link
+						reloadDocument
+						to="/"
+						className="flex min-w-0 flex-1 items-center gap-3"
+					>
 						<BrandMark
 							branding={branding}
 							className="size-10 shrink-0 object-contain"

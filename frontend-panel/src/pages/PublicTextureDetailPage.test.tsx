@@ -165,18 +165,18 @@ function copiedTexture(
 	};
 }
 
-async function renderPage(path = "/textures/21") {
+async function renderPage(path = "/app/textures/21") {
 	render(
 		<MemoryRouter initialEntries={[path]}>
 			<Routes>
 				<Route
-					path="/textures/:textureId"
+					path="/app/textures/:textureId"
 					element={<PublicTextureDetailPage />}
 				/>
 			</Routes>
 		</MemoryRouter>,
 	);
-	if (path === "/textures/21") {
+	if (path === "/app/textures/21") {
 		await screen.findByRole("heading", { name: "Shared Slim" });
 	}
 }
@@ -233,7 +233,7 @@ describe("PublicTextureDetailPage", () => {
 		).toHaveBeenCalledWith(21);
 		expect(
 			screen.getByRole("link", { name: "library.backToLibrary" }),
-		).toHaveAttribute("href", "/textures");
+		).toHaveAttribute("href", "/app/textures");
 		expect(screen.getByTestId("public-texture-detail-preview")).toHaveAttribute(
 			"data-skin-url",
 			"/textures/shared-slim.png",
@@ -379,7 +379,7 @@ describe("PublicTextureDetailPage", () => {
 	});
 
 	it("rejects invalid route params without calling the backend", async () => {
-		await renderPage("/textures/not-a-number");
+		await renderPage("/app/textures/not-a-number");
 
 		expect(
 			yggdrasilServiceMock.getPublicTextureLibraryTexture,

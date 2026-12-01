@@ -1,65 +1,120 @@
+/**
+ * The site is split by the first path segment: everything under `/app` is
+ * this app, every other path belongs to the landing side. The built-in
+ * landing is the app's own public home page at `/` (`publicPaths.home`).
+ */
+export const APP_BASE_PATH = "/app";
+
 export const publicPaths = {
 	home: "/",
-	login: "/login",
-	register: "/register",
-	resetPassword: "/reset-password",
-	textureLibrary: "/textures",
-	textureLibraryDetail: "/textures/:textureId",
-	invite: "/invite/:token",
-	init: "/init",
-	tos: "/tos",
-	privacy: "/privacy",
+	login: "/app/login",
+	register: "/app/register",
+	resetPassword: "/app/reset-password",
+	textureLibrary: "/app/textures",
+	textureLibraryDetail: "/app/textures/:textureId",
+	invite: "/app/invite/:token",
+	init: "/app/init",
+	tos: "/app/tos",
+	privacy: "/app/privacy",
 } as const;
 
 export function publicTexturePath(textureId: number | string) {
-	return `/textures/${encodeURIComponent(String(textureId))}`;
+	return `/app/textures/${encodeURIComponent(String(textureId))}`;
 }
 
 export const accountPaths = {
-	home: "/account",
-	forcePasswordChange: "/force-password-change",
-	profiles: "/account/profiles",
-	wardrobe: "/account/wardrobe",
-	audit: "/account/audit",
-	settings: "/account/settings",
-	settingsSecurityCompat: "/settings/security",
+	home: "/app/account",
+	forcePasswordChange: "/app/force-password-change",
+	profiles: "/app/account/profiles",
+	wardrobe: "/app/account/wardrobe",
+	audit: "/app/account/audit",
+	settings: "/app/account/settings",
+	settingsSecurityCompat: "/app/settings/security",
 } as const;
 
 export const adminPaths = {
-	home: "/admin",
-	overview: "/admin",
-	users: "/admin/users",
-	userInvitations: "/admin/users/invitations",
-	externalAuth: "/admin/external-auth",
-	yggdrasilForwarding: "/admin/yggdrasil-forwarding",
-	textureLibrary: "/admin/texture-library",
-	textureLibraryDetail: "/admin/texture-library/:textureId",
-	textureLibraryReviews: "/admin/texture-library/reviews",
-	textureLibraryReports: "/admin/texture-library/reports",
-	textureLibraryTags: "/admin/texture-library/tags",
-	audit: "/admin/audit",
-	tasks: "/admin/tasks",
-	settings: "/admin/settings",
-	settingsCategory: "/admin/settings/:category",
-	about: "/admin/about",
-	minecraftProfile: "/admin/minecraft-profiles/:uuid",
-	userDetail: "/admin/users/:id",
+	home: "/app/admin",
+	overview: "/app/admin",
+	users: "/app/admin/users",
+	userInvitations: "/app/admin/users/invitations",
+	externalAuth: "/app/admin/external-auth",
+	yggdrasilForwarding: "/app/admin/yggdrasil-forwarding",
+	textureLibrary: "/app/admin/texture-library",
+	textureLibraryDetail: "/app/admin/texture-library/:textureId",
+	textureLibraryReviews: "/app/admin/texture-library/reviews",
+	textureLibraryReports: "/app/admin/texture-library/reports",
+	textureLibraryTags: "/app/admin/texture-library/tags",
+	audit: "/app/admin/audit",
+	tasks: "/app/admin/tasks",
+	settings: "/app/admin/settings",
+	settingsCategory: "/app/admin/settings/:category",
+	about: "/app/admin/about",
+	minecraftProfile: "/app/admin/minecraft-profiles/:uuid",
+	userDetail: "/app/admin/users/:id",
 } as const;
 
 export function adminMinecraftProfilePath(uuid: string) {
-	return `/admin/minecraft-profiles/${encodeURIComponent(uuid)}`;
+	return `/app/admin/minecraft-profiles/${encodeURIComponent(uuid)}`;
 }
 
 export function adminTextureLibraryPath(textureId: number | string) {
-	return `/admin/texture-library/${encodeURIComponent(String(textureId))}`;
+	return `/app/admin/texture-library/${encodeURIComponent(String(textureId))}`;
 }
 
 export function adminUserPath(id: number | string) {
-	return `/admin/users/${encodeURIComponent(String(id))}`;
+	return `/app/admin/users/${encodeURIComponent(String(id))}`;
 }
 
 export function adminSettingsCategoryPath(category: string) {
-	return `/admin/settings/${encodeURIComponent(category)}`;
+	return `/app/admin/settings/${encodeURIComponent(category)}`;
+}
+
+/**
+ * Path part (before `?`/`#`) of `value` if it is already in the normal form
+ * a browser would navigate to; `null` when normalization would change it
+ * (literal or percent-encoded `.`/`..` segments, backslashes, ...), since
+ * such a value could leave `/app` once the browser resolves it.
+ */
+function normalizedPathname(value: string) {
+	const path = value.split(/[?#]/, 1)[0] ?? "";
+	try {
+		const parsed = new URL(path, "http://app.invalid");
+		return parsed.pathname === path ? path : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Query parameter carrying the app route to return to after signing in. */
+export const RETURN_TO_PARAM = "next";
+
+/**
+ * Accepts only paths inside the app (`/app` or `/app/...`) as post-login
+ * destinations; anything else (other sites, protocol-relative URLs, dot
+ * segments in any encoding, backslash tricks, the login page itself with or
+ * without a query or fragment) falls back to the account home.
+ */
+export function safeReturnTo(value: string | null | undefined) {
+	if (!value || [...value].some((char) => char.charCodeAt(0) < 0x20)) {
+		return accountPaths.home;
+	}
+	const pathname = normalizedPathname(value);
+	if (
+		!pathname ||
+		!(pathname === APP_BASE_PATH || pathname.startsWith(`${APP_BASE_PATH}/`)) ||
+		// Route matching is case-insensitive, so compare the same way.
+		pathname.replace(/\/+$/, "").toLowerCase() === publicPaths.login
+	) {
+		return accountPaths.home;
+	}
+	return value;
+}
+
+/** Login route that returns to `target` (an app path) after signing in. */
+export function loginPathWithReturn(target: string) {
+	const returnTo = safeReturnTo(target);
+	if (returnTo === accountPaths.home) return publicPaths.login;
+	return `${publicPaths.login}?${RETURN_TO_PARAM}=${encodeURIComponent(returnTo)}`;
 }
 
 /**

@@ -147,7 +147,7 @@ fn access_and_csrf_cookie_header(access_token: &str, csrf_token: &str) -> String
 }
 
 fn extract_password_reset_token(message: &aster_forge_mail::MailMessage) -> String {
-    common::extract_token_from_mail_message(message, "/reset-password?token=")
+    common::extract_token_from_mail_message(message, "/app/reset-password?token=")
         .expect("password reset link missing from mail body")
 }
 
@@ -951,7 +951,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=invalid")
+        Some("/app/login?contact_verification=invalid")
     );
 
     let req = test::TestRequest::post()
@@ -999,7 +999,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=expired")
+        Some("/app/login?contact_verification=expired")
     );
 
     let req = test::TestRequest::post()
@@ -1043,7 +1043,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=invalid")
+        Some("/app/login?contact_verification=invalid")
     );
 }
 
@@ -1154,7 +1154,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
     let message = sender
         .last_message()
         .expect("invitation email should be delivered");
-    let token = common::extract_token_from_mail_message(&message, "/invite/")
+    let token = common::extract_token_from_mail_message(&message, "/app/invite/")
         .expect("invitation mail should contain token");
 
     let req = test::TestRequest::get()
@@ -3340,7 +3340,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=invalid")
+        Some("/app/login?contact_verification=invalid")
     );
 
     let req = test::TestRequest::post()
@@ -3467,7 +3467,7 @@ async fn email_change_confirms_resends_and_sends_notice() {
         .expect("contact verification redirect location missing");
     assert_eq!(
         location,
-        "/settings/security?contact_verification=email-changed&email=new-admin%40example.com"
+        "/app/settings/security?contact_verification=email-changed&email=new-admin%40example.com"
     );
     common::flush_mail_outbox(&state).await;
 

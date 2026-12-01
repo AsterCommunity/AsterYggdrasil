@@ -24,12 +24,12 @@ vi.mock("sonner", () => ({
 	toast: toastMock,
 }));
 
-function renderResetPasswordPage(initialEntry = "/reset-password") {
+function renderResetPasswordPage(initialEntry = "/app/reset-password") {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
-				<Route path="/reset-password" element={<ResetPasswordPage />} />
-				<Route path="/login" element={<div>login route</div>} />
+				<Route path="/app/reset-password" element={<ResetPasswordPage />} />
+				<Route path="/app/login" element={<div>login route</div>} />
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -104,7 +104,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("confirms a password reset token and returns to login", async () => {
-		renderResetPasswordPage("/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password?token=reset-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -124,7 +124,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("validates password reset confirmation fields", async () => {
-		renderResetPasswordPage("/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password?token=reset-token");
 
 		const submit = await screen.findByRole("button", {
 			name: "Update password",
@@ -154,7 +154,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("validates password reset length boundaries", async () => {
-		renderResetPasswordPage("/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password?token=reset-token");
 
 		const submit = await screen.findByRole("button", {
 			name: "Update password",
@@ -188,7 +188,7 @@ describe("ResetPasswordPage", () => {
 			new ApiError("auth.contact_verification_invalid", "invalid reset link"),
 		);
 		const { unmount } = renderResetPasswordPage(
-			"/reset-password?token=invalid-token",
+			"/app/reset-password?token=invalid-token",
 		);
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
@@ -205,7 +205,7 @@ describe("ResetPasswordPage", () => {
 		authServiceMock.confirmPasswordReset.mockRejectedValueOnce(
 			new ApiError("auth.contact_verification_expired", "expired reset link"),
 		);
-		renderResetPasswordPage("/reset-password?token=expired-token");
+		renderResetPasswordPage("/app/reset-password?token=expired-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },

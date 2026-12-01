@@ -25,31 +25,23 @@ bun run test:e2e
 
 ## 当前路由边界
 
-路由全部放在 `src/router/`（与 AsterDrive 一致，平铺不分子目录）：`index.tsx` 组装 `createBrowserRouter`，`publicRoutes` / `authRoutes` / `accountRoutes` / `adminRoutes` 是分组，`routePaths.ts` 是路径唯一来源，守卫、`Loading`、`RouteFallback`、`routeSuspense` 也在同一目录。不要再建 `src/routes/` 或任何转发 re-export 文件。
+站点按第一个路径段拆分：`/app/**` 是本 React app（Vite `base: "/app/"`），其余非 API 路径归首页。内置首页模式下，服务端在 `/` 返回本 app 的 `index.html`，由路由渲染公开入口页 `PublicConnectPage`；部署方也可以用 `[frontend]` 配置换成自己的首页。路由全部放在 `src/router/`，`routePaths.ts` 是路径唯一来源，路径都是带 `/app` 前缀的完整路径（首页 `/` 除外）。
 
 ```text
-/                         公开入口
-/login                    登录
-/register                 注册
-/init                     初始化
-
-/account                  用户工作区
-/account/profiles         Minecraft 角色档案
-/account/wardrobe         材质衣柜
-/account/settings         个人设置
-
-/admin                    管理后台入口
-/admin/users              用户管理
-/admin/users/:id          用户详情
-/admin/minecraft-profiles/:uuid
-/admin/external-auth
-/admin/tasks
-/admin/settings
-/admin/audit
-/admin/about
+/                         公开入口（内置首页）
+/app                      → /app/account
+/app/login | register | reset-password | invite/:token | init | force-password-change
+/app/textures[/:id]       公开材质库
+/app/tos | privacy        法务页
+/app/account/**           用户工作区
+/app/settings/security    个人设置安全分区（后端联系方式验证跳转用）
+/app/admin/**             管理后台
 ```
 
-旧路径 `/dashboard/*` 和 `/app/*` 只作为兼容 redirect 保留，不要在新代码里继续引用。
+- 没有 404 页：未知的 `/app/**` 在客户端回到 `/app`，其他未知路径回到 `/`；服务端对 `/app/**` 一律返回 app 外壳（缺失的 `/app/assets/**` 除外）。
+- 指向首页 `/` 的链接必须是整页跳转（`Link reloadDocument` / `goToLanding()`），因为首页可能是部署方自己的站点。
+- 后端生成的前端链接统一用 Rust 侧 `config::frontend::app_path`。
+- 未登录访问受保护路由会跳到 `/app/login?next=...`，登录后回到原地址（`safeReturnTo` 只接受 `/app` 下的路径）。
 
 ## Shell 约定
 

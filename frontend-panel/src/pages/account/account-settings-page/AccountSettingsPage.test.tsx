@@ -90,7 +90,7 @@ const emptyExternalAuthLinkPage: ExternalAuthLinkPage = {
 
 function renderPage(
 	user: AuthUserInfo = baseUser,
-	initialEntry = "/account/settings",
+	initialEntry = "/app/account/settings",
 ) {
 	useAuthStore.setState({
 		user,
@@ -304,7 +304,7 @@ describe("AccountSettingsPage", () => {
 				...baseUser,
 				pending_email: "next@example.com",
 			},
-			"/settings/security?contact_verification=email-changed&email=next%40example.com",
+			"/app/settings/security?contact_verification=email-changed&email=next%40example.com",
 		);
 
 		await waitFor(() =>

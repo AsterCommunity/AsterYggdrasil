@@ -77,7 +77,7 @@ pub(super) async fn create_pending_email_verification_flow(
 
     Ok(PendingExternalAuthEmailVerification {
         flow_token,
-        return_path: return_path.unwrap_or_else(|| "/".to_string()),
+        return_path: return_path.unwrap_or_else(super::normalize::default_return_path),
     })
 }
 
@@ -253,7 +253,9 @@ pub async fn confirm_email_verification(
     Ok(ExternalAuthEmailVerificationConfirmResult {
         primary_login: ExternalAuthPrimaryLogin {
             user: resolved.user,
-            return_path: flow.return_path.unwrap_or_else(|| "/".to_string()),
+            return_path: flow
+                .return_path
+                .unwrap_or_else(super::normalize::default_return_path),
             provider_key: provider.key,
             issuer: claims.identity_namespace,
             subject: claims.subject,

@@ -77,6 +77,9 @@ pub struct Config {
     /// Per-tier rate limit thresholds and global switch.
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
+    /// Where the app (`/app/**`) and the landing page are served from.
+    #[serde(default)]
+    pub frontend: crate::config::frontend::FrontendConfig,
 }
 
 impl ValidatableConfig for Config {

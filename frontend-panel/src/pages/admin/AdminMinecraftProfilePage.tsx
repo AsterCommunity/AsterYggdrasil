@@ -63,7 +63,7 @@ function readReturnTo(value: unknown) {
 	}
 
 	const returnTo = value.returnTo.trim();
-	return /^\/admin\/users\/[^/?#]+$/.test(returnTo) ? returnTo : null;
+	return /^\/app\/admin\/users\/[^/?#]+$/.test(returnTo) ? returnTo : null;
 }
 
 type PageState = {

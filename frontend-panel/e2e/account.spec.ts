@@ -31,7 +31,7 @@ test.describe("account workspace", () => {
 		const profileName = uniqueProfileName();
 		await createProfileViaUi(page, profileName);
 
-		await expect(page).toHaveURL(/\/account\/profiles$/);
+		await expect(page).toHaveURL(/\/app\/account\/profiles$/);
 		await expect(
 			page.getByRole("heading", { name: "Minecraft Profiles" }),
 		).toBeVisible();
@@ -56,7 +56,7 @@ test.describe("account workspace", () => {
 		);
 
 		// The wardrobe lists the upload as a selectable texture card.
-		await page.goto("/account/wardrobe");
+		await page.goto("/app/account/wardrobe");
 		await expect(
 			page.getByRole("heading", { name: "Texture Wardrobe" }),
 		).toBeVisible();
@@ -66,7 +66,7 @@ test.describe("account workspace", () => {
 		// the binding as the user-visible outcome: the profile now offers its
 		// texture management entry and no "no texture uploaded" placeholder.
 		await bindProfileTextureViaApi(request, profile.id, "skin", texture.id);
-		await page.goto("/account/profiles");
+		await page.goto("/app/account/profiles");
 		await expect(page.getByText(profile.name).first()).toBeVisible();
 		await expect(
 			page.getByRole("button", {
@@ -78,7 +78,7 @@ test.describe("account workspace", () => {
 	test("uploads a skin through the wardrobe upload dialog", async ({
 		page,
 	}) => {
-		await page.goto("/account/wardrobe");
+		await page.goto("/app/account/wardrobe");
 		await page.getByRole("button", { name: "Upload texture" }).first().click();
 
 		const dialog = page.getByRole("dialog", { name: "Upload to wardrobe" });
@@ -100,7 +100,7 @@ test.describe("account workspace", () => {
 	test("keeps the launcher setup card on the workbench with the API root", async ({
 		page,
 	}) => {
-		await page.goto("/account");
+		await page.goto("/app/account");
 		await expect(
 			page.getByRole("heading", { name: /Welcome back/ }),
 		).toBeVisible();
@@ -163,7 +163,7 @@ test.describe("account workspace", () => {
 		const context = await browser.newContext({ storageState: stateFile });
 		const page = await context.newPage();
 		try {
-			await page.goto("/account/settings");
+			await page.goto("/app/account/settings");
 			await expect(
 				page.getByRole("heading", { name: "Personal settings" }),
 			).toBeVisible();

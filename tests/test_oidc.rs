@@ -1927,7 +1927,7 @@ async fn oidc_email_verification_rejects_replay() {
         .expect("replay redirect should have location");
     assert_eq!(
         location,
-        "http://localhost:8080/login?external_auth=email_verification_invalid"
+        "http://localhost:8080/app/login?external_auth=email_verification_invalid"
     );
     assert!(common::extract_cookie(&resp, "aster_access").is_none());
     let identities = external_auth_identity::Entity::find()
@@ -2270,7 +2270,7 @@ async fn finish_callback_rejects_issuer_mismatch_after_id_token_verification() {
         .get("Location")
         .and_then(|value| value.to_str().ok())
         .unwrap();
-    assert!(location.starts_with("http://localhost:8080/login?external_auth=error"));
+    assert!(location.starts_with("http://localhost:8080/app/login?external_auth=error"));
     assert!(common::extract_cookie(&resp, "aster_access").is_none());
 
     let identities = external_auth_identity::Entity::find()

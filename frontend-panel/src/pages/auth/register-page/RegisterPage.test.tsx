@@ -71,7 +71,7 @@ const user: AuthUserInfo = {
 
 function renderRegisterPage() {
 	return render(
-		<MemoryRouter initialEntries={["/register"]}>
+		<MemoryRouter initialEntries={["/app/register"]}>
 			<RegisterPage />
 		</MemoryRouter>,
 	);

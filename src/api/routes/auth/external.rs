@@ -5,6 +5,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
 use crate::api::middleware::csrf;
 use crate::api::response::ApiResponse;
+use crate::config::frontend::app_path;
 use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -253,7 +254,7 @@ pub async fn finish_login(
                 session.status,
                 local::AuthTokenStatus::PasswordChangeRequired
             ) {
-                "/force-password-change"
+                &app_path("/force-password-change")
             } else {
                 &result.primary_login.return_path
             };
@@ -360,7 +361,7 @@ pub async fn confirm_email_verification(
         session.status,
         local::AuthTokenStatus::PasswordChangeRequired
     ) {
-        "/force-password-change"
+        &app_path("/force-password-change")
     } else {
         &result.primary_login.return_path
     };
@@ -482,10 +483,11 @@ pub async fn delete_link(
 fn external_auth_error_redirect_response(state: &AppState, error: &AsterError) -> HttpResponse {
     tracing::warn!(error = %error, "external auth callback failed");
     let path = if error.status_code().is_server_error() {
-        "/login?external_auth=error".to_string()
+        app_path("/login?external_auth=error")
     } else {
         format!(
-            "/login?external_auth=error&code={}",
+            "{}?external_auth=error&code={}",
+            app_path("/login"),
             error.api_error_code().as_str()
         )
     };
@@ -501,7 +503,8 @@ fn external_auth_email_required_redirect_response(
     return_path: &str,
 ) -> HttpResponse {
     let path = format!(
-        "/login?external_auth=email_required&flow={}&return_path={}",
+        "{}?external_auth=email_required&flow={}&return_path={}",
+        app_path("/login"),
         urlencoding::encode(flow_token),
         urlencoding::encode(return_path)
     );
@@ -512,7 +515,11 @@ fn external_auth_email_required_redirect_response(
 }
 
 fn external_auth_status_redirect_response(state: &AppState, status: &str) -> HttpResponse {
-    let path = format!("/login?external_auth={}", urlencoding::encode(status));
+    let path = format!(
+        "{}?external_auth={}",
+        app_path("/login"),
+        urlencoding::encode(status)
+    );
     let redirect_url = site_url::public_app_url_or_path(state.runtime_config(), &path);
     HttpResponse::Found()
         .append_header((header::LOCATION, redirect_url))

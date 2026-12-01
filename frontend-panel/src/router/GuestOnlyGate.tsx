@@ -1,11 +1,16 @@
 import { useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { Navigate, Outlet, useSearchParams } from "react-router-dom";
 import { RouteAccessState } from "@/router/RouteAccessState";
 import { AuthRouteFallback } from "@/router/RouteFallback";
-import { accountPaths } from "@/router/routePaths";
+import {
+	accountPaths,
+	RETURN_TO_PARAM,
+	safeReturnTo,
+} from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 export function GuestOnlyGate() {
+	const [searchParams] = useSearchParams();
 	const bootstrap = useAuthStore((state) => state.bootstrap);
 	const checking = useAuthStore((state) => state.checking);
 	const isAuthStale = useAuthStore((state) => state.isAuthStale);
@@ -22,6 +27,19 @@ export function GuestOnlyGate() {
 		void bootstrap();
 	}, [bootstrap, isAuthenticated, isAuthStale]);
 
+	// Only a verified session may leave the login page for `next`; a cached
+	// session that is still being revalidated could turn out to be signed out.
+	if (
+		isAuthenticated &&
+		!checking &&
+		!isAuthStale &&
+		!mustChangePassword &&
+		searchParams.has(RETURN_TO_PARAM)
+	) {
+		return (
+			<Navigate to={safeReturnTo(searchParams.get(RETURN_TO_PARAM))} replace />
+		);
+	}
 	if (isAuthenticated) {
 		return (
 			<RouteAccessState

@@ -367,6 +367,14 @@ fn resolve_loaded_paths(base_dir: &Path, config_path: &Path, cfg: &mut Config) -
         base_dir,
         resolve_config_relative_path(base_dir, config_dir, &cfg.texture_storage.local_root)?,
     );
+    for dir in [&mut cfg.frontend.app_dir, &mut cfg.frontend.landing_dir] {
+        if !dir.trim().is_empty() {
+            *dir = absolutize_against_instance_root(
+                base_dir,
+                resolve_config_relative_path(base_dir, config_dir, dir)?,
+            );
+        }
+    }
     if let aster_forge_db::DatabaseUrl::Url(url) = &cfg.database.url {
         let resolved = resolve_config_relative_sqlite_url(base_dir, config_dir, url)?;
         cfg.database.url = absolutize_sqlite_url(base_dir, resolved).into();

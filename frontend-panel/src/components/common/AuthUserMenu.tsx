@@ -134,7 +134,7 @@ export function AuthUserMenu({
 				) : isAppScope ? (
 					<div className="mt-2 grid gap-1">
 						<DropdownMenuItem
-							render={<Link to={publicPaths.home} />}
+							render={<Link reloadDocument to={publicPaths.home} />}
 							className="flex min-h-9 items-center gap-2 rounded-md px-3 py-2 text-sm text-popover-foreground transition-colors hover:bg-accent focus:bg-accent"
 						>
 							<Icon name="House" className="size-4 text-muted-foreground" />
