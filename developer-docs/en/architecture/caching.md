@@ -84,9 +84,11 @@ is deliberately **not** adopted (#89):
 - the invalidation topology is already centralized in `CommitEffects`,
   bound to the transaction outcome rather than fire-and-forget;
 - every invalidated entry lives in the shared cache backend, so a single
-  eviction is cluster-wide; the only process-local texture cache (byte
-  LRU) is content-addressed and gated by the self-validating lookup, so
-  no cross-instance fan-out is needed for correctness;
+  eviction is cluster-wide; both process-local texture caches are keyed
+  by immutable content (the byte LRU is read only after the
+  self-validating lookup; the preview LRU is keyed by hash plus render
+  fingerprint and identity is resolved before it is consulted), so no
+  cross-instance fan-out is needed for correctness;
 - there are no realtime subscribers (no SSE/WebSocket clients), so there
   is no consumer for `SyncRequired`-style events.
 

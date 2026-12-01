@@ -40,7 +40,7 @@
 写路径把缓存副作用登记到 `CommitEffects`(`services/commit_effects.rs`);`TransactionEffects::finish` 是把副作用映射到缓存键的唯一位置,提交确认或结果未知时都会执行。AsterDrive 的 `StorageChangeEvent` 事件总线(本地 broadcast + Redis 传输 + `invalidate_storage_change_caches`)**不采纳**(#89):
 
 - 失效拓扑已集中在 `CommitEffects`,并绑定事务结果,而不是 fire-and-forget;
-- 被失效的条目都在共享缓存后端,一次删除即全集群生效;唯一的进程内材质缓存(字节 LRU)是内容寻址的,且只在自校验反查之后读取,正确性不依赖跨实例广播;
+- 被失效的条目都在共享缓存后端,一次删除即全集群生效;进程内的两个材质缓存都按不可变内容寻址:字节 LRU 只在自校验反查之后读取,预览 LRU 的键是 hash 加渲染指纹且身份解析先于缓存查询,正确性都不依赖跨实例广播;
 - 没有实时订阅方(无 SSE/WebSocket 客户端),`SyncRequired` 一类事件没有消费者。
 
 出现「进程内且可变」的缓存,或客户端开始订阅变更流时再重新评估。

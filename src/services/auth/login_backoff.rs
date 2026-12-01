@@ -15,11 +15,15 @@
 //! counted separately; linking them would reveal which email belongs to which
 //! username.
 //!
-//! Lockout safety: a blocked attempt is neither counted nor extends the block,
+//! Lockout bounds: a blocked attempt is neither counted nor extends the block,
 //! the block never exceeds [`MAX_BACKOFF_SECS`], failure slots expire on their
-//! own after [`FAILURE_WINDOW_SECS`], and a successful login clears them. An
-//! attacker can delay the real owner by at most one minute per failed attempt
-//! they spend, never lock the account.
+//! own after [`FAILURE_WINDOW_SECS`], and a successful login clears them. Each
+//! failed attempt buys an attacker at most one minute of delay, but an
+//! attacker who fails again as each block ends keeps the identifier blocked
+//! for as long as they keep doing so (about one request per minute): the
+//! design bounds each delay, it does not prevent a sustained per-identifier
+//! denial. The login captcha raises the cost on the web login; Yggdrasil
+//! `authenticate` has only the per-username token bucket in front of it.
 //!
 //! Callers own the ordering: admission checks run in the routes (after the
 //! captcha on the web login, after the per-username token bucket on
