@@ -2340,8 +2340,11 @@ export interface paths {
         put?: never;
         /**
          * Authenticates a player by name and password (`authserver/authenticate`),
-         *     returning a Yggdrasil access token and the account's available profiles;
-         *     per-username rate limited and subject to the per-account failure backoff.
+         *     returning a Yggdrasil access token and the account's available profiles.
+         * @description Order: per-IP limit (route middleware) -> per-username token bucket ->
+         *     request validation -> per-account failure backoff -> credentials. A
+         *     request the IP limit rejects never reaches the backoff, so it neither
+         *     counts as a failure nor extends a running block.
          */
         post: operations["yggdrasil_authenticate"];
         delete?: never;
@@ -2401,7 +2404,8 @@ export interface paths {
         put?: never;
         /**
          * Revokes all Yggdrasil tokens for an account using name and password instead
-         *     of a token (`authserver/signout`); per-username rate limited.
+         *     of a token (`authserver/signout`); per-IP limited (route middleware), then
+         *     per-username rate limited.
          */
         post: operations["yggdrasil_signout"];
         delete?: never;
@@ -13100,6 +13104,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     request_email_change: {
@@ -13187,6 +13198,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     resend_email_change: {
@@ -13230,6 +13248,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     auth_external_auth_confirm_email_verification: {
@@ -13249,6 +13274,13 @@ export interface operations {
         responses: {
             /** @description External auth email verification completed and redirected */
             302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13296,6 +13328,13 @@ export interface operations {
             };
             /** @description External auth linking or registration is not allowed */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13449,6 +13488,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     auth_external_auth_list_providers: {
@@ -13585,6 +13631,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     auth_external_auth_start_login: {
@@ -13640,6 +13693,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     verify_user_invitation: {
@@ -13676,6 +13736,13 @@ export interface operations {
             };
             /** @description Invalid invitation */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13752,6 +13819,13 @@ export interface operations {
             };
             /** @description Invalid invitation or validation error */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14024,6 +14098,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     start_passkey_login: {
@@ -14067,6 +14148,13 @@ export interface operations {
             };
             /** @description Invalid credentials */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14355,6 +14443,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     confirm_password_reset: {
@@ -14402,6 +14497,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     request_password_reset: {
@@ -14437,6 +14539,13 @@ export interface operations {
             };
             /** @description Invalid email input */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14725,6 +14834,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     resend_register_activation: {
@@ -14757,6 +14873,13 @@ export interface operations {
                         msg: string;
                     };
                 };
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -14947,6 +15070,13 @@ export interface operations {
             };
             /** @description System is already initialized or input is invalid */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17016,7 +17146,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-username rate limit or login failure backoff */
+            /** @description Per-IP rate limit, per-username rate limit or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -17140,6 +17270,15 @@ export interface operations {
             };
             /** @description Invalid credentials */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YggdrasilErrorBody"];
+                };
+            };
+            /** @description Per-IP or per-username rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
