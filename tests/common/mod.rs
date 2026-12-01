@@ -647,11 +647,19 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
         .await
         .expect("mysql schema clone should disable foreign key checks");
 
+    // FULLTEXT indexes take the session's stopword setting when created;
+    // match the search migration, which creates them with stopwords off.
+    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = OFF")
+        .await
+        .expect("mysql schema clone should disable full-text stopwords");
     for ddl in &template.create_table_sql {
         db.execute_unprepared(ddl)
             .await
             .expect("mysql schema clone should create table");
     }
+    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = ON")
+        .await
+        .expect("mysql schema clone should restore full-text stopwords");
 
     db.execute_unprepared(&format!(
         "INSERT INTO seaql_migrations SELECT * FROM {}.seaql_migrations",

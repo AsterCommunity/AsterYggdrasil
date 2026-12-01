@@ -737,7 +737,8 @@ export interface paths {
         };
         /**
          * Lists library textures for moderation with type/visibility/status/published
-         *     tag, and keyword filters, using datetime-id cursor pagination.
+         *     tag, keyword filters and text search `q` (relevance-ranked), using keyset
+         *     cursor pagination.
          */
         get: operations["admin_list_texture_library_textures"];
         put?: never;
@@ -2046,7 +2047,9 @@ export interface paths {
         };
         /**
          * Lists textures published to the public texture library with cursor pagination
-         *     and optional texture type, tag, and keyword filters; no authentication required.
+         *     and optional texture type, tag, keyword filters and text search `q`
+         *     (relevance-ranked); no authentication required. Only public textures whose
+         *     library round is published are ever returned, search or not.
          */
         get: operations["list_public_texture_library_textures"];
         put?: never;
@@ -2166,7 +2169,7 @@ export interface paths {
         };
         /**
          * Lists the current user's wardrobe textures with cursor pagination and optional
-         *     texture type, tag, and keyword filters.
+         *     texture type, tag, keyword filters and text search `q` (relevance-ranked).
          */
         get: operations["list_current_user_wardrobe_textures"];
         put?: never;
@@ -3072,6 +3075,12 @@ export interface components {
              */
             after_id?: number | null;
             /**
+             * Format: int64
+             * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
+             *     required with `q` when paginating, rejected without it.
+             */
+            after_rank?: number | null;
+            /**
              * Format: date-time
              * @description Datetime-id cursor: last updated timestamp of the previous page.
              */
@@ -3081,6 +3090,13 @@ export interface components {
             library_status?: components["schemas"]["MinecraftTextureLibraryStatus"] | null;
             /** @description Restrict results to published or unpublished textures. */
             published?: boolean | null;
+            /**
+             * @description Text search over the texture's display name, tag names, and uploader's
+             *     username and display name, matched as one case-insensitive substring.
+             *     When set, results are ordered by relevance (display name, then tag,
+             *     then uploader match), then newest first; blank means no search.
+             */
+            q?: string | null;
             /** @description Comma-separated texture tag IDs (max 16) to filter by. */
             tag_ids?: number[];
             /** @description How the tag filters combine (any or all). */
@@ -4670,7 +4686,7 @@ export interface components {
             total: number;
         };
         /** @description Serialized cursor page response. */
-        CursorPage_MinecraftWardrobeTextureMetadata_DateTimeIdCursor: {
+        CursorPage_MinecraftWardrobeTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
                 /** @description When the asset was uploaded (UTC). */
@@ -4740,14 +4756,24 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /**
+             * @description Cursor of texture listings and searches: the last item of the previous
+             *     page. Send `value`, `id` and (for searches) `rank` back as
+             *     `after_updated_at`, `after_id` and `after_rank`.
+             */
             next_cursor?: {
                 /**
                  * Format: int64
-                 * @description Cursor numeric id used as a stable tie breaker.
+                 * @description Id of the last item, the tie breaker.
                  */
                 id: number;
-                /** @description Cursor timestamp. */
+                /**
+                 * Format: int64
+                 * @description Relevance tier of the last item, present only when the listing has a
+                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                 */
+                rank?: number | null;
+                /** @description `updated_at` of the last item. */
                 value: string;
             };
             /**
@@ -4807,7 +4833,7 @@ export interface components {
             total: number;
         };
         /** @description Serialized cursor page response. */
-        CursorPage_PublicTextureLibraryTextureMetadata_DateTimeIdCursor: {
+        CursorPage_PublicTextureLibraryTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
                 /** @description When the asset was uploaded (UTC). */
@@ -4878,14 +4904,24 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /**
+             * @description Cursor of texture listings and searches: the last item of the previous
+             *     page. Send `value`, `id` and (for searches) `rank` back as
+             *     `after_updated_at`, `after_id` and `after_rank`.
+             */
             next_cursor?: {
                 /**
                  * Format: int64
-                 * @description Cursor numeric id used as a stable tie breaker.
+                 * @description Id of the last item, the tie breaker.
                  */
                 id: number;
-                /** @description Cursor timestamp. */
+                /**
+                 * Format: int64
+                 * @description Relevance tier of the last item, present only when the listing has a
+                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                 */
+                rank?: number | null;
+                /** @description `updated_at` of the last item. */
                 value: string;
             };
             /**
@@ -6407,12 +6443,25 @@ export interface components {
              */
             after_id?: number | null;
             /**
+             * Format: int64
+             * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
+             *     required with `q` when paginating, rejected without it.
+             */
+            after_rank?: number | null;
+            /**
              * Format: date-time
              * @description Updated-at timestamp of the last item on the previous page.
              */
             after_updated_at?: string | null;
             /** @description Substring matched against the texture's display name, hash, or MIME type. */
             keyword?: string | null;
+            /**
+             * @description Text search over the texture's display name, tag names, and uploader's
+             *     username and display name, matched as one case-insensitive substring.
+             *     When set, results are ordered by relevance (display name, then tag,
+             *     then uploader match), then newest first; blank means no search.
+             */
+            q?: string | null;
             /** @description Comma-separated texture tag IDs to filter by; at most 16 positive IDs. */
             tag_ids?: number[];
             /** @description Whether a texture must carry all of the given tags or any of them; defaults to all. */
@@ -6990,6 +7039,26 @@ export interface components {
             label_i18n_key: string;
             /** @description Placeholder token displayed in UI, such as `{{username}}`. */
             token: string;
+        };
+        /**
+         * @description Cursor of texture listings and searches: the last item of the previous
+         *     page. Send `value`, `id` and (for searches) `rank` back as
+         *     `after_updated_at`, `after_id` and `after_rank`.
+         */
+        TextureListCursor: {
+            /**
+             * Format: int64
+             * @description Id of the last item, the tie breaker.
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Relevance tier of the last item, present only when the listing has a
+             *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+             */
+            rank?: number | null;
+            /** @description `updated_at` of the last item. */
+            value: string;
         };
         /**
          * @description Generation target for the `texture_preview_generate` task: the texture hash
@@ -10916,6 +10985,13 @@ export interface operations {
             query?: {
                 /** @description Requested page size. */
                 limit?: number | null;
+                /**
+                 * @description Text search over the texture's display name, tag names, and uploader's
+                 *     username and display name, matched as one case-insensitive substring.
+                 *     When set, results are ordered by relevance (display name, then tag,
+                 *     then uploader match), then newest first; blank means no search.
+                 */
+                q?: string | null;
                 /** @description Free-text search keyword (max 96 characters). */
                 keyword?: string | null;
                 /** @description Restrict results to one texture type (e.g. skin, cape). */
@@ -10934,6 +11010,11 @@ export interface operations {
                 after_updated_at?: string | null;
                 /** @description Datetime-id cursor: ID of the last item on the previous page. */
                 after_id?: number | null;
+                /**
+                 * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
+                 *     required with `q` when paginating, rejected without it.
+                 */
+                after_rank?: number | null;
             };
             header?: never;
             path?: never;
@@ -10958,7 +11039,7 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -16060,6 +16141,13 @@ export interface operations {
             query?: {
                 /** @description Requested page size. */
                 limit?: number | null;
+                /**
+                 * @description Text search over the texture's display name, tag names, and uploader's
+                 *     username and display name, matched as one case-insensitive substring.
+                 *     When set, results are ordered by relevance (display name, then tag,
+                 *     then uploader match), then newest first; blank means no search.
+                 */
+                q?: string | null;
                 /** @description Substring matched against the texture's display name, hash, or MIME type. */
                 keyword?: string | null;
                 /** @description Restricts results to one texture type (skin or cape). */
@@ -16072,6 +16160,11 @@ export interface operations {
                 after_updated_at?: string | null;
                 /** @description ID of the last item on the previous page, paired with `after_updated_at` as the cursor. */
                 after_id?: number | null;
+                /**
+                 * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
+                 *     required with `q` when paginating, rejected without it.
+                 */
+                after_rank?: number | null;
             };
             header?: never;
             path?: never;
@@ -16096,7 +16189,7 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -16562,6 +16655,13 @@ export interface operations {
             query?: {
                 /** @description Requested page size. */
                 limit?: number | null;
+                /**
+                 * @description Text search over the texture's display name, tag names, and uploader's
+                 *     username and display name, matched as one case-insensitive substring.
+                 *     When set, results are ordered by relevance (display name, then tag,
+                 *     then uploader match), then newest first; blank means no search.
+                 */
+                q?: string | null;
                 /** @description Substring matched against the texture's display name, hash, or MIME type. */
                 keyword?: string | null;
                 /** @description Restricts results to one texture type (skin or cape). */
@@ -16574,6 +16674,11 @@ export interface operations {
                 after_updated_at?: string | null;
                 /** @description ID of the last item on the previous page, paired with `after_updated_at` as the cursor. */
                 after_id?: number | null;
+                /**
+                 * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
+                 *     required with `q` when paginating, rejected without it.
+                 */
+                after_rank?: number | null;
             };
             header?: never;
             path?: never;
@@ -16598,7 +16703,7 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.

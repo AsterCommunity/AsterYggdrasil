@@ -63,7 +63,9 @@ async fn assert_all_table_values(db: &DatabaseConnection, expected_users: usize)
     )).await.unwrap();
     let discovered: std::collections::BTreeSet<String> = tables
         .iter()
-        .map(|row| row.try_get_by_index(0).unwrap())
+        .map(|row| row.try_get_by_index::<String>(0).unwrap())
+        // FTS search tables are derived state the target rebuilds itself.
+        .filter(|name| !aster_yggdrasil_migration::texture_search::is_sqlite_search_table(name))
         .collect();
     assert_eq!(
         discovered,

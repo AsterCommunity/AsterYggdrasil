@@ -37,6 +37,8 @@ mod m20260626_000004_widen_mail_outbox_template_code;
 mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
+mod m20261201_000001_texture_search_indexes;
+pub mod texture_search;
 mod time;
 
 /// Entry point for running the Yggdrasil schema migrations.
@@ -68,6 +70,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261126_000001_namespace_permission_ids::Migration),
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
+            Box::new(m20261201_000001_texture_search_indexes::Migration),
         ]
     }
 }

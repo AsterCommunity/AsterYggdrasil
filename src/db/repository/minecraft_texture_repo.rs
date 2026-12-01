@@ -16,7 +16,8 @@ use aster_yggdrasil_model::types::{
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    ExprTrait, ModelTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
+    ExprTrait, ModelTrait, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
+    Set,
 };
 use std::ops::Deref;
 
@@ -196,6 +197,9 @@ pub struct WardrobeTextureListFilter {
     /// Case-insensitive substring match against hash, MIME type, display name, and enum names
     /// when non-empty.
     pub keyword: Option<String>,
+    /// Text search over display name, tag names, and uploader name; when set, results are
+    /// relevance-ranked (see [`TextureListPosition::rank`]). Must be trimmed and non-empty.
+    pub search: Option<String>,
 }
 
 /// Optional filters for the admin texture library listing; all set filters combine with AND.
@@ -216,6 +220,36 @@ pub struct AdminTextureLibraryListFilter {
     /// Case-insensitive substring match against hash, MIME type, display name, and enum names
     /// when non-empty.
     pub keyword: Option<String>,
+    /// Text search over display name, tag names, and uploader name; when set, results are
+    /// relevance-ranked. Must be trimmed and non-empty.
+    pub search: Option<String>,
+}
+
+/// Keyset position in a texture listing: the last item of the previous page.
+///
+/// Listings order by `(updated_at, id)` descending; searches order by
+/// `(rank, updated_at, id)` descending, so `rank` is set exactly when the
+/// listing has a search query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextureListPosition {
+    /// `updated_at` of the last item.
+    pub updated_at: DateTime<Utc>,
+    /// Id of the last item (tie breaker).
+    pub id: i64,
+    /// Relevance tier of the last item when searching: 3 display name,
+    /// 2 tag, 1 uploader.
+    pub rank: Option<i64>,
+}
+
+/// One page of a texture listing plus the position to continue from.
+#[derive(Debug, Clone)]
+pub struct TextureListSlice {
+    /// Items of this page, in listing order.
+    pub items: Vec<TextureAsset>,
+    /// Number of items matching the filters (all pages).
+    pub total: u64,
+    /// Position of the last item when another page follows.
+    pub next: Option<TextureListPosition>,
 }
 
 /// Partial wardrobe metadata update; `None` fields are left unchanged.
@@ -472,11 +506,12 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
     limit: u64,
-    after: Option<(DateTime<Utc>, i64)>,
+    after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
-) -> Result<CursorSlice<TextureAsset>> {
+) -> Result<TextureListSlice> {
+    let search = filter.search.clone();
     let base = current_user_wardrobe_query(user_id, filter);
-    fetch_updated_at_cursor_slice(db, base, limit, after).await
+    fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
 }
 
 /// Paginates publicly readable wardrobe textures (public visibility plus published library
@@ -484,11 +519,12 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
 pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
     db: &C,
     limit: u64,
-    after: Option<(DateTime<Utc>, i64)>,
+    after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
-) -> Result<CursorSlice<TextureAsset>> {
+) -> Result<TextureListSlice> {
+    let search = filter.search.clone();
     let base = public_wardrobe_query(filter);
-    fetch_updated_at_cursor_slice(db, base, limit, after).await
+    fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
 }
 
 /// Paginates wardrobe textures across all owners for the admin library view, with the same
@@ -496,11 +532,12 @@ pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
 pub async fn list_admin_library_textures_cursor<C: ConnectionTrait>(
     db: &C,
     limit: u64,
-    after: Option<(DateTime<Utc>, i64)>,
+    after: Option<TextureListPosition>,
     filter: AdminTextureLibraryListFilter,
-) -> Result<CursorSlice<TextureAsset>> {
+) -> Result<TextureListSlice> {
+    let search = filter.search.clone();
     let base = admin_library_query(filter);
-    fetch_updated_at_cursor_slice(db, base, limit, after).await
+    fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
 }
 
 fn current_user_wardrobe_query(
@@ -570,6 +607,7 @@ fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<Minecraf
             tag_ids: filter.tag_ids,
             tag_search_method: filter.tag_search_method,
             keyword: None,
+            search: None,
         },
     );
 
@@ -607,12 +645,27 @@ fn apply_wardrobe_filter(
     query
 }
 
-async fn fetch_updated_at_cursor_slice<C: ConnectionTrait>(
+/// Fetches one page: newest first without a search, relevance first (then
+/// newest) with one. Both fetch `limit + 1` rows to detect a following page.
+async fn fetch_texture_list_slice<C: ConnectionTrait>(
+    db: &C,
+    base: Select<MinecraftTexture>,
+    search: Option<&str>,
+    limit: u64,
+    after: Option<TextureListPosition>,
+) -> Result<TextureListSlice> {
+    match search {
+        Some(search) => fetch_search_slice(db, base, search, limit, after).await,
+        None => fetch_updated_at_slice(db, base, limit, after).await,
+    }
+}
+
+async fn fetch_updated_at_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
     limit: u64,
-    after: Option<(DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<TextureAsset>> {
+    after: Option<TextureListPosition>,
+) -> Result<TextureListSlice> {
     let total = base
         .clone()
         .count(db)
@@ -620,18 +673,22 @@ async fn fetch_updated_at_cursor_slice<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)?;
 
     if total == 0 || limit == 0 {
-        return Ok(CursorSlice::empty(total));
+        return Ok(TextureListSlice {
+            items: Vec::new(),
+            total,
+            next: None,
+        });
     }
 
     let mut query = base;
-    if let Some((after_updated_at, after_id)) = after {
+    if let Some(after) = after {
         query = query.filter(
             Condition::any()
-                .add(minecraft_texture::Column::UpdatedAt.lt(after_updated_at))
+                .add(minecraft_texture::Column::UpdatedAt.lt(after.updated_at))
                 .add(
                     Condition::all()
-                        .add(minecraft_texture::Column::UpdatedAt.eq(after_updated_at))
-                        .add(minecraft_texture::Column::Id.lt(after_id)),
+                        .add(minecraft_texture::Column::UpdatedAt.eq(after.updated_at))
+                        .add(minecraft_texture::Column::Id.lt(after.id)),
                 ),
         );
     }
@@ -644,7 +701,124 @@ async fn fetch_updated_at_cursor_slice<C: ConnectionTrait>(
             .limit(limit.saturating_add(1)),
     )
     .await?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    let slice = CursorSlice::from_overfetch(items, total, limit)?;
+    let next = slice
+        .has_more
+        .then(|| slice.items.last())
+        .flatten()
+        .map(|last| TextureListPosition {
+            updated_at: last.updated_at,
+            id: last.id,
+            rank: None,
+        });
+    Ok(TextureListSlice {
+        items: slice.items,
+        total: slice.total,
+        next,
+    })
+}
+
+/// Search page ordered by `(rank, updated_at, id)` descending. Ids and ranks
+/// are selected first (the rank is a SQL expression the next position must
+/// carry), then the assets are loaded and returned in that order.
+async fn fetch_search_slice<C: ConnectionTrait>(
+    db: &C,
+    base: Select<MinecraftTexture>,
+    search: &str,
+    limit: u64,
+    after: Option<TextureListPosition>,
+) -> Result<TextureListSlice> {
+    // No stored name can contain NUL (PostgreSQL text rejects it outright),
+    // so such a query matches nothing and is not sent to the database.
+    if search.contains('\0') {
+        return Ok(TextureListSlice {
+            items: Vec::new(),
+            total: 0,
+            next: None,
+        });
+    }
+    let exprs = super::texture_search::texture_search_exprs(db.get_database_backend(), search);
+    let base = base.filter(exprs.matched);
+    let total = base
+        .clone()
+        .count(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    if total == 0 || limit == 0 {
+        return Ok(TextureListSlice {
+            items: Vec::new(),
+            total,
+            next: None,
+        });
+    }
+
+    let mut query = base;
+    if let Some(after) = after {
+        let rank = after.rank.ok_or_else(|| {
+            AsterError::validation_error("a search cursor must carry the relevance rank")
+        })?;
+        query = query.filter(
+            Condition::any()
+                .add(exprs.rank.clone().lt(rank))
+                .add(
+                    Condition::all()
+                        .add(exprs.rank.clone().eq(rank))
+                        .add(minecraft_texture::Column::UpdatedAt.lt(after.updated_at)),
+                )
+                .add(
+                    Condition::all()
+                        .add(exprs.rank.clone().eq(rank))
+                        .add(minecraft_texture::Column::UpdatedAt.eq(after.updated_at))
+                        .add(minecraft_texture::Column::Id.lt(after.id)),
+                ),
+        );
+    }
+    let ranked = query
+        .select_only()
+        .column(minecraft_texture::Column::Id)
+        .column(minecraft_texture::Column::UpdatedAt)
+        .expr(exprs.rank.clone())
+        .order_by(exprs.rank, Order::Desc)
+        .order_by_desc(minecraft_texture::Column::UpdatedAt)
+        .order_by_desc(minecraft_texture::Column::Id)
+        .limit(limit.saturating_add(1))
+        .into_tuple::<(i64, DateTime<Utc>, i64)>()
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    let ranked = CursorSlice::from_overfetch(ranked, total, limit)?;
+
+    let ids = ranked.items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
+    let mut assets = load_assets(
+        db,
+        MinecraftTexture::find().filter(minecraft_texture::Column::Id.is_in(ids)),
+    )
+    .await?
+    .into_iter()
+    .map(|asset| (asset.id, asset))
+    .collect::<std::collections::HashMap<_, _>>();
+    // A row deleted between the two reads drops out of this page; callers
+    // that need both reads consistent run them in one read snapshot.
+    let items = ranked
+        .items
+        .iter()
+        .filter_map(|(id, ..)| assets.remove(id))
+        .collect::<Vec<_>>();
+    let next =
+        ranked
+            .has_more
+            .then(|| ranked.items.last())
+            .flatten()
+            .map(|(id, updated_at, rank)| TextureListPosition {
+                updated_at: *updated_at,
+                id: *id,
+                rank: Some(*rank),
+            });
+    Ok(TextureListSlice {
+        items,
+        total: ranked.total,
+        next,
+    })
 }
 
 fn apply_tag_filter(

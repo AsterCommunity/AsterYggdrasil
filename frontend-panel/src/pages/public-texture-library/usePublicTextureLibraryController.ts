@@ -15,9 +15,9 @@ import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { textureTagStore } from "@/stores/textureTagStore";
 import type {
-	DateTimeIdCursor,
 	MinecraftTextureType,
 	PublicTextureLibraryTextureMetadata,
+	TextureListCursor,
 	TextureTagSearchMethod,
 } from "@/types/api";
 
@@ -67,12 +67,15 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 	} = tagPager;
 
 	const loadTexturePage = useCallback(
-		async ({ cursor }: { cursor: DateTimeIdCursor | null }) => {
+		async ({ cursor }: { cursor: TextureListCursor | null }) => {
+			// The search box is relevance-ranked text search (`q`); its cursor
+			// carries the rank of the last item.
 			const page = await yggdrasilService.listPublicTextureLibraryTextures({
 				limit: pageSize,
 				after_updated_at: cursor?.value,
 				after_id: cursor?.id,
-				keyword: appliedQuery.trim() || undefined,
+				after_rank: cursor?.rank ?? undefined,
+				q: appliedQuery.trim() || undefined,
 				texture_type: textureType === "all" ? undefined : textureType,
 				tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
 				tag_search_method:
@@ -88,7 +91,7 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 	);
 	const list = useCursorList<
 		PublicTextureLibraryTextureMetadata,
-		DateTimeIdCursor
+		TextureListCursor
 	>({
 		deps: [
 			pageSize,

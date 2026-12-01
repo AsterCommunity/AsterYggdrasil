@@ -16,7 +16,7 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::texture::WardrobeTextureListFilter;
 use crate::services::{auth::local, ops::audit, texture, user};
-use aster_forge_api::{LimitQuery, parse_datetime_id_cursor, parse_sort_order_name_id_cursor};
+use aster_forge_api::{LimitQuery, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -24,7 +24,7 @@ use aster_yggdrasil_model::types::{
 };
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
-use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrderNameIdCursor};
+use aster_forge_api::{CursorPage, SortOrderNameIdCursor};
 
 const TEXTURE_TAG_FILTER_LIMIT: usize = 16;
 const DEFAULT_TEXTURE_TAG_PAGE_SIZE: u64 = 30;
@@ -36,6 +36,12 @@ const DEFAULT_TEXTURE_TAG_PAGE_SIZE: u64 = 30;
 )]
 /// Query parameters for listing the current user's wardrobe textures with cursor pagination.
 pub struct WardrobeTextureListQuery {
+    /// Text search over the texture's display name, tag names, and uploader's
+    /// username and display name, matched as one case-insensitive substring.
+    /// When set, results are ordered by relevance (display name, then tag,
+    /// then uploader match), then newest first; blank means no search.
+    #[validate(length(max = 96, message = "q must not exceed 96 characters"))]
+    pub q: Option<String>,
     /// Substring matched against the texture's display name, hash, or MIME type.
     #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
     pub keyword: Option<String>,
@@ -52,6 +58,9 @@ pub struct WardrobeTextureListQuery {
     pub after_updated_at: Option<DateTime<Utc>>,
     /// ID of the last item on the previous page, paired with `after_updated_at` as the cursor.
     pub after_id: Option<i64>,
+    /// Relevance rank of the last item on the previous page (`next_cursor.rank`);
+    /// required with `q` when paginating, rejected without it.
+    pub after_rank: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Validate)]
@@ -133,14 +142,14 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     operation_id = "list_current_user_wardrobe_textures",
     params(LimitQuery, WardrobeTextureListQuery),
     responses(
-        (status = 200, description = "Current user's wardrobe textures", body = inline(ApiResponse<CursorPage<texture::MinecraftWardrobeTextureMetadata, DateTimeIdCursor>>)),
+        (status = 200, description = "Current user's wardrobe textures", body = inline(ApiResponse<CursorPage<texture::MinecraftWardrobeTextureMetadata, texture::TextureListCursor>>)),
         (status = 401, description = "Unauthorized"),
         (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
 /// Lists the current user's wardrobe textures with cursor pagination and optional
-/// texture type, tag, and keyword filters.
+/// texture type, tag, keyword filters and text search `q` (relevance-ranked).
 pub async fn list_wardrobe_textures(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -150,8 +159,18 @@ pub async fn list_wardrobe_textures(
     validate_request(&*query)?;
     let user = local::current_user(state.get_ref(), &req).await?;
     let limit = page.limit_or(50, 100);
-    let cursor =
-        parse_datetime_id_cursor(query.after_updated_at, query.after_id, "wardrobe texture")?;
+    let search = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let cursor = texture::TextureListCursor::parse_after(
+        search.is_some(),
+        query.after_updated_at,
+        query.after_id,
+        query.after_rank,
+    )?;
     let texture_type = query.texture_type;
     let tag_ids = normalize_tag_filter_ids(&query.tag_ids)?;
     let keyword = query
@@ -175,6 +194,7 @@ pub async fn list_wardrobe_textures(
         tag_ids,
         tag_search_method: query.tag_search_method,
         keyword,
+        search,
     };
     let page =
         texture::list_wardrobe_textures_cursor(state.get_ref(), user.id, limit, cursor, filter)

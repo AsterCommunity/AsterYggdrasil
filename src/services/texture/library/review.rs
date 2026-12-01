@@ -14,7 +14,7 @@ use crate::services::texture::validation::{
     normalize_review_note_required, replace_library_texture_tags_on,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::CursorPage;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;
@@ -266,9 +266,9 @@ where
 pub async fn list_admin_texture_library_textures_cursor<S>(
     state: &S,
     limit: u64,
-    after: Option<(chrono::DateTime<chrono::Utc>, i64)>,
+    after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::AdminTextureLibraryListFilter,
-) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, DateTimeIdCursor>>
+) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
@@ -280,22 +280,9 @@ where
         filter,
     )
     .await?;
-    let next_cursor = texture_next_cursor(&slice.items, slice.has_more);
+    let next_cursor = slice.next.map(TextureListCursor::from);
     let textures = admin_texture_library_metadata_by_texture_ids(state, &slice.items).await?;
     Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
-}
-
-pub(in crate::services::texture) fn texture_next_cursor(
-    textures: &[minecraft_texture_repo::TextureAsset],
-    has_more: bool,
-) -> Option<DateTimeIdCursor> {
-    if !has_more {
-        return None;
-    }
-    textures.last().map(|texture| DateTimeIdCursor {
-        value: texture.updated_at,
-        id: texture.id,
-    })
 }
 
 /// Loads one wardrobe texture by id for admin review, with admin-audience

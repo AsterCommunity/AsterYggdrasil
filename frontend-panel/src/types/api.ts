@@ -263,6 +263,7 @@ export type MinecraftTextureVisibility =
 export type TextureTagSearchMethod =
 	components["schemas"]["TextureTagSearchMethod"];
 export type DateTimeIdCursor = components["schemas"]["DateTimeIdCursor"];
+export type TextureListCursor = components["schemas"]["TextureListCursor"];
 export type IdCursor = components["schemas"]["IdCursor"];
 export type MinecraftWardrobeTextureMetadata =
 	components["schemas"]["MinecraftWardrobeTextureMetadata"];

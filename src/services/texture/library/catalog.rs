@@ -9,15 +9,14 @@ use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use crate::services::texture::asset::query::{
     public_texture_library_metadata_for_published, wardrobe_texture_metadata_with_tags_on,
 };
-use crate::services::texture::library::review::texture_next_cursor;
 use crate::services::texture::validation::{
     ensure_texture_library_enabled, normalize_texture_display_name_patch,
 };
 use crate::services::texture::{
-    MinecraftWardrobeTextureMetadata, PublicTextureLibraryTextureMetadata,
+    MinecraftWardrobeTextureMetadata, PublicTextureLibraryTextureMetadata, TextureListCursor,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
+use aster_forge_api::{CursorPage, NullablePatch};
 use aster_forge_db::transaction::with_read_snapshot;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility;
@@ -27,9 +26,9 @@ use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility;
 pub async fn list_public_texture_library_cursor<S>(
     state: &S,
     limit: u64,
-    after: Option<(chrono::DateTime<chrono::Utc>, i64)>,
+    after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
-) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, DateTimeIdCursor>>
+) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
@@ -41,7 +40,7 @@ where
         let slice =
             minecraft_texture_repo::list_public_wardrobe_cursor(snapshot, limit, after, filter)
                 .await?;
-        let next_cursor = texture_next_cursor(&slice.items, slice.has_more);
+        let next_cursor = slice.next.map(TextureListCursor::from);
         let textures =
             public_texture_library_metadata_for_published(state, snapshot, &slice.items).await?;
         Ok(CursorPage::new(textures, slice.total, limit, next_cursor))

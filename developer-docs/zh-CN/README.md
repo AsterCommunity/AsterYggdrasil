@@ -14,6 +14,7 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - [认证模型](./architecture/auth-model.md) —— 身份链、角色、operator 区域授权、玩家能力封禁
 - [缓存与失效](./architecture/caching.md) —— 缓存清单、写路径失效清单、删除网关护栏
 - [材质生命周期](./architecture/texture-lifecycle.md) —— 衣柜成员关系、公开库审核轮次、删除规则
+- [材质搜索](./architecture/texture-search.md) —— 数据库维护的搜索索引、各后端匹配语义、按相关度分页
 
 ## 核心原则
 
