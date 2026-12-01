@@ -260,10 +260,10 @@ describe("UserDetailPanel", () => {
 		const onRevokeSessions = vi.fn().mockResolvedValue(0);
 		const onUpdate = vi.fn().mockResolvedValue(undefined);
 		render(
-			<MemoryRouter initialEntries={["/admin/users/7"]}>
+			<MemoryRouter initialEntries={["/app/admin/users/7"]}>
 				<Routes>
 					<Route
-						path="/admin/users/:id"
+						path="/app/admin/users/:id"
 						element={
 							<UserDetailPanel
 								user={user}
@@ -273,7 +273,7 @@ describe("UserDetailPanel", () => {
 						}
 					/>
 					<Route
-						path="/admin/minecraft-profiles/:uuid"
+						path="/app/admin/minecraft-profiles/:uuid"
 						element={<LocationStateProbe />}
 					/>
 				</Routes>
@@ -284,7 +284,7 @@ describe("UserDetailPanel", () => {
 		fireEvent.click(screen.getByRole("link", { name: "打开档案" }));
 
 		expect(
-			await screen.findByText('{"returnTo":"/admin/users/7"}'),
+			await screen.findByText('{"returnTo":"/app/admin/users/7"}'),
 		).toBeInTheDocument();
 	});
 

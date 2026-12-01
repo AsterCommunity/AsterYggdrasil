@@ -55,10 +55,11 @@ pub fn http_component(
 fn configure_product_api(
     cfg: &mut web::ServiceConfig,
     observability: &aster_forge_metrics::ObservabilityConfig,
+    frontend: &web::Data<crate::api::routes::frontend::FrontendSite>,
     role: crate::runtime::role::ServeRole,
 ) {
     if role.serves_api() {
-        crate::api::configure(cfg, observability);
+        crate::api::configure(cfg, observability, frontend);
     } else {
         cfg.service(crate::api::routes::health::routes(observability));
     }
@@ -86,6 +87,10 @@ fn build_http_service_component(
     let role_health = web::Data::new(role_health);
     let role = role_health.role;
     let observability = state.config().observability.clone();
+    let frontend = web::Data::new(
+        crate::api::routes::frontend::FrontendSite::from_config(&state.config().frontend)
+            .map_err(io::Error::other)?,
+    );
     // One scrape-auth checker per process, shared by all HTTP workers and
     // independent of login's Argon2 work budget.
     #[cfg(feature = "metrics")]
@@ -121,7 +126,7 @@ fn build_http_service_component(
             .app_data(shutdown_data.clone())
             .app_data(metrics_data.clone())
             .app_data(role_health.clone())
-            .configure(|cfg| configure_product_api(cfg, &observability, role))
+            .configure(|cfg| configure_product_api(cfg, &observability, &frontend, role))
     })
     .workers(config.workers)
     .bind((config.host, config.port))?
@@ -158,6 +163,7 @@ mod tests {
             configure_product_api(
                 cfg,
                 &crate::config::Config::default().observability,
+                &actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded()),
                 ServeRole::All,
             )
         }))
@@ -182,6 +188,7 @@ mod tests {
             configure_product_api(
                 cfg,
                 &crate::config::Config::default().observability,
+                &actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded()),
                 ServeRole::Worker,
             )
         }))

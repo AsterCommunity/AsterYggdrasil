@@ -333,6 +333,7 @@ export function LegalPage({ kind }: { kind: LegalPageKind }) {
 					<div className="mb-8 border-black/10 border-b pb-6 dark:border-white/10">
 						<div className="flex flex-wrap items-center gap-3 text-slate-600 text-sm dark:text-slate-400">
 							<Link
+								reloadDocument
 								to={publicPaths.home}
 								className="inline-flex items-center gap-2 rounded-md text-slate-700 transition-colors hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-slate-300 dark:hover:text-emerald-300"
 							>

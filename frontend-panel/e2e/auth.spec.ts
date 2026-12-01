@@ -32,7 +32,7 @@ test.describe("auth flows", () => {
 		const password = `Rg8-${uniqueUsername("pw")}!x`;
 		await registerViaUi(page, username, `${username}@example.test`, password);
 
-		await expect(page).toHaveURL(/\/account$/);
+		await expect(page).toHaveURL(/\/app\/account$/);
 		await expect(
 			page.getByRole("heading", { name: new RegExp(username) }),
 		).toBeVisible();
@@ -53,23 +53,21 @@ test.describe("auth flows", () => {
 			page.getByRole("link", { name: "Login / Register" }),
 		).toBeVisible();
 
-		await page.goto("/account");
-		await expect(
-			page.getByRole("heading", { name: "Login required" }),
-		).toBeVisible();
+		await page.goto("/app/account");
+		await expect(page).toHaveURL(/\/app\/login$/);
 	});
 
 	test("rejects a wrong password without leaving the login page", async ({
 		page,
 	}) => {
-		await page.goto("/login");
+		await page.goto("/app/login");
 		await page.getByLabel("Email or username").fill(PLAYER.username);
 		await page
 			.getByLabel("Password", { exact: true })
 			.fill("definitely-not-the-password");
 		await page.getByRole("button", { name: "Login", exact: true }).click();
 
-		await expect(page).toHaveURL(/\/login$/);
+		await expect(page).toHaveURL(/\/app\/login$/);
 		await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
 	});
 
@@ -99,8 +97,8 @@ test.describe("auth flows", () => {
 			// The authenticated gate must land on the forced change flow and
 			// keep the user away from any other page until it completes.
 			await loginViaUiExpectingPasswordChange(page, username, initialPassword);
-			await page.goto("/account/profiles");
-			await expect(page).toHaveURL(/\/force-password-change$/);
+			await page.goto("/app/account/profiles");
+			await expect(page).toHaveURL(/\/app\/force-password-change$/);
 
 			const newPassword = `Ch7-${uniqueUsername("np")}!x`;
 			await changeForcedPasswordViaUi(page, initialPassword, newPassword);
@@ -112,7 +110,7 @@ test.describe("auth flows", () => {
 			const secondPage = await secondContext.newPage();
 			try {
 				await loginViaUi(secondPage, username, newPassword);
-				await expect(secondPage).toHaveURL(/\/account$/);
+				await expect(secondPage).toHaveURL(/\/app\/account$/);
 			} finally {
 				await secondContext.close();
 			}
@@ -148,14 +146,12 @@ test.describe("auth flows", () => {
 				),
 			).toBe(true);
 
-			await page.goto("/account");
-			await expect(page).toHaveURL(/\/account$/);
+			await page.goto("/app/account");
+			await expect(page).toHaveURL(/\/app\/account$/);
 			await expect(
 				page.getByRole("button", { name: PLAYER.username }),
 			).toBeVisible();
-			await expect(
-				page.getByRole("heading", { name: "Login required" }),
-			).toHaveCount(0);
+			await expect(page).toHaveURL(/\/app\/account$/);
 		} finally {
 			await context.close();
 		}
@@ -199,10 +195,10 @@ test.describe("auth flows", () => {
 				await adminAgain.dispose();
 			}
 
-			await page.goto("/account");
-			await expect(
-				page.getByRole("heading", { name: "Login required" }),
-			).toBeVisible();
+			await page.goto("/app/account/wardrobe");
+			await expect(page).toHaveURL(
+				/\/app\/login\?next=%2Fapp%2Faccount%2Fwardrobe$/,
+			);
 		} finally {
 			await context.close();
 		}

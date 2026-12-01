@@ -3,6 +3,8 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 const DIST_DIR = path.resolve("dist");
+/** Public base the app is built with (Vite `base`). */
+const APP_BASE = "/app/";
 const ASSET_PREFIX = "assets/";
 const ROUTES_DIR = path.resolve("src/router");
 const WARMUP_SOURCE = path.resolve("src/lib/pwaWarmupLoaders.ts");
@@ -88,9 +90,11 @@ function extractEntryScript() {
 function normalizeAssetPath(value, fromDir = "") {
 	const withoutQuery = value.split("?")[0];
 	const normalized = path.posix.normalize(
-		withoutQuery.startsWith("/")
-			? withoutQuery.slice(1)
-			: path.posix.join(fromDir, withoutQuery),
+		withoutQuery.startsWith(APP_BASE)
+			? withoutQuery.slice(APP_BASE.length)
+			: withoutQuery.startsWith("/")
+				? withoutQuery.slice(1)
+				: path.posix.join(fromDir, withoutQuery),
 	);
 	if (normalized.startsWith("..")) {
 		fail(`asset path escaped dist: ${value}`);
@@ -140,7 +144,7 @@ function collectStaticGraph(entryPath) {
 function findAsset(prefix) {
 	const entryHtml = readDistFile("index.html");
 	const entryNames = [
-		...entryHtml.matchAll(/(?:src|href)="\/?(assets\/[^"]+)"/g),
+		...entryHtml.matchAll(/(?:src|href)="(?:\/app)?\/?(assets\/[^"]+)"/g),
 	]
 		.map((match) => match[1])
 		.filter((name) => name.startsWith(`${ASSET_PREFIX}${prefix}`));

@@ -18,7 +18,8 @@ if [ ! -f "$FRONTEND_DIR/dist/index.html" ]; then
 	exit 1
 fi
 
-ln -s "$FRONTEND_DIR/dist" "$RUNTIME_DIR/frontend-override"
+# Serve the fresh build from disk instead of the copy embedded at compile time.
+export ASTER__FRONTEND__APP_DIR="$FRONTEND_DIR/dist"
 
 printf '[e2e] runtime dir: %s\n' "$RUNTIME_DIR"
 printf '[e2e] serving AsterYggdrasil at http://127.0.0.1:%s\n' "$PORT"

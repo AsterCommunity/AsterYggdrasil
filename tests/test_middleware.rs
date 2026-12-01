@@ -91,11 +91,11 @@ async fn global_security_headers_are_applied() {
 #[actix_web::test]
 async fn frontend_index_sets_csp_header_and_meta() {
     let state = common::setup().await;
-    let app = test::init_service(
-        App::new()
-            .app_data(web::Data::new(state))
-            .service(aster_yggdrasil::api::routes::frontend::routes()),
-    )
+    let app = test::init_service(App::new().app_data(web::Data::new(state)).service(
+        aster_yggdrasil::api::routes::frontend::routes(web::Data::new(
+            aster_yggdrasil::api::routes::frontend::FrontendSite::embedded(),
+        )),
+    ))
     .await;
 
     let req = test::TestRequest::get().uri("/").to_request();

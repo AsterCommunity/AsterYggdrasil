@@ -80,7 +80,7 @@ describe("AuthUserMenu", () => {
 		renderMenu({ user: { ...baseUser, role: "user" } });
 
 		const accountLink = screen.getByRole("link", { name: "nav.account" });
-		expect(accountLink).toHaveAttribute("href", "/account");
+		expect(accountLink).toHaveAttribute("href", "/app/account");
 	});
 
 	it("hides the whole entry group when only the account link is disabled", () => {
@@ -108,6 +108,6 @@ describe("AuthUserMenu", () => {
 			screen.queryByRole("link", { name: "nav.account" }),
 		).not.toBeInTheDocument();
 		const adminLink = screen.getByRole("link", { name: "nav.admin" });
-		expect(adminLink).toHaveAttribute("href", "/admin/settings");
+		expect(adminLink).toHaveAttribute("href", "/app/admin/settings");
 	});
 });

@@ -57,10 +57,10 @@ const user = createAdminUser({
 
 function renderPage() {
 	return render(
-		<MemoryRouter initialEntries={["/admin/users/1"]}>
+		<MemoryRouter initialEntries={["/app/admin/users/1"]}>
 			<Routes>
-				<Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
-				<Route path="/admin/users" element={<div>users page</div>} />
+				<Route path="/app/admin/users/:id" element={<AdminUserDetailPage />} />
+				<Route path="/app/admin/users" element={<div>users page</div>} />
 			</Routes>
 		</MemoryRouter>,
 	);

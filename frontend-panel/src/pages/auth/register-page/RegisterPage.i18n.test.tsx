@@ -19,7 +19,7 @@ vi.mock("@/services/authService", () => ({
 
 function renderRegisterPage() {
 	return render(
-		<MemoryRouter initialEntries={["/register"]}>
+		<MemoryRouter initialEntries={["/app/register"]}>
 			<RegisterPage />
 		</MemoryRouter>,
 	);
@@ -48,7 +48,7 @@ describe("RegisterPage rendered locale", () => {
 		expect(screen.getByLabelText("Confirm password")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Login" })).toHaveAttribute(
 			"href",
-			"/login",
+			"/app/login",
 		);
 	});
 });

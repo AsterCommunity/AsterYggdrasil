@@ -4,7 +4,11 @@ import { AreaLocaleSkeleton } from "@/components/layout/AreaLocaleSkeleton";
 import { ensureLocaleFilesForArea } from "@/i18n";
 import { Loading } from "@/router/Loading";
 import { RouteAccessState } from "@/router/RouteAccessState";
-import { accountPaths, publicPaths } from "@/router/routePaths";
+import {
+	accountPaths,
+	loginPathWithReturn,
+	publicPaths,
+} from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 type DeferredLocaleState = "pending" | "ready" | "failed";
@@ -101,13 +105,13 @@ export function AuthenticatedGate() {
 		);
 	}
 	if (!isAuthenticated) {
+		// Deep links survive sign-in: the login page returns here afterwards.
 		return (
-			<RouteAccessState
-				actionHref={publicPaths.login}
-				actionLabelKey="shell.routeState.loginRequiredAction"
-				descriptionKey="shell.routeState.loginRequiredDescription"
-				icon="Lock"
-				titleKey="shell.routeState.loginRequiredTitle"
+			<Navigate
+				to={loginPathWithReturn(
+					`${location.pathname}${location.search}${location.hash}`,
+				)}
+				replace
 			/>
 		);
 	}

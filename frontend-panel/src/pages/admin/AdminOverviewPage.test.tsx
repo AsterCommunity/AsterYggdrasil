@@ -312,12 +312,12 @@ describe("AdminOverviewPage", () => {
 		expect(screen.queryByText("Peak day")).not.toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: /View task history/ }),
-		).toHaveAttribute("href", "/admin/tasks");
+		).toHaveAttribute("href", "/app/admin/tasks");
 		expect(screen.getByText(/player-1/)).toBeInTheDocument();
 		expect(screen.getByText(/player-1/)).toHaveClass("truncate");
 		expect(screen.getByRole("link", { name: /Manage users/ })).toHaveAttribute(
 			"href",
-			"/admin/users",
+			"/app/admin/users",
 		);
 	});
 
@@ -453,7 +453,7 @@ describe("AdminOverviewPage", () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: /View task history/ }),
-		).toHaveAttribute("href", "/admin/tasks");
+		).toHaveAttribute("href", "/app/admin/tasks");
 	});
 
 	it("renders unhealthy system health without task details", async () => {

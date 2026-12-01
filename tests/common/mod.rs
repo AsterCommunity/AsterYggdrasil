@@ -1011,7 +1011,11 @@ macro_rules! create_test_app {
                 .service(
                     web::scope("/api/v1").configure(aster_yggdrasil::api::routes::configure_api),
                 )
-                .service(aster_yggdrasil::api::routes::frontend::routes()),
+                .service(aster_yggdrasil::api::routes::frontend::routes(
+                    web::Data::new(
+                        aster_yggdrasil::api::routes::frontend::FrontendSite::embedded(),
+                    ),
+                )),
         )
         .await
     }};

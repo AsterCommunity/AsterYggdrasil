@@ -1,15 +1,16 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { ShellSidebar } from "@/components/shell/ShellSidebar";
 import { ShellTopbar } from "@/components/shell/ShellTopbar";
 import type { ShellScope } from "@/components/shell/shellNavigation";
 import { useAuthRedirectToast } from "@/hooks/useAuthRedirectToast";
+import { goToLanding } from "@/lib/landing";
 import { readStorageItem, STORAGE_KEYS, writeStorageItem } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AdminRouteFallback, AppRouteFallback } from "@/router/RouteFallback";
-import { adminPaths, publicPaths } from "@/router/routePaths";
+import { adminPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -55,7 +56,6 @@ function scrollToPageTop() {
 export function AppLayout({ scope }: { scope?: ShellScope }) {
 	const { t } = useTranslation();
 	const location = useLocation();
-	const navigate = useNavigate();
 	const user = useAuthStore((state) => state.user);
 	const isAdmin = useAuthStore((state) => state.isAdmin);
 	const operatorScopes = useAuthStore((state) => state.operatorScopes);
@@ -106,8 +106,8 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 			// 但不把用户困在已登录界面上，仍离开受保护路由。
 			toast.warning(t("shell.logoutIncomplete"));
 		}
-		navigate(publicPaths.home, { replace: true });
-	}, [logout, navigate, t]);
+		goToLanding();
+	}, [logout, t]);
 
 	useEffect(() => {
 		if (previousPathnameRef.current === pathname) {

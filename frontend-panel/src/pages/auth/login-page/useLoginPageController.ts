@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useReducer } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
@@ -14,7 +14,7 @@ import {
 	WebAuthnCancelledError,
 	WebAuthnUnsupportedError,
 } from "@/lib/webauthn";
-import { accountPaths } from "@/router/routePaths";
+import { RETURN_TO_PARAM, safeReturnTo } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
 import { formatUnknownError } from "@/services/http";
@@ -149,6 +149,8 @@ export function useLoginPageController() {
 	);
 	const captchaConfig = useFrontendConfigStore((state) => state.captcha);
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
+	const returnTo = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
 	const captchaRequired = captchaConfig.enabled && captchaConfig.login_required;
 	const captcha = useCaptchaChallenge(captchaRequired);
 	const {
@@ -235,7 +237,7 @@ export function useLoginPageController() {
 					: undefined,
 			);
 			toast.success(t("login.loginSuccess"));
-			navigate(accountPaths.home);
+			navigate(returnTo, { replace: true });
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
 			if (captchaRequired) void captcha.refresh();
@@ -251,7 +253,7 @@ export function useLoginPageController() {
 				provider.kind,
 				provider.key,
 				{
-					return_path: accountPaths.home,
+					return_path: returnTo,
 				},
 			);
 			window.location.assign(response.authorization_url);
@@ -274,7 +276,7 @@ export function useLoginPageController() {
 			const credential = await getPasskeyCredential(start.public_key);
 			await loginWithPasskey(start.flow_id, credential);
 			toast.success(t("login.loginSuccess"));
-			navigate(accountPaths.home);
+			navigate(returnTo, { replace: true });
 		} catch (nextError) {
 			if (nextError instanceof WebAuthnUnsupportedError) {
 				toast.error(t("login.passkeyUnsupported"));

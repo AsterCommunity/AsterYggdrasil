@@ -1,4 +1,8 @@
-import { createBrowserRouter } from "react-router-dom";
+import {
+	createBrowserRouter,
+	Navigate,
+	type RouteObject,
+} from "react-router-dom";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
 import ErrorPage from "@/pages/ErrorPage";
 import { AuthenticatedGate } from "@/router/AuthenticatedGate";
@@ -7,7 +11,7 @@ import { adminRoutes } from "@/router/adminRoutes";
 import { authRoutes } from "@/router/authRoutes";
 import { InitializedGate, UninitializedGate } from "@/router/InitGate";
 import { publicRoutes } from "@/router/publicRoutes";
-import { accountPaths, publicPaths } from "@/router/routePaths";
+import { APP_BASE_PATH, accountPaths, publicPaths } from "@/router/routePaths";
 import { authElement, publicElement } from "@/router/routeSuspense";
 
 const InitPage = lazyWithPreload(() => import("@/pages/InitPage"));
@@ -15,7 +19,12 @@ const ForcePasswordChangePage = lazyWithPreload(
 	() => import("@/pages/ForcePasswordChangePage"),
 );
 
-export const router = createBrowserRouter([
+/**
+ * Route tree. Paths under `/app` are the app; `/` is the public home page
+ * the server serves from this bundle in the built-in landing mode. There is
+ * no 404 page: unknown app routes go to `/app`, anything else to `/`.
+ */
+export const appRoutes: RouteObject[] = [
 	{
 		path: publicPaths.init,
 		element: <UninitializedGate />,
@@ -39,6 +48,17 @@ export const router = createBrowserRouter([
 					...adminRoutes,
 				],
 			},
+			{
+				path: APP_BASE_PATH,
+				element: <Navigate to={accountPaths.home} replace />,
+			},
+			{
+				path: `${APP_BASE_PATH}/*`,
+				element: <Navigate to={APP_BASE_PATH} replace />,
+			},
+			{ path: "*", element: <Navigate to={publicPaths.home} replace /> },
 		],
 	},
-]);
+];
+
+export const router = createBrowserRouter(appRoutes);

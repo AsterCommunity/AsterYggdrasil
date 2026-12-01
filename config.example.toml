@@ -118,3 +118,16 @@ burst_size = 120
 [rate_limit.write]
 seconds_per_request = 2
 burst_size = 10
+
+[frontend]
+# Directory replacing the embedded app served under /app/ (build it with the
+# /app/ base path). Empty uses the embedded app.
+app_dir = ""
+# builtin | dir | disabled | redirect
+landing_mode = "builtin"
+# Static site served for / and every non-/app path when landing_mode = "dir".
+landing_dir = ""
+# External landing page when landing_mode = "redirect".
+landing_redirect_url = ""
+# Content-Security-Policy for landing pages; empty keeps the built-in policy.
+landing_csp = ""

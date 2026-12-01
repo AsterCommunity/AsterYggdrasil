@@ -11,7 +11,7 @@ import InitPage from "./InitPage";
 
 function renderInitPage() {
 	return render(
-		<MemoryRouter initialEntries={["/init"]}>
+		<MemoryRouter initialEntries={["/app/init"]}>
 			<InitPage />
 		</MemoryRouter>,
 	);

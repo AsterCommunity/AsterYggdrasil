@@ -160,12 +160,12 @@ describe("fixed public routes", () => {
 	it.each([
 		[publicPaths.home, "public-connect-page"],
 		[publicPaths.textureLibrary, "public-texture-library-page"],
-		["/textures/21", "public-texture-detail-page"],
+		["/app/textures/21", "public-texture-detail-page"],
 		[publicPaths.tos, "terms-page"],
 		[publicPaths.privacy, "privacy-page"],
 		[publicPaths.login, "login-page"],
 		[publicPaths.register, "register-page"],
-		["/invite/test-token", "invite-page"],
+		["/app/invite/test-token", "invite-page"],
 		[publicPaths.resetPassword, "reset-password-page"],
 	])("renders initialized public route %s", async (path, testId) => {
 		renderPublicRoute(path);
@@ -188,7 +188,7 @@ describe("fixed public routes", () => {
 	it.each([
 		publicPaths.home,
 		publicPaths.textureLibrary,
-		"/textures/21",
+		"/app/textures/21",
 		publicPaths.tos,
 		publicPaths.privacy,
 		publicPaths.login,
@@ -238,7 +238,7 @@ describe("fixed public routes", () => {
 			expect(await screen.findByText("Already signed in")).toBeInTheDocument();
 			expect(
 				screen.getByRole("link", { name: "Open workbench" }),
-			).toHaveAttribute("href", "/account");
+			).toHaveAttribute("href", "/app/account");
 			expect(screen.queryByTestId("login-page")).not.toBeInTheDocument();
 		},
 	);

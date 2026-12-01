@@ -333,7 +333,10 @@ fn invitation_token_hash(token: &str) -> Result<String> {
 }
 
 fn invitation_url(runtime_config: &crate::config::RuntimeConfig, token: &str) -> String {
-    site_url::public_app_url_or_path(runtime_config, &format!("/invite/{token}"))
+    site_url::public_app_url_or_path(
+        runtime_config,
+        &crate::config::frontend::app_path(&format!("/invite/{token}")),
+    )
 }
 
 fn format_mail_duration_seconds(total_secs: i64) -> String {
@@ -405,5 +408,17 @@ async fn current_invitation_status_error<C: ConnectionTrait>(db: &C, id: i64) ->
     match user_invitation_repo::find_by_id(db, id).await {
         Ok(invitation) => invitation_status_error(invitation.status),
         Err(error) => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::invitation_url;
+    use crate::config::RuntimeConfig;
+
+    #[test]
+    fn invitation_url_points_into_the_app() {
+        let runtime_config = RuntimeConfig::new();
+        assert_eq!(invitation_url(&runtime_config, "tok"), "/app/invite/tok");
     }
 }

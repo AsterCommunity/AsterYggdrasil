@@ -11,7 +11,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 // project; credentials live in `support/fixtures.ts` (env-overridable), not
 // inline in this file.
 async function ensureInitialized(page: import("@playwright/test").Page) {
-	await page.goto("/init");
+	await page.goto("/app/init");
 	const initialized = page.getByRole("heading", {
 		name: "Setup already complete",
 	});
@@ -27,12 +27,20 @@ async function ensureInitialized(page: import("@playwright/test").Page) {
 	await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
 	await page.getByLabel("Confirm password").fill(ADMIN.password);
 	await page.getByRole("button", { name: "Create admin" }).click();
-	await expect(page).toHaveURL(/\/account$/);
+	await expect(page).toHaveURL(/\/app\/account$/);
 	await logoutViaUi(page, ADMIN.username);
 }
 
-test("serves the public Yggdrasil entry screen", async ({ page }) => {
+test("serves the public Yggdrasil entry screen", async ({ page, request }) => {
 	await ensureInitialized(page);
+
+	// Launchers given the bare site URL discover the API through this header,
+	// with GET and with HEAD.
+	for (const response of [await request.get("/"), await request.head("/")]) {
+		expect(response.headers()["x-authlib-injector-api-location"]).toBe(
+			"/api/yggdrasil/",
+		);
+	}
 
 	await page.goto("/");
 	await expect(page).toHaveURL(/\/$/);
@@ -52,27 +60,24 @@ test("shows login as a standalone route and protects account routes", async ({
 }) => {
 	await ensureInitialized(page);
 
-	await page.goto("/login");
-	await expect(page).toHaveURL(/\/login$/);
+	await page.goto("/app/login");
+	await expect(page).toHaveURL(/\/app\/login$/);
 	await expect(page.getByRole("heading", { name: "Login" })).toBeVisible();
 	await expect(page.getByLabel("Email or username")).toBeVisible();
 	await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
 	await page.getByRole("link", { name: "Register now" }).click();
-	await expect(page).toHaveURL(/\/register$/);
+	await expect(page).toHaveURL(/\/app\/register$/);
 	await expect(
 		page.getByRole("heading", { name: "Create account" }),
 	).toBeVisible();
 	await expect(page.getByLabel("Confirm password")).toBeVisible();
 	await page.getByRole("link", { name: "Login" }).click();
-	await expect(page).toHaveURL(/\/login$/);
+	await expect(page).toHaveURL(/\/app\/login$/);
 
-	await page.goto("/account");
-	await expect(
-		page.getByRole("heading", { name: "Login required" }),
-	).toBeVisible();
-	await expect(page.getByRole("link", { name: "Go to login" })).toHaveAttribute(
-		"href",
-		"/login",
+	// Signed-out deep links go to login with a return target.
+	await page.goto("/app/account/wardrobe");
+	await expect(page).toHaveURL(
+		/\/app\/login\?next=%2Fapp%2Faccount%2Fwardrobe$/,
 	);
 });
 
@@ -99,7 +104,7 @@ test("keeps app topbar compact across account and admin shells", async ({
 	await loginViaUi(page, ADMIN.username, ADMIN.password);
 
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(page).toHaveURL(/\/account$/);
+	await expect(page).toHaveURL(/\/app\/account$/);
 	await expect(page.getByRole("banner").getByRole("link")).toHaveCount(0);
 	await expect(
 		page.getByPlaceholder("Search players, UUIDs, sessions, or settings..."),
@@ -113,8 +118,8 @@ test("keeps app topbar compact across account and admin shells", async ({
 	await expect(page.getByText("⌘K")).toHaveCount(0);
 
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/admin/settings");
-	await expect(page).toHaveURL(/\/admin\/settings$/);
+	await page.goto("/app/admin/settings");
+	await expect(page).toHaveURL(/\/app\/admin\/settings$/);
 	await expect(page.getByRole("banner").getByRole("link")).toBeVisible();
 	await expect(
 		page.getByPlaceholder("Search players, UUIDs, sessions, or settings..."),
@@ -140,12 +145,9 @@ test("keeps users logged out after reload once logout succeeds", async ({
 		page.getByRole("link", { name: "Login / Register" }),
 	).toBeVisible();
 
-	await page.goto("/account");
-	await expect(
-		page.getByRole("heading", { name: "Login required" }),
-	).toBeVisible();
-	await expect(page.getByRole("link", { name: "Go to login" })).toHaveAttribute(
-		"href",
-		"/login",
+	// Signed-out deep links go to login with a return target.
+	await page.goto("/app/account/wardrobe");
+	await expect(page).toHaveURL(
+		/\/app\/login\?next=%2Fapp%2Faccount%2Fwardrobe$/,
 	);
 });

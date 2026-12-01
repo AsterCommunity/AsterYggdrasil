@@ -120,6 +120,12 @@ pub(super) fn token_hash(token: &str) -> String {
     forge_normalize::token_hash(token)
 }
 
+/// Where a completed external login lands when the flow carried no explicit
+/// return path: the app home.
+pub(super) fn default_return_path() -> String {
+    crate::config::frontend::app_path("/")
+}
+
 pub(super) fn normalize_return_path(value: Option<&str>) -> Result<String> {
     forge_normalize::normalize_return_path(value, EXTERNAL_AUTH_URL_MAX_LEN)
         .map_err(crate::errors::AsterError::from)
@@ -177,4 +183,14 @@ pub(super) fn email_domain_allowed(
 ) -> Result<bool> {
     forge_normalize::email_domain_allowed(provider.allowed_domains.as_deref(), email)
         .map_err(crate::errors::AsterError::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_return_path;
+
+    #[test]
+    fn default_return_path_is_the_app_home() {
+        assert_eq!(default_return_path(), "/app");
+    }
 }

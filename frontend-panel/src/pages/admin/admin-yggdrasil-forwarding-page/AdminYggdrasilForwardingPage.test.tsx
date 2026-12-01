@@ -131,7 +131,7 @@ function mojangServer(
 	});
 }
 
-async function renderPage(initialEntry = "/admin/yggdrasil-forwarding") {
+async function renderPage(initialEntry = "/app/admin/yggdrasil-forwarding") {
 	render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<AdminYggdrasilForwardingPage />
@@ -222,7 +222,7 @@ describe("AdminYggdrasilForwardingPage", () => {
 	});
 
 	it("loads the selected sort mode from search params", async () => {
-		await renderPage("/admin/yggdrasil-forwarding?sort_by=id");
+		await renderPage("/app/admin/yggdrasil-forwarding?sort_by=id");
 
 		expect(adminYggdrasilSessionForwardServiceMock.list).toHaveBeenCalledWith({
 			after_enabled: undefined,

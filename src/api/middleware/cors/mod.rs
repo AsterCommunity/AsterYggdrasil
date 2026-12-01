@@ -66,18 +66,10 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
     .exposed_headers(EXPOSE_HEADERS.iter().copied())
 }
 
-/// Paths that serve static assets or public pages and do not need CORS enforcement.
+/// Paths that serve the app, the landing page, or their static files and do
+/// not need CORS enforcement: everything outside the backend route families.
 fn is_cors_exempt_path(path: &str) -> bool {
-    matches!(
-        path,
-        "/" | "/index.html"
-            | "/favicon.svg"
-            | "/manifest.webmanifest"
-            | "/registerSW.js"
-            | "/sw.js"
-    ) || path.starts_with("/workbox-")
-        || path.starts_with("/assets/")
-        || path.starts_with("/static/")
+    !crate::api::routes::frontend::is_reserved_backend_path(path)
 }
 
 fn allowed_headers_for_response() -> Vec<&'static str> {

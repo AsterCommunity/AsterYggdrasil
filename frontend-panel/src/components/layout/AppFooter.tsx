@@ -39,6 +39,7 @@ export function AppFooter() {
 			<div className="mx-auto grid w-full min-w-0 max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_280px]">
 				<div className="min-w-0 max-w-xl">
 					<Link
+						reloadDocument
 						to={publicPaths.home}
 						className="flex max-w-full min-w-0 items-center gap-3"
 						onClick={scrollToPageTop}

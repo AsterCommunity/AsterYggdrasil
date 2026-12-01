@@ -15,16 +15,16 @@ test.describe("route guards", () => {
 		await logoutViaUi(page, ADMIN.username);
 		await loginViaUi(page, ADMIN.username, ADMIN.password);
 
-		await page.goto("/login");
+		await page.goto("/app/login");
 		await expect(
 			page.getByRole("heading", { name: "Already signed in" }),
 		).toBeVisible();
 		const openWorkbench = page.getByRole("link", {
 			name: "Open workbench",
 		});
-		await expect(openWorkbench).toHaveAttribute("href", "/account");
+		await expect(openWorkbench).toHaveAttribute("href", "/app/account");
 
-		await page.goto("/register");
+		await page.goto("/app/register");
 		await expect(
 			page.getByRole("heading", { name: "Already signed in" }),
 		).toBeVisible();
@@ -38,13 +38,13 @@ test.describe("route guards", () => {
 		});
 		const page = await context.newPage();
 		try {
-			await page.goto("/login");
-			await expect(page).toHaveURL(/\/login$/);
+			await page.goto("/app/login");
+			await expect(page).toHaveURL(/\/app\/login$/);
 			await expect(
 				page.getByRole("heading", { name: "Login", exact: true }),
 			).toBeVisible();
 
-			await page.goto("/register");
+			await page.goto("/app/register");
 			await expect(
 				page.getByRole("heading", { name: "Create account" }),
 			).toBeVisible();
@@ -53,7 +53,7 @@ test.describe("route guards", () => {
 		}
 	});
 
-	test("protected account routes show the login wall for guests", async ({
+	test("protected account routes send guests to login and back", async ({
 		browser,
 	}) => {
 		const context = await browser.newContext({
@@ -61,13 +61,10 @@ test.describe("route guards", () => {
 		});
 		const page = await context.newPage();
 		try {
-			await page.goto("/account");
-			await expect(
-				page.getByRole("heading", { name: "Login required" }),
-			).toBeVisible();
-			await expect(
-				page.getByRole("link", { name: "Go to login" }),
-			).toHaveAttribute("href", "/login");
+			await page.goto("/app/account/wardrobe?type=cape");
+			await expect(page).toHaveURL(
+				/\/app\/login\?next=%2Fapp%2Faccount%2Fwardrobe%3Ftype%3Dcape$/,
+			);
 		} finally {
 			await context.close();
 		}
@@ -81,16 +78,16 @@ test.describe("route guards", () => {
 		});
 		const page = await context.newPage();
 		try {
-			await page.goto("/admin");
+			await page.goto("/app/admin");
 			await expect(
 				page.getByRole("heading", { name: "Admin access required" }),
 			).toBeVisible();
 			const backLink = page.getByRole("link", {
 				name: "Back to workbench",
 			});
-			await expect(backLink).toHaveAttribute("href", "/account");
+			await expect(backLink).toHaveAttribute("href", "/app/account");
 
-			await page.goto("/admin/users");
+			await page.goto("/app/admin/users");
 			await expect(
 				page.getByRole("heading", { name: "Admin access required" }),
 			).toBeVisible();
@@ -107,13 +104,13 @@ test.describe("route guards", () => {
 		});
 		const page = await context.newPage();
 		try {
-			await page.goto("/admin/users");
+			await page.goto("/app/admin/users");
 			await expect(
 				page.getByRole("heading", { name: "User Management" }),
 			).toBeVisible();
-			await expect(page).toHaveURL(/\/admin\/users$/);
+			await expect(page).toHaveURL(/\/app\/admin\/users$/);
 
-			await page.goto("/admin/settings");
+			await page.goto("/app/admin/settings");
 			await expect(
 				page.getByRole("heading", { name: "Admin access required" }),
 			).toBeVisible();
@@ -125,12 +122,12 @@ test.describe("route guards", () => {
 	test("an initialized instance turns /init into the setup-complete state", async ({
 		page,
 	}) => {
-		await page.goto("/init");
+		await page.goto("/app/init");
 		await expect(
 			page.getByRole("heading", { name: "Setup already complete" }),
 		).toBeVisible();
 		const toLogin = page.getByRole("link", { name: "Go to login" });
-		await expect(toLogin).toHaveAttribute("href", "/login");
+		await expect(toLogin).toHaveAttribute("href", "/app/login");
 	});
 
 	test("shows the public entry without any session", async ({ browser }) => {
@@ -149,6 +146,26 @@ test.describe("route guards", () => {
 			await expect(
 				page.getByRole("link", { name: "Login / Register" }),
 			).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
+	test("old panel URLs and unknown paths fall back by their first segment", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({
+			storageState: STORAGE_STATE_FILES.player,
+		});
+		const page = await context.newPage();
+		try {
+			// No compatibility redirects: non-/app paths belong to the landing side.
+			await page.goto("/account/wardrobe");
+			await expect(page).toHaveURL(/\/$/);
+
+			// Unknown app routes return to the app home.
+			await page.goto("/app/definitely-not-a-page");
+			await expect(page).toHaveURL(/\/app\/account$/);
 		} finally {
 			await context.close();
 		}

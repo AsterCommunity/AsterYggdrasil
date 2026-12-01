@@ -26,6 +26,7 @@ use actix_web::web;
 pub fn configure(
     cfg: &mut web::ServiceConfig,
     observability: &aster_forge_metrics::ObservabilityConfig,
+    frontend: &web::Data<routes::frontend::FrontendSite>,
 ) {
     cfg.service(web::scope(DEFAULT_YGGDRASIL_API_ROOT).configure(routes::yggdrasil::configure));
 
@@ -35,7 +36,7 @@ pub fn configure(
     #[cfg(all(debug_assertions, feature = "openapi"))]
     configure_openapi(cfg);
 
-    cfg.service(routes::frontend::routes());
+    cfg.service(routes::frontend::routes(frontend.clone()));
 }
 
 #[cfg(all(debug_assertions, feature = "openapi"))]

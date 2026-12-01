@@ -92,10 +92,10 @@ describe("PublicConnectPage", () => {
 		expect(screen.getByLabelText("Language")).toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: "Login / Register" }),
-		).toHaveAttribute("href", "/login");
+		).toHaveAttribute("href", "/app/login");
 		expect(screen.getByRole("link", { name: /Get started/ })).toHaveAttribute(
 			"href",
-			"/login",
+			"/app/login",
 		);
 		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
 		expect(screen.getByText("Safe and reliable")).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe("PublicConnectPage", () => {
 
 		expect(
 			await screen.findByRole("link", { name: /Enter console/ }),
-		).toHaveAttribute("href", "/account");
+		).toHaveAttribute("href", "/app/account");
 		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
 		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
 	});
@@ -171,7 +171,7 @@ describe("PublicConnectPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /Get started/ })).toHaveAttribute(
 			"href",
-			"/login",
+			"/app/login",
 		);
 		expect(
 			screen.queryByRole("link", { name: /Enter console/ }),
@@ -184,7 +184,7 @@ describe("PublicConnectPage", () => {
 
 		expect(
 			await screen.findByRole("link", { name: /Enter console/ }),
-		).toHaveAttribute("href", "/account");
+		).toHaveAttribute("href", "/app/account");
 		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
 	});
 });

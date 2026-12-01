@@ -301,13 +301,13 @@ function mockSettingsLoad({
 	);
 }
 
-function renderPage(initialEntry = "/admin/settings") {
+function renderPage(initialEntry = "/app/admin/settings") {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
-				<Route path="/admin/settings" element={<AdminSettingsPage />} />
+				<Route path="/app/admin/settings" element={<AdminSettingsPage />} />
 				<Route
-					path="/admin/settings/:category"
+					path="/app/admin/settings/:category"
 					element={<AdminSettingsPage />}
 				/>
 			</Routes>
@@ -480,7 +480,7 @@ describe("AdminSettingsPage", () => {
 			nextSchema: [schema, textureLibraryEnabledSchema],
 		});
 
-		renderPage("/admin/settings/texture");
+		renderPage("/app/admin/settings/texture");
 
 		expect(
 			await screen.findByRole("heading", { name: "Texture Library" }),
@@ -489,7 +489,7 @@ describe("AdminSettingsPage", () => {
 			screen.queryByDisplayValue("https://example.com"),
 		).not.toBeInTheDocument();
 		expect(screen.getByTestId("location-pathname")).toHaveTextContent(
-			"/admin/settings/texture",
+			"/app/admin/settings/texture",
 		);
 	});
 
@@ -503,7 +503,7 @@ describe("AdminSettingsPage", () => {
 		).toBeInTheDocument();
 		await waitFor(() =>
 			expect(screen.getByTestId("location-pathname")).toHaveTextContent(
-				"/admin/settings/site",
+				"/app/admin/settings/site",
 			),
 		);
 	});
@@ -523,21 +523,21 @@ describe("AdminSettingsPage", () => {
 			await screen.findByRole("heading", { name: "User Avatar" }),
 		).toBeInTheDocument();
 		expect(screen.getByTestId("location-pathname")).toHaveTextContent(
-			"/admin/settings/user",
+			"/app/admin/settings/user",
 		);
 	});
 
 	it("replaces an unsupported settings category URL with the first available category", async () => {
 		mockSettingsLoad({ items: [config, userAvatarConfig] });
 
-		renderPage("/admin/settings/legacy");
+		renderPage("/app/admin/settings/legacy");
 
 		expect(
 			await screen.findByDisplayValue("https://example.com"),
 		).toBeInTheDocument();
 		await waitFor(() =>
 			expect(screen.getByTestId("location-pathname")).toHaveTextContent(
-				"/admin/settings/site",
+				"/app/admin/settings/site",
 			),
 		);
 	});

@@ -40,8 +40,58 @@ fn meta_links(runtime_config: &RuntimeConfig) -> Option<YggdrasilMetaLinks> {
 
     Some(YggdrasilMetaLinks {
         homepage: site_url::join_origin_and_path(&public_site_url, "/"),
-        register: auth_policy
-            .allow_user_registration
-            .then(|| site_url::join_origin_and_path(&public_site_url, "/register")),
+        register: auth_policy.allow_user_registration.then(|| {
+            site_url::join_origin_and_path(
+                &public_site_url,
+                &crate::config::frontend::app_path("/register"),
+            )
+        }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::meta_links;
+    use crate::config::RuntimeConfig;
+    use crate::config::site_url::PUBLIC_SITE_URL_KEY;
+    use aster_forge_db::system_config;
+    use chrono::Utc;
+
+    fn config_model(key: &str, value: &str) -> system_config::Model {
+        system_config::Model {
+            id: 1,
+            key: key.to_string(),
+            value: value.to_string(),
+            value_type: aster_forge_config::ConfigValueType::String,
+            requires_restart: false,
+            is_sensitive: false,
+            source: aster_forge_config::ConfigSource::System,
+            visibility: aster_forge_config::ConfigVisibility::Private,
+            namespace: String::new(),
+            category: crate::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
+            description: "test".to_string(),
+            updated_at: Utc::now(),
+            updated_by: None,
+        }
+    }
+
+    #[test]
+    fn register_link_points_into_the_app_and_homepage_at_the_landing_page() {
+        let runtime_config = RuntimeConfig::new();
+        runtime_config.apply(config_model(
+            PUBLIC_SITE_URL_KEY,
+            r#"["https://skin.example.com"]"#,
+        ));
+        runtime_config.apply(config_model(
+            crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY,
+            "true",
+        ));
+
+        let links = meta_links(&runtime_config).expect("site url configured");
+        assert_eq!(links.homepage, "https://skin.example.com/");
+        assert_eq!(
+            links.register.as_deref(),
+            Some("https://skin.example.com/app/register")
+        );
+    }
 }
