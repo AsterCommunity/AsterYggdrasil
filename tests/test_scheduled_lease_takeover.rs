@@ -416,11 +416,9 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
     assert_eq!(acquisitions[standby].load(Ordering::SeqCst), 1);
     assert_eq!(acquisitions[leader].load(Ordering::SeqCst), 1);
     let standby_before = runs[standby].load(Ordering::SeqCst);
-    tokio::time::sleep(LEASE_TTL).await;
-    assert!(
-        runs[standby].load(Ordering::SeqCst) > standby_before,
-        "the new primary must keep executing"
-    );
+    wait_for!("the new primary to keep executing", {
+        (runs[standby].load(Ordering::SeqCst) > standby_before).then_some(())
+    });
     assert_eq!(
         runs[leader].load(Ordering::SeqCst),
         leader_final,

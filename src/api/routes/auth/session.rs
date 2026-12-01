@@ -129,9 +129,9 @@ pub async fn login(
     )
     .await?;
     // Order: IP limit (middleware) -> captcha -> per-account failure backoff
-    // -> credentials. With the captcha first, unsolved requests can neither
-    // feed nor probe an account's backoff, so holding a real user in backoff
-    // costs the attacker one solved captcha per attempt.
+    // -> credentials. With the captcha first, an enabled login captcha keeps
+    // unsolved requests from feeding or probing an account's backoff, so
+    // holding a real user in backoff costs one solved captcha per attempt.
     if let Err(blocked) =
         crate::services::auth::login_backoff::check(state.get_ref(), &body.identifier).await
     {

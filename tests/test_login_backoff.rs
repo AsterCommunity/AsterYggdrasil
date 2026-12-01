@@ -125,6 +125,15 @@ where
     )
 }
 
+fn without_retry_after(
+    transcript: &[(StatusCode, String, Option<u64>)],
+) -> Vec<(StatusCode, &str)> {
+    transcript
+        .iter()
+        .map(|(status, code, _)| (*status, code.as_str()))
+        .collect()
+}
+
 fn retry_after(headers: &actix_web::http::header::HeaderMap) -> Option<u64> {
     headers
         .get("Retry-After")
@@ -160,8 +169,11 @@ async fn web_login_backoff_engages_identically_for_known_and_unknown_accounts() 
         assert_eq!(blocked.1, AsterErrorCode::RateLimited.as_str());
         assert!(matches!(blocked.2, Some(1..=2)), "{transcript:?}");
     }
+    // Status and code must match exactly; Retry-After is range-checked above
+    // because the two windows started at different instants.
     assert_eq!(
-        transcripts[0], transcripts[1],
+        without_retry_after(&transcripts[0]),
+        without_retry_after(&transcripts[1]),
         "known and unknown identifiers must be indistinguishable"
     );
 }
@@ -235,6 +247,11 @@ async fn yggdrasil_authenticate_backoff_is_protocol_shaped_and_enumeration_safe(
             transcript.push(ygg_authenticate(&app, username, "wrong-password").await);
         }
         transcript.push(ygg_authenticate(&app, username, "password1234").await);
+        // The web login sees the same identifier's backoff: spraying cannot
+        // switch endpoints to double its budget. Checked right away, while
+        // the 2s window is certainly still open.
+        let (status, ..) = web_login(&app, username, "password1234").await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{username}");
         transcripts.push(transcript);
     }
     for transcript in &transcripts {
@@ -247,12 +264,10 @@ async fn yggdrasil_authenticate_backoff_is_protocol_shaped_and_enumeration_safe(
         assert_eq!(blocked.1, "TooManyRequestsException");
         assert!(matches!(blocked.2, Some(1..=2)), "{transcript:?}");
     }
-    assert_eq!(transcripts[0], transcripts[1]);
-
-    // The web login sees the same identifier's backoff: spraying cannot
-    // switch endpoints to double its budget.
-    let (status, ..) = web_login(&app, "admin@example.com", "password1234").await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        without_retry_after(&transcripts[0]),
+        without_retry_after(&transcripts[1])
+    );
 
     tokio::time::sleep(Duration::from_millis(2_100)).await;
     let (status, ..) = ygg_authenticate(&app, "admin@example.com", "password1234").await;
@@ -310,7 +325,7 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
 
     let disabled = web_login(&app, "disabled-player", "wrong-password").await;
     let unknown = web_login(&app, "nobody-at-all", "wrong-password").await;
-    assert_eq!(disabled, unknown);
+    assert_eq!((disabled.0, &disabled.1), (unknown.0, &unknown.1));
     assert_eq!(disabled.0, StatusCode::UNAUTHORIZED);
 
     let (status, code, _) = web_login(&app, "disabled-player", "password1234").await;

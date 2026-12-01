@@ -63,7 +63,8 @@ where
             retry_after_seconds: blocked_until - now,
         });
     }
-    state.cache().delete(&key).await;
+    // An expired deadline is left to its TTL: deleting it here could remove
+    // a newer deadline written concurrently after this read.
     Ok(())
 }
 
@@ -72,7 +73,8 @@ where
 ///
 /// Each failure claims the first free slot with an atomic set-if-absent, so
 /// concurrent failures on several instances sharing a Redis cache never lose
-/// a count, and every slot expires on its own at the end of the window.
+/// a count, and every slot expires on its own 15 minutes after its failure.
+/// The failure count is the number of live slots.
 pub async fn record_failure<S>(state: &S, identifier: &str) -> Option<u64>
 where
     S: AppConfigRuntimeState + CacheRuntimeState,
@@ -80,7 +82,6 @@ where
     if !state.config().rate_limit.enabled {
         return None;
     }
-    let mut failure_count = FAILURE_SLOT_COUNT;
     for slot in 1..=FAILURE_SLOT_COUNT {
         if state
             .cache()
@@ -91,8 +92,21 @@ where
             )
             .await
         {
-            failure_count = slot;
             break;
+        }
+    }
+    // Count the live slots rather than trusting the claimed slot number: an
+    // early slot can expire and be re-claimed while later ones still hold
+    // failures from inside the window.
+    let mut failure_count = 0_u32;
+    for slot in 1..=FAILURE_SLOT_COUNT {
+        if state
+            .cache()
+            .get_bytes(&failure_slot_key(identifier, slot))
+            .await
+            .is_some()
+        {
+            failure_count += 1;
         }
     }
     if failure_count < FAILURE_THRESHOLD {
@@ -225,6 +239,21 @@ mod tests {
         clear(&state, "ALICE").await;
         assert_eq!(check(&state, "alice").await, Ok(()));
         assert_eq!(record_failure(&state, "alice").await, None);
+    }
+
+    #[tokio::test]
+    async fn reclaimed_early_slot_still_counts_later_failures() {
+        let state = state(true).await;
+        // Failures in slots 2 and 3 are still inside the window, slot 1 has
+        // expired: the next failure is the third live one.
+        for slot in [2, 3] {
+            state
+                .cache()
+                .set_bytes(&failure_slot_key("carol", slot), vec![1], Some(60))
+                .await;
+        }
+        assert_eq!(record_failure(&state, "carol").await, Some(2));
+        assert!(check(&state, "carol").await.is_err());
     }
 
     #[tokio::test]
