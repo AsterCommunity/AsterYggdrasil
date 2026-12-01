@@ -266,6 +266,8 @@
       "paths": [
         ".github/workflows/**",
         ".github/aster-automation.json",
+        "clippy.toml",
+        "Cargo.lock",
         "developer-docs/zh-CN/contributing/github-automation.md"
       ]
     },
@@ -273,11 +275,15 @@
       "name": "Rust CI",
       "paths": [
         "**/*.rs",
+        "tests/fixtures/cli_terminal.py",
+        "tests/fixtures/database_migration.sql",
         "Cargo.toml",
         "Cargo.lock",
+        ".config/nextest.toml",
         "frontend-panel/package.json",
         "frontend-panel/src/services/api.generated.ts",
         "scripts/coverage-summary.mjs",
+        "scripts/check-texture-deletion-gateway.py",
         ".github/workflows/rust.yml"
       ]
     },
@@ -298,6 +304,7 @@
         "crates/**",
         "Cargo.toml",
         "Cargo.lock",
+        "build.rs",
         ".github/workflows/frontend-e2e.yml"
       ]
     },
@@ -306,45 +313,8 @@
       "paths": [
         "**/Cargo.toml",
         "**/Cargo.lock",
+        "deny.toml",
         ".github/workflows/audit.yml"
-      ]
-    },
-    {
-      "name": "Docker Image",
-      "paths": [
-        "src/**",
-        "crates/**",
-        "Cargo.toml",
-        "Cargo.lock",
-        "Dockerfile",
-        ".github/workflows/docker-image.yml"
-      ]
-    },
-    {
-      "name": "Performance Benchmarks",
-      "paths": [
-        "src/**",
-        "crates/**",
-        "Cargo.toml",
-        "Cargo.lock",
-        ".github/workflows/performance.yml"
-      ]
-    },
-    {
-      "name": "Release",
-      "paths": [
-        "src/**",
-        "crates/**",
-        "Cargo.toml",
-        "Cargo.lock",
-        ".github/workflows/rust-release.yml"
-      ]
-    },
-    {
-      "name": "Deploy Documentation",
-      "paths": [
-        "docs/**",
-        ".github/workflows/vitepress.yml"
       ]
     }
   ],

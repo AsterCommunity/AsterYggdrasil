@@ -16,6 +16,10 @@ on:
       - '.github/workflows/frontend.yml'
     branches: [master, develop]
 
+concurrency:
+  group: frontend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

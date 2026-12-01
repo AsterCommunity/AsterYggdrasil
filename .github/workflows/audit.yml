@@ -5,14 +5,12 @@ on:
     branches:
       - master
     paths:
-      - '.nvmrc'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
       - 'deny.toml'
       - '.github/workflows/audit.yml'
   pull_request:
     paths:
-      - '.nvmrc'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
       - 'deny.toml'
