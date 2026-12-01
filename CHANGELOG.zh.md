@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **材质 blob 反查命中自校验** — 共享的 hash → blob 反查缓存命中后,先用一条走索引的查询回 DB 确认再返回;陈旧条目会被删除并重新回填。失效丢失或与写入竞争时,共享缓存的任何节点都不会再返回已删除材质或已退役的 blob 代次。内容寻址的字节 LRU 不变。已评估 AsterDrive 的事件总线失效方案并决定不采纳:`CommitEffects` 已按事务结果集中失效(见 `developer-docs/zh-CN/architecture/caching.md`)。(#89)
 
+- **衣柜条目按拥有者与材质指纹唯一** — 迁移 `m20261130_000001_wardrobe_item_fingerprints` 新增 `wardrobe_items.fingerprint`(`{type}:{model}:{hash}`)及 `(user_id, fingerprint)` 唯一索引,覆盖 SQLite、PostgreSQL 与 MySQL。已存在的重复条目保留而不合并:texture id 最小的条目保留指纹,其余条目以 NULL 指纹照常工作。历史绑定注册扫描改为在拥有者行锁下通过「插入或取胜者」的 upsert 完成转化/改绑,扫描顺序与并发上传都不会再产生第二个条目,已有条目的展示名也不会被覆盖。把衣柜材质的模型改成拥有者已收藏的组合时返回 `400 wardrobe.texture_duplicate`。该迁移可回滚。(#91)
+
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
 
 ## [v0.1.0-beta.2] - 2026-11-28

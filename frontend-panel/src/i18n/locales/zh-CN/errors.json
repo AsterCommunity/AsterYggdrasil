@@ -78,6 +78,7 @@
 		"wardrobe_texture_not_found": "衣柜材质不存在。",
 		"wardrobe_texture_type_mismatch": "衣柜材质类型和目标槽位不一致。",
 		"wardrobe_texture_delete_conflict": "衣柜材质当前不能删除。",
+		"wardrobe_texture_duplicate": "衣柜中已有使用该皮肤模型的同一材质。",
 		"texture_library_texture_not_pending": "该材质的审核条目已变化，请刷新后重新审核。",
 		"texture_library_texture_not_published": "该材质的发布条目已变化，请刷新后重新操作。",
 		"avatar_not_found": "头像不存在或已被移除。",

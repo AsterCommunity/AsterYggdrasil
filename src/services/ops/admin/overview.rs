@@ -737,14 +737,9 @@ mod tests {
             })
             .await
             .expect("admin overview test texture should insert");
-        crate::db::repository::wardrobe_item_repo::create(
-            state.writer_db(),
-            user_id,
-            texture.id,
-            None,
-        )
-        .await
-        .expect("admin overview test wardrobe entry should insert");
+        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
+            .await
+            .expect("admin overview test wardrobe entry should insert");
     }
 
     async fn insert_texture_at(

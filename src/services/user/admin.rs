@@ -868,7 +868,7 @@ mod tests {
             .await
             .expect("admin user test texture should insert");
         if enters_wardrobe {
-            wardrobe_item_repo::create(state.writer_db(), user_id, texture.id, None)
+            wardrobe_item_repo::create(state.writer_db(), &texture, None)
                 .await
                 .expect("admin user test wardrobe entry should insert");
         }

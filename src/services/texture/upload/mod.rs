@@ -16,10 +16,12 @@ use crate::errors::AsterError;
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
+use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::{
     PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::user as user_services;
+use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -342,71 +344,16 @@ where
     tracing::debug!(scanned_bindings, "registering bound textures in wardrobe");
 
     for binding in bindings {
-        // Membership is re-read per binding instead of trusting the scan
-        // snapshot: an earlier iteration of this loop may have just created
-        // the entry, and a duplicate insert would hit the unique constraint
-        // and abort the whole scan.
-        if wardrobe_item_repo::find_by_texture(state.writer_db(), binding.texture.id)
-            .await?
-            .is_some()
-        {
-            continue;
-        }
-
-        // The fingerprint lookup is re-read for the same reason: two bound
-        // assets with the same fingerprint can appear in one scan, and the
-        // second one must see the wardrobe entry the first iteration just
-        // created instead of minting a duplicate entry.
-        let fingerprint_hit = minecraft_texture_repo::find_wardrobe_by_fingerprint(
-            state.writer_db(),
-            binding.texture.user_id,
-            binding.texture.texture_type,
-            &binding.texture.hash,
-            binding.texture.texture_model,
-        )
-        .await
-        .map_err(TextureError::from)?;
-        let Some(existing) = fingerprint_hit else {
-            // First time this fingerprint is seen: bring the texture into the
-            // owner's wardrobe.
-            wardrobe_item_repo::create(
-                state.writer_db(),
-                binding.texture.user_id,
-                binding.texture.id,
-                None,
-            )
-            .await
-            .map_err(TextureError::from)?;
-            invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
-            result.converted_textures += 1;
+        let Some(decision) = collect_bound_texture(state, &binding).await? else {
             continue;
         };
-
-        // The scan snapshot may be stale: the player can have rebound or
-        // cleared this slot since. Only move the slot while it still points
-        // at the duplicate; otherwise leave the newer choice alone and do
-        // not count it. The duplicate-removal check below still runs: if
-        // the slot change left the duplicate unbound, it is an orphan.
-        if minecraft_profile_texture_repo::rebind_if_current(
-            state.writer_db(),
-            binding.binding.profile_id,
-            binding.binding.texture_type,
-            binding.texture.id,
-            existing.id,
-        )
-        .await
-        .map_err(TextureError::from)?
-        {
-            invalidate_profile_texture_caches(state, binding.binding.profile_id).await;
-            invalidate_texture_hash_caches(state, &existing.hash).await;
-            invalidate_texture_hash_caches(state, &binding.texture.hash).await;
-            result.rebound_bindings += 1;
-        } else {
-            tracing::debug!(
-                profile_id = binding.binding.profile_id,
-                texture_id = binding.texture.id,
-                "skipping wardrobe registration rebind because the slot changed"
-            );
+        match decision {
+            BoundTextureCollection::Converted => {
+                result.converted_textures += 1;
+                continue;
+            }
+            BoundTextureCollection::Rebound => result.rebound_bindings += 1,
+            BoundTextureCollection::SlotChanged => {}
         }
 
         // Only remove the duplicate asset once every profile binding moved
@@ -454,6 +401,95 @@ where
         "finished registering bound textures in wardrobe"
     );
     Ok(result)
+}
+
+/// What the registration scan did with one bound asset.
+enum BoundTextureCollection {
+    /// The asset itself entered its owner's wardrobe.
+    Converted,
+    /// The slot moved onto the wardrobe asset that already holds the
+    /// fingerprint; the scanned asset is now a duplicate candidate.
+    Rebound,
+    /// Another asset holds the fingerprint, but the player changed the slot
+    /// since the scan; the scanned asset may still be an orphan.
+    SlotChanged,
+}
+
+/// Brings one bound asset into its owner's wardrobe, or re-points the slot at
+/// the owner's existing wardrobe asset with the same fingerprint.
+///
+/// Runs under the owner lock like uploads and library copies, and decides
+/// through the `(user_id, fingerprint)` unique constraint, so the scan order
+/// and concurrent writers cannot produce two entries for one fingerprint.
+/// Returns `None` when there is nothing to do (the asset is gone or a
+/// concurrent writer already collected it).
+///
+/// Display names live only on wardrobe entries; a bound asset outside the
+/// wardrobe has no name to inherit (every upload path creates its entry in
+/// the same transaction, and `m20261129_000001` dropped the per-asset label
+/// column), so a converted entry starts unnamed. An existing entry — the
+/// rebind target, or one created concurrently — keeps its name untouched.
+async fn collect_bound_texture<S>(
+    state: &S,
+    binding: &minecraft_profile_texture_repo::ProfileTexture,
+) -> std::result::Result<Option<BoundTextureCollection>, TextureError>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let profile_id = binding.binding.profile_id;
+    let texture_type = binding.binding.texture_type;
+    let scanned_texture_id = binding.texture.id;
+    let owner_id = binding.texture.user_id;
+    let decision = with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async move |txn, effects| -> crate::errors::Result<Option<BoundTextureCollection>> {
+            crate::db::repository::user_repo::lock_by_id(txn, owner_id).await?;
+            // The scan snapshot may be stale (model changed, asset deleted);
+            // the fingerprint is derived from the locked row.
+            let Some(texture) = minecraft_texture_repo::lock_by_id(txn, scanned_texture_id).await?
+            else {
+                return Ok(None);
+            };
+            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None).await? {
+                wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
+                    effects.invalidate_profile_textures(profile_id);
+                    Ok(Some(BoundTextureCollection::Converted))
+                }
+                wardrobe_item_repo::CollectOutcome::Collected {
+                    inserted: false, ..
+                } => Ok(None),
+                wardrobe_item_repo::CollectOutcome::Duplicate(existing) => {
+                    // Only move the slot while it still points at the
+                    // duplicate; a newer choice by the player is left alone.
+                    if !minecraft_profile_texture_repo::rebind_if_current(
+                        txn,
+                        profile_id,
+                        texture_type,
+                        texture.id,
+                        existing.texture_id,
+                    )
+                    .await?
+                    {
+                        return Ok(Some(BoundTextureCollection::SlotChanged));
+                    }
+                    effects.invalidate_profile_textures(profile_id);
+                    effects.invalidate_texture_hash(&texture.hash);
+                    Ok(Some(BoundTextureCollection::Rebound))
+                }
+            }
+        },
+    )
+    .await
+    .map_err(TextureError::from)?;
+    if matches!(decision, Some(BoundTextureCollection::SlotChanged)) {
+        tracing::debug!(
+            profile_id,
+            texture_id = scanned_texture_id,
+            "skipping wardrobe registration rebind because the slot changed"
+        );
+    }
+    Ok(decision)
 }
 
 struct StoreTextureAssetInput<'a> {
@@ -610,7 +646,7 @@ where
                     },
                 )
                 .await?;
-                wardrobe_item_repo::create(txn, user_id, texture.id, input.display_name).await?;
+                wardrobe_item_repo::create(txn, &texture, input.display_name).await?;
                 Ok(texture)
             },
         )

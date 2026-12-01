@@ -117,14 +117,9 @@ async fn create_profile_texture_asset(
     .await
     .unwrap();
     if enters_wardrobe {
-        crate::db::repository::wardrobe_item_repo::create(
-            state.writer_db(),
-            user_id,
-            texture.id,
-            None,
-        )
-        .await
-        .unwrap();
+        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
+            .await
+            .unwrap();
     }
     minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
@@ -413,6 +408,140 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
             "rebound bindings must have wardrobe entries"
         );
     }
+    if let Err(error) = tokio::fs::remove_dir_all(root).await {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+}
+
+#[tokio::test]
+async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
+    let root = std::env::temp_dir().join(format!(
+        "asteryggdrasil-wardrobe-register-names-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let state = test_state(root.to_string_lossy().to_string()).await;
+    let user = user_repo::create(
+        state.writer_db(),
+        "wardrobe-names-user",
+        "wardrobe-names@example.com",
+        "password-hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let mut profiles = Vec::new();
+    for (uuid, name) in [
+        ("cccccccccccccccccccccccccccccccc", "NamesOne"),
+        ("dddddddddddddddddddddddddddddddd", "NamesTwo"),
+        ("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "NamesThree"),
+    ] {
+        profiles.push(
+            minecraft_profile_repo::create(
+                state.writer_db(),
+                user.id,
+                uuid,
+                name,
+                MinecraftTextureModel::Default,
+                "skin,cape",
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    let named_hash = "aaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccdddd";
+    let fresh_hash = "1111222233334444111122223333444411112222333344441111222233334444";
+    // A named wardrobe asset and a bound duplicate of it outside the wardrobe.
+    create_profile_texture_asset(
+        &state,
+        user.id,
+        profiles[0].id,
+        MinecraftTextureType::Skin,
+        named_hash,
+        "aa/named.png",
+        true,
+    )
+    .await;
+    create_profile_texture_asset(
+        &state,
+        user.id,
+        profiles[1].id,
+        MinecraftTextureType::Skin,
+        named_hash,
+        "aa/named.png",
+        false,
+    )
+    .await;
+    // A bound asset with no wardrobe entry and no duplicate.
+    create_profile_texture_asset(
+        &state,
+        user.id,
+        profiles[2].id,
+        MinecraftTextureType::Skin,
+        fresh_hash,
+        "11/fresh.png",
+        false,
+    )
+    .await;
+    let named = minecraft_texture_repo::list_by_hash(state.writer_db(), named_hash)
+        .await
+        .unwrap()
+        .into_iter()
+        .min_by_key(|texture| texture.id)
+        .unwrap();
+    assert!(
+        crate::db::repository::wardrobe_item_repo::update_display_name(
+            state.writer_db(),
+            named.id,
+            Some("Keep me"),
+        )
+        .await
+        .unwrap()
+    );
+
+    let result = register_bound_textures_in_wardrobe(&state).await.unwrap();
+    assert_eq!(result.converted_textures, 1);
+    assert_eq!(result.rebound_bindings, 1);
+    assert_eq!(result.removed_duplicate_textures, 1);
+
+    // The rebound slot points at the named entry, whose name survived.
+    let bindings = minecraft_profile_texture_repo::list_by_hash(state.reader_db(), named_hash)
+        .await
+        .unwrap();
+    assert_eq!(bindings.len(), 2);
+    assert!(
+        bindings
+            .iter()
+            .all(|binding| binding.texture.id == named.id)
+    );
+    let entry =
+        crate::db::repository::wardrobe_item_repo::find_by_texture(state.writer_db(), named.id)
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(entry.display_name.as_deref(), Some("Keep me"));
+
+    // The converted asset has no name to inherit: names live only on
+    // wardrobe entries, and it never had one.
+    let fresh = minecraft_texture_repo::list_by_hash(state.writer_db(), fresh_hash)
+        .await
+        .unwrap();
+    assert_eq!(fresh.len(), 1);
+    let converted =
+        crate::db::repository::wardrobe_item_repo::find_by_texture(state.writer_db(), fresh[0].id)
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(converted.display_name, None);
+    assert_eq!(
+        converted.fingerprint.as_deref(),
+        Some(format!("skin:default:{fresh_hash}").as_str())
+    );
+
+    // A second scan is a no-op.
+    let again = register_bound_textures_in_wardrobe(&state).await.unwrap();
+    assert_eq!(again.converted_textures, 0);
+    assert_eq!(again.rebound_bindings, 0);
+    assert_eq!(again.removed_duplicate_textures, 0);
     if let Err(error) = tokio::fs::remove_dir_all(root).await {
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }

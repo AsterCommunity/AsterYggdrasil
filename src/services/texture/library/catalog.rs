@@ -196,7 +196,7 @@ where
                 visibility: MinecraftTextureVisibility::Private,
             })
             .await?;
-            wardrobe_item_repo::create(txn, user_id, copied.id, display_name.as_deref()).await?;
+            wardrobe_item_repo::create(txn, &copied, display_name.as_deref()).await?;
             let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
             let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
             if !tag_ids.is_empty() {

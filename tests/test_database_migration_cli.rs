@@ -44,6 +44,17 @@ const TABLES: &[&str] = &[
     "scheduled_tasks",
 ];
 
+/// The newest product migration; deleting its ledger row models a target
+/// whose schema history is behind the binary without any rollback.
+fn latest_migration_version() -> String {
+    use aster_yggdrasil_migration::MigratorTrait;
+    aster_yggdrasil_migration::Migrator::migrations()
+        .last()
+        .unwrap()
+        .name()
+        .to_string()
+}
+
 async fn assert_all_table_values(db: &DatabaseConnection, expected_users: usize) {
     let (_guard, reference_url) = temp_sqlite_url("migration-reference");
     let reference = seed_database(&reference_url, expected_users).await;
@@ -1531,9 +1542,10 @@ async fn nonempty_target_with_pending_schema_is_rejected_before_schema_mutation(
     seed_database(&source, 1).await.close().await.unwrap();
     let db = seed_database(&target, 1).await;
     // Model pending history without invoking an irreversible schema rollback.
-    db.execute_unprepared(
-        "DELETE FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'",
-    )
+    db.execute_unprepared(&format!(
+        "DELETE FROM seaql_migrations WHERE version='{}'",
+        latest_migration_version()
+    ))
     .await
     .unwrap();
     async fn history(db: &DatabaseConnection) -> Vec<String> {
@@ -1866,7 +1878,11 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
     .await;
     assert!(!failed.status.success());
     let target_db = Database::connect(&target).await.unwrap();
-    target_db.execute_unprepared("DELETE FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'")
+    target_db
+        .execute_unprepared(&format!(
+            "DELETE FROM seaql_migrations WHERE version='{}'",
+            latest_migration_version()
+        ))
         .await
         .unwrap();
     let before: i64 = target_db

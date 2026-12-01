@@ -859,7 +859,14 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
         .update(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(Some(attach_blob(db, row).await?))
+    let updated = attach_blob(db, row).await?;
+    if input.texture_model.is_some() {
+        // The model is part of the wardrobe fingerprint; a collision with
+        // another entry of the owner fails with a classified
+        // `UniqueConstraint` error.
+        crate::db::repository::wardrobe_item_repo::refresh_fingerprint(db, &updated).await?;
+    }
+    Ok(Some(updated))
 }
 
 /// Locks the texture row for the rest of the caller's transaction
