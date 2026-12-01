@@ -15,6 +15,11 @@ use chrono::Utc;
 /// Password login with a username or email identifier. Unknown identifiers
 /// burn a dummy Argon2 verification so timing does not reveal account
 /// existence; on success issues a fresh session and writes a login audit.
+///
+/// Unknown identifiers and wrong passwords are recorded in the per-identifier
+/// failure backoff ([`login_backoff`](crate::services::auth::login_backoff));
+/// a successful password check clears it. The route checks the backoff
+/// before calling this.
 pub async fn login<S>(
     state: &S,
     identifier: &str,
@@ -39,8 +44,30 @@ where
             "local login rejected because identifier was not found"
         );
         super::tokens::burn_dummy_password(state).await;
+        // Unknown identifiers count like wrong passwords: the backoff must
+        // not reveal which identifiers exist.
+        crate::services::auth::login_backoff::record_failure(state, identifier).await;
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
+    let runtimes = state.runtime_config().auth_runtimes()?;
+    let password_matches = runtimes
+        .password_hash_runtime()
+        .verify_password(password, &user.password_hash)
+        .await
+        .map(|verification| verification.is_valid)
+        .unwrap_or(false);
+    if !password_matches {
+        tracing::debug!(
+            user_id = user.id,
+            "local login rejected because password did not match"
+        );
+        crate::services::auth::login_backoff::record_failure(state, identifier).await;
+        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+    }
+    crate::services::auth::login_backoff::clear(state, identifier).await;
+    // Account state is revealed only to callers holding the password, so a
+    // disabled or unactivated account is indistinguishable from a wrong
+    // password (and from an unknown identifier) to everyone else.
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,
@@ -60,20 +87,6 @@ where
         return Err(AsterError::auth_pending_activation(
             "account email activation is pending",
         ));
-    }
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let password_matches = runtimes
-        .password_hash_runtime()
-        .verify_password(password, &user.password_hash)
-        .await
-        .map(|verification| verification.is_valid)
-        .unwrap_or(false);
-    if !password_matches {
-        tracing::debug!(
-            user_id = user.id,
-            "local login rejected because password did not match"
-        );
-        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     }
     let response = issue_tokens(state, user.clone(), req).await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);

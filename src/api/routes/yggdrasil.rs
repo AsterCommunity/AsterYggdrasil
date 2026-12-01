@@ -111,11 +111,12 @@ pub async fn metadata(state: web::Data<AppState>) -> HttpResponse {
         (status = 200, description = "Yggdrasil access token and available profiles", body = aster_yggdrasil_protocol::YggdrasilAuthenticateResp),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials or forbidden profile", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
     ),
 )]
 /// Authenticates a player by name and password (`authserver/authenticate`),
 /// returning a Yggdrasil access token and the account's available profiles;
-/// per-username rate limited.
+/// per-username rate limited and subject to the per-account failure backoff.
 pub async fn authenticate(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -151,6 +152,19 @@ pub async fn authenticate(
             YggdrasilErrorKind::BadRequest,
             error.message(),
         ));
+    }
+    // Per-account failure backoff runs after the per-username token bucket
+    // and request validation, before any account lookup or password hash.
+    if let Err(blocked) =
+        crate::services::auth::login_backoff::check(state.get_ref(), &body.username).await
+    {
+        tracing::warn!(
+            retry_after_seconds = blocked.retry_after_seconds,
+            "yggdrasil authenticate rejected by login failure backoff"
+        );
+        return crate::api::middleware::yggdrasil_rate_limit::too_many_requests_response(
+            blocked.retry_after_seconds,
+        );
     }
     match session_flow::authenticate(state.get_ref(), body, &req).await {
         Ok(response) => {

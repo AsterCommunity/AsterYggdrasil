@@ -105,6 +105,7 @@ pub async fn change_password(
         (status = 200, description = "Session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "Invalid credentials"),
         (status = 403, description = "User is disabled"),
+        (status = 429, description = "IP rate limit or login failure backoff"),
     ),
 )]
 /// Authenticates a user by username/email and password, issuing access and
@@ -127,6 +128,23 @@ pub async fn login(
         body.captcha_answer.as_deref(),
     )
     .await?;
+    // Order: IP limit (middleware) -> captcha -> per-account failure backoff
+    // -> credentials. With the captcha first, unsolved requests can neither
+    // feed nor probe an account's backoff, so holding a real user in backoff
+    // costs the attacker one solved captcha per attempt.
+    if let Err(blocked) =
+        crate::services::auth::login_backoff::check(state.get_ref(), &body.identifier).await
+    {
+        tracing::warn!(
+            retry_after_seconds = blocked.retry_after_seconds,
+            "auth login rejected by login failure backoff"
+        );
+        return Ok(
+            crate::api::middleware::rate_limit::too_many_requests_response(
+                blocked.retry_after_seconds,
+            ),
+        );
+    }
     let data = local::login(state.get_ref(), &body.identifier, &body.password, &req).await?;
     tracing::debug!(user_id = data.user.id, "auth login request completed");
     authenticated_response(state.get_ref(), data)
