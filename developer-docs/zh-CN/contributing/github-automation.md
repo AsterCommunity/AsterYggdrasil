@@ -29,7 +29,7 @@ PR 使用 GitHub 原生 closing keyword（例如 `Fixes #123`）关联 Issue 后
 5. 新 commit 到达后只处理当前 HEAD，旧 SHA 结果不会覆盖新诊断。
 6. 所有必要检查恢复后，评论更新为 resolved。
 
-`PR Gate` 只汇总已有 CI，不重新执行测试。添加或修改 path-filtered workflow 时，必须同步更新 `.github/aster-automation.json` 的 `workflows` 路径规则；共享状态机和路径匹配测试由 `AsterCommunity/aster-automation` 持有，AsterYggdrasil 的 `Repository Automation` 验证本仓配置和 workflow 静态契约。
+`PR Gate` 只汇总已有 CI，不重新执行测试。添加或修改 path-filtered workflow 时，必须同步更新 `.github/aster-automation.json` 的 `workflows` 路径规则；共享状态机和路径匹配测试由 `AsterCommunity/aster-automation` 持有，AsterYggdrasil 的 `Repository Automation` 验证本仓配置和 workflow 静态契约。每条 `workflows` 规则的 `paths` 必须与对应 workflow 的 `pull_request` paths 完全一致（无 paths 过滤的 workflow 写作 `["**"]`），只在 tag、release、schedule 或手动触发时运行的 workflow 不能写入 `workflows`，否则 Gate 会一直等待永远不会出现的 run。
 
 `clippy.toml` 中 `disallowed-methods` 的 managed block 以 `AsterCommunity/aster-automation` 的 `contracts/clippy-disallowed-methods.json` 为唯一事实源，按 `Cargo.lock` 中锁定的 `aster_forge_db` 版本决定需要哪些条目。`Repository Automation` 的 `validate-repository` 会在 block 漏同步或被手改时失败；`Repository Reconciliation` 的 `clippy-contract` job 每小时检查默认分支，不一致时打开或刷新 `aster-automation/clippy-contract` PR，一致后自动关闭它。不要手改 managed block；确需调用被禁止的入口时，在调用点使用 `#[expect(clippy::disallowed_methods, reason = "...")]`。
 
