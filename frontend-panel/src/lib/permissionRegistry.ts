@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import type { useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import {
+	ensurePermissionLocalizations,
+	PERMISSION_LOCALIZATION_NAMESPACE,
+} from "@/lib/permissionLocalizations";
 import { permissionService } from "@/services/permissionService";
 import type {
 	AdminPermissionInfo,
@@ -63,11 +67,14 @@ export type RegistryPermissions = {
  * state value, so a loading or failed registry cannot present itself as
  * an (empty) ready one. Synchronous callers (static nav matrices) keep
  * using the built-in constant lists; this hook is for editors and label
- * rendering.
+ * rendering. It also installs the backend label translations for the active
+ * language, which re-renders `permissionLabel` consumers once they arrive.
  */
 export function useRegistryPermissions(
 	kind: PermissionKind,
 ): RegistryPermissions {
+	const { i18n } = useTranslation();
+	const language = i18n.language;
 	const [attempt, setAttempt] = useState(0);
 	const [state, setState] = useState<RegistryPermissionsState>(() =>
 		cachedPermissions
@@ -77,6 +84,11 @@ export function useRegistryPermissions(
 				}
 			: { status: "loading" },
 	);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: language is the reload trigger; the loader reads it from i18n.
+	useEffect(() => {
+		void ensurePermissionLocalizations(i18n);
+	}, [i18n, language]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: attempt is an intentional retry trigger.
 	useEffect(() => {
@@ -109,17 +121,26 @@ export function useRegistryPermissions(
 }
 
 /**
- * Resolves the display label for one descriptor: localized i18n message
- * when the bundle carries the key, otherwise the server-provided fallback.
+ * Resolves the display label for one descriptor, most authoritative first:
+ * the backend-owned translation for the active language, then the static
+ * frontend bundle key, then the descriptor's English label. The backend
+ * lookup never falls back to another language, so a missing or still
+ * loading bundle yields the static translation instead of English text.
  */
 export function permissionLabel(
 	permission: AdminPermissionInfo,
 	t: ReturnType<typeof useTranslation>["t"],
 ): string {
-	const translated = t(permission.label_i18n_key);
-	return translated === permission.label_i18n_key
-		? permission.label
-		: translated;
+	const key = permission.label_i18n_key;
+	const bundled = t(key);
+	const fallback = bundled === key ? permission.label : bundled;
+	return t(key, {
+		defaultValue: fallback,
+		fallbackLng: false,
+		keySeparator: false,
+		ns: PERMISSION_LOCALIZATION_NAMESPACE,
+		nsSeparator: false,
+	});
 }
 
 /**

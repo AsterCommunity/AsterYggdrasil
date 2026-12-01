@@ -1870,6 +1870,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/permissions/localizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns every permission label translated into the locale resolved for
+         *     `locale` (exact, parent tag, then default), with a strong ETag over the
+         *     requested locale, resolved locale, and localization revision so clients
+         *     revalidate with `If-None-Match` and receive `304` while unchanged.
+         */
+        get: operations["list_permission_localizations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/profiles/minecraft": {
         parameters: {
             query?: never;
@@ -3002,9 +3024,12 @@ export interface components {
             id: string;
             /** @description Semantic class (`admin_area` or `capability`). */
             kind: components["schemas"]["PermissionKind"];
-            /** @description English fallback label used when the i18n bundle lacks the key. */
+            /** @description Default-locale (English) label, used when no translation is loaded. */
             label: string;
-            /** @description Frontend i18n message key rendering the localized label. */
+            /**
+             * @description Message key of the label; translations are served by
+             *     `GET /api/v1/permissions/localizations`.
+             */
             label_i18n_key: string;
         };
         /** @description Admin request body for bulk-deleting finished background tasks. */
@@ -5572,6 +5597,18 @@ export interface components {
              */
             limit?: number | null;
         };
+        /**
+         * @description Syntactically validated BCP 47-style locale tag such as `en`, `zh` or
+         *     `zh-Hant-TW`.
+         *
+         *     Validation stays structural: a 2..=8 letter primary language subtag
+         *     followed by 1..=8 ASCII alphanumeric subtags. Whether a locale is actually
+         *     served is decided by the resource that resolves it, so unknown but
+         *     well-formed tags are accepted and fall back there. The original casing is
+         *     preserved; resolution compares tags ASCII case-insensitively.
+         * @example zh-CN
+         */
+        LocaleTag: string;
         /** @description Request body for password login with username or email. */
         LoginReq: {
             /** @description Answer for the captcha challenge paired with `captcha_challenge_id`. */
@@ -6253,9 +6290,10 @@ export interface components {
             id: components["schemas"]["PermissionId"];
             /** @description Semantic class; must agree with the namespace boundary of `id`. */
             kind: components["schemas"]["PermissionKind"];
-            /** @description English fallback label used when the i18n bundle lacks the key. */
-            label: string;
-            /** @description Frontend i18n message key rendering the localized label. */
+            /**
+             * @description Message key of the label in the backend-owned
+             *     [`PermissionLocalization`]; the frontend renders it through i18n.
+             */
             label_i18n_key: string;
         };
         /**
@@ -14933,6 +14971,75 @@ export interface operations {
                         msg: string;
                     };
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_permission_localizations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description BCP 47 locale tag such as `zh-CN`; resolved exact match, then parent
+                 *     tag (`zh-CN` -> `zh`), then the default locale `en`. Omitted means the
+                 *     default locale. `Accept-Language` is never consulted.
+                 * @example zh-CN
+                 */
+                locale?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Permission label translations for the resolved locale */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Permission label translations resolved for one locale request. */
+                        data?: {
+                            /**
+                             * @description `label_i18n_key` to localized text for the resolved locale; always the
+                             *     complete key set.
+                             */
+                            messages: {
+                                [key: string]: string;
+                            };
+                            /** @description Locale the client asked for, before fallback. */
+                            requested_locale: components["schemas"]["LocaleTag"];
+                            /** @description Shipped locale actually served after fallback resolution. */
+                            resolved_locale: components["schemas"]["LocaleTag"];
+                            /** @description Revision of the localization the messages belong to. */
+                            revision: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The client's cached bundle (If-None-Match) is current */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed locale tag */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

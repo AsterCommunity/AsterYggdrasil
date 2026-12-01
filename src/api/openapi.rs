@@ -135,6 +135,7 @@ use utoipa::{Modify, OpenApi};
         crate::api::routes::admin::texture_library::update_texture_library_tag,
         crate::api::routes::admin::texture_library::delete_texture_library_tag,
         crate::api::routes::permissions::list_permissions,
+        crate::api::routes::permissions::list_permission_localizations,
         crate::api::routes::admin::users::list_users,
         crate::api::routes::admin::users::create_user,
         crate::api::routes::admin::users::list_user_invitations,
