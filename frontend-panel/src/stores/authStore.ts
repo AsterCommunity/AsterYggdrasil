@@ -279,6 +279,7 @@ function setAuthenticatedState(
 	user: AuthUserInfo,
 	expiresAt: number | null,
 ) {
+	sessionGeneration += 1;
 	persistUser(user);
 	if (expiresAt !== null) {
 		persistExpiresAt(expiresAt);
@@ -373,7 +374,12 @@ function apiErrorCode(error: unknown): ApiClientErrorCode | null {
 /** Back-off between `/auth/me` re-checks after a refresh; the last repeats. */
 const IDENTITY_RECHECK_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const;
 
-let identityRecheck: Promise<void> | null = null;
+/**
+ * Bumped by every session change (sign-in, refresh, clear), so a background
+ * identity re-check that outlived its session can never write over a newer
+ * one.
+ */
+let sessionGeneration = 0;
 
 function delay(ms: number) {
 	return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -384,34 +390,32 @@ function delay(ms: number) {
  * failed transiently. Until then the store holds no user (`checking`), so no
  * screen can show the previous account's data under the new cookie.
  */
-function recheckIdentityAfterRefresh(
+async function recheckIdentityAfterRefresh(
 	set: (state: Partial<AuthState>) => void,
 	get: () => AuthState,
 	expiresAt: number | null,
+	generation: number,
 ): Promise<void> {
-	if (identityRecheck) return identityRecheck;
-	identityRecheck = (async () => {
-		for (let attempt = 0; ; attempt += 1) {
-			await delay(
-				IDENTITY_RECHECK_DELAYS_MS[
-					Math.min(attempt, IDENTITY_RECHECK_DELAYS_MS.length - 1)
-				],
-			);
-			try {
-				const user = await authService.me();
-				setAuthenticatedState(set, user, expiresAt);
+	for (let attempt = 0; ; attempt += 1) {
+		await delay(
+			IDENTITY_RECHECK_DELAYS_MS[
+				Math.min(attempt, IDENTITY_RECHECK_DELAYS_MS.length - 1)
+			],
+		);
+		if (generation !== sessionGeneration) return;
+		try {
+			const user = await authService.me();
+			if (generation !== sessionGeneration) return;
+			setAuthenticatedState(set, user, expiresAt);
+			return;
+		} catch (error) {
+			if (generation !== sessionGeneration) return;
+			if (!isTransientApiFailure(error)) {
+				get().clear();
 				return;
-			} catch (error) {
-				if (!isTransientApiFailure(error)) {
-					get().clear();
-					return;
-				}
 			}
 		}
-	})().finally(() => {
-		identityRecheck = null;
-	});
-	return identityRecheck;
+	}
 }
 
 const initialUser = readStoredUser();
@@ -575,6 +579,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		syncAdminUser(set, get, user);
 	},
 	async refresh() {
+		sessionGeneration += 1;
 		const response = await authService.refresh();
 		const expiresAt = persistSession(response);
 		// Another tab may have re-authenticated as a different account and
@@ -600,7 +605,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 				bootOffline: false,
 			});
 			if (isTransientApiFailure(error)) {
-				void recheckIdentityAfterRefresh(set, get, expiresAt);
+				void recheckIdentityAfterRefresh(
+					set,
+					get,
+					expiresAt,
+					sessionGeneration,
+				);
 			}
 			throw error;
 		}
@@ -614,6 +624,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		}
 	},
 	clear() {
+		sessionGeneration += 1;
 		clearPersistedAuth();
 		set({
 			...authStateFromUser(null),
