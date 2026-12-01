@@ -127,6 +127,13 @@ export function transportErrorKind(
 	return null;
 }
 
+function isTransientRefreshFailure(error: unknown) {
+	return (
+		isApiConnectionError(error) ||
+		(error instanceof ApiError && error.retryable === true)
+	);
+}
+
 function isTokenAuthError(error: unknown) {
 	return (
 		error instanceof ApiError &&
@@ -363,7 +370,10 @@ client.interceptors.response.use(
 				return client(original);
 			} catch (refreshError) {
 				const apiRefreshError = extractApiError(refreshError) ?? refreshError;
-				if (!isApiConnectionError(apiRefreshError)) {
+				// Only a refresh the server rejected ends the session. A transient
+				// failure (offline, timeout, rate limited, temporarily unavailable)
+				// keeps the still-valid refresh cookie for the next attempt.
+				if (!isTransientRefreshFailure(apiRefreshError)) {
 					const { useAuthStore } = await import("@/stores/authStore");
 					useAuthStore.getState().clear();
 				}

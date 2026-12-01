@@ -95,3 +95,59 @@ describe("csrf header attachment", () => {
 		expect(capturedHeader).toBe("csrf-token-abc");
 	});
 });
+
+describe("token refresh failures", () => {
+	afterEach(() => {
+		api.client.defaults.adapter = originalAdapter;
+	});
+
+	async function signedInStore() {
+		const { useAuthStore } = await import("@/stores/authStore");
+		useAuthStore.setState({
+			isAuthenticated: true,
+			user: { id: 1, username: "player" } as never,
+		});
+		return useAuthStore;
+	}
+
+	function respond(refreshStatus: number, refreshBody: object) {
+		api.client.defaults.adapter = (config) => {
+			const refresh = (config.url ?? "").endsWith("/auth/refresh");
+			return Promise.reject(
+				new AxiosError("failed", "ERR_BAD_RESPONSE", config, null, {
+					config,
+					data: refresh
+						? refreshBody
+						: { code: "auth.token_expired", msg: "token expired" },
+					headers: {},
+					status: refresh ? refreshStatus : 401,
+					statusText: "",
+				}),
+			);
+		};
+	}
+
+	it("keeps the session when the refresh is rate limited", async () => {
+		const store = await signedInStore();
+		respond(429, {
+			code: "rate_limited",
+			msg: "Too Many Requests, retry after 1s",
+			error: { retryable: true },
+		});
+
+		await expect(api.get("/auth/me")).rejects.toMatchObject({
+			code: "rate_limited",
+		});
+		expect(store.getState().isAuthenticated).toBe(true);
+	});
+
+	it("ends the session when the server rejects the refresh token", async () => {
+		const store = await signedInStore();
+		respond(401, { code: "auth.token_invalid", msg: "token invalid" });
+
+		await expect(api.get("/auth/me")).rejects.toMatchObject({
+			code: "auth.token_invalid",
+		});
+		expect(store.getState().isAuthenticated).toBe(false);
+	});
+});
