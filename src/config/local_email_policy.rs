@@ -118,6 +118,8 @@ fn email_policy_item_kind(item: &str) -> &'static str {
 /// Bounded classification of validation/parse errors, derived from the forge
 /// error text without copying it. The enum set is deliberately closed so
 /// downstream aggregation stays meaningful.
+// aster-allow(message-classification): Forge validation errors expose no kind yet; tracked in
+// https://github.com/AsterCommunity/AsterForge/issues/98
 fn email_policy_error_kind(error_text: &str) -> &'static str {
     let text = error_text.to_ascii_lowercase();
     if text.contains("json array") || text.contains("expected") {

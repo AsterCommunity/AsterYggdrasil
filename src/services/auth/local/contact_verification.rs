@@ -142,6 +142,9 @@ where
             .await
             .map_err(|error| {
                 let message = error.to_string();
+                // aster-allow(message-classification): the unique violation is detected from the
+                // database error text; tracked in
+                // https://github.com/AsterCommunity/AsterYggdrasil/issues/123
                 if message.contains("idx_users_pending_email")
                     || message.contains("UNIQUE")
                     || message.contains("unique")
