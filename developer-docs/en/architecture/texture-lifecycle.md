@@ -13,7 +13,7 @@ If you add a new transition, update this page in the same change.
 
 | Dimension | Storage | Meaning |
 | --- | --- | --- |
-| Wardrobe membership | `wardrobe_items` row (`texture_id` unique) | The asset is in the owner's wardrobe (browsable, re-equippable, exempt from unreferenced cleanup) |
+| Wardrobe membership | `wardrobe_items` row (`texture_id` unique; `(user_id, fingerprint)` unique) | The asset is in the owner's wardrobe (browsable, re-equippable, exempt from unreferenced cleanup) |
 | Library review rounds | `texture_library_rounds` rows (`texture_id` NOT unique — one row per round) | The asset's review history in the public library; at most one **active** round (`pending_review` or `published`) exists per texture, enforced by the submit path under the texture row lock |
 | Equipment | `minecraft_profile_texture` rows | Which profile wears which slot (many profiles may share one asset) |
 
@@ -30,6 +30,26 @@ display names live on the `wardrobe_items` entry.
   published texture into your own wardrobe — the source row is re-checked
   for public visibility under the row lock), and the reuse backfill in
   `store_or_reuse_wardrobe_texture`.
+- **One entry per owner and fingerprint** (`{texture_type}:{texture_model}:{hash}`),
+  enforced by `idx_wardrobe_items_user_fingerprint` (migration
+  `m20261130_000001`). The repository writes `fingerprint` on every insert
+  and model change. Uploads and library copies still look the fingerprint
+  up under the owner lock and retry on a classified `UniqueConstraint`;
+  the registration sweep converts or rebinds through
+  `wardrobe_item_repo::collect_or_find_duplicate` (insert ignoring unique
+  conflicts, then read the winner) under the owner and asset locks, so
+  scan order and concurrent writers cannot mint a second entry. A model
+  change onto a fingerprint the owner already collects fails with
+  `wardrobe.texture_duplicate`. Duplicates that predate the constraint
+  were grandfathered, not merged: the entry with the lowest texture id
+  keeps the fingerprint, the others store NULL (distinct in every
+  backend's unique index) and keep working unchanged.
+- **Conversion does not invent names.** Display names exist only on
+  entries; every upload creates its entry in the same transaction, and
+  `m20261129_000001` copied labels only for wardrobe rows, so a bound
+  asset outside the wardrobe has no name to inherit and its converted
+  entry starts unnamed. An existing entry — the rebind target or one a
+  concurrent writer created — is never overwritten, so its name survives.
 - **There is no "leave the wardrobe but keep the asset" operation today.**
   The only way out is deleting the asset itself (which removes the entry
   with it).

@@ -56,46 +56,7 @@ where
     }
 
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let login_target = resolve_login_target(state, &body.username, &policy).await?;
-    if !login_target.user.status.is_active() {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            status = ?login_target.user.status,
-            "yggdrasil authenticate rejected inactive user"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if login_target.user.email_verified_at.is_none() {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected pending email activation"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if !crate::services::auth::local::verify_user_password(
-        state,
-        &body.password,
-        &login_target.user.password_hash,
-    )
-    .await
-    .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected password mismatch"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if user::ban::is_user_banned(state, login_target.user.id, capability::yggdrasil::ACCESS)
-        .await
-        .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected because user is banned from yggdrasil access"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
+    let login_target = verify_login(state, &body.username, &body.password, &policy).await?;
 
     let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), login_target.user.id)
         .await
@@ -449,4 +410,80 @@ where
     )
     .await;
     Ok(())
+}
+
+/// Resolves the login target and checks the password, then account state.
+///
+/// Every rejection is the same `InvalidCredentials`, and every path costs one
+/// Argon2 verification: unknown identifiers burn a dummy hash, and the
+/// password is verified before the account state is consulted, so neither
+/// timing nor response reveals whether an account exists, is disabled,
+/// pending activation, or banned from Yggdrasil access.
+///
+/// The failure backoff counts only unknown identifiers and wrong passwords
+/// (the two cases an attacker cannot tell apart). A correct password clears
+/// it before the account policy is checked, so a disabled, pending, or
+/// banned owner who knows the password is rejected without being pushed
+/// into backoff that would outlive reactivation.
+async fn verify_login<S>(
+    state: &S,
+    identifier: &str,
+    password: &str,
+    policy: &RuntimeYggdrasilPolicy,
+) -> std::result::Result<super::login::LoginTarget, YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let login_target = match resolve_login_target(state, identifier, policy).await {
+        Ok(login_target) => login_target,
+        Err(error) => {
+            if error.kind() == YggdrasilErrorKind::InvalidCredentials {
+                crate::services::auth::local::burn_dummy_password(state).await;
+                crate::services::auth::login_backoff::record_failure(state, identifier).await;
+            }
+            return Err(error);
+        }
+    };
+    if !crate::services::auth::local::verify_user_password(
+        state,
+        password,
+        &login_target.user.password_hash,
+    )
+    .await
+    .map_err(YggdrasilError::from)?
+    {
+        tracing::debug!(
+            user_id = login_target.user.id,
+            "yggdrasil authenticate rejected password mismatch"
+        );
+        crate::services::auth::login_backoff::record_failure(state, identifier).await;
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+    }
+    crate::services::auth::login_backoff::clear(state, identifier).await;
+    if !login_target.user.status.is_active() {
+        tracing::debug!(
+            user_id = login_target.user.id,
+            status = ?login_target.user.status,
+            "yggdrasil authenticate rejected inactive user"
+        );
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+    }
+    if login_target.user.email_verified_at.is_none() {
+        tracing::debug!(
+            user_id = login_target.user.id,
+            "yggdrasil authenticate rejected pending email activation"
+        );
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+    }
+    if user::ban::is_user_banned(state, login_target.user.id, capability::yggdrasil::ACCESS)
+        .await
+        .map_err(YggdrasilError::from)?
+    {
+        tracing::debug!(
+            user_id = login_target.user.id,
+            "yggdrasil authenticate rejected because user is banned from yggdrasil access"
+        );
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+    }
+    Ok(login_target)
 }

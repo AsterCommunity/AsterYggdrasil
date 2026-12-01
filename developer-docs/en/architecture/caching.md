@@ -8,9 +8,9 @@ table below so a stale entry cannot outlive the resource it describes.
 
 | Cache | Key | TTL | Invalidation mechanism |
 | --- | --- | --- | --- |
-| Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_hash_caches` (deletion/unbind/unreferenced cleanup). Process-local and consulted only after the blob lookup resolved the hash; because lookup fills re-check the database (next row), another node can serve a deleted texture's bytes only while a fill racing the deletion is in flight, not for the lookup TTL |
+| Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_hash_caches` (deletion/unbind/unreferenced cleanup). Process-local and consulted only after the blob lookup resolved the hash; because every lookup hit is validated against the database (next row), a request whose lookup starts after the deletion committed never serves the deleted texture's bytes, on any node |
 | Texture preview LRU (`preview::cache`) | storage key (hash + render fingerprint) | 1h, 64 MiB budget | None needed: identity resolution queries the DB before the cache, so a preview 404s only when the hash resolves to no texture row *and* matches no built-in default skin |
-| Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`. A fill re-reads the database after writing and evicts itself when the row is gone or the generation changed, so it cannot outlive a concurrent deletion's invalidation; a missing object additionally evicts the entry and re-resolves the hash once |
+| Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`, plus **self-validation on hit**: a hit is confirmed with one indexed query that the hash still resolves to the cached storage key; on mismatch the entry is dropped and refilled from the database. A lost or racing invalidation costs one extra read; a lookup that starts after the deletion committed never gets a stale answer (a request already validated before the commit may finish with the key it saw) A missing object additionally evicts the entry and re-resolves the hash once |
 | Profile properties (textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` stamp | 300s | `invalidate_profile_properties_cache` **plus** `touch_by_id` version stamp (double safeguard) |
 | Profile name summary | `yggdrasil:profile-name-summary:{name}` | 300s | Rename clears old and new names; profile deletion clears the name |
 | Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | Rotation, sign-out, rename, admin user delete |
@@ -62,7 +62,35 @@ version that is bumped on update (URL cache busting).
   key version changes even if the explicit call is missed.
 - **Versioned URL** (avatars): the URL embeds a version, so updates
   naturally miss the old entry.
+- **Self-validating hint** (blob lookup, AsterDrive's share-token cache
+  pattern): the cache is a hint and the database is the truth. Hits are
+  re-checked against the row they describe, so explicit invalidation keeps
+  the hit rate up but correctness for lookups that start after a commit
+  never depends on it — including on other nodes sharing a Redis cache.
 - **Content-addressed LRU** (texture bytes): entries are immutable
   while the row exists, so invalidation is only required when the
   *resource* disappears (deletion) — keep those paths funneled through
   the deletion gateway.
+
+## Centralized invalidation (decision)
+
+Write paths record cache effects in `CommitEffects`
+(`services/commit_effects.rs`); `TransactionEffects::finish` is the single
+place that maps recorded effects to cache keys, and it runs for confirmed
+and unknown commit outcomes. AsterDrive's `StorageChangeEvent` bus
+(local broadcast + Redis transport + `invalidate_storage_change_caches`)
+is deliberately **not** adopted (#89):
+
+- the invalidation topology is already centralized in `CommitEffects`,
+  bound to the transaction outcome rather than fire-and-forget;
+- every invalidated entry lives in the shared cache backend, so a single
+  eviction is cluster-wide; both process-local texture caches are keyed
+  by immutable content (the byte LRU is read only after the
+  self-validating lookup; the preview LRU is keyed by hash plus render
+  fingerprint and identity is resolved before it is consulted), so no
+  cross-instance fan-out is needed for correctness;
+- there are no realtime subscribers (no SSE/WebSocket clients), so there
+  is no consumer for `SyncRequired`-style events.
+
+Revisit when a cache that is process-local *and* mutable appears, or when
+clients subscribe to change streams.

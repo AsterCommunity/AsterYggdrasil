@@ -125,6 +125,30 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
     })
 }
 
+/// `created_at` of the lease row: it identifies the row itself, which a
+/// release deletes and an expired takeover keeps (Forge updates the owner and
+/// expiry in place).
+async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    let backend = state.writer_db().get_database_backend();
+    let placeholder = match backend {
+        sea_orm::DatabaseBackend::MySql => "?",
+        _ => "$1",
+    };
+    state
+        .writer_db()
+        .query_one_raw(sea_orm::Statement::from_sql_and_values(
+            backend,
+            format!("SELECT created_at FROM runtime_leases WHERE lease_id = {placeholder}"),
+            [LEASE_ID.into()],
+        ))
+        .await
+        .expect("runtime lease query should succeed")
+        .map(|row| {
+            row.try_get::<chrono::DateTime<Utc>>("", "created_at")
+                .expect("created_at should decode as a timestamp")
+        })
+}
+
 /// Reads the scheduled_tasks catalog row for the cleanup task; `last_finished_at`
 /// advancing is the authoritative signal that the current lease holder keeps
 /// executing it. Quiet runs do not create task-history records, so the
@@ -192,6 +216,10 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         lease_owner_and_expiry(&state).await
     });
 
+    let held_row_created_at = lease_created_at(&state)
+        .await
+        .expect("the holder must own the lease row");
+
     let standby = spawn_group(state_data.clone(), standby_status, standby_stop.clone());
 
     // The holder crashes: its runner future is aborted, so it can neither
@@ -206,6 +234,13 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         }
     });
     assert_ne!(second_owner, first_owner, "a new owner must hold the lease");
+    // Control for the graceful-handover test: taking over an expired lease
+    // keeps the row (and its `created_at`); only a release replaces it.
+    assert_eq!(
+        lease_created_at(&state).await,
+        Some(held_row_created_at),
+        "an expired takeover must update the lease row in place"
+    );
 
     // The new owner keeps renewing: the same owner still holds the lease well
     // past one TTL window after takeover, and the stored expiry stays in the
@@ -294,4 +329,151 @@ async fn insert_due_queue_task(state: &AppState) -> i64 {
     .await
     .expect("due queue task should insert")
     .id
+}
+
+/// Runs the leased scheduled group on one instance, counting lease
+/// acquisitions (Forge configures the group once per acquisition) and probe
+/// task executions, so the test sees which instance is primary.
+fn spawn_probe_group(
+    state: web::Data<AppState>,
+    stop: CancellationToken,
+    acquisitions: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    runs: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> tokio::task::JoinHandle<()> {
+    let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
+        "aster_yggdrasil",
+        LEASE_ID,
+        RuntimeLeaseDbStore::new(state.writer_db().clone()),
+        ScheduledTaskDbStore::new(state.writer_db().clone()),
+        state.clone(),
+        |panic_message| {
+            RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
+        },
+        record_scheduled_outcome,
+    )
+    .claim_ttl(Duration::from_secs(2))
+    .lease_ttl(LEASE_TTL)
+    .lease_renew_interval(RENEW_INTERVAL)
+    .lease_standby_retry_interval(STANDBY_RETRY);
+
+    tokio::spawn(async move {
+        config
+            .run(stop, move |runtime| {
+                acquisitions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let runs = runs.clone();
+                runtime.scheduled(
+                    SystemRuntimeTaskKind::TaskCleanup,
+                    |_state| Duration::from_millis(100),
+                    None,
+                    move |_state| {
+                        let runs = runs.clone();
+                        async move {
+                            runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            RuntimeTaskRunOutcome::quiet()
+                        }
+                    },
+                );
+            })
+            .await;
+    })
+}
+
+/// Two application instances (separate pools and caches over one shared
+/// database) start at the same moment and race for the scheduled lease:
+/// exactly one becomes primary while both run, and after the primary stops
+/// the standby takes over without the old primary executing again.
+#[actix_web::test]
+async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (first, second, _guard) = common::setup_instance_pair().await;
+    let instances = [first, second];
+    let acquisitions = [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))];
+    let runs = [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))];
+    let stops = [CancellationToken::new(), CancellationToken::new()];
+    let mut groups = (0..2)
+        .map(|index| {
+            spawn_probe_group(
+                web::Data::new(instances[index].clone()),
+                stops[index].clone(),
+                Arc::clone(&acquisitions[index]),
+                Arc::clone(&runs[index]),
+            )
+        })
+        .collect::<Vec<_>>();
+
+    // Wait until someone is primary, then observe both instances for several
+    // lease renewals: only the primary may execute scheduled work.
+    wait_for!("one instance to execute scheduled work", {
+        runs.iter()
+            .any(|runs| runs.load(Ordering::SeqCst) > 0)
+            .then_some(())
+    });
+    tokio::time::sleep(LEASE_TTL * 2).await;
+    let counts = runs
+        .iter()
+        .map(|runs| runs.load(Ordering::SeqCst))
+        .collect::<Vec<_>>();
+    let primaries = counts.iter().filter(|count| **count > 0).count();
+    assert_eq!(
+        primaries, 1,
+        "exactly one primary while both run: {counts:?}"
+    );
+    let leader = counts.iter().position(|count| *count > 0).unwrap();
+    let standby = 1 - leader;
+    assert_eq!(acquisitions[leader].load(Ordering::SeqCst), 1);
+    assert_eq!(
+        acquisitions[standby].load(Ordering::SeqCst),
+        0,
+        "the standby must never have acquired the lease"
+    );
+    let (lease_owner, _) = lease_owner_and_expiry(&instances[standby])
+        .await
+        .expect("the primary must hold the lease row");
+    let held_row_created_at = lease_created_at(&instances[standby])
+        .await
+        .expect("the primary must hold the lease row");
+
+    // The primary stops gracefully: it drains its group, then releases the
+    // lease, so the standby can take over before the TTL would expire.
+    stops[leader].cancel();
+    tokio::time::timeout(Duration::from_secs(10), &mut groups[leader])
+        .await
+        .expect("the primary should stop within the drain budget")
+        .expect("the primary group should not panic");
+    let leader_final = runs[leader].load(Ordering::SeqCst);
+    // Forge's release deletes the row, so the standby's next claim inserts a
+    // fresh one; taking over an *expired* lease updates the existing row in
+    // place and keeps its `created_at`. Comparing the row identity therefore
+    // proves an explicit release however long the stop took, without
+    // depending on when the old TTL ran out.
+    let after_stop = lease_created_at(&instances[standby]).await;
+    assert_ne!(
+        after_stop,
+        Some(held_row_created_at),
+        "a graceful stop must delete the lease row, not leave it to expire"
+    );
+
+    wait_for!("the standby to take over scheduled work", {
+        (runs[standby].load(Ordering::SeqCst) > 0).then_some(())
+    });
+    let (new_owner, _) = lease_owner_and_expiry(&instances[leader])
+        .await
+        .expect("the standby must hold the lease row");
+    assert_ne!(new_owner, lease_owner, "the lease must change hands");
+    assert_eq!(acquisitions[standby].load(Ordering::SeqCst), 1);
+    assert_eq!(acquisitions[leader].load(Ordering::SeqCst), 1);
+    let standby_before = runs[standby].load(Ordering::SeqCst);
+    wait_for!("the new primary to keep executing", {
+        (runs[standby].load(Ordering::SeqCst) > standby_before).then_some(())
+    });
+    assert_eq!(
+        runs[leader].load(Ordering::SeqCst),
+        leader_final,
+        "the stopped primary must not execute after handing over"
+    );
+
+    stops[standby].cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), &mut groups[standby]).await;
 }

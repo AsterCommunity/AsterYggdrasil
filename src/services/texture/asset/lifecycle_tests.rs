@@ -916,3 +916,84 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
     assert!(!orphan_row_exists().await);
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
+
+#[tokio::test]
+async fn blob_lookup_hit_is_validated_against_the_database() {
+    let (state, owner, root) = state_and_owner().await;
+    let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
+    let hash = stored.texture.hash.clone();
+    let real_key = stored.texture.storage_key.clone();
+    let cached = async || {
+        crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, &hash)
+            .await
+            .map(|blob| blob.storage_key)
+    };
+
+    // Miss fills the cache with the database answer.
+    let resolved = texture_blob_by_hash(&state, &hash).await.unwrap().unwrap();
+    assert_eq!(resolved.storage_key, real_key);
+    assert_eq!(cached().await.as_deref(), Some(real_key.as_str()));
+
+    // A consistent hit is served and kept.
+    let resolved = texture_blob_by_hash(&state, &hash).await.unwrap().unwrap();
+    assert_eq!(resolved.storage_key, real_key);
+    assert_eq!(cached().await.as_deref(), Some(real_key.as_str()));
+
+    // An entry pointing at a generation the hash no longer resolves to (a
+    // missed invalidation, or a fill that raced a re-upload) is detected on
+    // hit, dropped, and refreshed from the database.
+    crate::services::texture::cache::lookup::set_texture_blob_lookup(
+        &state,
+        &hash,
+        &TextureBlob {
+            storage_key: "retired/generation.png".to_string(),
+        },
+    )
+    .await;
+    let resolved = texture_blob_by_hash(&state, &hash).await.unwrap().unwrap();
+    assert_eq!(resolved.storage_key, real_key);
+    assert_eq!(cached().await.as_deref(), Some(real_key.as_str()));
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn blob_lookup_hit_for_a_deleted_asset_misses_without_invalidation() {
+    let (state, owner, root) = state_and_owner().await;
+    let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
+    let hash = stored.texture.hash.clone();
+    assert!(texture_blob_by_hash(&state, &hash).await.unwrap().is_some());
+
+    // Remove the asset behind the cache's back: no commit effects run, so the
+    // lookup entry survives exactly like an invalidation lost to a crash
+    // between commit and eviction (or published on another node).
+    // The row is dropped directly (as in the half-finished-deletion fixture
+    // above), bypassing the gateway on purpose.
+    crate::db::repository::wardrobe_item_repo::delete_for_texture(
+        state.writer_db(),
+        stored.texture.id,
+    )
+    .await
+    .unwrap();
+    aster_yggdrasil_model::entities::minecraft_texture::Entity::delete_by_id(stored.texture.id)
+        .exec(state.writer_db())
+        .await
+        .unwrap();
+    assert!(
+        crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, &hash)
+            .await
+            .is_some(),
+        "fixture must leave the lookup entry behind"
+    );
+
+    assert!(
+        texture_blob_by_hash(&state, &hash).await.unwrap().is_none(),
+        "a deleted texture must not resolve from a stale lookup entry"
+    );
+    assert!(
+        crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, &hash)
+            .await
+            .is_none(),
+        "the stale entry must be dropped on the failed validation"
+    );
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}

@@ -35,4 +35,4 @@ pub use shared::{
     is_email_verified, validate_email, validate_password, validate_username, verify_user_password,
 };
 pub use tokens::{AuthenticatedClaims, verify_token, verify_typed_token};
-pub(crate) use tokens::{peer_ip, user_agent};
+pub(crate) use tokens::{burn_dummy_password, peer_ip, user_agent};

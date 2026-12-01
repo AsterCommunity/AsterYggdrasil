@@ -135,7 +135,7 @@ pub(crate) fn peer_ip(req: &HttpRequest) -> Option<String> {
 /// `verify_password` path: the non-blocking `try_verify_password` variant
 /// returns `Busy` immediately whenever the Argon2 permit pool is saturated,
 /// and that response-time gap would expose whether an account exists.
-pub(super) async fn burn_dummy_password<S>(state: &S)
+pub(crate) async fn burn_dummy_password<S>(state: &S)
 where
     S: RuntimeConfigRuntimeState,
 {

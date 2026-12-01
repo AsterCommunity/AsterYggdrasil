@@ -63,18 +63,21 @@ impl YggdrasilRateLimitRejection {
     /// Builds the `429` protocol response with a `Retry-After` header and the
     /// Yggdrasil error body.
     pub fn into_response(self) -> actix_web::HttpResponse {
-        let message = format!(
-            "Too many requests. Retry after {} seconds.",
-            self.retry_after_seconds()
-        );
-        actix_web::HttpResponse::TooManyRequests()
-            .insert_header(("Retry-After", self.retry_after_seconds().to_string()))
-            .json(YggdrasilErrorBody {
-                error: "TooManyRequestsException",
-                error_message: message,
-                cause: None,
-            })
+        too_many_requests_response(self.retry_after_seconds())
     }
+}
+
+/// The Yggdrasil `429` (`TooManyRequestsException` + `Retry-After`), shared
+/// by the per-username token bucket and the per-account failure backoff so a
+/// launcher sees one shape for both.
+pub fn too_many_requests_response(retry_after_seconds: u64) -> actix_web::HttpResponse {
+    actix_web::HttpResponse::TooManyRequests()
+        .insert_header(("Retry-After", retry_after_seconds.to_string()))
+        .json(YggdrasilErrorBody {
+            error: "TooManyRequestsException",
+            error_message: format!("Too many requests. Retry after {retry_after_seconds} seconds."),
+            cause: None,
+        })
 }
 
 fn build_keyed_limiter(enabled: bool, tier: &RateLimitTier) -> KeyedLimiter {

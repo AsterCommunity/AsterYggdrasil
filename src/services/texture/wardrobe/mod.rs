@@ -139,7 +139,20 @@ where
             Ok(updated)
         },
     )
-    .await?
+    .await
+    .map_err(|error| {
+        // Only a model change can collide: the owner already collects the
+        // same content for the requested model.
+        if error.database_error_kind() == Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint)
+        {
+            AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::WardrobeTextureDuplicate,
+                "wardrobe already contains this texture with the requested model",
+            )
+        } else {
+            error
+        }
+    })?
     .ok_or_else(|| {
         AsterError::record_not_found_code(
             crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,

@@ -181,6 +181,7 @@ define_error_codes! {
     WardrobeTextureDeleteConflict => "wardrobe.texture_delete_conflict",
     WardrobeTextureNameInvalid => "wardrobe.texture_name_invalid",
     WardrobeTextureNameTaken => "wardrobe.texture_name_taken",
+    WardrobeTextureDuplicate => "wardrobe.texture_duplicate",
     TextureLibraryTagNotFound => "texture_library.tag_not_found",
     TextureLibraryTagNameInvalid => "texture_library.tag_name_invalid",
     TextureLibraryTagColorInvalid => "texture_library.tag_color_invalid",

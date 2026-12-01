@@ -34,13 +34,25 @@ pub fn build_rate_limit(
 }
 
 fn rate_limit_response(wait_time: u64, mut response: HttpResponseBuilder) -> HttpResponse {
-    let msg = format!("Too Many Requests, retry after {wait_time}s");
     // Forge already set Retry-After; keep the envelope fields product-owned.
-    response.json(ApiResponse::<()>::error_body(
+    response.json(rate_limited_body(wait_time))
+}
+
+/// A `429` in the same shape as the IP limiter's rejection, for admission
+/// checks enforced inside handlers (the per-account login backoff), so a
+/// client cannot tell which limit it hit.
+pub fn too_many_requests_response(wait_time: u64) -> HttpResponse {
+    HttpResponse::TooManyRequests()
+        .insert_header(("Retry-After", wait_time.to_string()))
+        .json(rate_limited_body(wait_time))
+}
+
+fn rate_limited_body(wait_time: u64) -> ApiResponse<()> {
+    ApiResponse::<()>::error_body(
         AsterErrorCode::RateLimited,
-        &msg,
+        format!("Too Many Requests, retry after {wait_time}s"),
         Some(true),
-    ))
+    )
 }
 
 #[cfg(test)]

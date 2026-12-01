@@ -50,8 +50,21 @@ pub async fn texture_by_hash<S: DatabaseRuntimeState>(
     Ok(texture)
 }
 
-/// Resolves a hash to the object-storage key of its texture blob, caching the
-/// lookup so repeated reads skip the database. Invalid hashes yield `None`.
+/// Resolves a hash to the object-storage key of its texture blob through the
+/// hash lookup cache. Invalid hashes yield `None`.
+///
+/// The cache is a hint and the database is the truth (the AsterDrive
+/// share-token cache pattern): a hit is confirmed with one indexed statement
+/// that the hash still resolves to the cached generation's storage key. A
+/// mismatch (the asset was deleted, or the hash now resolves to another
+/// generation) drops the entry and falls through to a fresh lookup. A missed
+/// or racing invalidation therefore costs one extra read: a lookup that
+/// starts after a deletion (or generation change) committed never resolves
+/// to the retired generation, on this node or any other node sharing the
+/// cache. A lookup already validated before the commit may still finish with
+/// the key it saw; that in-flight window is accepted, not locked away. Fills
+/// need no conditional write for the same reason: a fill racing a deletion
+/// is caught by the next hit's validation.
 pub async fn texture_blob_by_hash<S>(state: &S, hash: &str) -> Result<Option<TextureBlob>>
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
@@ -60,32 +73,33 @@ where
         tracing::debug!(hash, "texture blob lookup skipped invalid hash");
         return Ok(None);
     }
-    if let Some(blob) =
+    if let Some(cached) =
         crate::services::texture::cache::lookup::get_texture_blob_lookup(state, hash).await
     {
-        tracing::debug!(hash, "texture blob lookup cache hit");
-        return Ok(Some(blob));
+        if minecraft_texture_repo::hash_resolves_to_storage_key(
+            state.reader_db(),
+            hash,
+            &cached.storage_key,
+        )
+        .await?
+        {
+            tracing::debug!(hash, "texture blob lookup cache hit");
+            return Ok(Some(cached));
+        }
+        tracing::debug!(
+            hash,
+            cached_storage_key = %cached.storage_key,
+            "texture blob lookup cache entry is stale; refreshing"
+        );
+        crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash).await;
     }
-    let mut blob = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
+    let blob = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
         .await?
         .map(|texture| TextureBlob {
             storage_key: texture.storage_key,
         });
     if let Some(filled) = blob.as_ref() {
         crate::services::texture::cache::lookup::set_texture_blob_lookup(state, hash, filled).await;
-        // The cache has no conditional write, so re-check after filling. A
-        // deletion commits before it invalidates: if it committed before this
-        // read, the read sees it and drops the stale fill; if it commits
-        // later, its own invalidation runs after the fill. Either way a
-        // retired generation cannot outlive the deletion's invalidation.
-        let current = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
-            .await?
-            .map(|texture| texture.storage_key);
-        if current.as_deref() != Some(filled.storage_key.as_str()) {
-            crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash)
-                .await;
-            blob = current.map(|storage_key| TextureBlob { storage_key });
-        }
     }
     tracing::debug!(
         hash,
@@ -93,13 +107,6 @@ where
         "looked up texture blob by hash"
     );
     Ok(blob)
-}
-
-pub(crate) async fn invalidate_texture_blob_lookup_cache<S>(state: &S, hash: &str)
-where
-    S: CacheRuntimeState,
-{
-    crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash).await;
 }
 
 /// Reads a texture blob's bytes for serving, through the in-process LRU.

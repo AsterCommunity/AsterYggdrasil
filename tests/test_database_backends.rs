@@ -371,11 +371,12 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     assert_operator_scope_column_width(&db, backend, 256).await;
 
     // The reverse path must fold namespaced ids back before narrowing the
-    // column, or legacy applications cannot read the rolled-back rows. Only
-    // this migration is rolled back: the last migration on the ledger
-    // (m20261129_000001) is irreversible by design, does not touch the users
-    // permission columns, and is removed from the ledger below so the
-    // rollback targets the permission-id migration itself.
+    // column, or legacy applications cannot read the rolled-back rows. The
+    // migrations above it are rolled back or skipped first: the reversible
+    // wardrobe fingerprint migration (m20261130_000001) is reverted, and the
+    // irreversible m20261129_000001 — which does not touch the users
+    // permission columns — is removed from the ledger, so the second
+    // rollback step targets the permission-id migration itself.
     use aster_yggdrasil_migration::MigratorTrait;
     db.execute_unprepared(
         "DELETE FROM seaql_migrations \
@@ -383,7 +384,7 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     )
     .await
     .expect("irreversible migration should be removed from the ledger");
-    aster_yggdrasil_migration::Migrator::down(&db, Some(1))
+    aster_yggdrasil_migration::Migrator::down(&db, Some(2))
         .await
         .expect("namespaced permission migration rollback should apply");
     assert_legacy_permission_rows(&db, backend).await;

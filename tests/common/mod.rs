@@ -696,6 +696,52 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         .await
         .expect("yggdrasil signature key should initialize");
 
+    build_state_for_writer(db_cfg, writer).await
+}
+
+/// Builds another application instance against an already migrated and
+/// seeded database: its own connection pools, cache, and storage, as a
+/// second server process would have.
+pub async fn connect_peer_instance(database_url: &str) -> AppState {
+    init_test_process_state();
+    let db_cfg = aster_yggdrasil::config::DatabaseConfig {
+        url: database_url.into(),
+        pool_size: 1,
+        retry_count: 0,
+    };
+    let writer =
+        aster_yggdrasil::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("peer instance database should connect");
+    build_state_for_writer(db_cfg, writer).await
+}
+
+/// Two instances sharing one database. SQLite uses a file so both pools see
+/// the same data; the returned guard removes it.
+pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::raii::TempDirGuard) {
+    init_test_process_state();
+    let root = std::env::temp_dir().join(format!(
+        "asteryggdrasil-instance-pair-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&root).expect("instance pair root should create");
+    let guard = aster_forge_utils::raii::TempDirGuard::new(root, "instance pair test");
+    let database_url = match configured_test_database_backend() {
+        TestDatabaseBackend::Sqlite => format!(
+            "sqlite://{}?mode=rwc",
+            guard.path().join("shared.sqlite").display()
+        ),
+        _ => resolve_test_database_url().await,
+    };
+    let first = setup_with_database_url(&database_url).await;
+    let second = connect_peer_instance(&database_url).await;
+    (first, second, guard)
+}
+
+async fn build_state_for_writer(
+    db_cfg: aster_yggdrasil::config::DatabaseConfig,
+    writer: sea_orm::DatabaseConnection,
+) -> AppState {
     let test_dir = format!("/tmp/asteryggdrasil-test-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
     std::fs::create_dir_all(&temp_dir).expect("test temp dir should exist");

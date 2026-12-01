@@ -6,6 +6,22 @@ mod common;
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
+const TEXTURE_MIGRATION: &str = "m20261129_000001_texture_assets_and_blobs";
+const FINGERPRINT_MIGRATION: &str = "m20261130_000001_wardrobe_item_fingerprints";
+
+/// Position of `name` in the migration list: applying that many steps leaves
+/// the schema right before it.
+fn migration_index(name: &str) -> usize {
+    Migrator::migrations()
+        .iter()
+        .position(|migration| migration.name() == name)
+        .unwrap()
+}
+
+fn steps_before(name: &str) -> u32 {
+    u32::try_from(migration_index(name)).unwrap()
+}
+
 async fn scalar(db: &DatabaseConnection, sql: &str) -> i64 {
     db.query_one_raw(Statement::from_string(db.get_database_backend(), sql))
         .await
@@ -15,14 +31,55 @@ async fn scalar(db: &DatabaseConnection, sql: &str) -> i64 {
         .unwrap()
 }
 
+/// The legacy fixture holds two wardrobe textures of one owner with the same
+/// type, model, and content: the lower texture id keeps the fingerprint, the
+/// later duplicate is grandfathered with NULL, and the unique index exists.
+async fn assert_wardrobe_fingerprints(db: &DatabaseConnection) {
+    let hash = "a".repeat(64);
+    assert_eq!(
+        scalar(
+            db,
+            &format!(
+                "SELECT COUNT(*) FROM wardrobe_items \
+                 WHERE texture_id = 1 AND fingerprint = 'skin:default:{hash}'"
+            )
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            db,
+            "SELECT COUNT(*) FROM wardrobe_items WHERE texture_id = 2 AND fingerprint IS NULL"
+        )
+        .await,
+        1
+    );
+    assert!(
+        SchemaManager::new(db)
+            .has_index("wardrobe_items", "idx_wardrobe_items_user_fingerprint")
+            .await
+            .unwrap()
+    );
+    // The index enforces the invariant for new rows on every backend.
+    assert!(
+        db.execute_unprepared(&format!(
+            "UPDATE wardrobe_items SET fingerprint = 'skin:default:{hash}' WHERE texture_id = 2"
+        ))
+        .await
+        .is_err()
+    );
+}
+
 async fn exercise_upgrade(url: &str) {
     let mut options = sea_orm::ConnectOptions::new(url);
     options
         .max_connections(if url.starts_with("sqlite:") { 1 } else { 4 })
         .min_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    let previous = u32::try_from(Migrator::migrations().len() - 1).unwrap();
-    Migrator::up(&db, Some(previous)).await.unwrap();
+    Migrator::up(&db, Some(steps_before(TEXTURE_MIGRATION)))
+        .await
+        .unwrap();
     db.execute_unprepared(
         "INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,must_change_password,session_version,created_at,updated_at) VALUES
          (1,'migration-owner','owner','owner@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00'),
@@ -130,7 +187,10 @@ async fn exercise_upgrade(url: &str) {
     // Re-executing after every old column is gone must be harmless, including
     // a database whose backfill legitimately produced no wardrobe rows.
     let migrations = Migrator::migrations();
-    migrations.last().unwrap().up(&manager).await.unwrap();
+    migrations[migration_index(TEXTURE_MIGRATION)]
+        .up(&manager)
+        .await
+        .unwrap();
     assert_eq!(
         scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
         3
@@ -139,8 +199,20 @@ async fn exercise_upgrade(url: &str) {
         scalar(&db, "SELECT COUNT(*) FROM texture_library_rounds").await,
         3
     );
+    assert_wardrobe_fingerprints(&db).await;
+    // The fingerprint migration is reversible; the texture migration below
+    // it is not, and re-applying the fingerprint step restores the index.
+    Migrator::down(&db, Some(1)).await.unwrap();
+    assert!(
+        !manager
+            .has_column("wardrobe_items", "fingerprint")
+            .await
+            .unwrap()
+    );
     assert!(Migrator::down(&db, Some(1)).await.is_err());
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
+    Migrator::up(&db, None).await.unwrap();
+    assert_wardrobe_fingerprints(&db).await;
     if db.get_database_backend() == DbBackend::Sqlite {
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
         assert!(
@@ -282,12 +354,15 @@ async fn empty_texture_upgrade_is_restartable() {
     let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
     Migrator::up(&db, None).await.unwrap();
     let migrations = Migrator::migrations();
-    migrations
-        .last()
-        .unwrap()
-        .up(&SchemaManager::new(&db))
-        .await
-        .unwrap();
+    // Every product migration must be safe to re-run on its own completed
+    // state (MySQL commits DDL statement by statement, so a resumed run can
+    // start from any point after a crash).
+    for name in [TEXTURE_MIGRATION, FINGERPRINT_MIGRATION] {
+        migrations[migration_index(name)]
+            .up(&SchemaManager::new(&db))
+            .await
+            .unwrap();
+    }
     assert_eq!(
         scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_blobs").await,
         0
@@ -317,8 +392,9 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     let mut options = sea_orm::ConnectOptions::new("sqlite::memory:");
     options.max_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    let prefix = u32::try_from(Migrator::migrations().len() - 1).unwrap();
-    Migrator::up(&db, Some(prefix)).await.unwrap();
+    Migrator::up(&db, Some(steps_before(TEXTURE_MIGRATION)))
+        .await
+        .unwrap();
     db.execute_unprepared("PRAGMA foreign_keys=OFF")
         .await
         .unwrap();

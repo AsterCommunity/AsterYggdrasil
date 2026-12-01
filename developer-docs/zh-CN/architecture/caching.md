@@ -6,9 +6,9 @@
 
 | 缓存 | 键 | TTL | 失效机制 |
 | --- | --- | --- | --- |
-| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_hash_caches`(删除/解绑/unreferenced 清理)。进程内缓存,只在 blob 反查解析出该 hash 之后才读取;由于反查回填会复查数据库(见下一行),其他节点只会在「与删除竞争的回填仍在进行」这段时间内返回已删除材质的字节,不会持续整个反查 TTL |
+| 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_hash_caches`(删除/解绑/unreferenced 清理)。进程内缓存,只在 blob 反查解析出该 hash 之后才读取;由于每次反查命中都会回 DB 自校验(见下一行),在删除提交之后才开始反查的请求,在任何节点上都不会返回已删除材质的字节 |
 | 材质预览 LRU(`preview::cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
-| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`。回填写入后会再读一次数据库,行已删除或代次变化时撤掉自己写入的条目,因此不会比并发删除的失效活得更久;读取对象返回不存在时,也会清掉条目并重新解析一次 hash |
+| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`,外加**命中自校验**:命中后用一条走索引的查询确认该 hash 仍解析到缓存中的 storage key;不一致时删除条目并从数据库重新回填。失效丢失或与写入竞争最多多一次读;删除提交之后才开始的反查不会返回错值(提交前已完成校验的在途请求可能以它看到的 key 结束);读取对象返回不存在时,也会清掉条目并重新解析一次 hash |
 | profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
 | profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名同清旧名与新名;删除档案时清除其名字 |
 | Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | 轮换、注销、改名、管理员删用户 |
@@ -32,4 +32,15 @@
 
 - **失效 + 版本戳**(profile properties):显式失效调用之外,touch `profile.updated_at` 使缓存键版本变化——即使漏调显式失效也有兜底。
 - **版本化 URL**(头像):URL 内嵌版本,更新自然 miss 旧条目。
+- **自校验提示**(blob 反查,对齐 AsterDrive 的 share token 缓存):缓存是提示,数据库是真相。命中后回查对应行,显式失效只影响命中率,对提交之后才开始的反查不影响正确性——共享 Redis 的其他节点同样成立。
 - **内容寻址 LRU**(材质字节):行存在期间条目不可变,只有**资源消失**(删除)时才需要失效——保持这些路径经过删除网关。
+
+## 集中失效(决策)
+
+写路径把缓存副作用登记到 `CommitEffects`(`services/commit_effects.rs`);`TransactionEffects::finish` 是把副作用映射到缓存键的唯一位置,提交确认或结果未知时都会执行。AsterDrive 的 `StorageChangeEvent` 事件总线(本地 broadcast + Redis 传输 + `invalidate_storage_change_caches`)**不采纳**(#89):
+
+- 失效拓扑已集中在 `CommitEffects`,并绑定事务结果,而不是 fire-and-forget;
+- 被失效的条目都在共享缓存后端,一次删除即全集群生效;进程内的两个材质缓存都按不可变内容寻址:字节 LRU 只在自校验反查之后读取,预览 LRU 的键是 hash 加渲染指纹且身份解析先于缓存查询,正确性都不依赖跨实例广播;
+- 没有实时订阅方(无 SSE/WebSocket 客户端),`SyncRequired` 一类事件没有消费者。
+
+出现「进程内且可变」的缓存,或客户端开始订阅变更流时再重新评估。

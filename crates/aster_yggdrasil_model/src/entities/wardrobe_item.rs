@@ -28,6 +28,11 @@ pub struct Model {
     pub texture_id: i64,
     /// Owner-chosen label shown in their wardrobe list.
     pub display_name: Option<String>,
+    /// `{texture_type}:{texture_model}:{hash}` of the collected asset,
+    /// unique per user. NULL only for duplicates that predate the constraint
+    /// (grandfathered by `m20261130_000001`); written by the repository on
+    /// every insert and model change, never by callers.
+    pub fingerprint: Option<String>,
     /// When the entry was created.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: DateTimeUtc,

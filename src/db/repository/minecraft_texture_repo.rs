@@ -105,15 +105,18 @@ fn wardrobe_membership_condition() -> Condition {
 
 pub(crate) fn blob_hash_condition(hash: &str) -> Condition {
     minecraft_texture::Column::BlobId
-        .in_subquery(
-            sea_orm::sea_query::Query::select()
-                .column(texture_blob::Column::Id)
-                .from(texture_blob::Entity)
-                .and_where(texture_blob::Column::Hash.eq(hash))
-                .and_where(texture_blob::Column::State.eq(MinecraftTextureBlobState::Active))
-                .to_owned(),
-        )
+        .in_subquery(active_blob_ids_for_hash(hash))
         .into()
+}
+
+/// Ids of the active blob generations holding `hash`.
+fn active_blob_ids_for_hash(hash: &str) -> sea_orm::sea_query::SelectStatement {
+    sea_orm::sea_query::Query::select()
+        .column(texture_blob::Column::Id)
+        .from(texture_blob::Entity)
+        .and_where(texture_blob::Column::Hash.eq(hash))
+        .and_where(texture_blob::Column::State.eq(MinecraftTextureBlobState::Active))
+        .to_owned()
 }
 
 /// "The texture is publicly published in the library" filter.
@@ -782,6 +785,27 @@ pub async fn find_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Opti
     }
 }
 
+/// Reports whether `hash` still resolves to the blob generation stored under
+/// `storage_key`, i.e. whether [`find_by_hash`] would return an asset with
+/// that key. One indexed statement; validates a cached hash lookup on hit.
+pub async fn hash_resolves_to_storage_key<C: ConnectionTrait>(
+    db: &C,
+    hash: &str,
+    storage_key: &str,
+) -> Result<bool> {
+    let mut generation = active_blob_ids_for_hash(hash);
+    generation.and_where(texture_blob::Column::StorageKey.eq(storage_key));
+    MinecraftTexture::find()
+        .select_only()
+        .column(minecraft_texture::Column::Id)
+        .filter(minecraft_texture::Column::BlobId.in_subquery(generation))
+        .into_tuple::<i64>()
+        .one(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+        .map(|texture_id| texture_id.is_some())
+}
+
 /// Updates wardrobe metadata on a texture owned by `user_id`.
 ///
 /// Returns `None` without modifying anything when the texture belongs to another user or is
@@ -835,7 +859,14 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
         .update(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(Some(attach_blob(db, row).await?))
+    let updated = attach_blob(db, row).await?;
+    if input.texture_model.is_some() {
+        // The model is part of the wardrobe fingerprint; a collision with
+        // another entry of the owner fails with a classified
+        // `UniqueConstraint` error.
+        crate::db::repository::wardrobe_item_repo::refresh_fingerprint(db, &updated).await?;
+    }
+    Ok(Some(updated))
 }
 
 /// Locks the texture row for the rest of the caller's transaction

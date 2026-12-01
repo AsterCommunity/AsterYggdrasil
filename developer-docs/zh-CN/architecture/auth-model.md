@@ -54,6 +54,16 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 
 哈希与验证经 `aster_forge_auth::PasswordHashRuntime`（有上限的 argon2 worker pool），宿主在 `RuntimeConfig::AuthRuntimes`。登录遇到未知标识符时燃烧 runtime 的 dummy hash，使响应时序不暴露账号是否存在。`must_change_password` 映射为 token 上的 Forge `Restriction::MustChangePassword`，并在 `current_user` 中逐请求再校验。
 
+## 登录失败退避
+
+`POST /api/v1/auth/login` 与 Yggdrasil `authserver/authenticate` 的密码登录共享按标识符计数的失败退避(`services::auth::login_backoff`,对齐 AsterDrive WebDAV 模式):15 分钟内第 3 次失败起,后续尝试被拒绝 2s,每次失败翻倍,上限 60s。状态存放在共享缓存(标识符规范化后哈希作键;Redis 下全集群生效),跟随静态开关 `rate_limit.enabled`,noop 缓存下不生效。
+
+- **顺序。** Web 登录:IP 限流(中间件)→ 验证码 → 退避 → 凭据校验。Yggdrasil:按用户名的令牌桶 → 请求校验 → 退避 → 凭据校验。验证码在前:启用登录验证码时,未通过验证码的请求既不能推高也不能探测账号的退避状态,想让真实用户持续处于退避,每次尝试都要解一个验证码。验证码关闭(默认)以及 Yggdrasil 端点上,攻击者维持退避的成本只受 IP 与按用户名令牌桶限制;60s 上限保证每次失败尝试最多让账号主人多等一分钟。
+- **不泄露账号存在性。** 键是提交的标识符本身而非解析出的账号,未知标识符与密码错误同样计数,已存在与不存在账号的状态码、响应体和 `Retry-After` 序列完全一致;被拦截的尝试对两者都在任何查询或 Argon2 计算之前返回。Yggdrasil `authenticate` 也改为先校验密码(未知标识符则燃烧 dummy hash)再看账号状态,禁用、待激活、被封禁账号与密码错误耗时一致。代价:同一账号的用户名与邮箱分开计数——合并计数会暴露邮箱与用户名的对应关系。
+- **只统计猜测。** 只记录未知标识符和密码错误;密码正确时先清零再执行账号策略检查,禁用、待激活或被封禁的账号主人照旧被拒绝,但不会被推入一个在重新启用后仍未过期的退避。
+- **单次延迟有上限,但挡不住持续拒绝。** 被拦截的尝试不计数也不延长退避,退避上限 60s,失败槽位 15 分钟后自行过期,登录成功即清零,因此每次失败尝试最多让真实用户多等一分钟。但攻击者若在每次退避结束时再失败一次(约每分钟一个请求),就能让该标识符一直处于退避;Web 登录开启验证码可抬高成本,Yggdrasil `authenticate` 前只有按用户名的令牌桶。改为按「标识符 + 来源」退避或豁免最近认证过的来源可以消除这一点,但会削弱对口令喷洒的防护,属于单独的决策。
+- **响应。** Web API 与 IP 限流一致(`429`、`rate_limited`、`Retry-After`);Yggdrasil 与其按用户名限流一致(`429 TooManyRequestsException`、`Retry-After`)。
+
 ## 协议凭据
 
 Yggdrasil token 是独立凭据族（`yggdrasil_token` 表、sha256 哈希的 access token、`selected_profile` 绑定）。它与站点 JWT 会话相互独立，由档案删除、管理员删号、封禁（`yggdrasil_access`）以及 `invalidate`/`signout` 吊销。

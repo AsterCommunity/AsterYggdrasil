@@ -147,6 +147,16 @@ mod tests {
         Database::connect(options).await.unwrap()
     }
 
+    /// Schema steps applied before the texture asset/blob migration, the
+    /// one whose rebuild these rollback tests exercise.
+    fn steps_before_texture_migration() -> u32 {
+        let index = Migrator::migrations()
+            .iter()
+            .position(|migration| migration.name() == "m20261129_000001_texture_assets_and_blobs")
+            .unwrap();
+        u32::try_from(index).unwrap()
+    }
+
     async fn scalar(database: &DatabaseConnection, sql: &str) -> i64 {
         database
             .query_one_raw(Statement::from_string(DbBackend::Sqlite, sql))
@@ -209,7 +219,7 @@ mod tests {
     async fn foreign_key_failure_rolls_back_schema_and_ledger_then_allows_retry() {
         for enabled in [false, true] {
             let database = database().await;
-            let prefix = u32::try_from(Migrator::migrations().len() - 1).unwrap();
+            let prefix = steps_before_texture_migration();
             Migrator::up(&database, Some(prefix)).await.unwrap();
             set_sqlite_foreign_keys(&database, false).await.unwrap();
             database
