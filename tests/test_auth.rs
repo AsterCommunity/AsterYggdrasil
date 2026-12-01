@@ -4051,3 +4051,222 @@ async fn concurrent_password_changes_abort_the_stale_one() {
     );
     assert!(after.session_version > before.session_version);
 }
+
+/// Two application instances contending for the database the way a
+/// deployment does: separate instances (pools) on PostgreSQL and MySQL; one
+/// instance on SQLite, whose deployments serialize every write transaction
+/// through a single writer connection (a second SQLite process on the same
+/// file fails with `database is locked` before any constraint is checked).
+async fn contending_instances() -> (
+    aster_yggdrasil::runtime::AppState,
+    aster_yggdrasil::runtime::AppState,
+    aster_forge_utils::raii::TempDirGuard,
+) {
+    let (state, peer, guard) = common::setup_instance_pair().await;
+    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return (state.clone(), state, guard);
+    }
+    (state, peer, guard)
+}
+
+/// Polls the server's lock-wait view until a session of this test's database
+/// waits on a row lock; fails after 10 s. A condition, not a fixed delay.
+async fn wait_for_lock_waiter(state: &aster_yggdrasil::runtime::AppState) {
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+
+    // Both instance pools hold their single connection (the request and the
+    // rival), so observe through a separate one.
+    let db = aster_yggdrasil::db::connect_with_metrics(
+        &state.config.database,
+        aster_forge_metrics::NoopMetrics::arc(),
+    )
+    .await
+    .unwrap();
+    let backend = db.get_database_backend();
+    let sql = match backend {
+        DbBackend::Postgres => {
+            "SELECT COUNT(*)::bigint FROM pg_stat_activity \
+             WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        }
+        DbBackend::MySql => {
+            "SELECT COUNT(*) FROM performance_schema.data_lock_waits w \
+             JOIN performance_schema.data_locks l \
+               ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
+             WHERE l.OBJECT_SCHEMA = DATABASE()"
+        }
+        backend => panic!("no lock-wait view for {backend:?}"),
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = db
+            .query_one_raw(Statement::from_string(backend, sql))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        if waiting > 0 {
+            db.close().await.unwrap();
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the claim never blocked on the rival's lock"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+/// Two accounts race to claim the same new address. The rival's claim is held
+/// in an open transaction while the request runs, so the request's
+/// availability check sees nothing and its own write lands on the
+/// `idx_users_pending_email` unique index once the rival commits. The loser
+/// must get the ordinary `auth.email_exists` validation response, never a raw
+/// database error or a distinguishable message.
+///
+/// Needs row-level write concurrency (PostgreSQL, MySQL). SQLite serializes
+/// the request behind the rival's transaction, so its availability check
+/// already sees the committed claim; that path is covered by
+/// `concurrent_email_change_requests_for_one_address_admit_exactly_one`, and
+/// the unique-violation mapping itself by the service's unit tests on SQLite.
+#[actix_web::test]
+async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
+    use sea_orm::{ColumnTrait, QueryFilter};
+
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return;
+    }
+    let winner = user_repo::create(
+        state.writer_db(),
+        "racewinner",
+        "race-winner@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let loser = user_repo::create(
+        state.writer_db(),
+        "raceloser",
+        "race-loser@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    const CONTESTED: &str = "contested@example.com";
+
+    let rival = aster_forge_db::transaction::begin(peer.writer_db())
+        .await
+        .unwrap();
+    aster_yggdrasil::entities::user::Entity::update_many()
+        .col_expr(
+            aster_yggdrasil::entities::user::Column::PendingEmail,
+            sea_orm::sea_query::Expr::value(Some(CONTESTED.to_string())),
+        )
+        .filter(aster_yggdrasil::entities::user::Column::Id.eq(winner.id))
+        .exec(&rival)
+        .await
+        .unwrap();
+
+    let request = {
+        let state = state.clone();
+        let loser_id = loser.id;
+        tokio::spawn(async move {
+            aster_yggdrasil::services::auth::local::request_email_change(
+                &state, loser_id, CONTESTED,
+            )
+            .await
+        })
+    };
+    // Sync point: commit only once the database reports the request waiting
+    // on a lock. The only lock it can wait for is the rival's uncommitted
+    // `idx_users_pending_email` entry, taken by the claim's UPDATE, so the
+    // request has provably passed its availability check (which saw no
+    // claim) and the unique violation must surface through the mapping.
+    wait_for_lock_waiter(&peer).await;
+    aster_forge_db::transaction::commit(rival).await.unwrap();
+
+    let error = request
+        .await
+        .unwrap()
+        .expect_err("the second claim of a pending email must be rejected");
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::AuthEmailExists,
+        "backend {:?}: {error:?}",
+        state.writer_db().get_database_backend()
+    );
+    assert_eq!(error.status_code(), 400);
+    assert_eq!(error.message(), "email already exists");
+
+    let loser = user_repo::find_by_id(state.writer_db(), loser.id)
+        .await
+        .unwrap();
+    assert_eq!(loser.pending_email, None, "the losing claim must roll back");
+    let winner = user_repo::find_by_id(state.writer_db(), winner.id)
+        .await
+        .unwrap();
+    assert_eq!(winner.pending_email.as_deref(), Some(CONTESTED));
+    let loser_tokens = contact_verification_token::Entity::find()
+        .filter(contact_verification_token::Column::UserId.eq(loser.id))
+        .all(state.writer_db())
+        .await
+        .unwrap();
+    assert!(
+        loser_tokens.is_empty(),
+        "no verification token may be issued for the losing claim"
+    );
+}
+
+/// Two accounts submit the same new address at the same time: exactly one
+/// claim wins, the other gets the same `auth.email_exists` response the
+/// availability check gives.
+#[actix_web::test]
+async fn concurrent_email_change_requests_for_one_address_admit_exactly_one() {
+    let (state, peer, _guard) = contending_instances().await;
+    let first = user_repo::create(
+        state.writer_db(),
+        "concurrent1",
+        "concurrent-1@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let second = user_repo::create(
+        state.writer_db(),
+        "concurrent2",
+        "concurrent-2@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+
+    let (left, right) = tokio::join!(
+        aster_yggdrasil::services::auth::local::request_email_change(
+            &state,
+            first.id,
+            "shared-target@example.com"
+        ),
+        aster_yggdrasil::services::auth::local::request_email_change(
+            &peer,
+            second.id,
+            "shared-target@example.com"
+        ),
+    );
+    let outcomes = [left, right];
+    assert_eq!(
+        outcomes.iter().filter(|outcome| outcome.is_ok()).count(),
+        1,
+        "exactly one claim may win: {outcomes:?}"
+    );
+    let error = outcomes
+        .into_iter()
+        .find_map(Result::err)
+        .expect("one claim must lose");
+    assert_eq!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
+    assert_eq!(error.message(), "email already exists");
+}

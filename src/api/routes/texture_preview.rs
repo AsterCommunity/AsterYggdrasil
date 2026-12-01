@@ -8,6 +8,11 @@ use crate::runtime::AppState;
 use crate::services::texture;
 
 /// Registers the public `/texture-previews` scope serving rendered preview PNGs by texture hash.
+///
+/// No per-IP tier: previews are content-addressed images the library and wardrobe grids
+/// request in bulk (one page shows more of them than the `public` burst), browsers revalidate
+/// them with `ETag`, and the render work behind a miss is bounded by the deduplicated preview
+/// task queue (`202` + `Retry-After` while it runs), not by request rate.
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(web::scope("/texture-previews").route(
         "/{hash}/{file_name}",

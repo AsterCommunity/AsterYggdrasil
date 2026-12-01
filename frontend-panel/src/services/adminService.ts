@@ -186,6 +186,8 @@ export const adminTextureLibraryService = {
 				limit: params.limit,
 				after_updated_at: params.after_updated_at,
 				after_id: params.after_id,
+				after_rank: params.after_rank,
+				q: params.q,
 				keyword: params.keyword,
 				texture_type: params.texture_type,
 				visibility: params.visibility,

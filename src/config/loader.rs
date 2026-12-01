@@ -906,6 +906,39 @@ burst_size = 9
     }
 
     #[test]
+    fn partial_public_and_api_tiers_keep_their_own_defaults() {
+        let dir = make_temp_dir("partial-public-api-rate-limit-tiers");
+        write(
+            &dir.join(DEFAULT_CONFIG_PATH),
+            br#"[rate_limit.public]
+burst_size = 7
+
+[rate_limit.api]
+seconds_per_request = 4
+"#,
+        );
+
+        let cfg = load_from_dir(&dir, None, false).unwrap();
+        let tiers = &cfg.rate_limit;
+        assert_eq!(
+            (
+                tiers.public.seconds_per_request.get(),
+                tiers.public.burst_size.get()
+            ),
+            (1, 7)
+        );
+        assert_eq!(
+            (
+                tiers.api.seconds_per_request.get(),
+                tiers.api.burst_size.get()
+            ),
+            (4, 120)
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn load_rejects_zero_rate_limit_burst_size() {
         let dir = make_temp_dir("invalid-rate-limit-burst-zero");
         write(

@@ -69,6 +69,126 @@ describe("authStore persistence", () => {
 		authServiceMock.uploadAvatar.mockResolvedValue(fullUser.profile);
 	});
 
+	it("drops the previous identity when /auth/me is rate limited after a refresh", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			expect(useAuthStore.getState().user?.username).toBe("steve");
+
+			// Another tab switched accounts: the refreshed cookie belongs to
+			// alex, but the identity read is rate limited.
+			const rateLimited = new ApiError("rate_limited", "Too Many Requests", {
+				retryable: true,
+			});
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+			const unverified = useAuthStore.getState();
+			expect(unverified.user).toBeNull();
+			expect(unverified.isAuthenticated).toBe(false);
+			expect(unverified.isAdmin).toBe(false);
+			expect(unverified.checking).toBe(true);
+			expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
+
+			// The background re-check keeps retrying transient failures and
+			// then adopts the identity the cookie actually belongs to.
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			authServiceMock.me.mockResolvedValueOnce({
+				...fullUser,
+				id: 8,
+				username: "alex",
+			});
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(useAuthStore.getState().user).toBeNull();
+			expect(useAuthStore.getState().checking).toBe(true);
+			await vi.advanceTimersByTimeAsync(2000);
+			const verified = useAuthStore.getState();
+			expect(verified.user?.username).toBe("alex");
+			expect(verified.checking).toBe(false);
+			expect(verified.isAuthStale).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("ends the session when the post-refresh re-check gets a definitive answer", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			authServiceMock.me.mockRejectedValueOnce(
+				new ApiError("rate_limited", "Too Many Requests", { retryable: true }),
+			);
+			await expect(useAuthStore.getState().refresh()).rejects.toBeInstanceOf(
+				ApiError,
+			);
+			authServiceMock.me.mockRejectedValueOnce(
+				new ApiError("auth.token_invalid", "token invalid"),
+			);
+			await vi.advanceTimersByTimeAsync(1000);
+			const state = useAuthStore.getState();
+			expect(state.user).toBeNull();
+			expect(state.checking).toBe(false);
+			expect(state.isAuthenticated).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("never lets a stale identity re-check overwrite a later sign-out or sign-in", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			const rateLimited = new ApiError("rate_limited", "Too Many Requests", {
+				retryable: true,
+			});
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+
+			// The user signs out before the re-check fires.
+			useAuthStore.getState().clear();
+			authServiceMock.me.mockResolvedValue({ ...fullUser, username: "alex" });
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(useAuthStore.getState().user).toBeNull();
+			expect(useAuthStore.getState().checking).toBe(false);
+
+			// A new sign-in while another re-check is pending is not replaced.
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+			authServiceMock.me.mockResolvedValue(fullUser);
+			await useAuthStore.getState().login("steve", "password");
+			authServiceMock.me.mockResolvedValue({ ...fullUser, username: "alex" });
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(useAuthStore.getState().user?.username).toBe("steve");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps the current identity when the refresh itself is rate limited", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+		await useAuthStore.getState().login("steve", "password");
+		authServiceMock.me.mockClear();
+		authServiceMock.refresh.mockRejectedValueOnce(
+			new ApiError("rate_limited", "Too Many Requests", { retryable: true }),
+		);
+
+		await expect(useAuthStore.getState().refresh()).rejects.toBeInstanceOf(
+			ApiError,
+		);
+		const state = useAuthStore.getState();
+		expect(state.user?.username).toBe("steve");
+		expect(state.isAuthenticated).toBe(true);
+		expect(state.checking).toBe(false);
+		expect(authServiceMock.me).not.toHaveBeenCalled();
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).not.toBeNull();
+	});
+
 	it("persists only non-sensitive display fields after login", async () => {
 		const { useAuthStore } = await loadStore();
 

@@ -60,8 +60,18 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 
 - **站点(`/api/v1`),共享一个桶,API envelope(`rate_limited`)。** `auth/setup`、`auth/login`、`auth/register` 与 `auth/register/resend`、`auth/contact-verification/confirm`、`auth/password/reset/request` 与 `/confirm`、`PUT auth/password`(校验当前密码)、`auth/invitations/{token}` 与 `/accept`、`auth/email/change` 与 `/resend`、`auth/passkeys/login/start` 与 `/finish`,以及 `auth/external-auth` 下的 `email-verification/start` 与 `/confirm`、`password-link`、`{kind}/{provider}/start` 与 `/callback`。目前还没有 MFA 校验端点;落地时应接入此档。
 - **Yggdrasil,阈值相同但桶独立,协议错误体(`TooManyRequestsException`)。** `authserver/authenticate` 与 `authserver/signout`,即两个接收密码的端点。
-- **豁免。** Yggdrasil `refresh`、`validate`、`invalidate`:它们携带服务端签发的随机 access token,没有可猜测的内容,也不构成账号存在性探测;而启动器(HMCL、PCL)每次启动和切换账号都会调用 `validate`/`refresh`,常常一次处理多个账号,且多人可能共享 NAT 出口,在这里返回 `429` 会让持有有效会话的玩家无法启动游戏。同样豁免的还有站点 `auth/refresh`(随机 refresh token,access token 过期即调用,可能多个标签页同时触发)、`auth/logout`、`auth/check`、验证码策略与验证码签发(它们服务的登录本身已限流)、provider 列表,以及需要会话认证的管理类路由。管理 API 使用独立的 `rate_limit.write` 档。
+- **不受 `auth` 档限制。** Yggdrasil `refresh`、`validate`、`invalidate`:它们携带服务端签发的随机 access token,没有可猜测的内容,也不构成账号存在性探测;而启动器(HMCL、PCL)每次启动和切换账号都会调用 `validate`/`refresh`,常常一次处理多个账号,且多人可能共享 NAT 出口,在这里返回 `429` 会让持有有效会话的玩家无法启动游戏。站点 `auth/refresh`(随机 refresh token,access token 过期即调用,可能多个标签页同时触发)、`auth/logout`、`auth/check`、验证码策略与验证码签发(它们服务的登录本身已限流)、provider 列表,以及需要会话认证的管理类路由同样不走严格的 `auth` 档,而是使用下文较宽松的 `public` 或 `api` 档。
 - **默认值与启动器。** token 类端点豁免后,启动器的日常流量不会触及此档;启动器只在玩家添加账号或 token 无法再刷新时才调用 `authenticate`。因此默认值保持不变:每个地址先允许 5 次快速尝试,之后每 2s 一次,高于单个用户或启动器的正常频率,又远低于口令猜测所需的速率。桶按地址而不是按玩家计数:同一 NAT 或运营商级 NAT 后的玩家共用一个桶。桶一次最多放行 `burst_size` 个请求,之后每 `seconds_per_request` 回填一个;按默认值(5、2s),假设这组请求开始时桶是满的、期间也没有该地址的其他请求,第 6 次登录只有在距前 5 次中第一次不到 2s、也就是第一次回填之前到达时才会收到 `429`;此后每 2s 再放行一个。若该地址之前已有请求,桶未回满,第 6 次请求在 2s 之后仍可能被拒绝。大量玩家共享出口地址的站点(学校、局域网活动、网吧)应调大 `rate_limit.auth.burst_size`。某一档配置只写一个字段时,另一个字段取该档自己的默认值。部署在反向代理之后时必须把代理加入 `network_trust.trusted_proxies`,否则所有玩家会共用代理地址的桶。
+
+## 其他按 IP 限流档
+
+同一个 `IpRateLimits` 还持有另外三档,每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响。每条路由最多属于一档,且限流先于认证(`JwtAuth` 或 handler 中的 `current_user`)执行,超限客户端在凭据被检查之前就被拒绝。
+
+- **`rate_limit.public`(默认突发 30,每秒一次),API envelope。** 站点匿名读取:`texture-library/tags`、`texture-library/textures` 与 `/textures/{id}`、`public/frontend-config`、`auth/check`、`auth/captcha/policy` 与 `POST auth/captcha`,以及 `auth/external-auth/providers` 与 `/{kind}/providers`。
+- **`rate_limit.api`(默认突发 120,每秒一次),API envelope。** `/admin` 之外需要会话认证的站点 API:`account/*`、`permissions/*`、`profiles/*`、`wardrobe/*`、`texture-library/textures/{id}/copy` 与 `/reports`、`auth/me`、`auth/refresh`、`auth/logout`、`auth/profile/*`、`auth/sessions/*`、Passkey 列表/注册/改名/删除,以及 `auth/external-auth/links/*`。
+- **Yggdrasil 材质 API,`rate_limit.api` 阈值、独立的桶、协议错误体。** `PUT`/`DELETE /api/user/profile/{uuid}/{texture_type}`:启动器只在玩家更换皮肤或披风时调用,上传需要解码并存储图片。
+- **`rate_limit.write`。** 管理 API(`/api/v1/admin/*`)。
+- **不限流。** Yggdrasil 其余端点(metadata、sessionserver `join`/`hasJoined`/`profile`、批量名称查询、`minecraftservices`、`blockedservers`、材质字节):游戏客户端、启动器和游戏服务器在每次启动、进服和渲染玩家时调用,一个游戏服务器会从同一地址解析每个进服玩家和每个可见皮肤,任何按单人设计的按 IP 配额都会拒绝正常游戏。生成的材质预览(`/api/v1/texture-previews/*`)是内容寻址图片,材质库和衣柜网格会批量请求(一页的数量就超过 `public` 突发值);浏览器按 `ETag` 重新验证,未命中时的渲染开销由去重的预览任务队列约束,而不是请求速率。
 
 ## 登录失败退避
 

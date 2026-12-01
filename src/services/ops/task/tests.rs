@@ -125,6 +125,89 @@ fn lease_control_errors_are_internal_messages_only() {
     assert!(is_task_lease_lost(&lost));
     assert!(!is_task_lease_renewal_timed_out(&lost));
     assert!(!is_task_worker_shutdown_requested(&lost));
+    assert_eq!(
+        lost.status_code(),
+        actix_web::http::StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(
+        lost.api_error_code(),
+        crate::api::error_code::AsterErrorCode::InternalServerError
+    );
+    assert_eq!(lost.code(), "E040");
+}
+
+#[test]
+fn task_core_control_variants_map_to_exactly_one_structured_outcome() {
+    use aster_forge_tasks::TaskCoreError;
+
+    let lost = AsterError::from(TaskCoreError::LeaseLost {
+        task_id: 3,
+        processing_token: 4,
+    });
+    let timed_out = AsterError::from(TaskCoreError::LeaseRenewalTimedOut {
+        task_id: 3,
+        processing_token: 4,
+    });
+    let shutdown = AsterError::from(TaskCoreError::WorkerShutdownRequested {
+        task_id: 3,
+        processing_token: 4,
+    });
+    let cancelled = AsterError::from(TaskCoreError::CancellationRequested {
+        task_id: 3,
+        processing_token: 4,
+    });
+
+    let outcomes = |error: &AsterError| {
+        (
+            is_task_lease_lost(error),
+            is_task_lease_renewal_timed_out(error),
+            is_task_worker_shutdown_requested(error),
+        )
+    };
+    assert_eq!(outcomes(&lost), (true, false, false));
+    assert_eq!(outcomes(&timed_out), (false, true, false));
+    assert_eq!(outcomes(&shutdown), (false, false, true));
+    assert_eq!(outcomes(&cancelled), (false, false, false));
+    assert_eq!(
+        cancelled.task_interruption(),
+        Some(crate::errors::TaskInterruption::CancellationRequested)
+    );
+    // The rendered Forge message is still kept for task storage and logs.
+    assert!(lost.message().contains("#3"));
+    assert!(timed_out.message().contains("token 4"));
+}
+
+#[test]
+fn messages_that_merely_start_with_old_prefixes_are_not_control_outcomes() {
+    use aster_forge_tasks::TaskCoreError;
+
+    let impostors = [
+        AsterError::internal_error("background task lease lost for task #1 with token 2"),
+        AsterError::internal_error(
+            "background task lease renewal timed out for task #1 with token 2",
+        ),
+        AsterError::internal_error(
+            "background task worker shutdown requested for task #1 with token 2",
+        ),
+        AsterError::validation_error("background task lease lost"),
+        AsterError::database_operation("background task worker shutdown requested"),
+        // Non-control Forge task errors whose text reuses the prefixes stay plain internal errors.
+        AsterError::from(TaskCoreError::InvalidValue(
+            "background task lease lost".to_string(),
+        )),
+        AsterError::from(TaskCoreError::Codec(
+            "background task lease renewal timed out".to_string(),
+        )),
+        AsterError::from(TaskCoreError::Io(
+            "background task worker shutdown requested".to_string(),
+        )),
+    ];
+    for error in &impostors {
+        assert_eq!(error.task_interruption(), None, "{error:?}");
+        assert!(!is_task_lease_lost(error), "{error:?}");
+        assert!(!is_task_lease_renewal_timed_out(error), "{error:?}");
+        assert!(!is_task_worker_shutdown_requested(error), "{error:?}");
+    }
 }
 
 #[tokio::test]

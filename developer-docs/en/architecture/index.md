@@ -110,6 +110,10 @@ See [auth-model.md](auth-model.md) for the identity chain, roles, operator area 
 
 The material lifecycle state machine (`is_wardrobe_item`, `library_status`, profile bindings) and its transition rules live in [texture-lifecycle.md](texture-lifecycle.md).
 
+## Texture Search
+
+Database-maintained search indexes, matching semantics per backend and ranked pagination live in [texture-search.md](texture-search.md).
+
 ## Caching and Invalidation
 
 The process-local cache inventory and the write-path invalidation checklist live in [caching.md](caching.md).
@@ -121,3 +125,4 @@ The process-local cache inventory and the write-path invalidation checklist live
 - [auth model](auth-model.md)
 - [caching and invalidation](caching.md)
 - [texture lifecycle](texture-lifecycle.md)
+- [texture search](texture-search.md)

@@ -33,6 +33,12 @@ use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrderNameIdCursor};
 )]
 /// Filter and cursor query for the admin texture library listing.
 pub struct AdminTextureLibraryTextureQuery {
+    /// Text search over the texture's display name, tag names, and uploader's
+    /// username and display name, matched as one case-insensitive substring.
+    /// When set, results are ordered by relevance (display name, then tag,
+    /// then uploader match), then newest first; blank means no search.
+    #[validate(length(max = 96, message = "q must not exceed 96 characters"))]
+    pub q: Option<String>,
     /// Free-text search keyword (max 96 characters).
     #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
     pub keyword: Option<String>,
@@ -55,6 +61,9 @@ pub struct AdminTextureLibraryTextureQuery {
     pub after_updated_at: Option<DateTime<Utc>>,
     /// Datetime-id cursor: ID of the last item on the previous page.
     pub after_id: Option<i64>,
+    /// Relevance rank of the last item on the previous page (`next_cursor.rank`);
+    /// required with `q` when paginating, rejected without it.
+    pub after_rank: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Validate)]
@@ -269,14 +278,15 @@ pub async fn reject_texture_library_report(
     operation_id = "admin_list_texture_library_textures",
     params(LimitQuery, AdminTextureLibraryTextureQuery),
     responses(
-        (status = 200, description = "Texture library moderation textures", body = inline(ApiResponse<CursorPage<texture::PublicTextureLibraryTextureMetadata, DateTimeIdCursor>>)),
+        (status = 200, description = "Texture library moderation textures", body = inline(ApiResponse<CursorPage<texture::PublicTextureLibraryTextureMetadata, texture::TextureListCursor>>)),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
     ),
     security(("bearer" = [])),
 )]
 /// Lists library textures for moderation with type/visibility/status/published
-/// tag, and keyword filters, using datetime-id cursor pagination.
+/// tag, keyword filters and text search `q` (relevance-ranked), using keyset
+/// cursor pagination.
 pub async fn list_texture_library_textures(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
@@ -284,8 +294,18 @@ pub async fn list_texture_library_textures(
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
     let limit = page.limit_or(50, 100);
-    let cursor =
-        parse_datetime_id_cursor(query.after_updated_at, query.after_id, "texture library")?;
+    let search = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let cursor = texture::TextureListCursor::parse_after(
+        search.is_some(),
+        query.after_updated_at,
+        query.after_id,
+        query.after_rank,
+    )?;
     let keyword = query
         .keyword
         .as_deref()
@@ -300,6 +320,7 @@ pub async fn list_texture_library_textures(
         tag_ids: query.tag_ids.clone(),
         tag_search_method: query.tag_search_method,
         keyword,
+        search,
     };
     let page =
         texture::list_admin_texture_library_textures_cursor(state.get_ref(), limit, cursor, filter)

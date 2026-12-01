@@ -4,6 +4,7 @@
 
 use crate::api::cache::{not_modified_response, request_etag_matches, strong_etag_for_bytes};
 use crate::api::dto::PermissionLocalizationQuery;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
@@ -52,6 +53,7 @@ pub struct AdminPermissionListResp {
     responses(
         (status = 200, description = "Registered permissions", body = inline(ApiResponse<AdminPermissionListResp>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -88,6 +90,7 @@ pub async fn list_permissions(
         (status = 304, description = "The client's cached bundle (If-None-Match) is current"),
         (status = 400, description = "Malformed locale tag"),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -142,9 +145,10 @@ fn permission_localization_etag(
 
 /// Registers the `/permissions` descriptor dictionary and label translation
 /// routes.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/permissions")
+            .wrap(rate_limits.api())
             .route("", web::get().to(list_permissions))
             .route(
                 "/localizations",

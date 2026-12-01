@@ -41,7 +41,8 @@ pub fn database_component(
     )
 }
 
-/// Connects database handles and applies pending migrations.
+/// Connects database handles, applies pending migrations, and refuses to
+/// continue when the texture search indexes are missing.
 pub async fn prepare_database_handles(
     config: &crate::config::DatabaseConfig,
     metrics: SharedMetricsRecorder,
@@ -50,6 +51,7 @@ pub async fn prepare_database_handles(
     aster_yggdrasil_migration::Migrator::up(&writer, None)
         .await
         .map_aster_err(AsterError::database_operation)?;
+    crate::db::texture_search::ensure_texture_search_ready(&writer).await?;
     crate::db::connect_reader_for_writer_with_metrics(config, writer, metrics).await
 }
 
@@ -132,6 +134,43 @@ mod tests {
 
         assert!(db_handles.writer().ping().await.is_ok());
         assert!(db_handles.reader().ping().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn startup_refuses_a_schema_missing_a_texture_search_trigger() {
+        use sea_orm::ConnectionTrait;
+
+        let path = std::env::temp_dir().join(format!(
+            "asteryggdrasil-search-readiness-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let config = DatabaseConfig {
+            url: format!("sqlite://{}?mode=rwc", path.display()).into(),
+            pool_size: 1,
+            retry_count: 0,
+        };
+        let handles = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("a fresh database should prepare");
+        handles
+            .writer()
+            .execute_unprepared("DROP TRIGGER trg_wardrobe_items_search_fts_au")
+            .await
+            .unwrap();
+        handles.writer().clone().close().await.unwrap();
+
+        let error = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .err()
+            .expect("startup must refuse a schema without the search trigger");
+        assert!(
+            error.message().contains("trg_wardrobe_items_search_fts_au"),
+            "{}",
+            error.message()
+        );
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 
     #[tokio::test]

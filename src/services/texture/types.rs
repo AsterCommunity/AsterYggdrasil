@@ -10,6 +10,80 @@ use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
 };
 
+/// Cursor of texture listings and searches: the last item of the previous
+/// page. Send `value`, `id` and (for searches) `rank` back as
+/// `after_updated_at`, `after_id` and `after_rank`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+pub struct TextureListCursor {
+    /// `updated_at` of the last item.
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    pub value: chrono::DateTime<chrono::Utc>,
+    /// Id of the last item, the tie breaker.
+    pub id: i64,
+    /// Relevance tier of the last item, present only when the listing has a
+    /// search query `q`: 3 display name, 2 tag, 1 uploader name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rank: Option<i64>,
+}
+
+impl TextureListCursor {
+    /// Parses the `after_*` query parameters of a texture listing: all absent
+    /// for the first page, otherwise `after_updated_at` and `after_id`, plus
+    /// `after_rank` exactly when the listing has a search query.
+    pub fn parse_after(
+        searching: bool,
+        after_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+        after_id: Option<i64>,
+        after_rank: Option<i64>,
+    ) -> crate::errors::Result<Option<minecraft_texture_repo::TextureListPosition>> {
+        let invalid = |message: &str| {
+            crate::errors::AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::ValidationFailed,
+                message,
+            )
+        };
+        match (after_updated_at, after_id, after_rank, searching) {
+            (None, None, None, _) => Ok(None),
+            (Some(updated_at), Some(id), rank, searching) => {
+                if id <= 0 {
+                    return Err(invalid("after_id must be a positive integer"));
+                }
+                match (rank, searching) {
+                    (None, false) => Ok(Some(minecraft_texture_repo::TextureListPosition {
+                        updated_at,
+                        id,
+                        rank: None,
+                    })),
+                    (Some(rank), true) if rank >= 0 => {
+                        Ok(Some(minecraft_texture_repo::TextureListPosition {
+                            updated_at,
+                            id,
+                            rank: Some(rank),
+                        }))
+                    }
+                    (Some(_), true) => Err(invalid("after_rank must not be negative")),
+                    (None, true) => Err(invalid("a search cursor requires after_rank")),
+                    (Some(_), false) => Err(invalid("after_rank requires a search query q")),
+                }
+            }
+            _ => Err(invalid(
+                "texture cursor requires both after_updated_at and after_id",
+            )),
+        }
+    }
+}
+
+impl From<minecraft_texture_repo::TextureListPosition> for TextureListCursor {
+    fn from(position: minecraft_texture_repo::TextureListPosition) -> Self {
+        Self {
+            value: position.updated_at,
+            id: position.id,
+            rank: position.rank,
+        }
+    }
+}
+
 /// Where a profile's texture metadata came from: a texture actually bound to
 /// the profile, or the built-in default skin substituted for a missing one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

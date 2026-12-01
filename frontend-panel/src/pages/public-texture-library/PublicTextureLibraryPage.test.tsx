@@ -206,7 +206,8 @@ describe("PublicTextureLibraryPage", () => {
 			after_id: undefined,
 			after_updated_at: undefined,
 			limit: 12,
-			keyword: undefined,
+			after_rank: undefined,
+			q: undefined,
 			tag_ids: undefined,
 			tag_search_method: undefined,
 			texture_type: undefined,
@@ -259,7 +260,8 @@ describe("PublicTextureLibraryPage", () => {
 				after_id: undefined,
 				after_updated_at: undefined,
 				limit: 12,
-				keyword: "nj",
+				after_rank: undefined,
+				q: "nj",
 				tag_ids: undefined,
 				tag_search_method: undefined,
 				texture_type: undefined,
@@ -268,6 +270,46 @@ describe("PublicTextureLibraryPage", () => {
 		expect(
 			yggdrasilServiceMock.listPublicTextureLibraryTags,
 		).not.toHaveBeenCalled();
+	});
+
+	it("pages search results with the relevance rank from the cursor", async () => {
+		await renderPage();
+		yggdrasilServiceMock.listPublicTextureLibraryTextures.mockResolvedValueOnce(
+			{
+				...page([publicTexture()], 2),
+				limit: 1,
+				next_cursor: { id: 21, rank: 3, value: "2026-06-15T00:00:00Z" },
+			},
+		);
+		fireEvent.change(screen.getByPlaceholderText("library.searchPlaceholder"), {
+			target: { value: "  slim  " },
+		});
+		fireEvent.click(
+			screen.getByRole("button", { name: "library.searchAction" }),
+		);
+		await waitFor(() => {
+			expect(
+				yggdrasilServiceMock.listPublicTextureLibraryTextures,
+			).toHaveBeenLastCalledWith(
+				expect.objectContaining({ after_rank: undefined, q: "slim" }),
+			);
+		});
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "admin.pagination.next" }),
+		);
+		await waitFor(() => {
+			expect(
+				yggdrasilServiceMock.listPublicTextureLibraryTextures,
+			).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					after_id: 21,
+					after_rank: 3,
+					after_updated_at: "2026-06-15T00:00:00Z",
+					q: "slim",
+				}),
+			);
+		});
 	});
 
 	it("filters public textures by administrator tag", async () => {
@@ -299,7 +341,8 @@ describe("PublicTextureLibraryPage", () => {
 				after_id: undefined,
 				after_updated_at: undefined,
 				limit: 12,
-				keyword: undefined,
+				after_rank: undefined,
+				q: undefined,
 				tag_ids: [3],
 				tag_search_method: "all",
 				texture_type: undefined,
@@ -316,7 +359,8 @@ describe("PublicTextureLibraryPage", () => {
 				after_id: undefined,
 				after_updated_at: undefined,
 				limit: 12,
-				keyword: undefined,
+				after_rank: undefined,
+				q: undefined,
 				tag_ids: [3],
 				tag_search_method: "any",
 				texture_type: undefined,

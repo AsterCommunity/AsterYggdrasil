@@ -39,12 +39,28 @@ pub type IpRateLimitMiddleware = Condition<RateLimit<TrustedProxyIpKeyExtractor>
 ///   (`TooManyRequestsException`). Same `rate_limit.auth` thresholds, separate
 ///   bucket: the response shapes differ, and a player signing in to the site
 ///   and the launcher from one address should not split one budget.
+/// - [`Self::public`]: anonymous site reads (texture library browsing,
+///   bootstrap reads such as the frontend config, session check, captcha and
+///   external-auth provider discovery).
+/// - [`Self::api`]: the session-authenticated site API outside the admin
+///   scope (account, profiles, wardrobe, profile and session management,
+///   library copy and report).
+/// - [`Self::yggdrasil_api`]: the token-authenticated Yggdrasil texture
+///   upload and delete, answered with the protocol body. Same `rate_limit.api`
+///   thresholds, separate bucket, for the same reason as `yggdrasil_auth`.
 /// - [`Self::write`]: the administrator API.
+///
+/// Every route carries at most one tier. Launcher and game-server protocol
+/// traffic (session join/hasJoined, profile lookups, token refresh and
+/// validation, texture bytes) carries none; see `routes::yggdrasil`.
 #[derive(Clone)]
 pub struct IpRateLimits {
     enabled: bool,
     auth: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
     yggdrasil_auth: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
+    public: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
+    api: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
+    yggdrasil_api: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
     write: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
 }
 
@@ -60,6 +76,13 @@ impl IpRateLimits {
                 trusted_proxies,
                 crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
             ),
+            public: build_rate_limit(&rate_limit.public, trusted_proxies, rate_limit_response),
+            api: build_rate_limit(&rate_limit.api, trusted_proxies, rate_limit_response),
+            yggdrasil_api: build_rate_limit(
+                &rate_limit.api,
+                trusted_proxies,
+                crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
+            ),
             write: build_rate_limit(&rate_limit.write, trusted_proxies, rate_limit_response),
         }
     }
@@ -72,6 +95,22 @@ impl IpRateLimits {
     /// Middleware for the password-taking Yggdrasil `authserver` endpoints.
     pub fn yggdrasil_auth(&self) -> IpRateLimitMiddleware {
         self.middleware(&self.yggdrasil_auth)
+    }
+
+    /// Middleware for anonymous site reads.
+    pub fn public(&self) -> IpRateLimitMiddleware {
+        self.middleware(&self.public)
+    }
+
+    /// Middleware for the session-authenticated site API outside `/admin`.
+    pub fn api(&self) -> IpRateLimitMiddleware {
+        self.middleware(&self.api)
+    }
+
+    /// Middleware for the token-authenticated Yggdrasil texture upload and
+    /// delete endpoints.
+    pub fn yggdrasil_api(&self) -> IpRateLimitMiddleware {
+        self.middleware(&self.yggdrasil_api)
     }
 
     /// Middleware for the administrator API.
@@ -328,8 +367,9 @@ mod tests {
             &RateLimitConfig {
                 enabled,
                 auth: tier(1),
+                public: tier(1),
+                api: tier(1),
                 write: tier(1),
-                ..Default::default()
             },
             trusted_proxies,
         )
@@ -350,10 +390,17 @@ mod tests {
                         .wrap(limits.yggdrasil_auth())
                         .route(ok()),
                 )
+                .service(web::resource("/public").wrap(limits.public()).route(ok()))
+                .service(web::resource("/api").wrap(limits.api()).route(ok()))
+                .service(
+                    web::resource("/ygg-api")
+                        .wrap(limits.yggdrasil_api())
+                        .route(ok()),
+                )
                 .service(web::resource("/admin").wrap(limits.write()).route(ok())),
         )
         .await;
-        for path in ["/auth", "/ygg", "/admin"] {
+        for path in ["/auth", "/ygg", "/public", "/api", "/ygg-api", "/admin"] {
             for _ in 0..3 {
                 let request = actix_test::TestRequest::post()
                     .uri(path)
@@ -417,6 +464,131 @@ mod tests {
                 .status(),
             200,
             "the write bucket is independent"
+        );
+    }
+
+    #[actix_web::test]
+    async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
+        // One client exhausts each tier in turn; the others stay open, and
+        // each answers in its surface's shape.
+        let limits = limits(true, &[]);
+        let app = actix_test::init_service(
+            App::new()
+                .service(web::resource("/auth").wrap(limits.auth()).route(ok()))
+                .service(
+                    web::resource("/ygg-auth")
+                        .wrap(limits.yggdrasil_auth())
+                        .route(ok()),
+                )
+                .service(web::resource("/public").wrap(limits.public()).route(ok()))
+                .service(web::resource("/api").wrap(limits.api()).route(ok()))
+                .service(
+                    web::resource("/ygg-api")
+                        .wrap(limits.yggdrasil_api())
+                        .route(ok()),
+                )
+                .service(web::resource("/admin").wrap(limits.write()).route(ok())),
+        )
+        .await;
+        let request = |path: &str| {
+            actix_test::TestRequest::post()
+                .uri(path)
+                .peer_addr("198.51.100.44:12345".parse().unwrap())
+                .to_request()
+        };
+        let paths = [
+            "/auth",
+            "/ygg-auth",
+            "/public",
+            "/api",
+            "/ygg-api",
+            "/admin",
+        ];
+        for path in paths {
+            assert_eq!(
+                actix_test::call_service(&app, request(path)).await.status(),
+                200,
+                "{path}: first request of a fresh tier bucket"
+            );
+        }
+        for path in paths {
+            let limited = actix_test::call_service(&app, request(path)).await;
+            assert_eq!(limited.status(), 429, "{path}");
+            let body: serde_json::Value = actix_test::read_body_json(limited).await;
+            if path.starts_with("/ygg") {
+                assert_eq!(body["error"], "TooManyRequestsException", "{path}");
+                assert!(body.get("code").is_none(), "{path}");
+            } else {
+                assert_eq!(body["code"], AsterErrorCode::RateLimited.as_str(), "{path}");
+            }
+        }
+    }
+
+    #[actix_web::test]
+    async fn tiers_read_their_own_thresholds_from_config() {
+        // public burst 2, api burst 3: each admits exactly its own burst.
+        let limits = IpRateLimits::from_config(
+            &RateLimitConfig {
+                enabled: true,
+                public: tier(2),
+                api: tier(3),
+                ..Default::default()
+            },
+            &[],
+        );
+        let app = actix_test::init_service(
+            App::new()
+                .service(web::resource("/public").wrap(limits.public()).route(ok()))
+                .service(web::resource("/api").wrap(limits.api()).route(ok()))
+                .service(
+                    web::resource("/ygg-api")
+                        .wrap(limits.yggdrasil_api())
+                        .route(ok()),
+                ),
+        )
+        .await;
+        for (path, burst) in [("/public", 2), ("/api", 3), ("/ygg-api", 3)] {
+            for attempt in 1..=burst {
+                let request = actix_test::TestRequest::post()
+                    .uri(path)
+                    .peer_addr("198.51.100.45:12345".parse().unwrap())
+                    .to_request();
+                assert_eq!(
+                    actix_test::call_service(&app, request).await.status(),
+                    200,
+                    "{path} request {attempt}/{burst}"
+                );
+            }
+            let request = actix_test::TestRequest::post()
+                .uri(path)
+                .peer_addr("198.51.100.45:12345".parse().unwrap())
+                .to_request();
+            assert_eq!(
+                actix_test::call_service(&app, request).await.status(),
+                429,
+                "{path} request {}",
+                burst + 1
+            );
+        }
+    }
+
+    #[test]
+    fn default_public_and_api_tiers_match_the_documented_values() {
+        let config = RateLimitConfig::default();
+        assert!(config.enabled);
+        assert_eq!(
+            (
+                config.public.seconds_per_request.get(),
+                config.public.burst_size.get()
+            ),
+            (1, 30)
+        );
+        assert_eq!(
+            (
+                config.api.seconds_per_request.get(),
+                config.api.burst_size.get()
+            ),
+            (1, 120)
         );
     }
 

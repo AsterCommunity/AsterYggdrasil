@@ -296,7 +296,7 @@
 		"eyebrow": "Public textures",
 		"description": "Browse skins and capes shared by other players, then copy them into your wardrobe before binding them to a profile.",
 		"heroAside": "{{count}} public textures",
-		"searchPlaceholder": "Search name, hash, or model",
+		"searchPlaceholder": "Search name, tag, or uploader",
 		"searchAction": "Search",
 		"emptyTitle": "No public textures yet",
 		"emptyDescription": "Textures appear here after users publish wardrobe items publicly.",

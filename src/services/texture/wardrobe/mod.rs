@@ -15,7 +15,6 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::commit_effects::CommitEffects;
-use crate::services::texture::library::review::texture_next_cursor;
 use crate::services::texture::shared::{
     invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
@@ -23,7 +22,7 @@ use crate::services::texture::validation::{
     normalize_texture_display_name_patch, normalize_texture_tag_ids,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
+use aster_forge_api::{CursorPage, NullablePatch};
 use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
@@ -223,9 +222,9 @@ pub async fn list_wardrobe_textures_cursor<S>(
     state: &S,
     user_id: i64,
     limit: u64,
-    after: Option<(chrono::DateTime<chrono::Utc>, i64)>,
+    after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
-) -> Result<CursorPage<MinecraftWardrobeTextureMetadata, DateTimeIdCursor>>
+) -> Result<CursorPage<MinecraftWardrobeTextureMetadata, TextureListCursor>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
@@ -238,7 +237,7 @@ where
         filter,
     )
     .await?;
-    let next_cursor = texture_next_cursor(&slice.items, slice.has_more);
+    let next_cursor = slice.next.map(TextureListCursor::from);
     let textures = wardrobe_texture_metadata_by_texture_ids(state, &slice.items).await?;
     Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
 }

@@ -85,9 +85,33 @@ pub enum AsterError {
     /// Outbound SMTP delivery failed; internal code E031, mapped to a 503
     /// response with `MailDeliveryFailed`, retryable.
     MailDeliveryFailed(String),
+    /// Background task execution stopped by a lease or worker control
+    /// outcome; internal code E040, mapped to a 500 response with
+    /// `InternalServerError`. The task runner matches on `interruption`
+    /// instead of the rendered message.
+    TaskInterrupted {
+        /// Structured reason the task body stopped.
+        interruption: TaskInterruption,
+        /// Human-readable failure description.
+        message: String,
+    },
     /// Unclassified internal failure; internal code E004, mapped to a 500
     /// response with `InternalServerError`.
     InternalError(String),
+}
+
+/// Structured reason a background task body stopped before completing,
+/// preserved from Forge's `TaskCoreError` control variants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskInterruption {
+    /// Another worker took over the processing lease.
+    LeaseLost,
+    /// The worker did not renew its lease before the safety deadline.
+    LeaseRenewalTimedOut,
+    /// Cooperative cancellation was requested for the task.
+    CancellationRequested,
+    /// The worker is shutting down and should release the lease.
+    WorkerShutdownRequested,
 }
 
 impl AsterError {
@@ -248,6 +272,15 @@ impl AsterError {
         }
     }
 
+    /// Returns the structured task interruption carried by this error, if
+    /// any.
+    pub fn task_interruption(&self) -> Option<TaskInterruption> {
+        match self {
+            Self::TaskInterrupted { interruption, .. } => Some(*interruption),
+            _ => None,
+        }
+    }
+
     /// Returns true when the transaction commit outcome could not be
     /// observed, so replaying the operation is unsafe.
     pub fn database_commit_outcome_is_unknown(&self) -> bool {
@@ -356,6 +389,7 @@ impl AsterError {
             Self::ExternalAuthError(_) => "E020",
             Self::MailNotConfigured(_) => "E030",
             Self::MailDeliveryFailed(_) => "E031",
+            Self::TaskInterrupted { .. } => "E040",
         }
     }
 
@@ -378,7 +412,9 @@ impl AsterError {
             Self::ExternalAuthError(_) => AsterErrorCode::ExternalAuthError,
             Self::MailNotConfigured(_) => AsterErrorCode::MailNotConfigured,
             Self::MailDeliveryFailed(_) => AsterErrorCode::MailDeliveryFailed,
-            Self::InternalError(_) => AsterErrorCode::InternalServerError,
+            Self::TaskInterrupted { .. } | Self::InternalError(_) => {
+                AsterErrorCode::InternalServerError
+            }
         }
     }
 
@@ -425,7 +461,8 @@ impl AsterError {
             | Self::MailDeliveryFailed(message)
             | Self::InternalError(message) => message,
             Self::DatabaseOperationClassified { message, .. }
-            | Self::DatabaseCommitOutcomeUnknown { message, .. } => message,
+            | Self::DatabaseCommitOutcomeUnknown { message, .. }
+            | Self::TaskInterrupted { message, .. } => message,
         }
     }
 
@@ -449,6 +486,7 @@ impl AsterError {
             | Self::DatabaseOperationClassified { .. }
             | Self::DatabaseCommitOutcomeUnknown { .. }
             | Self::ConfigError(_)
+            | Self::TaskInterrupted { .. }
             | Self::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -556,7 +594,27 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
 
 impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskCoreError) -> Self {
-        Self::internal_error(value.to_string())
+        let interruption = match &value {
+            aster_forge_tasks::TaskCoreError::LeaseLost { .. } => TaskInterruption::LeaseLost,
+            aster_forge_tasks::TaskCoreError::LeaseRenewalTimedOut { .. } => {
+                TaskInterruption::LeaseRenewalTimedOut
+            }
+            aster_forge_tasks::TaskCoreError::CancellationRequested { .. } => {
+                TaskInterruption::CancellationRequested
+            }
+            aster_forge_tasks::TaskCoreError::WorkerShutdownRequested { .. } => {
+                TaskInterruption::WorkerShutdownRequested
+            }
+            aster_forge_tasks::TaskCoreError::Codec(_)
+            | aster_forge_tasks::TaskCoreError::InvalidValue(_)
+            | aster_forge_tasks::TaskCoreError::Io(_) => {
+                return Self::internal_error(value.to_string());
+            }
+        };
+        Self::TaskInterrupted {
+            interruption,
+            message: value.to_string(),
+        }
     }
 }
 

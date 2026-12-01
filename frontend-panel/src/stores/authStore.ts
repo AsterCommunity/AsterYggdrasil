@@ -17,6 +17,7 @@ import {
 	ApiError,
 	formatUnknownError,
 	isApiConnectionError,
+	isTransientApiFailure,
 } from "@/services/http";
 import type {
 	AdminUserInfo,
@@ -278,6 +279,7 @@ function setAuthenticatedState(
 	user: AuthUserInfo,
 	expiresAt: number | null,
 ) {
+	sessionGeneration += 1;
 	persistUser(user);
 	if (expiresAt !== null) {
 		persistExpiresAt(expiresAt);
@@ -367,6 +369,53 @@ function deriveAuthFlags(user: AuthUserInfo | null) {
 
 function apiErrorCode(error: unknown): ApiClientErrorCode | null {
 	return error instanceof ApiError ? error.code : null;
+}
+
+/** Back-off between `/auth/me` re-checks after a refresh; the last repeats. */
+const IDENTITY_RECHECK_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const;
+
+/**
+ * Bumped by every session change (sign-in, refresh, clear), so a background
+ * identity re-check that outlived its session can never write over a newer
+ * one.
+ */
+let sessionGeneration = 0;
+
+function delay(ms: number) {
+	return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Re-reads `/auth/me` until it answers after a refresh whose identity read
+ * failed transiently. Until then the store holds no user (`checking`), so no
+ * screen can show the previous account's data under the new cookie.
+ */
+async function recheckIdentityAfterRefresh(
+	set: (state: Partial<AuthState>) => void,
+	get: () => AuthState,
+	expiresAt: number | null,
+	generation: number,
+): Promise<void> {
+	for (let attempt = 0; ; attempt += 1) {
+		await delay(
+			IDENTITY_RECHECK_DELAYS_MS[
+				Math.min(attempt, IDENTITY_RECHECK_DELAYS_MS.length - 1)
+			],
+		);
+		if (generation !== sessionGeneration) return;
+		try {
+			const user = await authService.me();
+			if (generation !== sessionGeneration) return;
+			setAuthenticatedState(set, user, expiresAt);
+			return;
+		} catch (error) {
+			if (generation !== sessionGeneration) return;
+			if (!isTransientApiFailure(error)) {
+				get().clear();
+				return;
+			}
+		}
+	}
 }
 
 const initialUser = readStoredUser();
@@ -530,13 +579,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		syncAdminUser(set, get, user);
 	},
 	async refresh() {
+		sessionGeneration += 1;
 		const response = await authService.refresh();
 		const expiresAt = persistSession(response);
 		// Another tab may have re-authenticated as a different account and
 		// replaced the shared refresh cookie, so the cached profile cannot be
 		// trusted across a refresh: always re-read the identity the new cookie
 		// actually belongs to.
-		const user = await authService.me();
+		let user: AuthUserInfo;
+		try {
+			user = await authService.me();
+		} catch (error) {
+			// The session is valid but its owner is unknown: drop the old
+			// identity and hold the guards in the checking state instead of
+			// showing it. A transient failure re-checks in the background; a
+			// definitive one ends the session through the caller.
+			persistUser(null);
+			set({
+				...authStateFromUser(null),
+				checking: true,
+				error: formatUnknownError(error),
+				errorCode: apiErrorCode(error),
+				expiresAt,
+				isAuthStale: true,
+				bootOffline: false,
+			});
+			if (isTransientApiFailure(error)) {
+				void recheckIdentityAfterRefresh(
+					set,
+					get,
+					expiresAt,
+					sessionGeneration,
+				);
+			}
+			throw error;
+		}
 		setAuthenticatedState(set, user, expiresAt);
 	},
 	async logout() {
@@ -547,6 +624,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		}
 	},
 	clear() {
+		sessionGeneration += 1;
 		clearPersistedAuth();
 		set({
 			...authStateFromUser(null),

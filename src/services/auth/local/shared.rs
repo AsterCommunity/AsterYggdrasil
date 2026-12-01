@@ -353,10 +353,7 @@ where
             .await?
             .is_some()
     {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
+        return Err(email_already_exists_error());
     }
 
     let now = Utc::now();
@@ -446,6 +443,13 @@ where
 
 /// Rejects an email that another account already uses as its address or as a
 /// pending change; `exclude_user_id` exempts that account (the owner).
+/// The single response for an address another account owns or has claimed;
+/// every local-auth path that detects the conflict uses it, so the paths stay
+/// indistinguishable to the client.
+pub(super) fn email_already_exists_error() -> AsterError {
+    AsterError::validation_error_code(AsterErrorCode::AuthEmailExists, "email already exists")
+}
+
 pub(super) async fn ensure_email_available<C: ConnectionTrait>(
     db: &C,
     email: &str,
@@ -454,18 +458,12 @@ pub(super) async fn ensure_email_available<C: ConnectionTrait>(
     if let Some(existing) = user_repo::find_by_email(db, email).await?
         && Some(existing.id) != exclude_user_id
     {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
+        return Err(email_already_exists_error());
     }
     if let Some(existing) = user_repo::find_by_pending_email(db, email).await?
         && Some(existing.id) != exclude_user_id
     {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
+        return Err(email_already_exists_error());
     }
     Ok(())
 }

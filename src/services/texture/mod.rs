@@ -38,7 +38,8 @@ pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
     MinecraftTextureTagInfo, MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
     PublicTextureLibraryTextureMetadata, StoredTexture, StoredWardrobeTexture, TextureBlob,
-    TextureBlobBytes, TextureReportInfo, TextureReportUserInfo, WardrobeRegistrationResult,
+    TextureBlobBytes, TextureListCursor, TextureReportInfo, TextureReportUserInfo,
+    WardrobeRegistrationResult,
 };
 pub use upload::processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use validation::normalize_texture_display_name;
@@ -52,7 +53,9 @@ pub(crate) use shared::{
     invalidate_texture_hash_caches, is_valid_texture_hash,
 };
 
-pub use crate::db::repository::minecraft_texture_repo::AdminTextureLibraryListFilter;
+pub use crate::db::repository::minecraft_texture_repo::{
+    AdminTextureLibraryListFilter, TextureListPosition,
+};
 pub use crate::db::repository::minecraft_texture_report_repo::AdminTextureReportListFilter;
 pub use asset::deletion::{
     delete_texture, delete_texture_for_profile, delete_texture_for_profile_unchecked,

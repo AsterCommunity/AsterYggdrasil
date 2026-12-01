@@ -1,14 +1,20 @@
 //! Public frontend bootstrap routes.
 
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::ops::config;
 use actix_web::{HttpResponse, http::header, web};
 
-/// Registers the unauthenticated `/public` scope with the frontend bootstrap config endpoint.
-pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/public").route("/frontend-config", web::get().to(frontend_config)));
+/// Registers the unauthenticated `/public` scope with the frontend bootstrap config endpoint,
+/// behind the per-IP `public` tier.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
+    cfg.service(
+        web::scope("/public")
+            .wrap(rate_limits.public())
+            .route("/frontend-config", web::get().to(frontend_config)),
+    );
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -18,6 +24,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     operation_id = "get_public_frontend_config",
     responses(
         (status = 200, description = "Public frontend bootstrap config", body = inline(ApiResponse<config::PublicFrontendConfig>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library)

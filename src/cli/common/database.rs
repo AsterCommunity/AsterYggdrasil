@@ -558,12 +558,23 @@ where
         .query_all_raw(Statement::from_string(backend, sql))
         .await
         .map_aster_err(migration_database_error)?;
-    rows.into_iter()
+    let names = rows
+        .into_iter()
         .map(|row| {
             row.try_get_by_index::<String>(0)
                 .map_aster_err(migration_database_error)
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    // SQLite lists FTS virtual tables and their shadow tables as tables. They
+    // hold derived search state that the target rebuilds from its own triggers
+    // (or indexes, on server databases), never product data to copy.
+    Ok(names
+        .into_iter()
+        .filter(|name| {
+            backend != DbBackend::Sqlite
+                || !aster_yggdrasil_migration::texture_search::is_sqlite_search_table(name)
+        })
+        .collect())
 }
 
 /// Driver errors may contain SQL parameter values, including copied credentials.

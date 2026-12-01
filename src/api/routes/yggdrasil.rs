@@ -32,6 +32,18 @@ const YGGDRASIL_METADATA_CACHE_CONTROL: &str = "no-cache, no-store, must-revalid
 /// account switch, often for several accounts at once and from addresses
 /// shared behind NAT. A `429` there would block a game launch for a player
 /// with a valid session, which the limit exists to protect.
+///
+/// Per-IP `api` thresholds (own bucket, protocol body) on the texture upload
+/// and delete API: a launcher calls it only when the player changes a skin
+/// or cape, and an upload decodes and stores an image.
+///
+/// No tier on the rest: metadata, sessionserver `join`/`hasJoined`, profile
+/// and bulk name lookups, `minecraftservices` and texture bytes are what game
+/// clients, launchers and game servers call on every launch, join and player
+/// render. A game server resolves every joining player and every visible skin
+/// from one address, and players behind NAT share theirs, so any per-IP
+/// budget sized for one person would reject normal play; these reads are
+/// token-authenticated or cheap, cacheable lookups.
 pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.route("", web::get().to(metadata))
         .route("/", web::get().to(metadata))
@@ -85,13 +97,11 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
             "/sessionserver/blockedservers",
             web::get().to(minecraft_services::blocked_servers),
         )
-        .route(
-            "/api/user/profile/{uuid}/{texture_type}",
-            web::put().to(upload_texture),
-        )
-        .route(
-            "/api/user/profile/{uuid}/{texture_type}",
-            web::delete().to(delete_texture),
+        .service(
+            web::resource("/api/user/profile/{uuid}/{texture_type}")
+                .wrap(rate_limits.yggdrasil_api())
+                .route(web::put().to(upload_texture))
+                .route(web::delete().to(delete_texture)),
         )
         .route("/textures/{hash}", web::get().to(texture_by_hash))
         .default_service(web::to(yggdrasil_not_found));

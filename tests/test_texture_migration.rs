@@ -200,9 +200,9 @@ async fn exercise_upgrade(url: &str) {
         3
     );
     assert_wardrobe_fingerprints(&db).await;
-    // The fingerprint migration is reversible; the texture migration below
-    // it is not, and re-applying the fingerprint step restores the index.
-    Migrator::down(&db, Some(1)).await.unwrap();
+    // The texture search and fingerprint migrations are reversible; the
+    // texture migration below them is not, and re-applying restores both.
+    Migrator::down(&db, Some(2)).await.unwrap();
     assert!(
         !manager
             .has_column("wardrobe_items", "fingerprint")
