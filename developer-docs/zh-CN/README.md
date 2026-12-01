@@ -95,7 +95,7 @@ frontend-panel/src/pages/      需要时增加页面
 3. `src/runtime/components.rs` 构建产品 runtime bundle，并注册后台任务、mail outbox、audit 和 database component。
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` 运行服务，等待退出信号并按 component dependency graph 关闭。
 
-当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务，配置同步断线重连后会从 writer DB 全量 reconcile。
+当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务：定时维护任务组只在持有 `aster_yggdrasil.background_tasks` runtime lease 的实例上运行（其他实例 standby 重试），队列消费者以带 token 栅栏的租约认领单个任务。`tests/test_scheduled_lease_takeover.rs` 用两个应用实例（各自的连接池与缓存、共享一个数据库）钉住这一点：同时运行时只有一个主实例，主实例优雅停止会把 lease 交给 standby，崩溃的持有者在 TTL 过期后被接管。lease 没有 fencing：续租卡住超过 TTL 的主实例会一直运行到续租返回，因此需要保持实例时钟同步，且数据库在 TTL 内可达。配置同步断线重连后会从 writer DB 全量 reconcile。
 
 ## 优雅退出
 
