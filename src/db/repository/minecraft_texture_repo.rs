@@ -718,6 +718,27 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
     })
 }
 
+/// Loads the assets of `ids` in that order through the listing's own filtered
+/// query, so a row that stopped matching the filters (made private, left the
+/// library, deleted) between the ranking read and this one drops out of the
+/// page instead of being returned unfiltered. Callers that need both reads
+/// consistent run them in one read snapshot.
+async fn load_ranked_assets<C: ConnectionTrait>(
+    db: &C,
+    filtered: Select<MinecraftTexture>,
+    ids: &[i64],
+) -> Result<Vec<TextureAsset>> {
+    let mut assets = load_assets(
+        db,
+        filtered.filter(minecraft_texture::Column::Id.is_in(ids.iter().copied())),
+    )
+    .await?
+    .into_iter()
+    .map(|asset| (asset.id, asset))
+    .collect::<std::collections::HashMap<_, _>>();
+    Ok(ids.iter().filter_map(|id| assets.remove(id)).collect())
+}
+
 /// Search page ordered by `(rank, updated_at, id)` descending. Ids and ranks
 /// are selected first (the rank is a SQL expression the next position must
 /// carry), then the assets are loaded and returned in that order.
@@ -752,7 +773,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         });
     }
 
-    let mut query = base;
+    let mut query = base.clone();
     if let Some(after) = after {
         let rank = after.rank.ok_or_else(|| {
             AsterError::validation_error("a search cursor must carry the relevance rank")
@@ -789,21 +810,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
     let ranked = CursorSlice::from_overfetch(ranked, total, limit)?;
 
     let ids = ranked.items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
-    let mut assets = load_assets(
-        db,
-        MinecraftTexture::find().filter(minecraft_texture::Column::Id.is_in(ids)),
-    )
-    .await?
-    .into_iter()
-    .map(|asset| (asset.id, asset))
-    .collect::<std::collections::HashMap<_, _>>();
-    // A row deleted between the two reads drops out of this page; callers
-    // that need both reads consistent run them in one read snapshot.
-    let items = ranked
-        .items
-        .iter()
-        .filter_map(|(id, ..)| assets.remove(id))
-        .collect::<Vec<_>>();
+    let items = load_ranked_assets(db, base, &ids).await?;
     let next =
         ranked
             .has_more
@@ -1143,10 +1150,12 @@ mod tests {
     use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
     use crate::config::DatabaseConfig;
     use crate::db::repository::{texture_blob_repo, user_repo};
+    use aster_yggdrasil_model::entities::minecraft_texture;
     use aster_yggdrasil_model::types::{
         user::UserRole,
         yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
     };
+    use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
         let db = crate::db::connect_with_metrics(
@@ -1203,6 +1212,55 @@ mod tests {
             texture_model: MinecraftTextureModel::Default,
             visibility: MinecraftTextureVisibility::Private,
         }
+    }
+
+    #[tokio::test]
+    async fn ranked_reload_keeps_the_listing_filters_and_rank_order() {
+        let db = build_test_db().await;
+        let user_id = owner(&db).await;
+        let shared = blob(&db, "ee55").await;
+        let mut ids = Vec::new();
+        for visibility in [
+            MinecraftTextureVisibility::Public,
+            MinecraftTextureVisibility::Public,
+            MinecraftTextureVisibility::Public,
+        ] {
+            let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
+                create(
+                    txn,
+                    CreateMinecraftTexture {
+                        visibility,
+                        ..texture_input(user_id, shared)
+                    },
+                )
+                .await
+            })
+            .await
+            .unwrap();
+            ids.push(asset.id);
+        }
+        // The ranking read selected these in this order; then the middle
+        // one was made private before the assets were loaded.
+        let ranked = vec![ids[2], ids[1], ids[0]];
+        let mut private: minecraft_texture::ActiveModel =
+            minecraft_texture::Entity::find_by_id(ids[1])
+                .one(&db)
+                .await
+                .unwrap()
+                .unwrap()
+                .into();
+        private.visibility = sea_orm::Set(MinecraftTextureVisibility::Private);
+        private.update(&db).await.unwrap();
+
+        let public_only = minecraft_texture::Entity::find()
+            .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public));
+        let loaded = super::load_ranked_assets(&db, public_only, &ranked)
+            .await
+            .unwrap()
+            .iter()
+            .map(|asset| asset.id)
+            .collect::<Vec<_>>();
+        assert_eq!(loaded, vec![ids[2], ids[0]]);
     }
 
     #[tokio::test]

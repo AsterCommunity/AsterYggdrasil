@@ -174,10 +174,264 @@ async fn sqlite_trigram_probe_error<C: ConnectionTrait>(db: &C) -> Result<Option
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::ensure_texture_search_ready;
     use crate::runtime::test_support::connect_in_memory;
-    use aster_yggdrasil_migration::texture_search::SQLITE_SEARCH_TABLES;
-    use sea_orm::ConnectionTrait;
+    use aster_yggdrasil_migration::texture_search::{
+        MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_INDEXES, SQLITE_SEARCH_TABLES, SearchIndex,
+    };
+    use sea_orm::{ConnectionTrait, DbBackend, DbErr, MockDatabase, MockExecResult, Value};
+
+    fn name_rows(column: &'static str, names: &[&str]) -> Vec<BTreeMap<&'static str, Value>> {
+        names
+            .iter()
+            .map(|name| BTreeMap::from([(column, Value::from(*name))]))
+            .collect()
+    }
+
+    fn index_names(indexes: &[SearchIndex]) -> Vec<&'static str> {
+        indexes.iter().map(|index| index.name).collect()
+    }
+
+    #[tokio::test]
+    async fn postgres_check_requires_every_trigram_index_and_the_extension() {
+        let all = index_names(&POSTGRES_TRIGRAM_INDEXES);
+        let ready = MockDatabase::new(DbBackend::Postgres)
+            .append_query_results([
+                name_rows("indexname", &all),
+                name_rows("extname", &["pg_trgm"]),
+            ])
+            .into_connection();
+        ensure_texture_search_ready(&ready).await.unwrap();
+        let log = ready.into_transaction_log();
+        let sql = format!("{log:?}");
+        assert!(sql.contains("pg_indexes"), "{sql}");
+        assert!(sql.contains("current_schema()"), "{sql}");
+        assert!(sql.contains("pg_extension"), "{sql}");
+        for name in &all {
+            assert!(sql.contains(name), "{name} must be queried: {sql}");
+        }
+
+        let broken = MockDatabase::new(DbBackend::Postgres)
+            .append_query_results([name_rows("indexname", &all[1..]), Vec::new()])
+            .into_connection();
+        let error = ensure_texture_search_ready(&broken).await.unwrap_err();
+        assert!(error.message().contains(all[0]), "{}", error.message());
+        assert!(error.message().contains("pg_trgm"), "{}", error.message());
+        for present in &all[1..] {
+            assert!(!error.message().contains(present), "{}", error.message());
+        }
+    }
+
+    #[tokio::test]
+    async fn mysql_check_requires_every_fulltext_index() {
+        let all = index_names(&MYSQL_FULLTEXT_INDEXES);
+        let ready = MockDatabase::new(DbBackend::MySql)
+            .append_query_results([name_rows("index_name", &all)])
+            .into_connection();
+        ensure_texture_search_ready(&ready).await.unwrap();
+        let sql = format!("{:?}", ready.into_transaction_log());
+        assert!(sql.contains("index_type = 'FULLTEXT'"), "{sql}");
+        assert!(sql.contains("table_schema = DATABASE()"), "{sql}");
+
+        let broken = MockDatabase::new(DbBackend::MySql)
+            .append_query_results([name_rows("index_name", &all[..2])])
+            .into_connection();
+        let error = ensure_texture_search_ready(&broken).await.unwrap_err();
+        for missing in &all[2..] {
+            assert!(error.message().contains(missing), "{}", error.message());
+        }
+        assert!(error.message().contains("MySql"), "{}", error.message());
+    }
+
+    #[tokio::test]
+    async fn sqlite_without_trigram_support_fails_with_the_version() {
+        let db = MockDatabase::new(DbBackend::Sqlite)
+            .append_exec_results([MockExecResult::default()])
+            .append_exec_errors([DbErr::Custom("no such tokenizer: trigram".into())])
+            .append_exec_results([MockExecResult::default()])
+            .append_query_results([vec![BTreeMap::from([(
+                "sqlite_version()",
+                Value::from("3.31.0"),
+            )])]])
+            .into_connection();
+        let error = ensure_texture_search_ready(&db).await.unwrap_err();
+        assert!(
+            error.message().contains("trigram tokenizer"),
+            "{}",
+            error.message()
+        );
+        assert!(
+            error.message().contains("sqlite_version=3.31.0"),
+            "{}",
+            error.message()
+        );
+        assert!(
+            error.message().contains("no such tokenizer"),
+            "{}",
+            error.message()
+        );
+    }
+
+    #[tokio::test]
+    async fn database_failures_during_the_check_are_errors_not_a_pass() {
+        let empty_version = MockDatabase::new(DbBackend::Sqlite)
+            .append_exec_results([MockExecResult::default()])
+            .append_exec_errors([DbErr::Custom("fts5 unavailable".into())])
+            .append_exec_results([MockExecResult::default()])
+            .append_query_results([Vec::<BTreeMap<&str, Value>>::new()])
+            .into_connection();
+        let error = ensure_texture_search_ready(&empty_version)
+            .await
+            .unwrap_err();
+        assert!(error.message().contains("no row"), "{}", error.message());
+
+        let failing = MockDatabase::new(DbBackend::Postgres)
+            .append_query_errors([DbErr::Custom("connection reset".into())])
+            .into_connection();
+        assert!(ensure_texture_search_ready(&failing).await.is_err());
+    }
+
+    fn search_migration() -> Box<dyn aster_yggdrasil_migration::MigrationTrait> {
+        use aster_yggdrasil_migration::MigratorTrait;
+        aster_yggdrasil_migration::Migrator::migrations()
+            .into_iter()
+            .find(|migration| migration.name() == "m20261201_000001_texture_search_indexes")
+            .expect("the search migration is registered")
+    }
+
+    fn statements(db: sea_orm::DatabaseConnection) -> Vec<String> {
+        db.into_transaction_log()
+            .into_iter()
+            .flat_map(|transaction| {
+                transaction
+                    .statements()
+                    .iter()
+                    .map(|statement| statement.sql.clone())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn has_index(present: bool) -> Vec<BTreeMap<&'static str, Value>> {
+        vec![BTreeMap::from([("has_index", Value::from(present))])]
+    }
+
+    #[tokio::test]
+    async fn postgres_migration_installs_pg_trgm_and_drops_only_its_indexes() {
+        let up = MockDatabase::new(DbBackend::Postgres)
+            .append_exec_results((0..5).map(|_| MockExecResult::default()))
+            .into_connection();
+        search_migration()
+            .up(&aster_yggdrasil_migration::SchemaManager::new(&up))
+            .await
+            .unwrap();
+        let sql = statements(up);
+        assert!(
+            sql[0].contains(r#"CREATE EXTENSION IF NOT EXISTS "pg_trgm""#),
+            "{sql:?}"
+        );
+        for (statement, index) in sql[1..].iter().zip(POSTGRES_TRIGRAM_INDEXES) {
+            assert!(statement.contains(index.name), "{statement}");
+            assert!(statement.contains("gin_trgm_ops"), "{statement}");
+            assert!(statement.contains("IF NOT EXISTS"), "{statement}");
+        }
+
+        let down = MockDatabase::new(DbBackend::Postgres)
+            .append_exec_results((0..4).map(|_| MockExecResult::default()))
+            .into_connection();
+        search_migration()
+            .down(&aster_yggdrasil_migration::SchemaManager::new(&down))
+            .await
+            .unwrap();
+        let sql = statements(down);
+        assert_eq!(sql.len(), 4, "the extension stays installed: {sql:?}");
+        assert!(
+            sql.iter()
+                .all(|statement| statement.starts_with("DROP INDEX IF EXISTS"))
+        );
+    }
+
+    #[tokio::test]
+    async fn mysql_migration_creates_missing_indexes_with_stopwords_off() {
+        // The first index already exists (a resumed run): it is skipped.
+        let db = MockDatabase::new(DbBackend::MySql)
+            .append_query_results([
+                has_index(true),
+                has_index(false),
+                has_index(false),
+                has_index(false),
+            ])
+            .append_exec_results((0..5).map(|_| MockExecResult::default()))
+            .into_connection();
+        search_migration()
+            .up(&aster_yggdrasil_migration::SchemaManager::new(&db))
+            .await
+            .unwrap();
+        let execs = statements(db)
+            .into_iter()
+            .filter(|statement| !statement.starts_with("SELECT"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            execs.first().map(String::as_str),
+            Some("SET SESSION innodb_ft_enable_stopword = OFF")
+        );
+        assert_eq!(
+            execs.last().map(String::as_str),
+            Some("SET SESSION innodb_ft_enable_stopword = ON")
+        );
+        let created = &execs[1..execs.len() - 1];
+        assert_eq!(created.len(), 3, "{execs:?}");
+        for (statement, index) in created.iter().zip(&MYSQL_FULLTEXT_INDEXES[1..]) {
+            assert!(statement.contains(index.name), "{statement}");
+            assert!(statement.ends_with("WITH PARSER ngram"), "{statement}");
+        }
+    }
+
+    #[tokio::test]
+    async fn mysql_migration_restores_stopwords_when_index_creation_fails() {
+        let db = MockDatabase::new(DbBackend::MySql)
+            .append_query_results([has_index(false)])
+            .append_exec_results([MockExecResult::default()])
+            .append_exec_errors([DbErr::Custom("disk full".into())])
+            .append_exec_results([MockExecResult::default()])
+            .into_connection();
+        let error = search_migration()
+            .up(&aster_yggdrasil_migration::SchemaManager::new(&db))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("disk full"), "{error}");
+        let sql = statements(db);
+        assert_eq!(
+            sql.last().map(String::as_str),
+            Some("SET SESSION innodb_ft_enable_stopword = ON")
+        );
+    }
+
+    #[tokio::test]
+    async fn mysql_migration_down_drops_only_existing_indexes() {
+        let db = MockDatabase::new(DbBackend::MySql)
+            .append_query_results([
+                has_index(true),
+                has_index(false),
+                has_index(true),
+                has_index(false),
+            ])
+            .append_exec_results((0..2).map(|_| MockExecResult::default()))
+            .into_connection();
+        search_migration()
+            .down(&aster_yggdrasil_migration::SchemaManager::new(&db))
+            .await
+            .unwrap();
+        let drops = statements(db)
+            .into_iter()
+            .filter(|statement| statement.starts_with("DROP INDEX"))
+            .collect::<Vec<_>>();
+        assert_eq!(drops.len(), 2, "{drops:?}");
+        assert!(drops[0].contains(MYSQL_FULLTEXT_INDEXES[0].name));
+        assert!(drops[1].contains(MYSQL_FULLTEXT_INDEXES[2].name));
+    }
 
     #[tokio::test]
     async fn migrated_sqlite_schema_is_ready() {

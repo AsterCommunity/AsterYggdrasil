@@ -538,6 +538,33 @@ async fn pagination_walks_ranked_results_without_gaps_or_duplicates() {
 }
 
 #[actix_web::test]
+async fn search_cursor_without_rank_is_rejected_below_the_api() {
+    let mut fx = Fixture::new().await;
+    let owner = fx.user("rankless").await;
+    let id = fx
+        .texture(owner, Some("Rankless One"), Listing::Published, &[], 0)
+        .await;
+    fx.texture(owner, Some("Rankless Two"), Listing::Published, &[], 1)
+        .await;
+    let error = texture::list_public_texture_library_cursor(
+        &fx.state,
+        10,
+        Some(TextureListPosition {
+            updated_at: Utc::now(),
+            id,
+            rank: None,
+        }),
+        WardrobeTextureListFilter {
+            search: Some("rankless".to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect_err("a search page cannot continue from a rank-less position");
+    assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+}
+
+#[actix_web::test]
 async fn public_search_never_returns_hidden_textures() {
     let mut fx = Fixture::new().await;
     let owner = fx.user("hider").await;
