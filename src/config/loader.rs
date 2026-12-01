@@ -853,6 +853,59 @@ burst_size = 5
     }
 
     #[test]
+    fn partial_rate_limit_tiers_fill_missing_fields_from_their_own_tier() {
+        let dir = make_temp_dir("partial-rate-limit-tiers");
+        write(
+            &dir.join(DEFAULT_CONFIG_PATH),
+            br#"[rate_limit.auth]
+seconds_per_request = 3
+
+[rate_limit.write]
+burst_size = 4
+
+[rate_limit.api]
+seconds_per_request = 7
+burst_size = 9
+"#,
+        );
+
+        let cfg = load_from_dir(&dir, None, false).unwrap();
+        let tiers = &cfg.rate_limit;
+        // Only the written field changes; the other keeps the tier default
+        // (auth burst 5, write 2s), never a generic field default.
+        assert_eq!(
+            (
+                tiers.auth.seconds_per_request.get(),
+                tiers.auth.burst_size.get()
+            ),
+            (3, 5)
+        );
+        assert_eq!(
+            (
+                tiers.write.seconds_per_request.get(),
+                tiers.write.burst_size.get()
+            ),
+            (2, 4)
+        );
+        assert_eq!(
+            (
+                tiers.api.seconds_per_request.get(),
+                tiers.api.burst_size.get()
+            ),
+            (7, 9)
+        );
+        assert_eq!(
+            (
+                tiers.public.seconds_per_request.get(),
+                tiers.public.burst_size.get()
+            ),
+            (1, 30)
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn load_rejects_zero_rate_limit_burst_size() {
         let dir = make_temp_dir("invalid-rate-limit-burst-zero");
         write(
