@@ -5602,7 +5602,9 @@ export interface components {
          *     `zh-Hant-TW`.
          *
          *     Validation stays structural: a 2..=8 letter primary language subtag
-         *     followed by 1..=8 ASCII alphanumeric subtags. Whether a locale is actually
+         *     followed by 1..=8 ASCII alphanumeric subtags, where a one-character
+         *     subtag is a singleton that must introduce at least one subtag (2..=8
+         *     characters for an extension, 1..=8 after the private-use `x`). Whether a locale is actually
          *     served is decided by the resource that resolves it, so unknown but
          *     well-formed tags are accepted and fall back there. The original casing is
          *     preserved; resolution compares tags ASCII case-insensitively.

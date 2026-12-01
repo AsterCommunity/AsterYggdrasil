@@ -3950,7 +3950,7 @@ async fn permission_localizations_reject_malformed_locale_and_anonymous_access()
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
-    for locale in ["zh_CN", "x", "zh--CN", "%20"] {
+    for locale in ["zh_CN", "x", "zh--CN", "%20", "en-u", "zh-x", "en-a"] {
         let (status, headers, body) =
             get_permission_localizations(&app, &admin_token, Some(locale), None).await;
         assert_eq!(status, 400, "locale {locale:?} must be rejected");

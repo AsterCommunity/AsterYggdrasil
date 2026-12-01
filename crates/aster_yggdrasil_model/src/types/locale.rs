@@ -16,7 +16,9 @@ const SUBTAG_MAX_LEN: usize = 8;
 /// `zh-Hant-TW`.
 ///
 /// Validation stays structural: a 2..=8 letter primary language subtag
-/// followed by 1..=8 ASCII alphanumeric subtags. Whether a locale is actually
+/// followed by 1..=8 ASCII alphanumeric subtags, where a one-character
+/// subtag is a singleton that must introduce at least one subtag (2..=8
+/// characters for an extension, 1..=8 after the private-use `x`). Whether a locale is actually
 /// served is decided by the resource that resolves it, so unknown but
 /// well-formed tags are accepted and fall back there. The original casing is
 /// preserved; resolution compares tags ASCII case-insensitively.
@@ -44,6 +46,11 @@ pub enum LocaleTagError {
         /// The offending subtag.
         subtag: String,
     },
+    /// An extension or private-use singleton had no subtag after it.
+    DanglingSingleton {
+        /// The singleton left without a following subtag.
+        singleton: String,
+    },
 }
 
 impl fmt::Display for LocaleTagError {
@@ -56,6 +63,12 @@ impl fmt::Display for LocaleTagError {
             ),
             Self::InvalidSubtag { subtag } => {
                 write!(f, "locale tag subtag '{subtag}' is invalid")
+            }
+            Self::DanglingSingleton { singleton } => {
+                write!(
+                    f,
+                    "locale tag singleton '{singleton}' has no following subtag"
+                )
             }
         }
     }
@@ -87,6 +100,9 @@ impl LocaleTag {
                 subtag: primary.to_string(),
             });
         }
+        // The most recent singleton and whether a subtag has followed it.
+        let mut open_singleton: Option<(&str, bool)> = None;
+        let mut private_use = false;
         for subtag in subtags {
             if !(1..=SUBTAG_MAX_LEN).contains(&subtag.len())
                 || !subtag.bytes().all(|byte| byte.is_ascii_alphanumeric())
@@ -95,6 +111,26 @@ impl LocaleTag {
                     subtag: subtag.to_string(),
                 });
             }
+            if private_use || subtag.len() > 1 {
+                // Everything after `x` is private use (1..=8); elsewhere only
+                // 2..=8 character subtags reach this branch.
+                if let Some((_, followed)) = open_singleton.as_mut() {
+                    *followed = true;
+                }
+                continue;
+            }
+            if let Some((singleton, false)) = open_singleton {
+                return Err(LocaleTagError::DanglingSingleton {
+                    singleton: singleton.to_string(),
+                });
+            }
+            private_use = subtag.eq_ignore_ascii_case("x");
+            open_singleton = Some((subtag, false));
+        }
+        if let Some((singleton, false)) = open_singleton {
+            return Err(LocaleTagError::DanglingSingleton {
+                singleton: singleton.to_string(),
+            });
         }
         Ok(Self(tag.to_string()))
     }
@@ -147,7 +183,19 @@ mod tests {
 
     #[test]
     fn parses_language_region_and_script_tags() {
-        for raw in ["en", "zh", "zh-CN", "zh-Hant-TW", "es-419", " en-US "] {
+        for raw in [
+            "en",
+            "zh",
+            "zh-CN",
+            "zh-Hans-CN",
+            "zh-Hant-TW",
+            "es-419",
+            " en-US ",
+            "en-u-ca-gregory",
+            "en-x-a",
+            "de-a-bcd-x-y-z",
+            "en-u-ca-gregory-x-private",
+        ] {
             let tag = LocaleTag::parse(raw).expect("well-formed tag must parse");
             assert_eq!(tag.as_str(), raw.trim());
         }
@@ -178,6 +226,27 @@ mod tests {
                     LocaleTag::parse(raw),
                     Err(LocaleTagError::InvalidSubtag { .. })
                 ),
+                "{raw:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_singletons_without_a_following_subtag() {
+        for (raw, singleton) in [
+            ("en-u", "u"),
+            ("zh-x", "x"),
+            ("en-a", "a"),
+            ("en-CN-u", "u"),
+            ("en-u-x-a", "u"),
+            ("en-a-b-cd", "a"),
+            ("en-u-ca-x", "x"),
+        ] {
+            assert_eq!(
+                LocaleTag::parse(raw).unwrap_err(),
+                LocaleTagError::DanglingSingleton {
+                    singleton: singleton.to_string()
+                },
                 "{raw:?} must be rejected"
             );
         }
@@ -215,6 +284,9 @@ mod tests {
             LocaleTagError::TooLong { len: 99 },
             LocaleTagError::InvalidSubtag {
                 subtag: "x_".to_string(),
+            },
+            LocaleTagError::DanglingSingleton {
+                singleton: "u".to_string(),
             },
         ] {
             assert!(!error.to_string().is_empty());
