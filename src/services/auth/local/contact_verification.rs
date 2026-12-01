@@ -1,8 +1,9 @@
 //! Contact verification flows: email change, password reset, register activation.
 
 use super::shared::{
-    AuthUserInfo, auth_user_info, ensure_email_available, hash_password_with_runtime,
-    is_email_verified, store_password_hash_in_connection, validate_password,
+    AuthUserInfo, auth_user_info, email_already_exists_error, ensure_email_available,
+    hash_password_with_runtime, is_email_verified, store_password_hash_in_connection,
+    validate_password,
 };
 
 use crate::api::error_code::AsterErrorCode;
@@ -126,8 +127,8 @@ where
         // changes (ban/disable/password).
         //
         // Two users racing the same new address: the loser hits the
-        // idx_users_pending_email unique index; map it to the friendly
-        // email-exists error instead of a raw database error.
+        // idx_users_pending_email unique index after both passed the
+        // availability check above.
         user::Entity::update_many()
             .col_expr(
                 user::Column::PendingEmail,
@@ -140,23 +141,7 @@ where
             .filter(user::Column::Id.eq(existing.id))
             .exec(txn)
             .await
-            .map_err(|error| {
-                let message = error.to_string();
-                // aster-allow(message-classification): the unique violation is detected from the
-                // database error text; tracked in
-                // https://github.com/AsterCommunity/AsterYggdrasil/issues/123
-                if message.contains("idx_users_pending_email")
-                    || message.contains("UNIQUE")
-                    || message.contains("unique")
-                {
-                    AsterError::validation_error_code(
-                        crate::api::error_code::AsterErrorCode::AuthEmailExists,
-                        "email is already in use by another account",
-                    )
-                } else {
-                    AsterError::from(error)
-                }
-            })?;
+            .map_err(map_pending_email_claim_error)?;
         // Re-read so the response carries the new pending_email.
         let updated = user_repo::find_by_id(txn, existing.id).await?;
         let token = issue_contact_verification_token(
@@ -682,6 +667,21 @@ where
 
 /// Locks the user row inside the caller's transaction and requires an active
 /// account. Missing and inactive accounts both report `AuthUserDisabled`.
+/// Maps a failed pending-email claim. The claim updates only
+/// `pending_email` and `updated_at`, so the only unique index it can violate is
+/// `idx_users_pending_email`: another account claimed the address between the
+/// availability check and this write. The loser gets the same response
+/// [`ensure_email_available`] returns, so winning or losing the race reveals
+/// nothing beyond what the availability check already does. Every other
+/// failure keeps its database classification.
+fn map_pending_email_claim_error(error: sea_orm::DbErr) -> AsterError {
+    let error = AsterError::from(error);
+    if error.database_error_kind() == Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint) {
+        return email_already_exists_error();
+    }
+    error
+}
+
 async fn lock_active_user<C: ConnectionTrait>(txn: &C, user_id: i64) -> Result<user::Model> {
     user_repo::lock_by_id(txn, user_id)
         .await?
@@ -734,4 +734,125 @@ pub(super) async fn issue_contact_verification_token<C: ConnectionTrait>(
     )
     .await?;
     Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_pending_email_claim_error;
+    use crate::api::error_code::AsterErrorCode;
+    use crate::db::repository::user_repo;
+    use crate::runtime::test_support::connect_in_memory;
+    use actix_web::http::StatusCode;
+    use aster_yggdrasil_model::entities::{contact_verification_token, user};
+    use aster_yggdrasil_model::types::auth::{VerificationChannel, VerificationPurpose};
+    use aster_yggdrasil_model::types::user::UserRole;
+    use chrono::{Duration, Utc};
+    use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
+
+    async fn claim_pending_email(
+        db: &sea_orm::DatabaseConnection,
+        user_id: i64,
+        email: &str,
+    ) -> std::result::Result<sea_orm::UpdateResult, sea_orm::DbErr> {
+        user::Entity::update_many()
+            .col_expr(
+                user::Column::PendingEmail,
+                sea_orm::sea_query::Expr::value(Some(email.to_string())),
+            )
+            .filter(user::Column::Id.eq(user_id))
+            .exec(db)
+            .await
+    }
+
+    #[tokio::test]
+    async fn pending_email_unique_violation_maps_to_email_exists() {
+        let db = connect_in_memory().await;
+        let first = user_repo::create(&db, "claim-a", "a@example.test", "hash", UserRole::User)
+            .await
+            .unwrap();
+        let second = user_repo::create(&db, "claim-b", "b@example.test", "hash", UserRole::User)
+            .await
+            .unwrap();
+        claim_pending_email(&db, first.id, "taken@example.test")
+            .await
+            .expect("first claim should succeed");
+        let db_error = claim_pending_email(&db, second.id, "taken@example.test")
+            .await
+            .expect_err("second claim of the same pending email must hit the unique index");
+
+        let error = map_pending_email_claim_error(db_error);
+        assert_eq!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
+        assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+        // Same response as the availability pre-check: the race path must not
+        // be distinguishable from the ordinary conflict.
+        assert_eq!(
+            error.message(),
+            super::email_already_exists_error().message()
+        );
+    }
+
+    #[tokio::test]
+    async fn non_unique_constraint_failures_are_not_reported_as_email_exists() {
+        let db = connect_in_memory().await;
+        let now = Utc::now();
+        let db_error = contact_verification_token::ActiveModel {
+            user_id: Set(i64::MAX),
+            channel: Set(VerificationChannel::Email),
+            purpose: Set(VerificationPurpose::ContactChange),
+            target: Set("orphan@example.test".to_string()),
+            token_hash: Set("unique-orphan-token-hash".to_string()),
+            expires_at: Set(now + Duration::hours(1)),
+            consumed_at: Set(None),
+            created_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .expect_err("orphan token insert must violate the user foreign key");
+
+        let error = map_pending_email_claim_error(db_error);
+        assert_eq!(
+            error.database_error_kind(),
+            Some(aster_forge_db::DatabaseErrorKind::ForeignKeyConstraint)
+        );
+        assert_eq!(error.api_error_code(), AsterErrorCode::DatabaseError);
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn unclassified_failures_mentioning_unique_stay_internal() {
+        for message in [
+            "UNIQUE constraint failed: users.pending_email",
+            "duplicate key value violates unique constraint \"idx_users_pending_email\"",
+            "connection reset",
+        ] {
+            let error = map_pending_email_claim_error(sea_orm::DbErr::Custom(message.to_string()));
+            assert_eq!(error.database_error_kind(), None, "{message}");
+            assert_eq!(
+                error.api_error_code(),
+                AsterErrorCode::DatabaseError,
+                "{message}"
+            );
+            assert_eq!(
+                error.status_code(),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "{message}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn closed_connection_failure_stays_internal() {
+        let db = connect_in_memory().await;
+        db.clone()
+            .close()
+            .await
+            .expect("test database should close");
+        let db_error = claim_pending_email(&db, 1, "closed@example.test")
+            .await
+            .expect_err("claim on a closed pool must fail");
+        let error = map_pending_email_claim_error(db_error);
+        assert_ne!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
 }
