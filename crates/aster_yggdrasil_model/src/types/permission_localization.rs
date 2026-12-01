@@ -31,6 +31,16 @@ const MAX_MESSAGES: usize = 512;
 const MAX_MESSAGE_KEY_LEN: usize = 128;
 const MAX_MESSAGE_TEXT_LEN: usize = 4_096;
 
+/// Size cap of one locale's bundle, counted in UTF-16 code units over every
+/// key and text. The panel's loader enforces the same cap in the same unit
+/// (`MAX_PERMISSION_LOCALIZATION_CHARACTERS`, JavaScript string length), so
+/// any table accepted here is installable there.
+pub const MAX_BUNDLE_UTF16_UNITS: usize = 256 * 1024;
+
+/// Keys the panel's loader drops because they name object-prototype members;
+/// rejecting them here keeps every validated key installable client-side.
+const RESERVED_KEYS: [&str; 3] = ["__proto__", "constructor", "prototype"];
+
 /// One message key and every translation shipped for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PermissionLocalizationMessage<'a> {
@@ -139,8 +149,28 @@ pub enum PermissionLocalizationError {
         /// Declared message count.
         count: usize,
     },
-    /// A message key was empty, too long, or used characters outside
-    /// `[A-Za-z0-9._-]`.
+    /// A message declared no translations at all.
+    EmptyTranslations {
+        /// The message without translations.
+        key: String,
+    },
+    /// Two declarations spelled the same locale with different casing, which
+    /// would make the served tag and revision depend on declaration order.
+    InconsistentLocaleSpelling {
+        /// Spelling seen first.
+        first: String,
+        /// Conflicting later spelling.
+        second: String,
+    },
+    /// One locale's keys and texts exceed [`MAX_BUNDLE_UTF16_UNITS`].
+    BundleTooLarge {
+        /// The oversized locale.
+        locale: String,
+        /// Bundle size in UTF-16 code units.
+        size: usize,
+    },
+    /// A message key was empty, too long, reserved, or used characters
+    /// outside `[A-Za-z0-9._-]`.
     InvalidKey {
         /// The offending key.
         key: String,
@@ -201,6 +231,21 @@ impl fmt::Display for PermissionLocalizationError {
             Self::TooManyMessages { count } => write!(
                 f,
                 "permission localization declares {count} messages (max {MAX_MESSAGES})"
+            ),
+            Self::EmptyTranslations { key } => {
+                write!(
+                    f,
+                    "permission localization message '{key}' declares no translations"
+                )
+            }
+            Self::InconsistentLocaleSpelling { first, second } => write!(
+                f,
+                "permission localization spells locale '{first}' also as '{second}'"
+            ),
+            Self::BundleTooLarge { locale, size } => write!(
+                f,
+                "permission localization locale '{locale}' is {size} UTF-16 units \
+                 (max {MAX_BUNDLE_UTF16_UNITS})"
             ),
             Self::InvalidKey { key } => {
                 write!(f, "permission localization message key '{key}' is invalid")
@@ -269,6 +314,11 @@ impl PermissionLocalization {
                     key: message.key.to_string(),
                 });
             }
+            if message.translations.is_empty() {
+                return Err(PermissionLocalizationError::EmptyTranslations {
+                    key: message.key.to_string(),
+                });
+            }
             let mut declared = BTreeSet::new();
             for translation in message.translations {
                 let locale = parse_locale(translation.locale)?;
@@ -286,7 +336,13 @@ impl PermissionLocalization {
                 }
                 let (canonical, texts) = locales
                     .entry(folded)
-                    .or_insert_with(|| (locale, BTreeMap::new()));
+                    .or_insert_with(|| (locale.clone(), BTreeMap::new()));
+                if canonical.as_str() != locale.as_str() {
+                    return Err(PermissionLocalizationError::InconsistentLocaleSpelling {
+                        first: canonical.to_string(),
+                        second: locale.to_string(),
+                    });
+                }
                 validate_text(canonical, message.key, translation.text)?;
                 texts.insert(message.key.to_string(), translation.text.to_string());
             }
@@ -307,6 +363,20 @@ impl PermissionLocalization {
         let other_locales: BTreeMap<_, _> = locales.into_values().collect();
         for (locale, messages) in &other_locales {
             validate_against_default(locale, messages, &default_messages)?;
+        }
+        for (locale, messages) in
+            std::iter::once((&default_locale, &default_messages)).chain(other_locales.iter())
+        {
+            let size: usize = messages
+                .iter()
+                .map(|(key, text)| key.encode_utf16().count() + text.encode_utf16().count())
+                .sum();
+            if size > MAX_BUNDLE_UTF16_UNITS {
+                return Err(PermissionLocalizationError::BundleTooLarge {
+                    locale: locale.to_string(),
+                    size,
+                });
+            }
         }
 
         let revision = revision(&default_locale, &default_messages, &other_locales);
@@ -397,6 +467,7 @@ fn parse_locale(raw: &str) -> Result<LocaleTag, PermissionLocalizationError> {
 
 fn validate_key(key: &str) -> Result<(), PermissionLocalizationError> {
     let valid = !key.is_empty()
+        && !RESERVED_KEYS.contains(&key)
         && key.len() <= MAX_MESSAGE_KEY_LEN
         && key
             .bytes()
@@ -653,6 +724,81 @@ mod tests {
     }
 
     #[test]
+    fn rejects_messages_without_translations() {
+        const EMPTY: &[PermissionLocalizationMessage<'static>] = &[
+            crate::permission_message!("plugin.export", "Export", "导出"),
+            PermissionLocalizationMessage::new("plugin.import", &[]),
+        ];
+        assert_eq!(
+            PermissionLocalization::from_messages(DEFAULT_PERMISSION_LOCALE, EMPTY).unwrap_err(),
+            PermissionLocalizationError::EmptyTranslations {
+                key: "plugin.import".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_mixed_locale_spellings_in_any_order() {
+        const MIXED: &[PermissionLocalizationMessage<'static>] = &[
+            crate::permission_message!("plugin.export"; "en" => "Export", "zh" => "导出"),
+            crate::permission_message!("plugin.import"; "en" => "Import", "ZH" => "导入"),
+        ];
+        assert_eq!(
+            PermissionLocalization::from_messages(DEFAULT_PERMISSION_LOCALE, MIXED).unwrap_err(),
+            PermissionLocalizationError::InconsistentLocaleSpelling {
+                first: "zh".to_string(),
+                second: "ZH".to_string(),
+            }
+        );
+        assert_eq!(
+            PermissionLocalization::from_messages(DEFAULT_PERMISSION_LOCALE, MIXED.iter().rev())
+                .unwrap_err(),
+            PermissionLocalizationError::InconsistentLocaleSpelling {
+                first: "ZH".to_string(),
+                second: "zh".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn enforces_bundle_size_in_utf16_units() {
+        // 64 messages of key "k00".."k63" (3 units) plus 4093 units of text
+        // fill the cap exactly; one more unit overflows it.
+        fn table(last_text: &str) -> Vec<(String, String)> {
+            let mut entries: Vec<(String, String)> = (0..63)
+                .map(|index| (format!("k{index:02}"), "x".repeat(4_093)))
+                .collect();
+            entries.push(("k63".to_string(), last_text.to_string()));
+            entries
+        }
+        fn build(
+            entries: &[(String, String)],
+        ) -> Result<PermissionLocalization, PermissionLocalizationError> {
+            let translations: Vec<[PermissionLocalizationTranslation<'_>; 1]> = entries
+                .iter()
+                .map(|(_, text)| [PermissionLocalizationTranslation::new("en", text)])
+                .collect();
+            let messages: Vec<PermissionLocalizationMessage<'_>> = entries
+                .iter()
+                .zip(&translations)
+                .map(|((key, _), translation)| PermissionLocalizationMessage::new(key, translation))
+                .collect();
+            PermissionLocalization::from_messages(DEFAULT_PERMISSION_LOCALE, &messages)
+        }
+        assert_eq!(64 * (3 + 4_093), MAX_BUNDLE_UTF16_UNITS);
+
+        build(&table(&"x".repeat(4_093))).expect("exactly at the cap is accepted");
+        assert_eq!(
+            build(&table(&format!("{}{}", "x".repeat(4_092), "😀"))).unwrap_err(),
+            PermissionLocalizationError::BundleTooLarge {
+                locale: "en".to_string(),
+                size: MAX_BUNDLE_UTF16_UNITS + 1,
+            },
+            "an astral character counts as two UTF-16 units, as in JavaScript"
+        );
+    }
+
+    #[test]
     fn rejects_duplicates() {
         const DUPLICATE_KEY: &[PermissionLocalizationMessage<'static>] = &[
             crate::permission_message!("plugin.export", "Export", "导出"),
@@ -699,6 +845,9 @@ mod tests {
     fn rejects_invalid_keys_texts_and_locales() {
         for key in [
             "",
+            "__proto__",
+            "constructor",
+            "prototype",
             "has space",
             "slash/key",
             "colon:key",
@@ -798,6 +947,17 @@ mod tests {
             },
             PermissionLocalizationError::TooManyLocales { count: 33 },
             PermissionLocalizationError::TooManyMessages { count: 513 },
+            PermissionLocalizationError::EmptyTranslations {
+                key: "k".to_string(),
+            },
+            PermissionLocalizationError::InconsistentLocaleSpelling {
+                first: "zh".to_string(),
+                second: "ZH".to_string(),
+            },
+            PermissionLocalizationError::BundleTooLarge {
+                locale: "en".to_string(),
+                size: MAX_BUNDLE_UTF16_UNITS + 1,
+            },
             PermissionLocalizationError::InvalidKey {
                 key: "k k".to_string(),
             },

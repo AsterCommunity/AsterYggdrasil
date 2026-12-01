@@ -11,7 +11,12 @@ import type { PermissionLocalizationBundle } from "@/types/api";
  */
 export const PERMISSION_LOCALIZATION_NAMESPACE = "aster_permissions";
 
-/** Upper bounds on one server bundle; larger payloads are rejected whole. */
+/**
+ * Upper bounds on one server bundle; larger payloads are rejected whole.
+ * They mirror the backend's `MAX_MESSAGES` and `MAX_BUNDLE_UTF16_UNITS`
+ * (keys plus texts, in UTF-16 code units, i.e. JavaScript string length),
+ * so every bundle the server validates fits.
+ */
 export const MAX_PERMISSION_LOCALIZATION_MESSAGES = 512;
 export const MAX_PERMISSION_LOCALIZATION_CHARACTERS = 256 * 1024;
 

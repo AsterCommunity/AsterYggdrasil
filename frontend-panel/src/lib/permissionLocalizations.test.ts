@@ -127,6 +127,32 @@ describe("installPermissionLocalizations", () => {
 		).toThrow("exceeds budget");
 		expect(rejectedSize.addResourceBundle).not.toHaveBeenCalled();
 
+		// Same boundary data as the backend's
+		// `enforces_bundle_size_in_utf16_units`: 64 × (3 + 4093) units fill
+		// the cap; an astral character in the last text adds one unit too many.
+		const backendBoundary = (lastText: string) =>
+			Object.fromEntries(
+				Array.from({ length: 64 }, (_, i) => [
+					`k${String(i).padStart(2, "0")}`,
+					i === 63 ? lastText : "x".repeat(4_093),
+				]),
+			);
+		expect(64 * (3 + 4_093)).toBe(MAX_PERMISSION_LOCALIZATION_CHARACTERS);
+		const atCap = runtime();
+		installPermissionLocalizations(
+			bundleWith(backendBoundary("x".repeat(4_093))),
+			"zh-CN",
+			atCap,
+		);
+		expect(atCap.addResourceBundle).toHaveBeenCalledTimes(1);
+		expect(() =>
+			installPermissionLocalizations(
+				bundleWith(backendBoundary(`${"x".repeat(4_092)}😀`)),
+				"zh-CN",
+				runtime(),
+			),
+		).toThrow("exceeds budget");
+
 		// Unsafe keys still count toward the budget, so they cannot be used
 		// to smuggle an oversized payload past it.
 		const unsafeHeavy = {

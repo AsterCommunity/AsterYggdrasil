@@ -125,17 +125,18 @@ export const PERMISSION_TRANSLATIONS = {
 } satisfies Record<string, Record<string, string>>;
 
 /**
- * Server bundle for `locale`, resolved like the backend: `zh*` -> `zh`,
- * everything else -> `en`.
+ * Server bundle for `locale`, resolved like the backend: `zh` and its
+ * `zh-*` subtags -> `zh`, everything else -> `en`.
  */
 export function permissionLocalizationBundle(
 	locale: string,
 	messages?: Record<string, string>,
 ): PermissionLocalizationBundle {
-	const resolved = locale.toLowerCase().startsWith("zh") ? "zh" : "en";
+	const requested = locale.trim();
+	const resolved = /^zh(-|$)/i.test(requested) ? "zh" : "en";
 	return {
 		messages: messages ?? PERMISSION_TRANSLATIONS[resolved],
-		requested_locale: locale,
+		requested_locale: requested,
 		resolved_locale: resolved,
 		revision: "test-revision",
 	};
