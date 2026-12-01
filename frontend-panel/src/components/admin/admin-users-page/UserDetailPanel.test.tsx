@@ -34,6 +34,12 @@ vi.mock("@/services/permissionService", () => ({
 			const { REGISTRY_PERMISSIONS } = await import("@/test/permissions");
 			return { permissions: REGISTRY_PERMISSIONS };
 		}),
+		localizations: vi.fn().mockImplementation(async (locale: string) => {
+			const { permissionLocalizationBundle } = await import(
+				"@/test/permissions"
+			);
+			return permissionLocalizationBundle(locale);
+		}),
 	},
 }));
 

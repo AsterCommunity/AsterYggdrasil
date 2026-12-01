@@ -23,6 +23,11 @@ use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
+use super::permission_localization::{
+    DEFAULT_PERMISSION_LOCALE, PermissionLocalization, PermissionLocalizationError,
+    PermissionLocalizationMessage,
+};
+
 /// Reverse-DNS namespace reserved for permissions defined in this codebase.
 pub const BUILTIN_NAMESPACE: &str = "com.astercosm.yggdrasil";
 
@@ -293,10 +298,9 @@ pub struct PermissionDescriptor {
     pub id: PermissionId,
     /// Semantic class; must agree with the namespace boundary of `id`.
     pub kind: PermissionKind,
-    /// Frontend i18n message key rendering the localized label.
+    /// Message key of the label in the backend-owned permission label
+    /// translation table; the frontend renders it through i18n.
     pub label_i18n_key: &'static str,
-    /// English fallback label used when the i18n bundle lacks the key.
-    pub label: &'static str,
     /// UI grouping hint (for example `admin_panel` or the capability domain).
     pub group: &'static str,
 }
@@ -323,6 +327,15 @@ pub enum PermissionRegistryError {
         /// The offending identifier.
         id: PermissionId,
     },
+    /// The label translation table violated localization invariants.
+    Localization(PermissionLocalizationError),
+    /// A descriptor's `label_i18n_key` has no translation.
+    MissingLabelTranslation {
+        /// The offending identifier.
+        id: PermissionId,
+        /// The untranslated message key.
+        key: &'static str,
+    },
 }
 
 impl fmt::Display for PermissionRegistryError {
@@ -338,11 +351,28 @@ impl fmt::Display for PermissionRegistryError {
                 f,
                 "permission '{id}' occupies the reserved '{BUILTIN_NAMESPACE}' namespace"
             ),
+            Self::Localization(error) => write!(f, "invalid permission localization: {error}"),
+            Self::MissingLabelTranslation { id, key } => {
+                write!(f, "permission '{id}' label key '{key}' has no translation")
+            }
         }
     }
 }
 
-impl std::error::Error for PermissionRegistryError {}
+impl std::error::Error for PermissionRegistryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Localization(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<PermissionLocalizationError> for PermissionRegistryError {
+    fn from(error: PermissionLocalizationError) -> Self {
+        Self::Localization(error)
+    }
+}
 
 /// Descriptor table of the built-in permissions.
 ///
@@ -353,142 +383,218 @@ pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 13] = [
         id: permission::admin::OVERVIEW,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.overview",
-        label: "Overview",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::USERS,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.users",
-        label: "Users",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::PROFILES,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.profiles",
-        label: "Profiles",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::TEXTURE_LIBRARY,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.texture_library",
-        label: "Texture library",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::AUDIT,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.audit",
-        label: "Audit",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::TASKS,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.tasks",
-        label: "Tasks",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::SETTINGS,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.settings",
-        label: "Settings",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: permission::admin::EXTERNAL_AUTH,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.external_auth",
-        label: "External auth",
         group: "admin_panel",
     },
     PermissionDescriptor {
         id: capability::yggdrasil::ACCESS,
         kind: PermissionKind::Capability,
         label_i18n_key: "admin.users.bans.scope.yggdrasil_access",
-        label: "Yggdrasil access",
         group: "yggdrasil",
     },
     PermissionDescriptor {
         id: capability::yggdrasil::JOIN,
         kind: PermissionKind::Capability,
         label_i18n_key: "admin.users.bans.scope.yggdrasil_join",
-        label: "Multiplayer join",
         group: "yggdrasil",
     },
     PermissionDescriptor {
         id: capability::profile::MANAGE,
         kind: PermissionKind::Capability,
         label_i18n_key: "admin.users.bans.scope.minecraft_profile_manage",
-        label: "Profile management",
         group: "profile",
     },
     PermissionDescriptor {
         id: capability::texture::UPLOAD,
         kind: PermissionKind::Capability,
         label_i18n_key: "admin.users.bans.scope.texture_upload",
-        label: "Texture upload",
         group: "texture",
     },
     PermissionDescriptor {
         id: capability::texture_library::INTERACT,
         kind: PermissionKind::Capability,
         label_i18n_key: "admin.users.bans.scope.texture_library_interact",
-        label: "Texture library interaction",
         group: "texture_library",
     },
 ];
 
-/// Caller-owned registry of valid permission descriptors.
+/// Label translations of the built-in permissions, keyed by each
+/// descriptor's `label_i18n_key`.
+///
+/// This is the single source of truth for permission labels: the descriptor
+/// endpoint takes its English `label` from here and the localization endpoint
+/// serves every locale. [`PermissionRegistry`] construction fails when any
+/// descriptor key is missing or a locale drifts from the default key set.
+pub const BUILTIN_PERMISSION_MESSAGES: &[PermissionLocalizationMessage<'static>] = &[
+    crate::permission_message!(
+        "admin.users.operatorScope.overview",
+        "Admin overview",
+        "后台概览"
+    ),
+    crate::permission_message!("admin.users.operatorScope.users", "Users", "用户管理"),
+    crate::permission_message!("admin.users.operatorScope.profiles", "Profiles", "角色档案"),
+    crate::permission_message!(
+        "admin.users.operatorScope.texture_library",
+        "Texture library",
+        "材质库"
+    ),
+    crate::permission_message!("admin.users.operatorScope.audit", "Audit logs", "审计日志"),
+    crate::permission_message!(
+        "admin.users.operatorScope.tasks",
+        "Background tasks",
+        "后台任务"
+    ),
+    crate::permission_message!(
+        "admin.users.operatorScope.settings",
+        "System settings",
+        "系统设置"
+    ),
+    crate::permission_message!(
+        "admin.users.operatorScope.external_auth",
+        "External auth",
+        "外部登录"
+    ),
+    crate::permission_message!(
+        "admin.users.bans.scope.yggdrasil_access",
+        "Yggdrasil login access",
+        "Yggdrasil 登录访问"
+    ),
+    crate::permission_message!(
+        "admin.users.bans.scope.yggdrasil_join",
+        "Yggdrasil server join",
+        "Yggdrasil 加入服务器"
+    ),
+    crate::permission_message!(
+        "admin.users.bans.scope.minecraft_profile_manage",
+        "Profile management",
+        "角色档案管理"
+    ),
+    crate::permission_message!(
+        "admin.users.bans.scope.texture_upload",
+        "Texture upload and wardrobe",
+        "材质上传与衣柜管理"
+    ),
+    crate::permission_message!(
+        "admin.users.bans.scope.texture_library_interact",
+        "Texture library interaction",
+        "材质库交互"
+    ),
+];
+
+/// Caller-owned registry of valid permission descriptors and their label
+/// translations.
 ///
 /// Built-in permissions are always present; [`PermissionRegistry::new`]
 /// accepts additional descriptors so a future plugin system can register its
-/// own namespaces without reshaping the call sites. Registry instances are
-/// cheap to clone and hold no global state.
+/// own namespaces without reshaping the call sites. Every descriptor's label
+/// key must resolve in the registry's [`PermissionLocalization`], so a
+/// registry instance never holds an untranslated permission. Registry
+/// instances hold no global state.
 #[derive(Debug, Clone)]
 pub struct PermissionRegistry {
-    entries: BTreeMap<PermissionId, PermissionDescriptor>,
+    entries: BTreeMap<PermissionId, RegisteredPermission>,
+    localization: PermissionLocalization,
+}
+
+/// One descriptor together with its default-locale label, resolved once at
+/// registry construction.
+#[derive(Debug, Clone)]
+struct RegisteredPermission {
+    descriptor: PermissionDescriptor,
+    label: String,
 }
 
 impl PermissionRegistry {
-    /// Builds a registry from the built-in table plus `extra` descriptors,
-    /// rejecting duplicates, kind mismatches, and extras occupying the
-    /// reserved built-in namespace.
+    /// Builds a registry from the built-in tables plus `extra` descriptors,
+    /// rejecting duplicates, kind mismatches, extras occupying the reserved
+    /// built-in namespace, an invalid translation table, and descriptors
+    /// whose label key has no translation.
     ///
     /// # Errors
     ///
-    /// Returns [`PermissionRegistryError`] on the first invalid descriptor.
+    /// Returns [`PermissionRegistryError`] on the first violation.
     pub fn new(extra: Vec<PermissionDescriptor>) -> Result<Self, PermissionRegistryError> {
-        let mut entries = BTreeMap::new();
-        for descriptor in BUILTIN_DESCRIPTORS {
-            insert_descriptor(&mut entries, descriptor)?;
-        }
-        for descriptor in extra {
-            if descriptor.id.is_builtin() {
-                return Err(PermissionRegistryError::ReservedNamespace { id: descriptor.id });
-            }
-            insert_descriptor(&mut entries, descriptor)?;
-        }
-        Ok(Self { entries })
+        Self::from_tables(&BUILTIN_DESCRIPTORS, BUILTIN_PERMISSION_MESSAGES, extra)
     }
 
     /// Registry holding exactly the built-in permissions.
     ///
     /// # Errors
     ///
-    /// Returns the registry error when the compile-time built-in table
-    /// violates registry invariants; the unit tests keep the table valid.
+    /// Returns the registry error when the compile-time built-in tables
+    /// violate registry invariants; the unit tests keep the tables valid.
     pub fn builtin() -> Result<Self, PermissionRegistryError> {
         Self::new(Vec::new())
+    }
+
+    fn from_tables(
+        builtins: &[PermissionDescriptor],
+        messages: &[PermissionLocalizationMessage<'_>],
+        extra: Vec<PermissionDescriptor>,
+    ) -> Result<Self, PermissionRegistryError> {
+        let localization =
+            PermissionLocalization::from_messages(DEFAULT_PERMISSION_LOCALE, messages)?;
+        let mut entries = BTreeMap::new();
+        for descriptor in builtins.iter().cloned() {
+            insert_descriptor(&mut entries, &localization, descriptor)?;
+        }
+        for descriptor in extra {
+            if descriptor.id.is_builtin() {
+                return Err(PermissionRegistryError::ReservedNamespace { id: descriptor.id });
+            }
+            insert_descriptor(&mut entries, &localization, descriptor)?;
+        }
+        Ok(Self {
+            entries,
+            localization,
+        })
     }
 
     /// Descriptor registered under `id`, if any.
     #[must_use]
     pub fn get(&self, id: &PermissionId) -> Option<&PermissionDescriptor> {
-        self.entries.get(id)
+        self.entries.get(id).map(|entry| &entry.descriptor)
     }
 
     /// Whether `id` is registered.
@@ -499,14 +605,26 @@ impl PermissionRegistry {
 
     /// All registered descriptors ordered by identifier.
     pub fn all(&self) -> impl Iterator<Item = &PermissionDescriptor> {
-        self.entries.values()
+        self.entries.values().map(|entry| &entry.descriptor)
+    }
+
+    /// All registered descriptors with their default-locale label, ordered
+    /// by identifier.
+    pub fn labeled(&self) -> impl Iterator<Item = (&PermissionDescriptor, &str)> {
+        self.entries
+            .values()
+            .map(|entry| (&entry.descriptor, entry.label.as_str()))
     }
 
     /// Descriptors of one semantic kind ordered by identifier.
     pub fn by_kind(&self, kind: PermissionKind) -> impl Iterator<Item = &PermissionDescriptor> {
-        self.entries
-            .values()
-            .filter(move |descriptor| descriptor.kind == kind)
+        self.all().filter(move |descriptor| descriptor.kind == kind)
+    }
+
+    /// Validated label translations of every registered descriptor.
+    #[must_use]
+    pub fn localization(&self) -> &PermissionLocalization {
+        &self.localization
     }
 
     /// Number of registered descriptors.
@@ -522,9 +640,11 @@ impl PermissionRegistry {
     }
 }
 
-/// Inserts one descriptor after checking kind agreement and duplicates.
+/// Inserts one descriptor after checking kind agreement, duplicates, and
+/// that its label key is translated.
 fn insert_descriptor(
-    entries: &mut BTreeMap<PermissionId, PermissionDescriptor>,
+    entries: &mut BTreeMap<PermissionId, RegisteredPermission>,
+    localization: &PermissionLocalization,
     descriptor: PermissionDescriptor,
 ) -> Result<(), PermissionRegistryError> {
     let actual_kind = descriptor.id.kind();
@@ -534,11 +654,22 @@ fn insert_descriptor(
             declared: descriptor.kind,
         });
     }
-    let id = descriptor.id.clone();
-    if entries.contains_key(&id) {
-        return Err(PermissionRegistryError::Duplicate { id });
+    if entries.contains_key(&descriptor.id) {
+        return Err(PermissionRegistryError::Duplicate { id: descriptor.id });
     }
-    entries.insert(id, descriptor);
+    // Every locale carries the default locale's key set, so a default-locale
+    // hit proves the key is translated everywhere.
+    let Some(label) = localization.default_text(descriptor.label_i18n_key) else {
+        return Err(PermissionRegistryError::MissingLabelTranslation {
+            id: descriptor.id,
+            key: descriptor.label_i18n_key,
+        });
+    };
+    let label = label.to_string();
+    entries.insert(
+        descriptor.id.clone(),
+        RegisteredPermission { descriptor, label },
+    );
     Ok(())
 }
 
@@ -632,6 +763,11 @@ pub mod capability {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::locale::LocaleTag;
+
+    /// A translated built-in key, so extra-descriptor tests exercise the
+    /// invariant under test instead of tripping the translation check.
+    const TRANSLATED_KEY: &str = "admin.users.bans.scope.texture_upload";
 
     #[test]
     fn builtin_ids_are_valid() {
@@ -726,6 +862,15 @@ mod tests {
             assert!(registry.contains(&descriptor.id));
             assert_eq!(registry.get(&descriptor.id), Some(&descriptor));
         }
+        let labels: BTreeMap<&str, &str> = registry
+            .labeled()
+            .map(|(descriptor, label)| (descriptor.id.as_str(), label))
+            .collect();
+        assert_eq!(
+            labels.get(capability::texture::UPLOAD.as_str()).copied(),
+            Some("Texture upload and wardrobe")
+        );
+        assert_eq!(labels.len(), BUILTIN_DESCRIPTORS.len());
         assert_eq!(registry.by_kind(PermissionKind::AdminArea).count(), 8);
         assert_eq!(registry.by_kind(PermissionKind::Capability).count(), 5);
     }
@@ -737,8 +882,7 @@ mod tests {
         let descriptor = || PermissionDescriptor {
             id: id.clone(),
             kind: PermissionKind::Capability,
-            label_i18n_key: "x",
-            label: "x",
+            label_i18n_key: TRANSLATED_KEY,
             group: "x",
         };
         let error = PermissionRegistry::new(vec![descriptor(), descriptor()]).unwrap_err();
@@ -754,8 +898,7 @@ mod tests {
         let error = PermissionRegistry::new(vec![PermissionDescriptor {
             id,
             kind: PermissionKind::AdminArea,
-            label_i18n_key: "x",
-            label: "x",
+            label_i18n_key: TRANSLATED_KEY,
             group: "x",
         }])
         .unwrap_err();
@@ -775,8 +918,7 @@ mod tests {
         let error = PermissionRegistry::new(vec![PermissionDescriptor {
             id,
             kind: PermissionKind::Capability,
-            label_i18n_key: "x",
-            label: "x",
+            label_i18n_key: TRANSLATED_KEY,
             group: "x",
         }])
         .unwrap_err();
@@ -811,6 +953,15 @@ mod tests {
             },
             PermissionRegistryError::ReservedNamespace {
                 id: capability::texture::UPLOAD,
+            },
+            PermissionRegistryError::Localization(
+                PermissionLocalizationError::MissingDefaultLocale {
+                    locale: "en".to_string(),
+                },
+            ),
+            PermissionRegistryError::MissingLabelTranslation {
+                id: capability::texture::UPLOAD,
+                key: "missing.key",
             },
         ];
         for error in registry_errors {
@@ -847,8 +998,7 @@ mod tests {
         let registry = PermissionRegistry::new(vec![PermissionDescriptor {
             id: lookalike.clone(),
             kind: PermissionKind::Capability,
-            label_i18n_key: "plugin.export",
-            label: "Export",
+            label_i18n_key: TRANSLATED_KEY,
             group: "plugin",
         }])
         .expect("look-alike namespace must not be treated as reserved");
@@ -862,12 +1012,113 @@ mod tests {
         let registry = PermissionRegistry::new(vec![PermissionDescriptor {
             id: id.clone(),
             kind: PermissionKind::Capability,
-            label_i18n_key: "plugin.rendering.export",
-            label: "Export",
+            label_i18n_key: TRANSLATED_KEY,
             group: "plugin",
         }])
         .expect("foreign namespace descriptor must register");
         assert!(registry.contains(&id));
         assert_eq!(registry.len(), BUILTIN_DESCRIPTORS.len() + 1);
+    }
+
+    #[test]
+    fn builtin_messages_translate_every_builtin_label_in_every_locale() {
+        let registry = PermissionRegistry::builtin().expect("built-in registry");
+        let localization = registry.localization();
+        for locale in ["en", "zh"] {
+            let bundle = localization.bundle(&LocaleTag::parse(locale).expect("valid"));
+            assert_eq!(bundle.resolved_locale.as_str(), locale);
+            for descriptor in BUILTIN_DESCRIPTORS {
+                assert!(
+                    bundle.messages.contains_key(descriptor.label_i18n_key),
+                    "{locale} lacks {}",
+                    descriptor.label_i18n_key
+                );
+            }
+        }
+        // Every built-in message backs a descriptor; orphaned keys would mean
+        // the table drifted from the descriptors.
+        assert_eq!(BUILTIN_PERMISSION_MESSAGES.len(), BUILTIN_DESCRIPTORS.len());
+    }
+
+    #[test]
+    fn registry_rejects_untranslated_extra_descriptor() {
+        let id =
+            PermissionId::new("com.example.plugin.capability.rendering.export").expect("valid");
+        let error = PermissionRegistry::new(vec![PermissionDescriptor {
+            id: id.clone(),
+            kind: PermissionKind::Capability,
+            label_i18n_key: "plugin.rendering.export",
+            group: "plugin",
+        }])
+        .unwrap_err();
+        assert_eq!(
+            error,
+            PermissionRegistryError::MissingLabelTranslation {
+                id,
+                key: "plugin.rendering.export",
+            }
+        );
+    }
+
+    #[test]
+    fn registry_construction_fails_when_a_builtin_label_is_untranslated() {
+        // Drop the table entry of one built-in descriptor: startup must fail
+        // instead of serving the raw key.
+        let messages: Vec<PermissionLocalizationMessage<'static>> = BUILTIN_PERMISSION_MESSAGES
+            .iter()
+            .copied()
+            .filter(|message| message.key != TRANSLATED_KEY)
+            .collect();
+        let error = PermissionRegistry::from_tables(&BUILTIN_DESCRIPTORS, &messages, Vec::new())
+            .unwrap_err();
+        assert_eq!(
+            error,
+            PermissionRegistryError::MissingLabelTranslation {
+                id: capability::texture::UPLOAD,
+                key: TRANSLATED_KEY,
+            }
+        );
+    }
+
+    #[test]
+    fn registry_construction_fails_when_a_locale_misses_a_translation() {
+        const EN_ONLY: PermissionLocalizationMessage<'static> = crate::permission_message!(
+            "admin.users.bans.scope.texture_upload";
+            "en" => "Texture upload and wardrobe",
+        );
+        let mut messages: Vec<PermissionLocalizationMessage<'static>> =
+            BUILTIN_PERMISSION_MESSAGES.to_vec();
+        for message in &mut messages {
+            if message.key == TRANSLATED_KEY {
+                *message = EN_ONLY;
+            }
+        }
+        let error = PermissionRegistry::from_tables(&BUILTIN_DESCRIPTORS, &messages, Vec::new())
+            .unwrap_err();
+        assert_eq!(
+            error,
+            PermissionRegistryError::Localization(PermissionLocalizationError::KeySetMismatch {
+                locale: "zh".to_string(),
+                missing: vec![TRANSLATED_KEY.to_string()],
+                unexpected: Vec::new(),
+            })
+        );
+        assert!(std::error::Error::source(&error).is_some());
+    }
+
+    #[test]
+    fn registry_construction_fails_without_default_locale() {
+        const ZH_ONLY: &[PermissionLocalizationMessage<'static>] =
+            &[crate::permission_message!("admin.users.operatorScope.users"; "zh" => "用户管理")];
+        let error =
+            PermissionRegistry::from_tables(&BUILTIN_DESCRIPTORS, ZH_ONLY, Vec::new()).unwrap_err();
+        assert_eq!(
+            error,
+            PermissionRegistryError::Localization(
+                PermissionLocalizationError::MissingDefaultLocale {
+                    locale: "en".to_string()
+                }
+            )
+        );
     }
 }

@@ -8,6 +8,12 @@ const mockedList = vi.hoisted(() => vi.fn());
 vi.mock("@/services/permissionService", () => ({
 	permissionService: {
 		list: mockedList,
+		localizations: vi.fn().mockImplementation(async (locale: string) => {
+			const { permissionLocalizationBundle } = await import(
+				"@/test/permissions"
+			);
+			return permissionLocalizationBundle(locale);
+		}),
 	},
 }));
 

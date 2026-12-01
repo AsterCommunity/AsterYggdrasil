@@ -373,7 +373,13 @@ describe("dialog motion", () => {
 					await work.promise.catch(() => {});
 				});
 			}
-			await waitFor(() => expect(screen.queryByTestId("motion")).toBeNull());
+			// Without animations, completion resolves outside `act`: React removes
+			// the node on commit but runs the passive-effect cleanup later, so
+			// disposal is awaited rather than asserted right after the removal.
+			await waitFor(() => {
+				expect(screen.queryByTestId("motion")).toBeNull();
+				expect(disposed).toHaveBeenCalled();
+			});
 			expect(disposed).toHaveBeenCalledTimes(1);
 		},
 	);

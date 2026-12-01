@@ -27,6 +27,21 @@ vi.mock("@/services/adminService", async (importOriginal) => {
 	};
 });
 
+vi.mock("@/services/permissionService", () => ({
+	permissionService: {
+		list: vi.fn().mockImplementation(async () => {
+			const { REGISTRY_PERMISSIONS } = await import("@/test/permissions");
+			return { permissions: REGISTRY_PERMISSIONS };
+		}),
+		localizations: vi.fn().mockImplementation(async (locale: string) => {
+			const { permissionLocalizationBundle } = await import(
+				"@/test/permissions"
+			);
+			return permissionLocalizationBundle(locale);
+		}),
+	},
+}));
+
 const user = createAdminUser({
 	id: 1,
 	username: "esap",

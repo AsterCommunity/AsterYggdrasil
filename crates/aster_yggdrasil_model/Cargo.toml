@@ -27,9 +27,11 @@ aster_forge_db = { workspace = true, features = ["audit-log"] }
 aster_forge_external_auth = { workspace = true, features = ["sea-orm"] }
 aster_forge_mail = { workspace = true }
 aster_forge_tasks = { workspace = true }
+hex = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true }
 

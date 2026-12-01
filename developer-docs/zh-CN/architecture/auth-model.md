@@ -35,6 +35,8 @@ user.role.is_admin()
 
 计划中的迁移（issue #13）：授权从裸区域名迁移为上面的完整命名空间 id，由 `PermissionRegistry` 承载（descriptor 优先，参照 AsterACME 的 `ProviderRegistry`），构造期校验 id，管理端从 descriptor 渲染未知条目。role/scope 变更 bump `session_version`，未决 token 立即失效。
 
+descriptor 标签由后端持有。每个 descriptor 的 `label_i18n_key` 都必须在 `BUILTIN_PERMISSION_MESSAGES` 中有翻译（用 `permission_message!` 声明），且每个 locale 的 key 集合都必须与默认 `en` 一致，否则构造 registry 时直接导致启动失败。`GET /api/v1/permissions/localizations?locale=` 返回单个 locale 的翻译包，按精确匹配、父标签、`en` 依次解析，响应带强 ETag。面板把翻译包安装到 i18n 命名空间 `aster_permissions`，缺失时先回退到前端静态 key，再回退到 descriptor 的英文 `label`。该机制沿用 AsterDrive 存储连接器本地化的做法。
+
 ## 玩家能力封禁
 
 `UserBanScope` 值是玩家能力标识符，存于带可选过期的 `user_ban` 行：
