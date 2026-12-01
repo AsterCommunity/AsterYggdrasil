@@ -4083,7 +4083,7 @@ async fn contending_instances() -> (
 /// the unique-violation mapping itself by the service's unit tests on SQLite.
 #[actix_web::test]
 async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
-    use sea_orm::{ColumnTrait, QueryFilter, TransactionTrait};
+    use sea_orm::{ColumnTrait, QueryFilter};
 
     let (state, peer, _guard) = common::setup_instance_pair().await;
     if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
@@ -4109,7 +4109,9 @@ async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
     .unwrap();
     const CONTESTED: &str = "contested@example.com";
 
-    let rival = peer.writer_db().begin().await.unwrap();
+    let rival = aster_forge_db::transaction::begin(peer.writer_db())
+        .await
+        .unwrap();
     aster_yggdrasil::entities::user::Entity::update_many()
         .col_expr(
             aster_yggdrasil::entities::user::Column::PendingEmail,
@@ -4134,7 +4136,7 @@ async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
     // rival's uncommitted claim (row/index lock on PostgreSQL and MySQL, the
     // database write lock on SQLite).
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    rival.commit().await.unwrap();
+    aster_forge_db::transaction::commit(rival).await.unwrap();
 
     let error = request
         .await
