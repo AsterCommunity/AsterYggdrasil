@@ -546,3 +546,69 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
 }
+
+#[tokio::test]
+async fn registration_skips_an_asset_unbound_after_the_scan() {
+    let root = std::env::temp_dir().join(format!(
+        "asteryggdrasil-wardrobe-register-unbound-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let state = test_state(root.to_string_lossy().to_string()).await;
+    let user = user_repo::create(
+        state.writer_db(),
+        "wardrobe-unbound-user",
+        "wardrobe-unbound@example.com",
+        "password-hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let profile = minecraft_profile_repo::create(
+        state.writer_db(),
+        user.id,
+        "ffffffffffffffffffffffffffffffff",
+        "UnboundOne",
+        MinecraftTextureModel::Default,
+        "skin,cape",
+    )
+    .await
+    .unwrap();
+    let hash = "9999888877776666999988887777666699998888777766669999888877776666";
+    create_profile_texture_asset(
+        &state,
+        user.id,
+        profile.id,
+        MinecraftTextureType::Skin,
+        hash,
+        "99/unbound.png",
+        false,
+    )
+    .await;
+    let snapshot = minecraft_profile_texture_repo::list_all(state.reader_db())
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    // The player clears the slot after the scan read it.
+    minecraft_profile_texture_repo::delete_by_texture_id(state.writer_db(), snapshot.texture.id)
+        .await
+        .unwrap();
+
+    let decision = crate::services::texture::upload::collect_bound_texture(&state, &snapshot)
+        .await
+        .unwrap();
+    assert!(decision.is_none(), "{decision:?}");
+    assert!(
+        crate::db::repository::wardrobe_item_repo::find_by_texture(
+            state.writer_db(),
+            snapshot.texture.id
+        )
+        .await
+        .unwrap()
+        .is_none(),
+        "an unbound asset must not enter the wardrobe"
+    );
+    if let Err(error) = tokio::fs::remove_dir_all(root).await {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+}

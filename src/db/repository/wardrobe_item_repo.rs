@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use crate::db::repository::minecraft_texture_repo::TextureAsset;
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_db::lock::LockingSelect;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
@@ -100,7 +101,15 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .exec_without_returning(db)
         .await
         .map_err(AsterError::from)?;
-    if let Some(entry) = find_by_texture(db, texture.id).await? {
+    // Locking reads observe the latest committed rows: under MySQL
+    // REPEATABLE READ a plain read would reuse the transaction's snapshot and
+    // could miss the conflicting entry that just won.
+    if let Some(entry) = wardrobe_item::Entity::find()
+        .filter(wardrobe_item::Column::TextureId.eq(texture.id))
+        .one_for_update(db)
+        .await
+        .map_err(AsterError::from)?
+    {
         return Ok(CollectOutcome::Collected {
             entry,
             inserted: true,
@@ -109,7 +118,7 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
     wardrobe_item::Entity::find()
         .filter(wardrobe_item::Column::UserId.eq(texture.user_id))
         .filter(wardrobe_item::Column::Fingerprint.eq(wardrobe_fingerprint(texture)))
-        .one(db)
+        .one_for_update(db)
         .await
         .map_err(AsterError::from)?
         .map(CollectOutcome::Duplicate)

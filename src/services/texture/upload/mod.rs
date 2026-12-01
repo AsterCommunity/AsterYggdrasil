@@ -404,7 +404,8 @@ where
 }
 
 /// What the registration scan did with one bound asset.
-enum BoundTextureCollection {
+#[derive(Debug)]
+pub(in crate::services::texture) enum BoundTextureCollection {
     /// The asset itself entered its owner's wardrobe.
     Converted,
     /// The slot moved onto the wardrobe asset that already holds the
@@ -429,7 +430,7 @@ enum BoundTextureCollection {
 /// the same transaction, and `m20261129_000001` dropped the per-asset label
 /// column), so a converted entry starts unnamed. An existing entry — the
 /// rebind target, or one created concurrently — keeps its name untouched.
-async fn collect_bound_texture<S>(
+pub(in crate::services::texture) async fn collect_bound_texture<S>(
     state: &S,
     binding: &minecraft_profile_texture_repo::ProfileTexture,
 ) -> std::result::Result<Option<BoundTextureCollection>, TextureError>
@@ -451,6 +452,12 @@ where
             else {
                 return Ok(None);
             };
+            // Binding changes lock the asset first, so this count is stable
+            // until commit: an asset the player unbound since the scan is
+            // left to unreferenced cleanup instead of entering the wardrobe.
+            if minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await? == 0 {
+                return Ok(None);
+            }
             match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None).await? {
                 wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
                     effects.invalidate_profile_textures(profile_id);
