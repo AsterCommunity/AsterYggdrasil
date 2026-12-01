@@ -7687,6 +7687,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_account_user_bans: {
@@ -7750,6 +7757,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_account_overview: {
@@ -7786,6 +7800,13 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13014,6 +13035,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_captcha_policy: {
@@ -13054,6 +13082,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     check_auth_state: {
@@ -13082,6 +13117,13 @@ export interface operations {
                         msg: string;
                     };
                 };
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -13394,6 +13436,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     auth_external_auth_delete_link: {
@@ -13424,6 +13473,13 @@ export interface operations {
             };
             /** @description External auth identity link not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13542,6 +13598,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     auth_external_auth_list_providers_by_kind: {
@@ -13594,6 +13657,13 @@ export interface operations {
             };
             /** @description Provider kind not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP public rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13923,6 +13993,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_current_user: {
@@ -13999,6 +14076,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_passkeys: {
@@ -14048,6 +14132,13 @@ export interface operations {
             };
             /** @description Not authenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14229,6 +14320,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     start_passkey_registration: {
@@ -14277,6 +14375,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     delete_passkey: {
@@ -14307,6 +14412,13 @@ export interface operations {
             };
             /** @description Passkey not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14386,6 +14498,13 @@ export interface operations {
             };
             /** @description Passkey not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14600,6 +14719,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     set_avatar_source: {
@@ -14644,6 +14770,13 @@ export interface operations {
             };
             /** @description Missing or invalid access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14699,6 +14832,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_self_avatar: {
@@ -14729,6 +14869,13 @@ export interface operations {
             };
             /** @description Avatar not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14774,6 +14921,13 @@ export interface operations {
             };
             /** @description Refresh token is invalid, expired, or stale */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14942,6 +15096,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     revoke_other_auth_sessions: {
@@ -14988,6 +15149,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     revoke_auth_session: {
@@ -15025,6 +15193,13 @@ export interface operations {
             };
             /** @description Session not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15118,6 +15293,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_permission_localizations: {
@@ -15187,6 +15369,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_current_user_minecraft_profiles: {
@@ -15239,6 +15428,13 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15300,6 +15496,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     delete_current_user_minecraft_profile: {
@@ -15337,6 +15540,13 @@ export interface operations {
             };
             /** @description Profile not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15403,6 +15613,13 @@ export interface operations {
             };
             /** @description Profile not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15520,6 +15737,13 @@ export interface operations {
             };
             /** @description Profile not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15656,6 +15880,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     unbind_current_user_minecraft_profile_texture: {
@@ -15707,6 +15938,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_public_frontend_config: {
@@ -15749,6 +15987,13 @@ export interface operations {
                         msg: string;
                     };
                 };
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -15800,6 +16045,13 @@ export interface operations {
                         msg: string;
                     };
                 };
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -15858,6 +16110,13 @@ export interface operations {
             };
             /** @description Invalid query */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP public rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15957,6 +16216,13 @@ export interface operations {
             };
             /** @description Public texture not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP public rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16081,6 +16347,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     create_public_texture_library_texture_report: {
@@ -16166,6 +16439,13 @@ export interface operations {
             };
             /** @description Public texture not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16268,6 +16548,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_current_user_wardrobe_textures: {
@@ -16330,6 +16617,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     delete_current_user_wardrobe_texture: {
@@ -16367,6 +16661,13 @@ export interface operations {
             };
             /** @description Wardrobe texture not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16491,6 +16792,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     submit_current_user_texture_library_review: {
@@ -16606,6 +16914,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     withdraw_current_user_texture_library_submission: {
@@ -16709,6 +17024,13 @@ export interface operations {
             };
             /** @description Wardrobe texture not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16833,6 +17155,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     upload_current_user_wardrobe_texture: {
@@ -16946,6 +17275,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     yggdrasil_metadata: {
@@ -17054,6 +17390,15 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YggdrasilErrorBody"];
+                };
+            };
         };
     };
     yggdrasil_delete_texture: {
@@ -17097,6 +17442,15 @@ export interface operations {
             };
             /** @description Forbidden profile */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YggdrasilErrorBody"];
+                };
+            };
+            /** @description Per-IP api rate limit */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

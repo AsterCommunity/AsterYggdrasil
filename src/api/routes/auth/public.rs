@@ -24,6 +24,7 @@ use aster_yggdrasil_model::types::auth::VerificationPurpose;
     operation_id = "check_auth_state",
     responses(
         (status = 200, description = "Authentication bootstrap state", body = inline(ApiResponse<CheckResp>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Reports the auth bootstrap state: whether any user exists, so the frontend
@@ -42,6 +43,7 @@ pub async fn check(state: web::Data<AppState>) -> Result<HttpResponse> {
     operation_id = "get_captcha_policy",
     responses(
         (status = 200, description = "Public captcha requirement policy", body = inline(ApiResponse<crate::api::dto::PublicCaptchaPolicyResp>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Returns which flows currently require a captcha challenge, letting clients
@@ -66,6 +68,7 @@ pub async fn captcha_policy(state: web::Data<AppState>) -> Result<HttpResponse> 
     operation_id = "issue_captcha",
     responses(
         (status = 200, description = "Captcha challenge issued", body = inline(ApiResponse<captcha::CaptchaChallengeResponse>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Issues a captcha challenge to be answered by a subsequent

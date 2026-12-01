@@ -6,6 +6,7 @@ use crate::api::dto::{
     RenameMinecraftProfileReq, validate_request,
 };
 use crate::api::error_code::AsterErrorCode;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -18,9 +19,10 @@ use aster_yggdrasil_protocol::YggdrasilProfile;
 
 /// Registers the authenticated `/profiles` scope where the logged-in user manages
 /// their Minecraft profiles, names, and per-profile skin/cape bindings.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/profiles")
+            .wrap(rate_limits.api())
             .route("/minecraft", web::get().to(list_minecraft_profiles))
             .route("/minecraft", web::post().to(create_minecraft_profile))
             .route(
@@ -62,6 +64,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Texture slot is not uploadable"),
         (status = 404, description = "Profile or wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -153,6 +156,7 @@ pub async fn bind_minecraft_profile_texture(
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Texture slot is not uploadable"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -235,6 +239,7 @@ pub async fn unbind_minecraft_profile_texture(
     responses(
         (status = 200, description = "Current user's Minecraft profiles", body = inline(ApiResponse<CursorPage<YggdrasilProfile, IdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -303,6 +308,7 @@ pub async fn list_minecraft_profiles(
         (status = 200, description = "Created Minecraft profile", body = inline(ApiResponse<YggdrasilProfile>)),
         (status = 400, description = "Invalid profile name or duplicate profile"),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -359,6 +365,7 @@ pub async fn create_minecraft_profile(
         (status = 400, description = "Invalid profile UUID/name or duplicate profile"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -429,6 +436,7 @@ pub async fn rename_minecraft_profile(
         (status = 400, description = "Invalid profile UUID"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -477,6 +485,7 @@ pub async fn list_minecraft_profile_textures(
         (status = 400, description = "Invalid profile UUID"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

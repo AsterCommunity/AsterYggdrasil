@@ -162,6 +162,7 @@ pub async fn login(
     responses(
         (status = 200, description = "Fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "Refresh token is invalid, expired, or stale"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
 )]
 /// Exchanges a valid refresh token (from cookie or body) for a fresh session
@@ -195,6 +196,7 @@ pub async fn refresh(
     operation_id = "logout",
     responses(
         (status = 200, description = "Refresh token revocation result and auth cookies cleared", body = inline(ApiResponse<LogoutResp>)),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
 )]
 /// Revokes the presented refresh token when one is present and clears the auth
@@ -241,6 +243,7 @@ pub async fn logout(
         (status = 200, description = "Current authenticated user", body = inline(ApiResponse<local::AuthUserInfo>)),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -268,6 +271,7 @@ pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResp
         (status = 200, description = "Current user's sessions", body = inline(ApiResponse<CursorPage<local::AuthSessionInfo, DateTimeStringCursor>>)),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -320,6 +324,7 @@ pub async fn sessions(
         (status = 200, description = "Other login devices revoked", body = inline(ApiResponse<RemovedCountResponse>)),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -361,6 +366,7 @@ pub async fn delete_other_sessions(
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
         (status = 404, description = "Session not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

@@ -34,13 +34,23 @@ const AUTH_REDIRECT_LOGIN_SUCCESS: &str = "login_success";
 /// wraps the flow endpoints: login start and the provider callback (it
 /// carries the authorization code and state), the password link (it takes a
 /// local password) and the email verification start and confirm (they send
-/// mail and consume a single-use token). Provider discovery and the
-/// session-authenticated link management are exempt.
+/// mail and consume a single-use token). Provider discovery carries the
+/// `public` tier and the session-authenticated link management the `api`
+/// tier, which runs before `JwtAuth` so an over-limit client is rejected
+/// before its token is verified.
 pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/auth/external-auth")
-            .route("/providers", web::get().to(list_providers))
-            .route("/{kind}/providers", web::get().to(list_providers_by_kind))
+            .service(
+                web::resource("/providers")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(list_providers)),
+            )
+            .service(
+                web::resource("/{kind}/providers")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(list_providers_by_kind)),
+            )
             .service(
                 web::resource("/email-verification/start")
                     .wrap(rate_limits.auth())
@@ -59,6 +69,7 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
             .service(
                 web::scope("/links")
                     .wrap(JwtAuth)
+                    .wrap(rate_limits.api())
                     .route("", web::get().to(list_links))
                     .route("/{id}", web::delete().to(delete_link)),
             )
@@ -102,6 +113,7 @@ pub struct ExternalAuthProviderCursorQuery {
     params(LimitQuery, ExternalAuthProviderCursorQuery),
     responses(
         (status = 200, description = "Enabled external auth providers", body = inline(ApiResponse<CursorPage<external::ExternalAuthPublicProvider, StringIdCursor>>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Lists enabled external auth providers so unauthenticated clients can
@@ -131,6 +143,7 @@ pub async fn list_providers(
     responses(
         (status = 200, description = "Enabled external auth providers for kind", body = inline(ApiResponse<CursorPage<external::ExternalAuthPublicProvider, StringIdCursor>>)),
         (status = 404, description = "Provider kind not found"),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Lists enabled external auth providers filtered to one provider kind.
@@ -459,6 +472,7 @@ pub async fn link_with_password(
     responses(
         (status = 200, description = "Linked external auth identities", body = inline(ApiResponse<CursorPage<external::ExternalAuthLinkInfo, DateTimeIdCursor>>)),
         (status = 401, description = "Not authenticated"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -491,6 +505,7 @@ pub async fn list_links(
         (status = 200, description = "External auth identity unlinked"),
         (status = 401, description = "Not authenticated"),
         (status = 404, description = "External auth identity link not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

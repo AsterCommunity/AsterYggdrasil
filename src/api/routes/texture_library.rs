@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer};
 use validator::Validate;
 
 use crate::api::dto::{CopyPublicTextureReq, CreateTextureReportReq, validate_request};
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -83,20 +84,35 @@ where
 }
 
 /// Registers the `/texture-library` scope: anonymous browsing of published textures
-/// and tags, plus authenticated copy-to-wardrobe and report endpoints.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+/// and tags behind the per-IP `public` tier, plus authenticated copy-to-wardrobe and
+/// report endpoints behind the `api` tier.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/texture-library")
-            .route("/tags", web::get().to(list_public_texture_library_tags))
-            .route("/textures", web::get().to(list_public_textures))
-            .route("/textures/{texture_id}", web::get().to(get_public_texture))
-            .route(
-                "/textures/{texture_id}/copy",
-                web::post().to(copy_public_texture),
+            .service(
+                web::resource("/tags")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(list_public_texture_library_tags)),
             )
-            .route(
-                "/textures/{texture_id}/reports",
-                web::post().to(create_texture_report),
+            .service(
+                web::resource("/textures")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(list_public_textures)),
+            )
+            .service(
+                web::resource("/textures/{texture_id}")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(get_public_texture)),
+            )
+            .service(
+                web::resource("/textures/{texture_id}/copy")
+                    .wrap(rate_limits.api())
+                    .route(web::post().to(copy_public_texture)),
+            )
+            .service(
+                web::resource("/textures/{texture_id}/reports")
+                    .wrap(rate_limits.api())
+                    .route(web::post().to(create_texture_report)),
             ),
     );
 }
@@ -109,6 +125,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     params(LimitQuery, PublicTextureLibraryTagQuery),
     responses(
         (status = 200, description = "Public texture library tags", body = inline(ApiResponse<CursorPage<texture::MinecraftTextureTagInfo, SortOrderNameIdCursor>>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Lists the administrator-managed texture library tags for public visitors,
@@ -146,6 +163,7 @@ pub async fn list_public_texture_library_tags(
     responses(
         (status = 200, description = "Public texture library textures", body = inline(ApiResponse<CursorPage<texture::PublicTextureLibraryTextureMetadata, DateTimeIdCursor>>)),
         (status = 400, description = "Invalid query"),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Lists textures published to the public texture library with cursor pagination
@@ -208,6 +226,7 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
     responses(
         (status = 200, description = "Public texture detail", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 404, description = "Public texture not found"),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
 /// Returns the detail of one texture published to the public library, or 404
@@ -233,6 +252,7 @@ pub async fn get_public_texture(
         (status = 400, description = "Invalid copy request"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Public texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -279,6 +299,7 @@ pub async fn copy_public_texture(
         (status = 400, description = "Invalid report request"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Public texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

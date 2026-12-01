@@ -1,5 +1,6 @@
 //! Current-user Minecraft wardrobe texture routes.
 
+use crate::api::middleware::rate_limit::IpRateLimits;
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::{DateTime, Utc};
@@ -92,9 +93,10 @@ where
 
 /// Registers the authenticated `/wardrobe` scope where the logged-in user manages
 /// their own skins and capes, their tags, and their texture library submissions.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/wardrobe")
+            .wrap(rate_limits.api())
             .route("/tags", web::get().to(list_texture_library_tags))
             .route("/textures", web::get().to(list_wardrobe_textures))
             .route(
@@ -133,6 +135,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     responses(
         (status = 200, description = "Current user's wardrobe textures", body = inline(ApiResponse<CursorPage<texture::MinecraftWardrobeTextureMetadata, DateTimeIdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -218,6 +221,7 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
     responses(
         (status = 200, description = "Administrator-managed texture library tags", body = inline(ApiResponse<CursorPage<texture::MinecraftTextureTagInfo, SortOrderNameIdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -268,6 +272,7 @@ pub async fn list_texture_library_tags(
         (status = 400, description = "Invalid texture metadata"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -314,6 +319,7 @@ pub async fn update_wardrobe_texture(
         (status = 400, description = "Invalid tag list"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture or tag not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -350,6 +356,7 @@ pub async fn replace_wardrobe_texture_tags(
         (status = 400, description = "Invalid texture state"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -402,6 +409,7 @@ pub async fn submit_texture_library_review(
         (status = 200, description = "Withdrawn wardrobe texture library submission", body = inline(ApiResponse<texture::MinecraftWardrobeTextureMetadata>)),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -458,6 +466,7 @@ pub async fn withdraw_texture_library_submission(
         (status = 200, description = "Wardrobe texture uploaded", body = inline(ApiResponse<texture::MinecraftWardrobeTextureMetadata>)),
         (status = 400, description = "Invalid upload or texture"),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -551,6 +560,7 @@ pub async fn upload_wardrobe_texture(
         (status = 400, description = "Invalid wardrobe texture ID"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

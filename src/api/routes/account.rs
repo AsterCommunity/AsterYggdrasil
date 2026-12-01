@@ -3,6 +3,7 @@
 use crate::api::dto::{
     AccountAuditLogFilterQuery, AccountOverviewResp, AccountUserBanInfo, AccountUserBanListQuery,
 };
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
@@ -20,9 +21,10 @@ const ACCOUNT_USER_BAN_MAX_LIMIT: u64 = 100;
 
 /// Registers the authenticated `/account` scope exposing the logged-in user's
 /// own overview, audit trail, and ban list.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/account")
+            .wrap(rate_limits.api())
             .route("/overview", web::get().to(overview))
             .route("/audit-logs", web::get().to(list_audit_logs))
             .route("/bans", web::get().to(list_user_bans)),
@@ -37,6 +39,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     responses(
         (status = 200, description = "Current account overview", body = inline(ApiResponse<AccountOverviewResp>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -89,6 +92,7 @@ pub async fn overview(state: web::Data<AppState>, req: HttpRequest) -> Result<Ht
     responses(
         (status = 200, description = "Current user's audit log entries", body = inline(ApiResponse<CursorPage<audit::AuditLogEntry, DateTimeIdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -132,6 +136,7 @@ pub async fn list_audit_logs(
     responses(
         (status = 200, description = "Current user's capability bans", body = inline(ApiResponse<CursorPage<AccountUserBanInfo, DateTimeIdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

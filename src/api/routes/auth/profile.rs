@@ -108,6 +108,7 @@ pub async fn resend_email_change(
         (status = 200, description = "Profile updated", body = inline(ApiResponse<user::profile::UserProfileInfo>)),
         (status = 400, description = "Invalid profile input"),
         (status = 401, description = "Missing or invalid access token"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -142,6 +143,7 @@ pub async fn patch_profile(
         (status = 200, description = "Avatar uploaded", body = inline(ApiResponse<user::profile::UserProfileInfo>)),
         (status = 400, description = "Invalid image upload"),
         (status = 401, description = "Missing or invalid access token"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -171,6 +173,7 @@ pub async fn upload_avatar(
         (status = 200, description = "Avatar source updated", body = inline(ApiResponse<user::profile::UserProfileInfo>)),
         (status = 400, description = "Invalid avatar source"),
         (status = 401, description = "Missing or invalid access token"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -202,6 +205,7 @@ pub async fn put_avatar_source(
         (status = 200, description = "Avatar image (WebP)"),
         (status = 401, description = "Missing or invalid access token"),
         (status = 404, description = "Avatar not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

@@ -29,6 +29,7 @@ use super::yggdrasil_error_response;
         (status = 400, description = "Invalid upload or texture", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 401, description = "Invalid token", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 403, description = "Forbidden profile", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
+        (status = 429, description = "Per-IP api rate limit", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
     ),
     security(("bearer" = [])),
 )]
@@ -159,6 +160,7 @@ pub async fn upload_texture(
         (status = 400, description = "Invalid request", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 401, description = "Invalid token", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 403, description = "Forbidden profile", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
+        (status = 429, description = "Per-IP api rate limit", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
     ),
     security(("bearer" = [])),
 )]

@@ -19,19 +19,22 @@ use actix_web::web;
 /// Registers the `/api` service tree: shared query config, every route group
 /// (auth, account, profiles, wardrobe, texture library, public, admin), and the API 404 fallback.
 ///
-/// `rate_limits` is the process-wide per-IP limiter set from `AppState`; the
-/// auth groups and the admin scope wrap their routes with its tiers.
+/// `rate_limits` is the process-wide per-IP limiter set from `AppState`. Each
+/// route group wraps its routes with exactly one tier: `auth` for credential
+/// and auth-flow endpoints, `public` for anonymous reads, `api` for the
+/// session-authenticated site API, `write` for the admin scope. Generated
+/// texture previews carry none (see [`texture_preview::configure`]).
 pub fn configure_api(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.app_data(crate::api::common::project_query_config())
         .configure(|cfg| auth::external::configure(cfg, rate_limits))
         .configure(|cfg| auth::configure(cfg, rate_limits))
-        .configure(account::configure)
-        .configure(permissions::configure)
-        .configure(profiles::configure)
-        .configure(wardrobe::configure)
-        .configure(texture_library::configure)
+        .configure(|cfg| account::configure(cfg, rate_limits))
+        .configure(|cfg| permissions::configure(cfg, rate_limits))
+        .configure(|cfg| profiles::configure(cfg, rate_limits))
+        .configure(|cfg| wardrobe::configure(cfg, rate_limits))
+        .configure(|cfg| texture_library::configure(cfg, rate_limits))
         .configure(texture_preview::configure)
-        .configure(public::configure)
+        .configure(|cfg| public::configure(cfg, rate_limits))
         .service(admin::routes(rate_limits))
         .default_service(web::to(crate::api::common::api_not_found));
 }

@@ -42,6 +42,7 @@ pub struct AuthCreatedAtCursorQuery {
     responses(
         (status = 200, description = "Registered passkeys for current user", body = inline(ApiResponse<CursorPage<passkey::PasskeyInfo, DateTimeIdCursor>>)),
         (status = 401, description = "Not authenticated"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -83,6 +84,7 @@ pub async fn list_passkeys(
     responses(
         (status = 200, description = "Passkey registration challenge", body = inline(ApiResponse<passkey::PasskeyRegisterStartResp>)),
         (status = 401, description = "Not authenticated"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -114,6 +116,7 @@ pub async fn start_passkey_registration(
         (status = 200, description = "Passkey registered", body = inline(ApiResponse<passkey::PasskeyInfo>)),
         (status = 400, description = "Invalid passkey registration"),
         (status = 401, description = "Not authenticated"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -167,6 +170,7 @@ pub async fn finish_passkey_registration(
         (status = 400, description = "Invalid passkey name"),
         (status = 401, description = "Not authenticated"),
         (status = 404, description = "Passkey not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -228,6 +232,7 @@ pub async fn rename_passkey(
         (status = 200, description = "Passkey deleted"),
         (status = 401, description = "Not authenticated"),
         (status = 404, description = "Passkey not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]

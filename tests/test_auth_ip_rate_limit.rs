@@ -171,7 +171,9 @@ fn ygg_password_request(path: &str, username: &str, peer: &str) -> test::TestReq
         .set_json(body)
 }
 
-/// Exempt endpoints: launcher token traffic and session upkeep.
+/// Endpoints off the `auth` tier: launcher token traffic (no tier at all) and
+/// session upkeep and bootstrap reads (the looser `api` and `public` tiers,
+/// covered by `test_ip_rate_limit_tiers`).
 const EXEMPT: &[Endpoint] = &[
     post(
         "/api/yggdrasil/authserver/refresh",
@@ -343,8 +345,8 @@ async fn web_and_yggdrasil_auth_buckets_are_shared_within_and_separate_between()
 }
 
 /// Launcher token traffic (`refresh`, `validate`, `invalidate`), the site
-/// session refresh and the bootstrap reads are never IP limited, and they do
-/// not drain the bucket of the limited endpoints.
+/// session refresh and the bootstrap reads are not on the `auth` tier: they
+/// stay admitted past its burst and do not drain its bucket.
 #[actix_web::test]
 async fn exempt_endpoints_are_not_ip_limited() {
     let state = setup_with_ip_limit(true, &[]).await;
