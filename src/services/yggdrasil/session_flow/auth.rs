@@ -56,18 +56,7 @@ where
     }
 
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let login_target = match verify_login(state, &body.username, &body.password, &policy).await {
-        Ok(login_target) => login_target,
-        Err(error) => {
-            // Every credential rejection counts, including unknown accounts,
-            // so the backoff cannot tell them apart.
-            if error.kind() == YggdrasilErrorKind::InvalidCredentials {
-                crate::services::auth::login_backoff::record_failure(state, &body.username).await;
-            }
-            return Err(error);
-        }
-    };
-    crate::services::auth::login_backoff::clear(state, &body.username).await;
+    let login_target = verify_login(state, &body.username, &body.password, &policy).await?;
 
     let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), login_target.user.id)
         .await
@@ -430,6 +419,12 @@ where
 /// password is verified before the account state is consulted, so neither
 /// timing nor response reveals whether an account exists, is disabled,
 /// pending activation, or banned from Yggdrasil access.
+///
+/// The failure backoff counts only unknown identifiers and wrong passwords
+/// (the two cases an attacker cannot tell apart). A correct password clears
+/// it before the account policy is checked, so a disabled, pending, or
+/// banned owner who knows the password is rejected without being pushed
+/// into backoff that would outlive reactivation.
 async fn verify_login<S>(
     state: &S,
     identifier: &str,
@@ -444,6 +439,7 @@ where
         Err(error) => {
             if error.kind() == YggdrasilErrorKind::InvalidCredentials {
                 crate::services::auth::local::burn_dummy_password(state).await;
+                crate::services::auth::login_backoff::record_failure(state, identifier).await;
             }
             return Err(error);
         }
@@ -460,8 +456,10 @@ where
             user_id = login_target.user.id,
             "yggdrasil authenticate rejected password mismatch"
         );
+        crate::services::auth::login_backoff::record_failure(state, identifier).await;
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
+    crate::services::auth::login_backoff::clear(state, identifier).await;
     if !login_target.user.status.is_active() {
         tracing::debug!(
             user_id = login_target.user.id,

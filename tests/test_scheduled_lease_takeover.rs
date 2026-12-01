@@ -405,6 +405,17 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         .expect("the primary should stop within the drain budget")
         .expect("the primary group should not panic");
     let leader_final = runs[leader].load(Ordering::SeqCst);
+    // The supervisor releases (deletes) its row before the group returns, so
+    // the old owner is gone right now rather than after its TTL: the row is
+    // either absent or already re-acquired by the standby. A holder that
+    // merely stopped renewing would still own the row here.
+    let after_stop = lease_owner_and_expiry(&instances[standby]).await;
+    assert!(
+        after_stop
+            .as_ref()
+            .is_none_or(|(owner, _)| owner != &lease_owner),
+        "a graceful stop must release the lease, not let it expire: {after_stop:?}"
+    );
 
     wait_for!("the standby to take over scheduled work", {
         (runs[standby].load(Ordering::SeqCst) > 0).then_some(())

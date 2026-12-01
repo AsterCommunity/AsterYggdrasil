@@ -332,3 +332,55 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(code, AsterErrorCode::AuthUserDisabled.as_str());
 }
+
+/// A correct password never feeds the backoff, even when account policy then
+/// rejects the login, and it clears earlier failures: a disabled owner keeps
+/// getting the policy rejection instead of drifting into 429.
+#[actix_web::test]
+async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
+    let state = setup_with_backoff().await;
+    let password_hash =
+        aster_yggdrasil::services::auth::local::hash_password_with_runtime(&state, "password1234")
+            .await
+            .unwrap();
+    aster_yggdrasil::db::repository::user_repo::create_with_options(
+        state.writer_db(),
+        "disabled-launcher",
+        "disabled-launcher@example.com",
+        &password_hash,
+        aster_yggdrasil_model::types::user::UserRole::User,
+        aster_yggdrasil_model::types::user::UserStatus::Disabled,
+        false,
+    )
+    .await
+    .unwrap();
+    let app = create_test_app!(state);
+    let username = "disabled-launcher@example.com";
+
+    // Two guesses, then the owner retries with the right password: the
+    // failures are cleared, so two more guesses still stay below the
+    // threshold.
+    for _ in 0..2 {
+        assert_eq!(
+            ygg_authenticate(&app, username, "wrong-password").await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    for _ in 0..4 {
+        let (status, error, _) = ygg_authenticate(&app, username, "password1234").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(error, "ForbiddenOperationException");
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            ygg_authenticate(&app, username, "wrong-password").await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    // Web login: same rule, the policy rejection repeats without backoff.
+    for _ in 0..4 {
+        let (status, code, _) = web_login(&app, username, "password1234").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(code, AsterErrorCode::AuthUserDisabled.as_str());
+    }
+}
