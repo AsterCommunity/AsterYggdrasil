@@ -69,10 +69,20 @@ export function adminSettingsCategoryPath(category: string) {
 	return `/app/admin/settings/${encodeURIComponent(category)}`;
 }
 
-/** Whether the path part (before `?`/`#`) contains a `.` or `..` segment. */
-function hasDotSegment(value: string) {
+/**
+ * Path part (before `?`/`#`) of `value` if it is already in the normal form
+ * a browser would navigate to; `null` when normalization would change it
+ * (literal or percent-encoded `.`/`..` segments, backslashes, ...), since
+ * such a value could leave `/app` once the browser resolves it.
+ */
+function normalizedPathname(value: string) {
 	const path = value.split(/[?#]/, 1)[0] ?? "";
-	return path.split("/").some((segment) => segment === "." || segment === "..");
+	try {
+		const parsed = new URL(path, "http://app.invalid");
+		return parsed.pathname === path ? path : null;
+	} catch {
+		return null;
+	}
 }
 
 /** Query parameter carrying the app route to return to after signing in. */
@@ -80,22 +90,19 @@ export const RETURN_TO_PARAM = "next";
 
 /**
  * Accepts only paths inside the app (`/app` or `/app/...`) as post-login
- * destinations; anything else (other sites, protocol-relative URLs,
- * backslash tricks, the login page itself) falls back to the account home.
+ * destinations; anything else (other sites, protocol-relative URLs, dot
+ * segments in any encoding, backslash tricks, the login page itself with or
+ * without a query or fragment) falls back to the account home.
  */
 export function safeReturnTo(value: string | null | undefined) {
+	if (!value || [...value].some((char) => char.charCodeAt(0) < 0x20)) {
+		return accountPaths.home;
+	}
+	const pathname = normalizedPathname(value);
 	if (
-		!value ||
-		!(
-			value === APP_BASE_PATH ||
-			value.startsWith(`${APP_BASE_PATH}/`) ||
-			value.startsWith(`${APP_BASE_PATH}?`)
-		) ||
-		value.includes("\\") ||
-		hasDotSegment(value) ||
-		[...value].some((char) => char.charCodeAt(0) < 0x20) ||
-		value === publicPaths.login ||
-		value.startsWith(`${publicPaths.login}?`)
+		!pathname ||
+		!(pathname === APP_BASE_PATH || pathname.startsWith(`${APP_BASE_PATH}/`)) ||
+		pathname.replace(/\/+$/, "") === publicPaths.login
 	) {
 		return accountPaths.home;
 	}

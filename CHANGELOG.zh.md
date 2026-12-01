@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
   - 把衣柜材质的模型改成拥有者已收藏的材质/模型组合时返回 `400 wardrobe.texture_duplicate`。(#91、#96)
 
-- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`，其他未知路径回到 `/`。没有兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/textures/*`、`/settings/security` 等旧面板地址的书签和链接现在会落到首页；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/textures/*`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API、Yggdrasil 协议和外部登录回调地址不变，`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
+- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/textures/*`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/textures/*`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API、Yggdrasil 协议和外部登录回调地址不变，`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
 
 ### Changed
 

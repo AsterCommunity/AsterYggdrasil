@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ShellSidebar } from "@/components/shell/ShellSidebar";
 import { ShellTopbar } from "@/components/shell/ShellTopbar";
@@ -10,7 +10,7 @@ import { goToLanding } from "@/lib/landing";
 import { readStorageItem, STORAGE_KEYS, writeStorageItem } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AdminRouteFallback, AppRouteFallback } from "@/router/RouteFallback";
-import { adminPaths } from "@/router/routePaths";
+import { adminPaths, publicPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -56,6 +56,7 @@ function scrollToPageTop() {
 export function AppLayout({ scope }: { scope?: ShellScope }) {
 	const { t } = useTranslation();
 	const location = useLocation();
+	const navigate = useNavigate();
 	const user = useAuthStore((state) => state.user);
 	const isAdmin = useAuthStore((state) => state.isAdmin);
 	const operatorScopes = useAuthStore((state) => state.operatorScopes);
@@ -100,14 +101,16 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 	const handleLogout = useCallback(async () => {
 		try {
 			await logout();
-			toast.success(t("shell.logoutSuccess"));
 		} catch {
-			// 本地会话已被 store 清理；服务端撤销未确认时如实提示，
-			// 但不把用户困在已登录界面上，仍离开受保护路由。
+			// 本地会话已被 store 清理；服务端撤销未确认时如实提示。整页跳转会丢掉
+			// toast，所以失败时留在 app 内的登录页，让警告保持可见。
 			toast.warning(t("shell.logoutIncomplete"));
+			navigate(publicPaths.login, { replace: true });
+			return;
 		}
+		toast.success(t("shell.logoutSuccess"));
 		goToLanding();
-	}, [logout, t]);
+	}, [logout, navigate, t]);
 
 	useEffect(() => {
 		if (previousPathnameRef.current === pathname) {

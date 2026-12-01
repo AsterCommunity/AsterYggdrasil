@@ -732,8 +732,8 @@ describe("AppLayout", () => {
 		const router = createMemoryRouter(
 			[
 				{
-					path: "/",
-					element: <div>home-route</div>,
+					path: "/app/login",
+					element: <div>login-route</div>,
 				},
 				{
 					element: <AppLayout />,
@@ -760,6 +760,10 @@ describe("AppLayout", () => {
 			);
 		});
 		expect(toastMock.success).not.toHaveBeenCalled();
-		expect(goToLandingMock).toHaveBeenCalledTimes(1);
+		// Stay inside the app (a full navigation would drop the warning toast)
+		// but leave the protected area.
+		expect(await screen.findByText("login-route")).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/app/login");
+		expect(goToLandingMock).not.toHaveBeenCalled();
 	});
 });

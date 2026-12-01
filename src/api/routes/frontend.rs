@@ -40,6 +40,7 @@ use actix_web::{
 use aster_forge_utils::html::escape_html;
 use rust_embed::Embed;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Embed)]
 #[folder = "frontend-panel/dist/"]
@@ -147,12 +148,28 @@ pub fn is_reserved_backend_path(path: &str) -> bool {
 }
 
 /// Source of the app's (or a landing directory's) files.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum AssetRoot {
     /// The app build compiled into the binary.
     Embedded,
-    /// Canonicalized directory; every served file must resolve inside it.
-    Directory(PathBuf),
+    /// A deployment-provided directory; every served file must resolve inside it.
+    Directory(DirectoryRoot),
+}
+
+/// A configured frontend directory: its canonical path (for policy checks)
+/// and a capability handle that all reads go through.
+#[derive(Clone)]
+struct DirectoryRoot {
+    path: PathBuf,
+    dir: Arc<cap_std::fs::Dir>,
+}
+
+impl std::fmt::Debug for DirectoryRoot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DirectoryRoot")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A frontend file ready to serve, with its validator.
@@ -194,22 +211,51 @@ fn hex_digest(digest: &[u8]) -> String {
         })
 }
 
-/// Reads a file below a canonical root, refusing anything whose real path
-/// (after resolving symlinks) leaves the root or is not a regular file.
-async fn load_from_directory(root: &Path, relative: &str) -> Option<LoadedFrontendFile> {
-    let resolved = tokio::fs::canonicalize(root.join(relative)).await.ok()?;
-    if !resolved.starts_with(root) {
+/// Reads a file below a configured root.
+///
+/// The read goes through a capability handle opened on the root at startup
+/// (`cap-std` resolves the path beneath it, refusing `..` and symlinks that
+/// leave the root at open time), and type check and contents come from that
+/// same open file, so swapping a path component for an escaping symlink
+/// between checks cannot expose files outside the root. Before that, the
+/// resolved target is held to the same dot-file rule as request paths, so an
+/// innocently named in-root symlink cannot serve `.env` and the like.
+async fn load_from_directory(root: &DirectoryRoot, relative: &str) -> Option<LoadedFrontendFile> {
+    let root = root.clone();
+    let relative = relative.to_string();
+    tokio::task::spawn_blocking(move || read_confined(&root, &relative))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn read_confined(root: &DirectoryRoot, relative: &str) -> Option<LoadedFrontendFile> {
+    use std::io::Read as _;
+
+    let resolved = std::fs::canonicalize(root.path.join(relative)).ok()?;
+    let Ok(inside) = resolved.strip_prefix(&root.path) else {
         tracing::warn!(
             path = relative,
             "frontend file resolves outside its configured root; refusing to serve"
         );
         return None;
-    }
-    let metadata = tokio::fs::metadata(&resolved).await.ok()?;
-    if !metadata.is_file() {
+    };
+    if inside
+        .components()
+        .any(|component| component.as_os_str().to_str().is_none_or(is_hidden_segment))
+    {
         return None;
     }
-    let data = tokio::fs::read(&resolved).await.ok()?;
+    // Refuse non-regular files before opening: opening a FIFO would block.
+    if !root.dir.metadata(relative).ok()?.is_file() {
+        return None;
+    }
+    let mut file = root.dir.open(relative).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).ok()?;
     // Hash the bytes actually served: size and mtime can repeat across
     // deployments of different content.
     let etag = weak_etag_for_bytes(&data);
@@ -217,6 +263,11 @@ async fn load_from_directory(root: &Path, relative: &str) -> Option<LoadedFronte
         bytes: Bytes::from(data),
         etag,
     })
+}
+
+/// Dot-files are never served, except the `.well-known` directory.
+fn is_hidden_segment(segment: &str) -> bool {
+    segment.starts_with('.') && segment != ".well-known"
 }
 
 /// Normalizes a request tail into a root-relative path.
@@ -230,7 +281,7 @@ fn sanitize_relative_path(raw: &str) -> Option<String> {
         if segment.is_empty() {
             continue;
         }
-        if segment.starts_with('.') && segment != ".well-known" {
+        if is_hidden_segment(segment) {
             return None;
         }
         if segment.contains(['\\', '\0', ':']) {
@@ -250,7 +301,7 @@ fn looks_like_file(relative: &str) -> bool {
 }
 
 /// How the landing side answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum LandingSite {
     /// `/` serves the app shell, which renders the public home page.
     AppHome,
@@ -411,15 +462,30 @@ impl FrontendSite {
                 cache_control,
             );
         }
-        if relative.is_empty() || looks_like_file(relative) {
+        if relative.is_empty() {
             return not_found();
         }
-        // Static site generators emit `about/index.html` for `/about`.
+        // Static site generators emit `about/index.html` for `/about` (and
+        // `v1.2/index.html` for `/v1.2/`), so a directory index wins before
+        // the extension decides between a missing file and an unknown page.
         if let Some(file) = root.load(&format!("{relative}/index.html")).await {
+            if !req.path().ends_with('/') {
+                // Relative URLs in the page resolve against the directory.
+                let query = req.query_string();
+                let location = if query.is_empty() {
+                    format!("{}/", req.path())
+                } else {
+                    format!("{}/?{query}", req.path())
+                };
+                return redirect_response(&location);
+            }
             return html_response(
                 render_template(&String::from_utf8_lossy(&file.bytes), state),
                 self.landing_csp_header(),
             );
+        }
+        if looks_like_file(relative) {
+            return not_found();
         }
         redirect_response("/")
     }
@@ -431,9 +497,19 @@ impl FrontendSite {
 /// favour of the embedded app with a warning to rebuild.
 fn legacy_override_root() -> Result<Option<AssetRoot>> {
     let legacy = Path::new(LEGACY_FRONTEND_OVERRIDE_DIR);
-    let Ok(index) = std::fs::read_to_string(legacy.join("index.html")) else {
+    if !legacy.exists() {
+        return Ok(None);
+    }
+    // Validate the entry (a regular file inside the directory) before reading
+    // it, so a special file there cannot block startup.
+    let Ok(root) = resolve_root(legacy, "./frontend-override") else {
+        tracing::warn!(
+            directory = LEGACY_FRONTEND_OVERRIDE_DIR,
+            "ignoring ./frontend-override: it has no usable index.html (the directory is deprecated)"
+        );
         return Ok(None);
     };
+    let index = std::fs::read_to_string(root.path.join("index.html")).unwrap_or_default();
     if !is_app_base_build(&index) {
         tracing::warn!(
             directory = LEGACY_FRONTEND_OVERRIDE_DIR,
@@ -447,18 +523,33 @@ fn legacy_override_root() -> Result<Option<AssetRoot>> {
         "the ./frontend-override directory is deprecated and will be removed in the next release; \
          set frontend.app_dir instead"
     );
-    Ok(Some(AssetRoot::Directory(resolve_root(
-        legacy,
-        "./frontend-override",
-    )?)))
+    Ok(Some(AssetRoot::Directory(root)))
 }
 
-/// Whether an app `index.html` loads its entry from the `/app/` base.
+/// Whether an app `index.html` loads its module entry from the `/app/` base:
+/// a `<script>` tag (outside comments) whose `src` starts with `/app/assets/`.
 fn is_app_base_build(index_html: &str) -> bool {
-    index_html.contains(&format!("\"{APP_BASE_PATH}/assets/"))
+    let mut html = String::with_capacity(index_html.len());
+    let mut rest = index_html;
+    while let Some(start) = rest.find("<!--") {
+        html.push_str(&rest[..start]);
+        rest = rest[start..]
+            .find("-->")
+            .map_or("", |end| &rest[start + end + 3..]);
+    }
+    html.push_str(rest);
+
+    let entry = format!("{APP_BASE_PATH}/assets/");
+    html.split("<script").skip(1).any(|tag| {
+        let tag = tag.split('>').next().unwrap_or("");
+        ["src=\"", "src='"].iter().any(|attr| {
+            tag.find(attr)
+                .is_some_and(|at| tag[at + attr.len()..].starts_with(&entry))
+        })
+    })
 }
 
-fn resolve_root(path: &Path, setting: &str) -> Result<PathBuf> {
+fn resolve_root(path: &Path, setting: &str) -> Result<DirectoryRoot> {
     let root = std::fs::canonicalize(path).map_err(|error| {
         AsterError::config_error(format!(
             "{setting} '{}' cannot be resolved: {error}",
@@ -481,7 +572,18 @@ fn resolve_root(path: &Path, setting: &str) -> Result<PathBuf> {
             root.display()
         )));
     }
-    Ok(root)
+    let dir = cap_std::fs::Dir::open_ambient_dir(&root, cap_std::ambient_authority()).map_err(
+        |error| {
+            AsterError::config_error(format!(
+                "{setting} '{}' cannot be opened: {error}",
+                root.display()
+            ))
+        },
+    )?;
+    Ok(DirectoryRoot {
+        path: root,
+        dir: Arc::new(dir),
+    })
 }
 
 fn render_template(html: &str, state: &AppState) -> String {
@@ -590,6 +692,7 @@ fn content_type_for(path: &str) -> &'static str {
         Some("woff") => "font/woff",
         Some("woff2") => "font/woff2",
         Some("ttf") => "font/ttf",
+        Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     }
 }

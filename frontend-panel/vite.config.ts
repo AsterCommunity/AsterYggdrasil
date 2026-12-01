@@ -154,7 +154,8 @@ export default defineConfig(({ command }) => {
 						/^\/api\//,
 						/^\/health\//,
 						/^\/app\/assets\//,
-						/^\/app\/(?:sw\.js|registerSW\.js|manifest\.webmanifest|workbox-[^/]*)$/,
+						// Workbox matches pathname + search, so allow a query string.
+						/^\/app\/(?:sw\.js|registerSW\.js|manifest\.webmanifest|workbox-[^/?]*)(?:\?|$)/,
 					],
 					runtimeCaching: [
 						{

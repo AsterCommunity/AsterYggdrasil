@@ -26,7 +26,7 @@ app_dir = ""                # directory replacing /app; empty = embedded app
 landing_mode = "builtin"    # builtin | dir | disabled | redirect
 landing_dir = ""            # static site for landing_mode = "dir"
 landing_redirect_url = ""   # external landing page for landing_mode = "redirect"
-landing_csp = ""            # landing Content-Security-Policy; empty = built-in policy
+landing_csp = ""            # CSP for a dir landing or the redirect bridge page; empty = built-in policy
 ```
 
 Environment overrides work as usual, e.g. `ASTER__FRONTEND__LANDING_MODE=disabled`. Relative paths resolve against the config file's directory. Configured directories must exist and contain `index.html`, otherwise the server refuses to start.
@@ -36,7 +36,7 @@ Environment overrides work as usual, e.g. `ASTER__FRONTEND__LANDING_MODE=disable
 | Mode | `/` | Other landing paths |
 | --- | --- | --- |
 | `builtin` | The app's `index.html`, which renders the public entry page | Pages 302 to `/`; files 404 |
-| `dir` | `landing_dir/index.html` | Exact file, then `path/index.html`; otherwise as above |
+| `dir` | `landing_dir/index.html` | Exact file, then `path/index.html` (a request without the trailing slash first gets a 302 to `path/`); otherwise as above |
 | `disabled` | 302 to `/app` | 302 to `/app`; files 404 |
 | `redirect` | 200 bridge page (`meta refresh` to the external URL) | 302 to the external URL; files 404 |
 
@@ -60,14 +60,15 @@ In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such a
 | `/static/**`, `/favicon.svg` | `public, max-age=86400`, with ETag |
 | PWA files (`sw.js`, `manifest.webmanifest`, ...) | `no-cache` |
 
-- App HTML (including what `/` returns in `builtin` mode) always uses the built-in CSP and cannot be relaxed. A `dir` landing page can set its own with `landing_csp` (for example for external fonts or analytics).
+- App HTML (including what `/` returns in `builtin` mode) always uses the built-in CSP and cannot be relaxed. A `dir` landing page and the `redirect` bridge page can set their own with `landing_csp` (for example for external fonts or analytics); setting it in any other mode fails startup.
+- `/static/**`, `/favicon.svg`, `/sw.js` and `/registerSW.js` always come from the app side; same-named files in `landing_dir` are not served.
 - Every frontend HTML response and every landing redirect carries `X-Authlib-Injector-API-Location: /api/yggdrasil/`, so players can paste the bare site URL into a launcher. `/` answers both `GET` and `HEAD` (some launchers probe with `HEAD`).
 - `%ASTERYGGDRASIL_TITLE%`, `%ASTERYGGDRASIL_DESCRIPTION%`, `%ASTERYGGDRASIL_FAVICON_URL%`, `%ASTERYGGDRASIL_WORDMARK_DARK_URL%`, `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%`, `%ASTERYGGDRASIL_VERSION%` and `%ASTERYGGDRASIL_CSP%` in HTML are replaced with site settings when served.
 
 ## Path safety
 
 - Segments that are `.`/`..`, contain backslashes or drive separators, or start with `.` (except `.well-known`) answer 404; files such as `.env` or `.git` are never served.
-- The root directory itself may be a symlink; symlinks inside it that resolve outside the root are refused.
+- The root directory itself may be a symlink. Symlinks inside it must use relative targets that stay inside the root; anything else is refused, and links to dot-files are not served either. All reads go through a directory handle opened at startup, so swapping a path component between check and read cannot reach files outside the root.
 
 ## Public API a custom landing page can rely on
 
@@ -87,5 +88,5 @@ Other `/api/v1/**` endpoints serve the built-in app; they can be called but carr
 
 Older releases read the whole frontend from `./frontend-override` in the process working directory. That directory is deprecated and will be removed in the next release:
 
-- In this release, when `app_dir` is unset and `./frontend-override/index.html` exists, it is used as `app_dir` with a warning in the log. Old builds use `/` as their base and must be rebuilt for `/app/`.
+- In this release, when `app_dir` is unset and `./frontend-override/index.html` is a regular file inside the directory whose module entry `<script src>` points at `/app/assets/` (that is, it was built for `/app/`), it is used as `app_dir` with a warning in the log. Otherwise, for example for an old build that still uses `/` as its base, the server logs a warning and uses the embedded app; rebuild for `/app/`.
 - To migrate, put the build anywhere and set `app_dir` (or `landing_dir`) under `[frontend]`. In Docker, mount a read-only volume and point `ASTER__FRONTEND__APP_DIR` at it.

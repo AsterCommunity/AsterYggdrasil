@@ -129,5 +129,6 @@ landing_mode = "builtin"
 landing_dir = ""
 # External landing page when landing_mode = "redirect".
 landing_redirect_url = ""
-# Content-Security-Policy for landing pages; empty keeps the built-in policy.
+# Content-Security-Policy for a dir landing or the redirect bridge page;
+# empty keeps the built-in policy. Rejected in the other modes.
 landing_csp = ""

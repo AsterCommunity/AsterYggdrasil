@@ -76,6 +76,7 @@ ring = "0.17"
 # webauthn-rs release a compatible version. See RUSTSEC-2023-0071 in .cargo/audit.toml.
 rsa = { version = "^0.10.0-rc.18", features = ["sha1"] }
 rust-embed = "8"
+cap-std = "4"
 sea-orm = { version = "2.0.4", features = ["sqlx-mysql", "sqlx-postgres", "sqlx-sqlite", "macros", "runtime-tokio-rustls"] }
 sea-orm-migration = { version = "2.0.4", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -270,6 +271,7 @@ reqwest = { workspace = true }
 rsa = { workspace = true }
 secrecy = { workspace = true, features = ["serde"] }
 rust-embed = { workspace = true }
+cap-std = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

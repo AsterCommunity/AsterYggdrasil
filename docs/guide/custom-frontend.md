@@ -26,7 +26,7 @@ app_dir = ""                # 替换 /app 的目录；空 = 使用内置 app
 landing_mode = "builtin"    # builtin | dir | disabled | redirect
 landing_dir = ""            # landing_mode = "dir" 时的静态站目录
 landing_redirect_url = ""   # landing_mode = "redirect" 时的外部首页
-landing_csp = ""            # 首页的 Content-Security-Policy；空 = 内置策略
+landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Policy；空 = 内置策略
 ```
 
 也可以用环境变量覆盖，例如 `ASTER__FRONTEND__LANDING_MODE=disabled`。相对路径相对于配置文件所在目录解析。目录必须存在且包含 `index.html`，否则服务拒绝启动。
@@ -36,7 +36,7 @@ landing_csp = ""            # 首页的 Content-Security-Policy；空 = 内置�
 | 模式 | `/` | 其他首页路径 |
 | --- | --- | --- |
 | `builtin` | app 的 `index.html`，由 app 渲染公开入口页 | 页面 302 回 `/`；文件 404 |
-| `dir` | `landing_dir/index.html` | 先找同名文件，再找 `路径/index.html`；否则同上 |
+| `dir` | `landing_dir/index.html` | 先找同名文件，再找 `路径/index.html`（不带尾部斜杠时先 302 到 `路径/`）；否则同上 |
 | `disabled` | 302 到 `/app` | 302 到 `/app`；文件 404 |
 | `redirect` | 200 跳转页（`meta refresh` 到外部地址） | 302 到外部地址；文件 404 |
 
@@ -60,14 +60,15 @@ landing_csp = ""            # 首页的 Content-Security-Policy；空 = 内置�
 | `/static/**`、`/favicon.svg` | `public, max-age=86400`，带 ETag |
 | `sw.js`、`manifest.webmanifest` 等 PWA 文件 | `no-cache` |
 
-- app 的 HTML（包括 `builtin` 模式下 `/` 返回的页面）永远使用内置 CSP，不能放宽。`dir` 模式的首页可以用 `landing_csp` 单独设置（例如需要外部字体或统计脚本时）。
+- app 的 HTML（包括 `builtin` 模式下 `/` 返回的页面）永远使用内置 CSP，不能放宽。`dir` 模式的首页和 `redirect` 模式的跳转页可以用 `landing_csp` 单独设置（例如需要外部字体或统计脚本时）；其他模式下配置它会导致启动失败。
+- `/static/**`、`/favicon.svg`、`/sw.js`、`/registerSW.js` 始终由 app 一侧提供，`landing_dir` 中的同名文件不会生效。
 - 所有前端 HTML 响应以及首页的重定向都带 `X-Authlib-Injector-API-Location: /api/yggdrasil/`，玩家可以直接把站点根地址填进启动器。`/` 同时响应 `GET` 和 `HEAD`（部分启动器用 `HEAD` 探测）。
 - HTML 中的 `%ASTERYGGDRASIL_TITLE%`、`%ASTERYGGDRASIL_DESCRIPTION%`、`%ASTERYGGDRASIL_FAVICON_URL%`、`%ASTERYGGDRASIL_WORDMARK_DARK_URL%`、`%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%`、`%ASTERYGGDRASIL_VERSION%`、`%ASTERYGGDRASIL_CSP%` 会在返回时替换为站点配置。
 
 ## 路径安全
 
 - 含 `..`、`.`、反斜杠、盘符或以 `.` 开头的路径段（`.well-known` 除外）直接 404，`.env`、`.git` 之类永远不会被返回。
-- 目录根本身可以是符号链接；根目录内部的符号链接如果解析到根目录之外，一律拒绝。
+- 目录根本身可以是符号链接；根目录内部的符号链接必须使用相对路径且解析后仍在根目录内，否则拒绝；指向点文件的链接同样不会被提供。所有读取都通过启动时打开的目录句柄进行，检查与读取之间替换路径也无法读到根目录之外的文件。
 
 ## 自定义首页可以依赖的接口
 
@@ -87,5 +88,5 @@ landing_csp = ""            # 首页的 Content-Security-Policy；空 = 内置�
 
 旧版本会从进程工作目录下的 `./frontend-override` 读取整站前端。这个目录已弃用，在下一个版本移除：
 
-- 本版本中，如果没有配置 `app_dir` 而 `./frontend-override/index.html` 存在，它会被当作 `app_dir` 使用并在日志里警告。旧构建以 `/` 为公共路径，需要按 `/app/` 重新构建。
+- 本版本中，如果没有配置 `app_dir`，且 `./frontend-override/index.html` 是目录内的普通文件、其模块入口 `<script src>` 指向 `/app/assets/`（即按 `/app/` 构建），它会被当作 `app_dir` 使用并在日志里警告。不满足这些条件时（例如仍以 `/` 为公共路径的旧构建），服务会记录警告并改用内置 app；请按 `/app/` 重新构建。
 - 迁移方式：把产物放到任意目录，在 `[frontend]` 中设置 `app_dir`（或 `landing_dir`）。Docker 可以挂载只读卷并用 `ASTER__FRONTEND__APP_DIR` 指向它。

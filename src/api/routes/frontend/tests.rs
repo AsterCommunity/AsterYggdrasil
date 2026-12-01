@@ -69,6 +69,11 @@ fn landing_root() -> TempRoot {
         "<html><title>%ASTERYGGDRASIL_TITLE%</title><body>custom-landing</body></html>",
     )
     .write("about/index.html", "<html><body>about-page</body></html>")
+    .write(
+        "releases/v1.2/index.html",
+        "<html><body>release-page</body></html>",
+    )
+    .write("assets/engine.wasm", "\0asm")
     .write("robots.txt", "User-agent: *")
     .write("assets/site.css", "body{}")
     .write(".env", "SECRET=1");
@@ -352,9 +357,31 @@ async fn landing_directory_serves_pages_files_and_redirects_unknown_routes_home(
     assert_eq!(header_value(&resp, ALI), Some("/api/yggdrasil/"));
     assert!(body_text(resp).await.contains("custom-landing"));
 
+    // Directory indexes are served at the trailing-slash URL so relative
+    // links resolve inside the directory; the query string is kept.
     let resp = call(&app, Method::GET, "/about").await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert_eq!(header_value(&resp, header::LOCATION), Some("/about/"));
+    let resp = call(&app, Method::GET, "/about?lang=en").await;
+    assert_eq!(
+        header_value(&resp, header::LOCATION),
+        Some("/about/?lang=en")
+    );
+    let resp = call(&app, Method::GET, "/about/").await;
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(body_text(resp).await.contains("about-page"));
+
+    // A dotted directory name still finds its index before the extension
+    // rule decides it is a missing file.
+    let resp = call(&app, Method::GET, "/releases/v1.2/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(body_text(resp).await.contains("release-page"));
+
+    let resp = call(&app, Method::GET, "/assets/engine.wasm").await;
+    assert_eq!(
+        header_value(&resp, header::CONTENT_TYPE),
+        Some("application/wasm")
+    );
 
     let resp = call(&app, Method::GET, "/robots.txt").await;
     assert_eq!(resp.status(), StatusCode::OK);
@@ -488,7 +515,8 @@ async fn landing_csp_override_applies_to_landing_html_only() {
 
 #[test]
 fn from_config_rejects_missing_or_incomplete_directories() {
-    let missing = std::env::temp_dir().join("asteryggdrasil-frontend-definitely-missing");
+    let parent = TempRoot::new("missing-parent");
+    let missing = parent.path().join("never-created");
     assert!(
         FrontendSite::from_config(&config(Some(&missing), LandingMode::Builtin, None)).is_err()
     );
@@ -523,8 +551,15 @@ fn legacy_override_is_only_adopted_for_app_base_builds() {
     assert!(super::is_app_base_build(
         r#"<script type="module" src="/app/assets/index-abc.js"></script>"#
     ));
+    assert!(super::is_app_base_build(
+        "<script type='module' src='/app/assets/index-abc.js'></script>"
+    ));
     assert!(!super::is_app_base_build(
         r#"<script type="module" src="/assets/index-abc.js"></script>"#
+    ));
+    // A mention inside a comment is not an entry.
+    assert!(!super::is_app_base_build(
+        r#"<!-- <script src="/app/assets/old.js"></script> --><script type="module" src="/assets/index-abc.js"></script>"#
     ));
 }
 
@@ -535,13 +570,48 @@ async fn directory_etags_follow_content_not_size_and_mtime() {
         FrontendSite::from_config(&config(None, LandingMode::Dir, Some(landing.path()))).unwrap();
     let app = frontend_app!(site);
 
+    let css = landing.path().join("assets/site.css");
+    let modified = std::fs::metadata(&css).unwrap().modified().unwrap();
     let first = call(&app, Method::GET, "/assets/site.css").await;
     let first_etag = header_value(&first, header::ETAG).unwrap().to_string();
-    // Same length, different bytes.
+    // Same length and the same mtime, different bytes.
     landing.write("assets/site.css", "main{}");
+    std::fs::File::options()
+        .write(true)
+        .open(&css)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(
+        std::fs::metadata(&css).unwrap().modified().unwrap(),
+        modified
+    );
     let second = call(&app, Method::GET, "/assets/site.css").await;
     assert_ne!(
         header_value(&second, header::ETAG),
         Some(first_etag.as_str())
+    );
+}
+
+#[cfg(unix)]
+#[actix_web::test]
+async fn in_root_symlinks_cannot_expose_dot_files() {
+    let landing = landing_root();
+    // Relative targets: links inside a served directory must stay relative
+    // (absolute targets count as leaving the root).
+    std::os::unix::fs::symlink(".env", landing.path().join("config.txt")).unwrap();
+    std::os::unix::fs::symlink("robots.txt", landing.path().join("bots.txt")).unwrap();
+    let site =
+        FrontendSite::from_config(&config(None, LandingMode::Dir, Some(landing.path()))).unwrap();
+    let app = frontend_app!(site);
+
+    assert_eq!(
+        call(&app, Method::GET, "/config.txt").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    // In-root links to ordinary files keep working.
+    assert_eq!(
+        call(&app, Method::GET, "/bots.txt").await.status(),
+        StatusCode::OK
     );
 }

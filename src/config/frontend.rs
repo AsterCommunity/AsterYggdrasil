@@ -58,8 +58,9 @@ pub struct FrontendConfig {
     pub landing_dir: String,
     /// Absolute `http(s)` URL used when `landing_mode = "redirect"`.
     pub landing_redirect_url: String,
-    /// `Content-Security-Policy` header for landing pages. Empty keeps the
-    /// built-in policy that also protects the app.
+    /// `Content-Security-Policy` header for a landing directory or the
+    /// redirect bridge page. Empty keeps the built-in policy; rejected in the
+    /// other modes, where `/` is the app's own page.
     pub landing_csp: String,
 }
 
@@ -84,6 +85,16 @@ impl aster_forge_config::ValidatableConfig for FrontendConfig {
                 }
             }
             _ => {}
+        }
+        // The built-in landing is the app's own page and `disabled` serves no
+        // landing HTML; the app's CSP is never relaxed, so a landing CSP only
+        // makes sense for a landing directory or the redirect bridge page.
+        if !self.landing_csp.trim().is_empty()
+            && !matches!(self.landing_mode, LandingMode::Dir | LandingMode::Redirect)
+        {
+            return Err(invalid(
+                "frontend.landing_csp only applies when frontend.landing_mode is \"dir\" or \"redirect\"",
+            ));
         }
         if self.landing_csp.chars().any(char::is_control) {
             return Err(invalid(
@@ -154,9 +165,18 @@ mod tests {
         redirect.validate().unwrap();
 
         let csp = FrontendConfig {
+            landing_mode: LandingMode::Dir,
+            landing_dir: "site".to_string(),
             landing_csp: "default-src 'self'\r\nX-Evil: 1".to_string(),
             ..FrontendConfig::default()
         };
         assert!(csp.validate().is_err());
+
+        // The built-in landing is the app page, whose CSP is never relaxed.
+        let builtin_csp = FrontendConfig {
+            landing_csp: "default-src *".to_string(),
+            ..FrontendConfig::default()
+        };
+        assert!(builtin_csp.validate().is_err());
     }
 }

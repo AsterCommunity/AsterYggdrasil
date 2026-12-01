@@ -145,6 +145,11 @@ describe("post-login return targets", () => {
 			"/application",
 			"/app/../tos",
 			"/app/./account/../../x",
+			"/app/%2e%2e/privacy",
+			"/app/%2E./privacy",
+			"/app/.%2e/privacy",
+			"/app/login#retry",
+			"/app/login/",
 		]) {
 			expect(safeReturnTo(value)).toBe("/app/account");
 		}
