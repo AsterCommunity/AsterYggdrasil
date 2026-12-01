@@ -23,7 +23,7 @@
 - **删除材质行** —— 删除必须走 `services::texture::asset::deletion`。CI 护栏 `Guard texture deletion gateway` 是尽力防线:按裸函数名匹配(覆盖分组导入——模块路径不可见的形态),同时拦截对资产实体的 SeaORM 直接删除和原生 `DELETE FROM minecraft_textures` SQL;仅 `deletion.rs` 与 repo 模块本身允许出现这些写法(另有一个复现「删除进行到一半」的 lifecycle 测试 fixture);带别名的导入可绕过单行 grep,代码评审是最后防线;repo 层的 `minecraft_texture_repo::delete_*` 函数为 `pub(crate)` 以缩小暴露面。网关把 hash 与 profile 失效登记到 `CommitEffects`,在提交后执行,提交结果未知时同样执行。
 - **修改 profile 材质绑定**(装备/解绑/重绑/上传到角色)—— 调用 `invalidate_profile_texture_caches`;它清 properties 缓存并 touch `profile.updated_at`,使版本戳键变化。
 - **改名 profile** —— 把**旧名与新名**的名字摘要登记为提交副作用。
-- **任何带缓存副作用的写入** —— 通过 `services::commit_effects::with_commit_effects` 登记,而不是在 `?` 之后再失效:结果未知的提交错误不能跳过它们。
+- **任何带缓存副作用的写入** —— 在 Forge 的 `aster_forge_db::transaction::with_effects` 中登记到 `CommitEffects`,而不是在 `?` 之后再失效:结果未知的提交错误不能跳过它们。
 - **轮换或撤销 Yggdrasil token** —— 按 access-token 哈希调用对应的 `invalidate_token*` 变体。
 - **修改 session 转发服务器配置** —— 调用 `session_flow::invalidate_session_forward_server_cache`(缓存使用固定键,失效为无条件执行)。
 - **公开库发布/下架** —— 今日无需缓存操作:公开库列表经 DB 游标分页直读。

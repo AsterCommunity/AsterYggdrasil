@@ -2,6 +2,7 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
+use aster_forge_db::lock::LockingSelect;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
 use aster_yggdrasil_model::entities::user_ban_event::{self, Entity as UserBanEvent};
 use aster_yggdrasil_model::types::{
@@ -130,12 +131,10 @@ pub async fn find_by_id_locked<C: ConnectionTrait>(
     db: &C,
     id: i64,
 ) -> Result<Option<user_ban::Model>> {
-    let query = UserBan::find_by_id(id);
-    let query = match db.get_database_backend() {
-        sea_orm::DbBackend::MySql | sea_orm::DbBackend::Postgres => query.lock_exclusive(),
-        _ => query,
-    };
-    query.one(db).await.map_err(AsterError::from)
+    UserBan::find_by_id(id)
+        .one_for_update(db)
+        .await
+        .map_err(AsterError::from)
 }
 
 /// Finds a ban against a user currently in force for one capability scope.

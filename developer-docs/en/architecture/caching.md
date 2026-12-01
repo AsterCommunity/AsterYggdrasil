@@ -42,9 +42,10 @@ version that is bumped on update (URL cache busting).
   version-stamped key changes.
 - **Renaming a profile** — record the name summary of **both** the old
   and the new name as commit effects.
-- **Any write with cache side effects** — record them through
-  `services::commit_effects::with_commit_effects` instead of invalidating
-  after `?`: an error with an unknown commit outcome must not skip them.
+- **Any write with cache side effects** — record them in `CommitEffects`
+  inside Forge's `aster_forge_db::transaction::with_effects` instead of
+  invalidating after `?`: an error with an unknown commit outcome must not
+  skip them.
 - **Rotating or revoking a Yggdrasil token** — call the matching
   `invalidate_token*` variant with the access-token hash.
 - **Changing session forward server configuration** — call

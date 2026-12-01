@@ -10,7 +10,7 @@
 //! Every operation has an `*_on(txn, effects, ..)` form that composes into a
 //! caller's transaction (profile and account deletion) and records its cache
 //! invalidations and blob releases in [`CommitEffects`]; the standalone forms
-//! wrap it in [`with_commit_effects`].
+//! run it inside Forge's [`with_effects`] boundary.
 
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
@@ -18,9 +18,10 @@ use crate::db::repository::{
 };
 use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
-use crate::services::commit_effects::{CommitEffects, with_commit_effects};
+use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user;
+use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
 use sea_orm::DatabaseTransaction;
@@ -95,7 +96,7 @@ pub(in crate::services::texture) async fn delete_asset_on(
 
 /// Deletes exactly one eligible logical asset in its own transaction. Caches
 /// are invalidated even when the commit outcome is unknown; the blob is only
-/// released after a confirmed commit (see [`with_commit_effects`]).
+/// released after a confirmed commit (see [`CommitEffects`]).
 pub(in crate::services::texture) async fn delete_asset<S>(
     state: &S,
     texture_id: i64,
@@ -105,9 +106,11 @@ pub(in crate::services::texture) async fn delete_asset<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    with_commit_effects(state, async |txn, effects| {
-        delete_asset_on(txn, effects, texture_id, guard, reason).await
-    })
+    with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| delete_asset_on(txn, effects, texture_id, guard, reason).await,
+    )
     .await
     .map_err(TextureError::from)
 }
@@ -166,9 +169,13 @@ async fn unbind_profile_texture<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    with_commit_effects(state, async |txn, effects| {
-        unbind_profile_texture_on(txn, effects, profile_id, texture_type, reason).await
-    })
+    with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            unbind_profile_texture_on(txn, effects, profile_id, texture_type, reason).await
+        },
+    )
     .await
     .map_err(TextureError::from)
 }
@@ -268,33 +275,37 @@ where
         tracing::debug!(hash, "delete textures by hash skipped invalid hash");
         return Ok(Vec::new());
     }
-    with_commit_effects(state, async |txn, effects| {
-        let mut deleted = Vec::new();
-        for row in minecraft_texture_repo::list_by_hash(txn, hash).await? {
-            // A plain asset deletion: the hash cleanup removes every binding
-            // and membership regardless of who owns or collected it.
-            let Some((_, bindings)) = delete_asset_on(
-                txn,
-                effects,
-                row.id,
-                AssetDeletionGuard::OwnerDeletion(row.user_id),
-                "hash texture delete",
-            )
-            .await?
-            else {
-                continue;
-            };
-            for binding in bindings {
-                let profile =
-                    minecraft_profile_repo::find_by_id(txn, binding.binding.profile_id).await?;
-                deleted.push(DeletedMinecraftTexture {
-                    texture: binding,
-                    profile,
-                });
+    with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            let mut deleted = Vec::new();
+            for row in minecraft_texture_repo::list_by_hash(txn, hash).await? {
+                // A plain asset deletion: the hash cleanup removes every binding
+                // and membership regardless of who owns or collected it.
+                let Some((_, bindings)) = delete_asset_on(
+                    txn,
+                    effects,
+                    row.id,
+                    AssetDeletionGuard::OwnerDeletion(row.user_id),
+                    "hash texture delete",
+                )
+                .await?
+                else {
+                    continue;
+                };
+                for binding in bindings {
+                    let profile =
+                        minecraft_profile_repo::find_by_id(txn, binding.binding.profile_id).await?;
+                    deleted.push(DeletedMinecraftTexture {
+                        texture: binding,
+                        profile,
+                    });
+                }
             }
-        }
-        Ok(deleted)
-    })
+            Ok(deleted)
+        },
+    )
     .await
     .map_err(TextureError::from)
 }

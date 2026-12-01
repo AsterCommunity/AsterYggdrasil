@@ -61,17 +61,29 @@ The hazard to design against is time-of-check/time-of-use, not lag:
 - A precondition of a write (existence, ownership, status, uniqueness,
   cooldown, pending value) is read **inside** the write's transaction, after
   locking the row (`lock_by_id`), and re-checked there. A read outside the
-  transaction is only a cheap early rejection.
+  transaction is only a cheap early rejection. Repositories lock through
+  Forge's `aster_forge_db::lock::LockingSelect` (`one_for_update`,
+  `all_for_update`): `SELECT ... FOR UPDATE` on PostgreSQL/MySQL, a plain
+  read on SQLite, where the single-connection writer pool serializes write
+  transactions. Never match on the backend at the call site.
 - A multi-step mutation commits in **one** transaction. Code that takes part
   in a larger operation exposes an `*_on(txn, effects, ..)` form instead of
   opening its own transaction (profile and account deletion compose the
   texture deletion gateway this way).
-- Side effects outside the database go through
-  `services::commit_effects::with_commit_effects`: cache invalidations are
-  recorded during the transaction and applied after a confirmed **or
-  unknown** commit outcome; physical object cleanup runs only after a
-  confirmed commit. An unknown outcome (`DatabaseCommitOutcomeUnknown`) must
-  never skip an invalidation.
+- Side effects outside the database run through Forge's
+  `aster_forge_db::transaction::with_effects(state.writer_db(),
+  CommitEffects::new(state), ..)`. Forge owns the boundary and reports the
+  `TransactionOutcome`; Yggdrasil owns the effects in
+  `services::commit_effects::CommitEffects`: cache invalidations recorded
+  during the transaction run after a confirmed **or unknown** commit outcome,
+  physical blob cleanup runs only after a confirmed commit, and a known
+  rollback runs neither. An unknown outcome (`DatabaseCommitOutcomeUnknown`)
+  must never skip an invalidation. Tests inject it with Forge's
+  `transaction::test_support::fail_commit` (`test-support` feature; SQLite
+  and PostgreSQL).
+- A response assembled from several queries that must agree (a selection and
+  its projection, such as the public texture catalog) reads inside
+  `aster_forge_db::transaction::with_read_snapshot(state.reader_db(), ..)`.
 - Unique violations are recognized from the classified database error kind,
   never from message text; which constraint collided is decided by a fresh
   lookup after the transaction ended (PostgreSQL rejects statements in an

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use sea_orm::sea_query::{Alias, Expr, ExprTrait, Query};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait, Value};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value};
 
 use crate::cli::common::database::migration_database_error;
 use crate::cli::common::database::{quote_ident, quote_literal, scalar_i64};
@@ -78,8 +78,7 @@ pub(super) async fn copy_tables_with_resume(
                 )));
             }
 
-            let txn = target
-                .begin()
+            let txn = aster_forge_db::transaction::begin(target)
                 .await
                 .map_aster_err(migration_database_error)?;
             if target.get_database_backend() == DbBackend::MySql {
@@ -103,7 +102,9 @@ pub(super) async fn copy_tables_with_resume(
             committed.updated_at_ms = now_ms();
             committed.heartbeat_at_ms = committed.updated_at_ms;
             update_checkpoint(&txn, &committed).await?;
-            txn.commit().await.map_aster_err(migration_database_error)?;
+            aster_forge_db::transaction::commit(txn)
+                .await
+                .map_aster_err(migration_database_error)?;
             offset = committed.current_table_offset;
             *checkpoint = committed;
 
@@ -773,7 +774,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let txn = db.begin().await.unwrap();
+        let txn = aster_forge_db::transaction::begin(&db).await.unwrap();
         txn.execute_unprepared("SET SESSION max_error_count=0")
             .await
             .unwrap();
@@ -832,11 +833,13 @@ mod tests {
             sequence_reset: false,
         };
         let mut rows: Vec<_> = (0_i64..40_000).map(|id| vec![Value::from(id)]).collect();
-        let transaction = db.begin().await.unwrap();
+        let transaction = aster_forge_db::transaction::begin(&db).await.unwrap();
         insert_batch(&transaction, &plan, &rows, &BTreeMap::new())
             .await
             .unwrap();
-        transaction.commit().await.unwrap();
+        aster_forge_db::transaction::commit(transaction)
+            .await
+            .unwrap();
         assert_eq!(
             scalar_i64(&db, DbBackend::Sqlite, "SELECT COUNT(*) FROM fixture")
                 .await
@@ -845,7 +848,7 @@ mod tests {
         );
         db.execute_unprepared("DELETE FROM fixture").await.unwrap();
         rows[39_999] = rows[0].clone();
-        let transaction = db.begin().await.unwrap();
+        let transaction = aster_forge_db::transaction::begin(&db).await.unwrap();
         assert!(
             insert_batch(&transaction, &plan, &rows, &BTreeMap::new())
                 .await

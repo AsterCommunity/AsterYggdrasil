@@ -2,6 +2,7 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
+use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
 use aster_yggdrasil_model::entities::{
     auth_session, minecraft_profile,
@@ -77,15 +78,11 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::Mod
 /// concurrent admin writes to the same account serialize on the row instead
 /// of stacking lost updates. Returns `None` when the id is unknown.
 pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<user::Model>> {
-    let query = User::find().filter(user::Column::Id.eq(id));
-    let row = match db.get_database_backend() {
-        sea_orm::DatabaseBackend::Postgres | sea_orm::DatabaseBackend::MySql => {
-            query.lock_exclusive().one(db).await
-        }
-        _ => query.one(db).await,
-    }
-    .map_aster_err(AsterError::database_operation)?;
-    Ok(row)
+    User::find()
+        .filter(user::Column::Id.eq(id))
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
 }
 
 /// Batch-loads users by id, ordered by id ascending.
