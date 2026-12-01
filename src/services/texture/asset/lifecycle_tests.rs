@@ -966,13 +966,18 @@ async fn blob_lookup_hit_for_a_deleted_asset_misses_without_invalidation() {
     // Remove the asset behind the cache's back: no commit effects run, so the
     // lookup entry survives exactly like an invalidation lost to a crash
     // between commit and eviction (or published on another node).
-    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        crate::db::repository::wardrobe_item_repo::delete_for_texture(txn, stored.texture.id)
-            .await?;
-        minecraft_texture_repo::delete_by_id_admin(txn, stored.texture.id).await
-    })
+    // The row is dropped directly (as in the half-finished-deletion fixture
+    // above), bypassing the gateway on purpose.
+    crate::db::repository::wardrobe_item_repo::delete_for_texture(
+        state.writer_db(),
+        stored.texture.id,
+    )
     .await
     .unwrap();
+    aster_yggdrasil_model::entities::minecraft_texture::Entity::delete_by_id(stored.texture.id)
+        .exec(state.writer_db())
+        .await
+        .unwrap();
     assert!(
         crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, &hash)
             .await

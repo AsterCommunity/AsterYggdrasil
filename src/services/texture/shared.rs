@@ -60,7 +60,8 @@ where
 /// hit is validated against the database (see
 /// [`texture_blob_by_hash`](crate::services::texture::texture_blob_by_hash)), so an
 /// eviction that never runs (a crash between commit and invalidation, or a
-/// fill racing a deletion) costs an extra read, never a stale answer. The
+/// fill racing a deletion) costs an extra read, and a lookup that starts
+/// after the deletion committed never gets a stale answer. The
 /// byte LRU is process-local and only consulted after a validated lookup
 /// resolved the hash, so a request whose lookup starts after the deletion
 /// committed cannot get the deleted texture's bytes either.

@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 材质字节 LRU(`cache::bytes`) | 材质 SHA-256 | 1h,64 MiB 预算 | `invalidate_texture_hash_caches`(删除/解绑/unreferenced 清理)。进程内缓存,只在 blob 反查解析出该 hash 之后才读取;由于每次反查命中都会回 DB 自校验(见下一行),在删除提交之后才开始反查的请求,在任何节点上都不会返回已删除材质的字节 |
 | 材质预览 LRU(`preview::cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
-| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`,外加**命中自校验**:命中后用一条走索引的查询确认该 hash 仍解析到缓存中的 storage key;不一致时删除条目并从数据库重新回填。失效丢失或与写入竞争最多多一次读,不会返回错值;读取对象返回不存在时,也会清掉条目并重新解析一次 hash |
+| blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`,外加**命中自校验**:命中后用一条走索引的查询确认该 hash 仍解析到缓存中的 storage key;不一致时删除条目并从数据库重新回填。失效丢失或与写入竞争最多多一次读;删除提交之后才开始的反查不会返回错值(提交前已完成校验的在途请求可能以它看到的 key 结束);读取对象返回不存在时,也会清掉条目并重新解析一次 hash |
 | profile properties(textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` 版本戳 | 300s | `invalidate_profile_properties_cache` **加** `touch_by_id` 版本戳(双保险) |
 | profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名同清旧名与新名;删除档案时清除其名字 |
 | Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | 轮换、注销、改名、管理员删用户 |
@@ -32,7 +32,7 @@
 
 - **失效 + 版本戳**(profile properties):显式失效调用之外,touch `profile.updated_at` 使缓存键版本变化——即使漏调显式失效也有兜底。
 - **版本化 URL**(头像):URL 内嵌版本,更新自然 miss 旧条目。
-- **自校验提示**(blob 反查,对齐 AsterDrive 的 share token 缓存):缓存是提示,数据库是真相。命中后回查对应行,显式失效只影响命中率,不影响正确性——共享 Redis 的其他节点同样成立。
+- **自校验提示**(blob 反查,对齐 AsterDrive 的 share token 缓存):缓存是提示,数据库是真相。命中后回查对应行,显式失效只影响命中率,对提交之后才开始的反查不影响正确性——共享 Redis 的其他节点同样成立。
 - **内容寻址 LRU**(材质字节):行存在期间条目不可变,只有**资源消失**(删除)时才需要失效——保持这些路径经过删除网关。
 
 ## 集中失效(决策)

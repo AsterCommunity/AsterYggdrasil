@@ -58,10 +58,13 @@ pub async fn texture_by_hash<S: DatabaseRuntimeState>(
 /// that the hash still resolves to the cached generation's storage key. A
 /// mismatch (the asset was deleted, or the hash now resolves to another
 /// generation) drops the entry and falls through to a fresh lookup. A missed
-/// or racing invalidation therefore costs one extra read and can never serve
-/// a retired generation or a deleted texture, on this node or any other
-/// node sharing the cache. Fills need no conditional write for the same
-/// reason: a fill racing a deletion is caught by the next hit's validation.
+/// or racing invalidation therefore costs one extra read: a lookup that
+/// starts after a deletion (or generation change) committed never resolves
+/// to the retired generation, on this node or any other node sharing the
+/// cache. A lookup already validated before the commit may still finish with
+/// the key it saw; that in-flight window is accepted, not locked away. Fills
+/// need no conditional write for the same reason: a fill racing a deletion
+/// is caught by the next hit's validation.
 pub async fn texture_blob_by_hash<S>(state: &S, hash: &str) -> Result<Option<TextureBlob>>
 where
     S: CacheRuntimeState + DatabaseRuntimeState,

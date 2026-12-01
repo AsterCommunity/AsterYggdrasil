@@ -10,7 +10,7 @@ table below so a stale entry cannot outlive the resource it describes.
 | --- | --- | --- | --- |
 | Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_hash_caches` (deletion/unbind/unreferenced cleanup). Process-local and consulted only after the blob lookup resolved the hash; because every lookup hit is validated against the database (next row), a request whose lookup starts after the deletion committed never serves the deleted texture's bytes, on any node |
 | Texture preview LRU (`preview::cache`) | storage key (hash + render fingerprint) | 1h, 64 MiB budget | None needed: identity resolution queries the DB before the cache, so a preview 404s only when the hash resolves to no texture row *and* matches no built-in default skin |
-| Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`, plus **self-validation on hit**: a hit is confirmed with one indexed query that the hash still resolves to the cached storage key; on mismatch the entry is dropped and refilled from the database. A lost or racing invalidation costs one extra read, never a stale answer. A missing object additionally evicts the entry and re-resolves the hash once |
+| Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`, plus **self-validation on hit**: a hit is confirmed with one indexed query that the hash still resolves to the cached storage key; on mismatch the entry is dropped and refilled from the database. A lost or racing invalidation costs one extra read; a lookup that starts after the deletion committed never gets a stale answer (a request already validated before the commit may finish with the key it saw) A missing object additionally evicts the entry and re-resolves the hash once |
 | Profile properties (textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` stamp | 300s | `invalidate_profile_properties_cache` **plus** `touch_by_id` version stamp (double safeguard) |
 | Profile name summary | `yggdrasil:profile-name-summary:{name}` | 300s | Rename clears old and new names; profile deletion clears the name |
 | Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | Rotation, sign-out, rename, admin user delete |
@@ -65,8 +65,8 @@ version that is bumped on update (URL cache busting).
 - **Self-validating hint** (blob lookup, AsterDrive's share-token cache
   pattern): the cache is a hint and the database is the truth. Hits are
   re-checked against the row they describe, so explicit invalidation keeps
-  the hit rate up but correctness never depends on it — including on
-  other nodes sharing a Redis cache.
+  the hit rate up but correctness for lookups that start after a commit
+  never depends on it — including on other nodes sharing a Redis cache.
 - **Content-addressed LRU** (texture bytes): entries are immutable
   while the row exists, so invalidation is only required when the
   *resource* disappears (deletion) — keep those paths funneled through
