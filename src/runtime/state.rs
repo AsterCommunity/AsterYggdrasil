@@ -1,5 +1,6 @@
 //! Shared product runtime state.
 
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
@@ -47,6 +48,9 @@ pub struct AppState {
     pub started_at: Instant,
     /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
     pub yggdrasil_rate_limiter: YggdrasilRateLimiter,
+    /// Per-IP rate limit tiers installed by route registration; built once so
+    /// every HTTP worker shares one quota state.
+    pub ip_rate_limits: IpRateLimits,
     /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub yggdrasil_session_forward_http_client: aster_forge_http::HttpClient,
     /// Coalescing broadcast signal woken when a task is enqueued or task
@@ -87,6 +91,10 @@ impl AppState {
     /// forward HTTP client, dispatch wakeup) that cannot be injected.
     pub fn from_parts(parts: AppStateParts) -> Result<Self> {
         let yggdrasil_rate_limiter = Self::new_yggdrasil_rate_limiter(&parts.config);
+        let ip_rate_limits = IpRateLimits::from_config(
+            &parts.config.rate_limit,
+            &parts.config.network_trust.trusted_proxies,
+        );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
 
@@ -102,6 +110,7 @@ impl AppState {
             audit_writer: parts.audit_writer,
             started_at: Self::new_started_at(),
             yggdrasil_rate_limiter,
+            ip_rate_limits,
             yggdrasil_session_forward_http_client,
             background_task_dispatch_wakeup: Self::new_background_task_dispatch_wakeup(),
             permission_registry: Arc::new(
@@ -205,6 +214,11 @@ impl AppState {
     /// Rate limiter shared by Yggdrasil protocol endpoints.
     pub fn yggdrasil_rate_limiter(&self) -> &YggdrasilRateLimiter {
         &self.yggdrasil_rate_limiter
+    }
+
+    /// Per-IP rate limit tiers for route registration.
+    pub fn ip_rate_limits(&self) -> &IpRateLimits {
+        &self.ip_rate_limits
     }
 
     /// Outbound HTTP client dedicated to Yggdrasil session forwarding.

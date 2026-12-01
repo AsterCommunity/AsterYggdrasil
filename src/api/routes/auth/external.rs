@@ -4,6 +4,7 @@ use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_
 use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
 use crate::api::middleware::csrf;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::config::frontend::app_path;
 use crate::config::site_url;
@@ -28,28 +29,49 @@ const AUTH_REDIRECT_LOGIN_SUCCESS: &str = "login_success";
 /// Configures the external identity endpoints under `/auth/external-auth`:
 /// provider discovery, browser login flows, email verification, and
 /// link management for the signed-in user.
-pub fn configure(cfg: &mut web::ServiceConfig) {
+///
+/// The per-IP `auth` tier (shared with the `/auth` credential endpoints)
+/// wraps the flow endpoints: login start and the provider callback (it
+/// carries the authorization code and state), the password link (it takes a
+/// local password) and the email verification start and confirm (they send
+/// mail and consume a single-use token). Provider discovery and the
+/// session-authenticated link management are exempt.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/auth/external-auth")
             .route("/providers", web::get().to(list_providers))
             .route("/{kind}/providers", web::get().to(list_providers_by_kind))
-            .route(
-                "/email-verification/start",
-                web::post().to(start_email_verification),
+            .service(
+                web::resource("/email-verification/start")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(start_email_verification)),
             )
-            .route(
-                "/email-verification/confirm",
-                web::get().to(confirm_email_verification),
+            .service(
+                web::resource("/email-verification/confirm")
+                    .wrap(rate_limits.auth())
+                    .route(web::get().to(confirm_email_verification)),
             )
-            .route("/password-link", web::post().to(link_with_password))
+            .service(
+                web::resource("/password-link")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(link_with_password)),
+            )
             .service(
                 web::scope("/links")
                     .wrap(JwtAuth)
                     .route("", web::get().to(list_links))
                     .route("/{id}", web::delete().to(delete_link)),
             )
-            .route("/{kind}/{provider}/start", web::post().to(start_login))
-            .route("/{kind}/{provider}/callback", web::get().to(finish_login)),
+            .service(
+                web::resource("/{kind}/{provider}/start")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(start_login)),
+            )
+            .service(
+                web::resource("/{kind}/{provider}/callback")
+                    .wrap(rate_limits.auth())
+                    .route(web::get().to(finish_login)),
+            ),
     );
 }
 
@@ -148,6 +170,7 @@ pub async fn list_providers_by_kind(
         (status = 200, description = "External auth authorization start response", body = inline(ApiResponse<external::ExternalAuthStartLoginResponse>)),
         (status = 400, description = "Provider is misconfigured or request is invalid"),
         (status = 404, description = "Provider not found"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Starts an external login for the given provider, returning the provider's
@@ -200,6 +223,7 @@ pub struct ExternalAuthFinishLoginResponse {
     ),
     responses(
         (status = 302, description = "External auth callback completed and redirected"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Completes an external login from the provider callback: issues session
@@ -288,6 +312,7 @@ pub async fn finish_login(
         (status = 200, description = "External auth email verification email queued", body = inline(ApiResponse<external::ExternalAuthEmailVerificationStartResponse>)),
         (status = 400, description = "Invalid flow or email"),
         (status = 403, description = "External auth linking or registration is not allowed"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Queues the verification email for a pending external login so the address
@@ -312,7 +337,10 @@ pub async fn start_email_verification(
     tag = "external-auth",
     operation_id = "auth_external_auth_confirm_email_verification",
     params(external::ExternalAuthEmailVerificationConfirmQuery),
-    responses((status = 302, description = "External auth email verification completed and redirected")),
+    responses(
+        (status = 302, description = "External auth email verification completed and redirected"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
 )]
 /// Consumes an external-login email verification token, completing the login
 /// with session cookies or redirecting to a status-bearing login URL.
@@ -382,6 +410,7 @@ pub async fn confirm_email_verification(
         (status = 200, description = "External auth identity linked", body = inline(ApiResponse<ExternalAuthFinishLoginResponse>)),
         (status = 400, description = "Invalid flow or request"),
         (status = 401, description = "Invalid credentials"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Links an external identity from a pending login flow to an existing account

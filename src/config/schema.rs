@@ -317,8 +317,12 @@ pub struct RateLimitConfig {
     /// protected out of the box.
     #[serde(default = "RateLimitConfig::default_enabled")]
     pub enabled: bool,
-    /// Tier for authentication and password verification; defaults to 2
-    /// seconds per request with a burst of 5.
+    /// Per-client-IP tier for the credential and auth-flow endpoints (site
+    /// login, registration, password and email flows, passkey login,
+    /// external-auth flows, Yggdrasil `authenticate`/`signout`); defaults to
+    /// 2 seconds per request with a burst of 5. Yggdrasil `refresh`,
+    /// `validate` and `invalidate` are exempt, so launcher token traffic never
+    /// reaches it. Also the per-username Yggdrasil bucket's thresholds.
     #[serde(default = "RateLimitConfig::default_auth")]
     pub auth: RateLimitTier,
     /// Tier for unauthenticated public endpoints; defaults to 1 second per

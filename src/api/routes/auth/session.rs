@@ -68,6 +68,7 @@ fn logout_token_from_request(
         (status = 200, description = "Password updated and fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "Invalid new password"),
         (status = 401, description = "Current password is invalid"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -128,10 +129,13 @@ pub async fn login(
         body.captcha_answer.as_deref(),
     )
     .await?;
-    // Order: IP limit (middleware) -> captcha -> per-account failure backoff
-    // -> credentials. With the captcha first, an enabled login captcha keeps
-    // unsolved requests from feeding or probing an account's backoff, so
-    // holding a real user in backoff costs one solved captcha per attempt.
+    // Order: IP limit (the `auth` tier wrapping this route in
+    // `auth::configure`) -> captcha -> per-account failure backoff ->
+    // credentials. A request over the IP limit never gets here, so it neither
+    // counts toward nor extends the backoff. With the captcha first, an
+    // enabled login captcha keeps unsolved requests from feeding or probing
+    // an account's backoff, so holding a real user in backoff costs one
+    // solved captcha per attempt.
     if let Err(blocked) =
         crate::services::auth::login_backoff::check(state.get_ref(), &body.identifier).await
     {

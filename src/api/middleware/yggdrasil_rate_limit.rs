@@ -68,16 +68,29 @@ impl YggdrasilRateLimitRejection {
 }
 
 /// The Yggdrasil `429` (`TooManyRequestsException` + `Retry-After`), shared
-/// by the per-username token bucket and the per-account failure backoff so a
-/// launcher sees one shape for both.
+/// by the per-IP limiter, the per-username token bucket and the per-account
+/// failure backoff so a launcher sees one shape for all of them.
 pub fn too_many_requests_response(retry_after_seconds: u64) -> actix_web::HttpResponse {
     actix_web::HttpResponse::TooManyRequests()
         .insert_header(("Retry-After", retry_after_seconds.to_string()))
-        .json(YggdrasilErrorBody {
-            error: "TooManyRequestsException",
-            error_message: format!("Too many requests. Retry after {retry_after_seconds} seconds."),
-            cause: None,
-        })
+        .json(too_many_requests_body(retry_after_seconds))
+}
+
+/// Rejection factory for the per-IP limiter on Yggdrasil endpoints; Forge has
+/// already set the status and `Retry-After` on the builder.
+pub fn ip_rate_limit_response(
+    retry_after_seconds: u64,
+    mut response: actix_web::HttpResponseBuilder,
+) -> actix_web::HttpResponse {
+    response.json(too_many_requests_body(retry_after_seconds))
+}
+
+fn too_many_requests_body(retry_after_seconds: u64) -> YggdrasilErrorBody {
+    YggdrasilErrorBody {
+        error: "TooManyRequestsException",
+        error_message: format!("Too many requests. Retry after {retry_after_seconds} seconds."),
+        cause: None,
+    }
 }
 
 fn build_keyed_limiter(enabled: bool, tier: &RateLimitTier) -> KeyedLimiter {

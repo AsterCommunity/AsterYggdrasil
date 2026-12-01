@@ -56,10 +56,11 @@ fn configure_product_api(
     cfg: &mut web::ServiceConfig,
     observability: &aster_forge_metrics::ObservabilityConfig,
     frontend: &web::Data<crate::api::routes::frontend::FrontendSite>,
+    rate_limits: &crate::api::middleware::rate_limit::IpRateLimits,
     role: crate::runtime::role::ServeRole,
 ) {
     if role.serves_api() {
-        crate::api::configure(cfg, observability, frontend);
+        crate::api::configure(cfg, observability, frontend, rate_limits);
     } else {
         cfg.service(crate::api::routes::health::routes(observability));
     }
@@ -130,7 +131,9 @@ fn build_http_service_component(
             .app_data(shutdown_data.clone())
             .app_data(metrics_data.clone())
             .app_data(role_health.clone())
-            .configure(|cfg| configure_product_api(cfg, &observability, &frontend, role))
+            .configure(|cfg| {
+                configure_product_api(cfg, &observability, &frontend, state.ip_rate_limits(), role)
+            })
     })
     .workers(config.workers)
     .bind((config.host, config.port))?
@@ -162,12 +165,12 @@ mod tests {
 
     #[actix_web::test]
     async fn configured_http_api_keeps_scrape_route_disabled_by_default() {
-        crate::runtime::test_support::ensure_static_config();
         let app = actix_test::init_service(App::new().configure(|cfg| {
             configure_product_api(
                 cfg,
                 &crate::config::Config::default().observability,
                 &actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded()),
+                &crate::runtime::test_support::default_ip_rate_limits(),
                 ServeRole::All,
             )
         }))
@@ -187,12 +190,12 @@ mod tests {
 
     #[actix_web::test]
     async fn worker_role_mounts_only_the_health_scope() {
-        crate::runtime::test_support::ensure_static_config();
         let app = actix_test::init_service(App::new().configure(|cfg| {
             configure_product_api(
                 cfg,
                 &crate::config::Config::default().observability,
                 &actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded()),
+                &crate::runtime::test_support::default_ip_rate_limits(),
                 ServeRole::Worker,
             )
         }))

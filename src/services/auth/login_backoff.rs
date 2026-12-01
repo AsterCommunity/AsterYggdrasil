@@ -23,11 +23,14 @@
 //! for as long as they keep doing so (about one request per minute): the
 //! design bounds each delay, it does not prevent a sustained per-identifier
 //! denial. The login captcha raises the cost on the web login; Yggdrasil
-//! `authenticate` has only the per-username token bucket in front of it.
+//! `authenticate` has the per-IP limit and the per-username token bucket in
+//! front of it.
 //!
 //! Callers own the ordering: admission checks run in the routes (after the
-//! captcha on the web login, after the per-username token bucket on
-//! Yggdrasil `authenticate`), outcomes are recorded by the login services.
+//! per-IP limit and the captcha on the web login, after the per-IP limit and
+//! the per-username token bucket on Yggdrasil `authenticate`), outcomes are
+//! recorded by the login services. A request the per-IP limit rejects never
+//! reaches this module, so it neither counts nor extends a block.
 //! The backoff follows the static `rate_limit.enabled` switch and needs a
 //! memory or Redis cache; with the noop cache it never engages.
 

@@ -990,6 +990,7 @@ macro_rules! create_test_app {
 
         let state = $state;
         let metrics = state.metrics.clone();
+        let rate_limits = state.ip_rate_limits.clone();
 
         test::init_service(
             App::new()
@@ -1003,14 +1004,16 @@ macro_rules! create_test_app {
                 .app_data(web::Data::new(state))
                 .service(
                     web::scope(aster_yggdrasil::config::yggdrasil::DEFAULT_YGGDRASIL_API_ROOT)
-                        .configure(aster_yggdrasil::api::routes::yggdrasil::configure),
+                        .configure(|cfg| {
+                            aster_yggdrasil::api::routes::yggdrasil::configure(cfg, &rate_limits)
+                        }),
                 )
                 .service(aster_yggdrasil::api::routes::health::routes(
                     &aster_yggdrasil::config::Config::default().observability,
                 ))
-                .service(
-                    web::scope("/api/v1").configure(aster_yggdrasil::api::routes::configure_api),
-                )
+                .service(web::scope("/api/v1").configure(|cfg| {
+                    aster_yggdrasil::api::routes::configure_api(cfg, &rate_limits)
+                }))
                 .service(aster_yggdrasil::api::routes::frontend::routes(
                     web::Data::new(
                         aster_yggdrasil::api::routes::frontend::FrontendSite::embedded(),

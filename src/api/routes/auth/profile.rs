@@ -25,6 +25,7 @@ use actix_web::{HttpRequest, HttpResponse, web};
         (status = 400, description = "Validation error"),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "Account pending activation"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
 )]
@@ -64,6 +65,7 @@ pub async fn request_email_change(
         (status = 200, description = "Email change confirmation resend request accepted", body = inline(ApiResponse<ActionMessageResp>)),
         (status = 400, description = "No pending email change"),
         (status = 401, description = "Missing or invalid access token"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
 )]

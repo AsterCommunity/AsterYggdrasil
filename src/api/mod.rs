@@ -22,15 +22,20 @@ use actix_web::web;
 
 /// Registers every HTTP service: the Yggdrasil protocol scope, the `/api/v1`
 /// project scope, health routes, and (in debug openapi builds) the API docs
-/// and embedded frontend.
+/// and embedded frontend. `rate_limits` is the process-wide per-IP limiter
+/// set (`AppState::ip_rate_limits`), so every worker shares its quota state.
 pub fn configure(
     cfg: &mut web::ServiceConfig,
     observability: &aster_forge_metrics::ObservabilityConfig,
     frontend: &web::Data<routes::frontend::FrontendSite>,
+    rate_limits: &middleware::rate_limit::IpRateLimits,
 ) {
-    cfg.service(web::scope(DEFAULT_YGGDRASIL_API_ROOT).configure(routes::yggdrasil::configure));
+    cfg.service(
+        web::scope(DEFAULT_YGGDRASIL_API_ROOT)
+            .configure(|cfg| routes::yggdrasil::configure(cfg, rate_limits)),
+    );
 
-    cfg.service(web::scope("/api/v1").configure(routes::configure_api))
+    cfg.service(web::scope("/api/v1").configure(|cfg| routes::configure_api(cfg, rate_limits)))
         .service(routes::health::routes(observability));
 
     #[cfg(all(debug_assertions, feature = "openapi"))]

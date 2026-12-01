@@ -54,14 +54,23 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 
 哈希与验证经 `aster_forge_auth::PasswordHashRuntime`（有上限的 argon2 worker pool），宿主在 `RuntimeConfig::AuthRuntimes`。登录遇到未知标识符时燃烧 runtime 的 dummy hash，使响应时序不暴露账号是否存在。`must_change_password` 映射为 token 上的 Forge `Restriction::MustChangePassword`，并在 `current_user` 中逐请求再校验。
 
+## 按 IP 限流
+
+静态配置 `rate_limit.auth` 档(默认:突发 5 次,每 2s 回填 1 次,即持续每分钟 30 次)是按客户端 IP 的令牌桶,以路由中间件形式安装(`api::middleware::rate_limit::IpRateLimits`,在 `AppState` 中只构建一次,所有 HTTP worker 共享配额)。客户端 IP 使用 Forge 的可信代理感知提取:只有直连对端位于 `network_trust.trusted_proxies` 内时才采信 `X-Forwarded-For`,否则以对端地址为键。它跟随 `rate_limit.enabled`;拒绝时返回 `429` 和 `Retry-After`。
+
+- **站点(`/api/v1`),共享一个桶,API envelope(`rate_limited`)。** `auth/setup`、`auth/login`、`auth/register` 与 `auth/register/resend`、`auth/contact-verification/confirm`、`auth/password/reset/request` 与 `/confirm`、`PUT auth/password`(校验当前密码)、`auth/invitations/{token}` 与 `/accept`、`auth/email/change` 与 `/resend`、`auth/passkeys/login/start` 与 `/finish`,以及 `auth/external-auth` 下的 `email-verification/start` 与 `/confirm`、`password-link`、`{kind}/{provider}/start` 与 `/callback`。目前还没有 MFA 校验端点;落地时应接入此档。
+- **Yggdrasil,阈值相同但桶独立,协议错误体(`TooManyRequestsException`)。** `authserver/authenticate` 与 `authserver/signout`,即两个接收密码的端点。
+- **豁免。** Yggdrasil `refresh`、`validate`、`invalidate`:它们携带服务端签发的随机 access token,没有可猜测的内容,也不构成账号存在性探测;而启动器(HMCL、PCL)每次启动和切换账号都会调用 `validate`/`refresh`,常常一次处理多个账号,且多人可能共享 NAT 出口,在这里返回 `429` 会让持有有效会话的玩家无法启动游戏。同样豁免的还有站点 `auth/refresh`(随机 refresh token,access token 过期即调用,可能多个标签页同时触发)、`auth/logout`、`auth/check`、验证码策略与验证码签发(它们服务的登录本身已限流)、provider 列表,以及需要会话认证的管理类路由。管理 API 使用独立的 `rate_limit.write` 档。
+- **默认值与启动器。** token 类端点豁免后,启动器的日常流量不会触及此档;启动器只在玩家添加账号或 token 无法再刷新时才调用 `authenticate`。因此默认值保持不变:每个地址先允许 5 次快速尝试,之后每 2s 一次,高于真人或启动器的正常频率,又远低于口令猜测所需的速率。部署在反向代理之后时必须把代理加入 `network_trust.trusted_proxies`,否则所有玩家会共用代理地址的桶。
+
 ## 登录失败退避
 
 `POST /api/v1/auth/login` 与 Yggdrasil `authserver/authenticate` 的密码登录共享按标识符计数的失败退避(`services::auth::login_backoff`,对齐 AsterDrive WebDAV 模式):15 分钟内第 3 次失败起,后续尝试被拒绝 2s,每次失败翻倍,上限 60s。状态存放在共享缓存(标识符规范化后哈希作键;Redis 下全集群生效),跟随静态开关 `rate_limit.enabled`,noop 缓存下不生效。
 
-- **顺序。** Web 登录:IP 限流(中间件)→ 验证码 → 退避 → 凭据校验。Yggdrasil:按用户名的令牌桶 → 请求校验 → 退避 → 凭据校验。验证码在前:启用登录验证码时,未通过验证码的请求既不能推高也不能探测账号的退避状态,想让真实用户持续处于退避,每次尝试都要解一个验证码。验证码关闭(默认)以及 Yggdrasil 端点上,攻击者维持退避的成本只受 IP 与按用户名令牌桶限制;60s 上限保证每次失败尝试最多让账号主人多等一分钟。
+- **顺序。** Web 登录:IP 限流(路由中间件)→ 验证码 → 退避 → 凭据校验。Yggdrasil `authenticate`:IP 限流(路由中间件)→ 按用户名的令牌桶 → 请求校验 → 退避 → 凭据校验。被 IP 限流拒绝的请求到不了验证码和退避,既不计为失败,也不会延长退避。验证码在退避之前:启用登录验证码时,未通过验证码的请求既不能推高也不能探测账号的退避状态,想让真实用户持续处于退避,每次尝试都要解一个验证码。验证码关闭(默认)以及 Yggdrasil 端点上,攻击者维持退避的成本只受 IP 与按用户名令牌桶限制;60s 上限保证每次失败尝试最多让账号主人多等一分钟。
 - **不泄露账号存在性。** 键是提交的标识符本身而非解析出的账号,未知标识符与密码错误同样计数,已存在与不存在账号的状态码、响应体和 `Retry-After` 序列完全一致;被拦截的尝试对两者都在任何查询或 Argon2 计算之前返回。Yggdrasil `authenticate` 也改为先校验密码(未知标识符则燃烧 dummy hash)再看账号状态,禁用、待激活、被封禁账号与密码错误耗时一致。代价:同一账号的用户名与邮箱分开计数——合并计数会暴露邮箱与用户名的对应关系。
 - **只统计猜测。** 只记录未知标识符和密码错误;密码正确时先清零再执行账号策略检查,禁用、待激活或被封禁的账号主人照旧被拒绝,但不会被推入一个在重新启用后仍未过期的退避。
-- **单次延迟有上限,但挡不住持续拒绝。** 被拦截的尝试不计数也不延长退避,退避上限 60s,失败槽位 15 分钟后自行过期,登录成功即清零,因此每次失败尝试最多让真实用户多等一分钟。但攻击者若在每次退避结束时再失败一次(约每分钟一个请求),就能让该标识符一直处于退避;Web 登录开启验证码可抬高成本,Yggdrasil `authenticate` 前只有按用户名的令牌桶。改为按「标识符 + 来源」退避或豁免最近认证过的来源可以消除这一点,但会削弱对口令喷洒的防护,属于单独的决策。
+- **单次延迟有上限,但挡不住持续拒绝。** 被拦截的尝试不计数也不延长退避,退避上限 60s,失败槽位 15 分钟后自行过期,登录成功即清零,因此每次失败尝试最多让真实用户多等一分钟。但攻击者若在每次退避结束时再失败一次(约每分钟一个请求),就能让该标识符一直处于退避;Web 登录开启验证码可抬高成本,Yggdrasil `authenticate` 前有 IP 与按用户名的令牌桶。改为按「标识符 + 来源」退避或豁免最近认证过的来源可以消除这一点,但会削弱对口令喷洒的防护,属于单独的决策。
 - **响应。** Web API 与 IP 限流一致(`429`、`rate_limited`、`Retry-After`);Yggdrasil 与其按用户名限流一致(`429 TooManyRequestsException`、`Retry-After`)。
 
 ## 协议凭据

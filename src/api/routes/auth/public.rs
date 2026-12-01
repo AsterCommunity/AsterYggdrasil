@@ -84,6 +84,7 @@ pub async fn issue_captcha(state: web::Data<AppState>) -> Result<HttpResponse> {
     responses(
         (status = 200, description = "First admin account created and session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "System is already initialized or input is invalid"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Creates the first admin account on an uninitialized instance and issues
@@ -122,6 +123,7 @@ pub async fn setup(
         (status = 200, description = "User account created; session cookies are issued when activation is not required", body = inline(ApiResponse<local::RegisterResponse>)),
         (status = 400, description = "Input is invalid"),
         (status = 403, description = "Registration is disabled"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Registers a new account, issuing session cookies immediately when activation
@@ -180,6 +182,7 @@ pub async fn register(
     request_body = ResendRegisterActivationReq,
     responses(
         (status = 200, description = "Activation resend request accepted", body = inline(ApiResponse<ActionMessageResp>)),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Re-sends the registration activation email for a pending account; the
@@ -261,7 +264,10 @@ fn contact_verification_redirect_response(
     tag = "auth",
     operation_id = "confirm_contact_verification",
     params(ContactVerificationConfirmQuery),
-    responses((status = 302, description = "Verification consumed and browser redirected")),
+    responses(
+        (status = 302, description = "Verification consumed and browser redirected"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
 )]
 /// Consumes a contact verification token (registration activation, email
 /// change, or password reset) and redirects the browser to a frontend page that
@@ -366,6 +372,7 @@ pub async fn confirm_contact_verification(
     responses(
         (status = 200, description = "Password reset request accepted", body = inline(ApiResponse<ActionMessageResp>)),
         (status = 400, description = "Invalid email input"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Accepts a password reset request and emails a reset link when the address
@@ -405,6 +412,7 @@ pub async fn request_password_reset(
         (status = 200, description = "Password reset successful", body = inline(ApiResponse<ActionMessageResp>)),
         (status = 400, description = "Invalid token or password"),
         (status = 410, description = "Reset token expired"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Completes a password reset with the emailed token, setting the new password
@@ -442,6 +450,7 @@ pub async fn confirm_password_reset(
     responses(
         (status = 200, description = "Invitation is valid", body = inline(ApiResponse<crate::services::user::invitation::PublicUserInvitationInfo>)),
         (status = 400, description = "Invalid invitation"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Validates an invitation token and returns its public info for the
@@ -464,6 +473,7 @@ pub async fn verify_user_invitation(
     responses(
         (status = 201, description = "Invitation accepted", body = inline(ApiResponse<local::AuthUserInfo>)),
         (status = 400, description = "Invalid invitation or validation error"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Consumes an invitation token to create the invited account with the
