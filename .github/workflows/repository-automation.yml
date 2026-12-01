@@ -10,7 +10,7 @@ on:
       - 'Cargo.lock'
       - 'developer-docs/zh-CN/contributing/github-automation.md'
   pull_request:
-    branches: [master]
+    branches: [master, develop]
     paths:
       - '.github/workflows/**'
       - '.github/aster-automation.json'
