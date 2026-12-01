@@ -69,27 +69,42 @@ pub fn texture_search_exprs(backend: DbBackend, query: &str) -> TextureSearchExp
             ))
             .to_owned(),
     );
+    // One subquery level with a join, not `IN (... IN (...))`: MySQL turns a
+    // nested IN into a dependent subquery re-run per binding row, and a
+    // FULLTEXT MATCH re-executed that way only matches on its first run.
     let tag = minecraft_texture::Column::Id.in_subquery(
         Query::select()
-            .column(minecraft_texture_tag_binding::Column::TextureId)
+            .column((
+                minecraft_texture_tag_binding::Entity,
+                minecraft_texture_tag_binding::Column::TextureId,
+            ))
             .from(minecraft_texture_tag_binding::Entity)
-            .and_where(
-                minecraft_texture_tag_binding::Column::TagId.in_subquery(
-                    Query::select()
-                        .column(minecraft_texture_tag::Column::Id)
-                        .from(minecraft_texture_tag::Entity)
-                        .and_where(column_contains(
-                            backend,
-                            minecraft_texture_tag::Column::Name,
-                            Some((
-                                minecraft_texture_tag::Column::Id,
-                                SQLITE_TEXTURE_TAG_NAME.virtual_table,
-                            )),
-                            query,
-                        ))
-                        .to_owned(),
-                ),
+            .inner_join(
+                minecraft_texture_tag::Entity,
+                Expr::col((
+                    minecraft_texture_tag::Entity,
+                    minecraft_texture_tag::Column::Id,
+                ))
+                .equals((
+                    minecraft_texture_tag_binding::Entity,
+                    minecraft_texture_tag_binding::Column::TagId,
+                )),
             )
+            .and_where(column_contains(
+                backend,
+                (
+                    minecraft_texture_tag::Entity,
+                    minecraft_texture_tag::Column::Name,
+                ),
+                Some((
+                    (
+                        minecraft_texture_tag::Entity,
+                        minecraft_texture_tag::Column::Id,
+                    ),
+                    SQLITE_TEXTURE_TAG_NAME.virtual_table,
+                )),
+                query,
+            ))
             .to_owned(),
     );
     let uploader = Expr::expr(
@@ -214,7 +229,17 @@ mod tests {
     fn mysql_uses_match_against_only_for_plain_long_queries() {
         let sql = render(DbBackend::MySql, "dragon");
         assert!(sql.contains("MATCH(`display_name`) AGAINST"), "{sql}");
-        assert!(sql.contains("MATCH(`name`) AGAINST"), "{sql}");
+        assert!(
+            sql.contains("MATCH(`minecraft_texture_tags`.`name`) AGAINST"),
+            "{sql}"
+        );
+        // The tag match is one join level deep, never a nested IN that MySQL
+        // would re-run as a dependent subquery.
+        assert!(sql.contains("INNER JOIN `minecraft_texture_tags`"), "{sql}");
+        assert!(
+            !sql.contains("IN (SELECT `id` FROM `minecraft_texture_tags`"),
+            "{sql}"
+        );
         assert!(sql.contains("MATCH(`username`) AGAINST"), "{sql}");
 
         let punctuated = render(DbBackend::MySql, "red-dragon");
