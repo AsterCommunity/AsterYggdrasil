@@ -2,7 +2,7 @@
 
 能力封禁是用户级、scope 级的业务限制。它限制某个用户能否使用 Yggdrasil、Minecraft profile、材质上传和公共材质库交互能力，不替代账号状态、operator scope 或 Minecraft profile 生命周期。
 
-用户侧使用文档见 `docs/guide/user-bans.md`。本文只说明代码边界和扩展契约。
+用户侧使用文档见 `docs/src/content/docs/guide/user-bans.md`。本文只说明代码边界和扩展契约。
 
 ## 领域模型
 

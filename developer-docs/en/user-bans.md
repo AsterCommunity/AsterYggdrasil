@@ -2,7 +2,7 @@
 
 Capability bans are user-level, scope-level business restrictions. They control whether a user can use Yggdrasil, Minecraft profiles, texture upload, and public texture library interaction capabilities. They do not replace account status, operator scopes, or the Minecraft profile lifecycle.
 
-User-facing documentation lives in `docs/en/guide/user-bans.md`. This document covers code boundaries and extension contracts.
+User-facing documentation lives in `docs/src/content/docs/en/guide/user-bans.md`. This document covers code boundaries and extension contracts.
 
 ## Domain Model
 

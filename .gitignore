@@ -29,5 +29,5 @@ frontend-panel/coverage/
 
 # 公开文档
 docs/node_modules/
-docs/.vitepress/dist/
-docs/.vitepress/cache/
+docs/dist/
+docs/.astro/

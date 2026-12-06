@@ -11,9 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
-.vitepress/cache/
-.vitepress/dist/
-.vitepress/temp/
+.astro/
 
 # Editor directories and files
 .vscode/*
