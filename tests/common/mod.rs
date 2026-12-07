@@ -24,8 +24,6 @@ const TEST_DATABASE_BACKEND_ENV: &str = "ASTER_TEST_DATABASE_BACKEND";
 const TEST_DATABASE_BACKEND_ALIAS_ENV: &str = "ASTER_DATABASE_BACKEND";
 const SHARED_TEST_CONTAINER_STATE_DIR: &str = "/tmp/asteryggdrasil-testcontainers";
 
-fn init_test_process_state() {}
-
 /// The Forge stores over `writer`, for a database whose schema was cloned or migrated by
 /// another instance: the preflight checks every Forge table instead of migrating.
 async fn preflight_forge_stores(
@@ -109,39 +107,6 @@ fn test_backend_from_database_backend(backend: sea_orm::DbBackend) -> Option<Tes
         sea_orm::DbBackend::Postgres => Some(TestDatabaseBackend::Postgres),
         sea_orm::DbBackend::MySql => Some(TestDatabaseBackend::MySql),
         _ => None,
-    }
-}
-
-async fn drop_stale_test_databases(
-    backend: sea_orm::DbBackend,
-    admin_database_url: &str,
-    database_names: &[String],
-) {
-    if database_names.is_empty() {
-        return;
-    }
-
-    let admin_cfg = aster_forge_db::DatabaseConfig {
-        url: admin_database_url.into(),
-        pool_size: 1,
-        retry_count: 0,
-    };
-    let admin_db =
-        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
-            .await
-            .expect("stale test database cleanup should connect")
-            .writer()
-            .clone();
-
-    for database_name in database_names {
-        let drop_sql = format!(
-            "DROP DATABASE IF EXISTS {}",
-            quote_database_identifier(backend, database_name)
-        );
-        admin_db
-            .execute_sql(&drop_sql)
-            .await
-            .expect("stale test database should drop");
     }
 }
 
@@ -489,7 +454,6 @@ pub async fn empty_mysql_test_database_url() -> String {
 }
 
 pub async fn setup() -> AppState {
-    init_test_process_state();
     let database_url = resolve_test_database_url().await;
     setup_with_database_url(&database_url).await
 }
@@ -667,8 +631,6 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
 }
 
 pub async fn setup_with_database_url(database_url: &str) -> AppState {
-    init_test_process_state();
-
     let db_cfg = aster_forge_db::DatabaseConfig {
         url: database_url.into(),
         pool_size: 1,
@@ -721,7 +683,6 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
 /// seeded database: its own connection pools, cache, and storage, as a
 /// second server process would have.
 pub async fn connect_peer_instance(database_url: &str) -> AppState {
-    init_test_process_state();
     let db_cfg = aster_forge_db::DatabaseConfig {
         url: database_url.into(),
         pool_size: 1,
@@ -742,7 +703,6 @@ pub async fn connect_peer_instance(database_url: &str) -> AppState {
 /// Two instances sharing one database. SQLite uses a file so both pools see
 /// the same data; the returned guard removes it.
 pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::raii::TempDirGuard) {
-    init_test_process_state();
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-instance-pair-{}",
         uuid::Uuid::new_v4()

@@ -37,9 +37,14 @@ async fn prepare_target_schema(ctx: &ApplyModeContext<'_>) -> Result<()> {
             let schema_db =
                 connect_database(&ctx.args.target_database_url, DatabaseAccess::ReadWrite).await?;
             let prepared = Migrator::run(&schema_db).await.map(drop);
-            schema_db.close().await.map_err(|_| {
-                AsterError::database_operation("failed to close the target schema connection")
-            })?;
+            let closed = schema_db.close().await;
+            // A migration failure is the error to report; a close failure only when the
+            // migrations succeeded.
+            if prepared.is_ok() && closed.is_err() {
+                return Err(AsterError::database_operation(
+                    "failed to close the target schema connection",
+                ));
+            }
             prepared
         }
     };
