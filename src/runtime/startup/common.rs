@@ -103,7 +103,6 @@ async fn prepare_state(
         db_handles,
         forge_stores,
         clock,
-        runtime_id,
         config,
         runtime_config,
         cache,
@@ -324,6 +323,17 @@ mod tests {
             .expect("single profile should fall back to memory cache");
 
         assert_eq!(cache.backend_name(), "memory");
+    }
+
+    /// The product selects the Redis TLS backend for every Forge crate that talks to Redis
+    /// (cache, config sync): a `rediss://` endpoint builds a client instead of being refused
+    /// as needing TLS this build lacks.
+    #[test]
+    fn rediss_endpoints_build_a_tls_client() {
+        aster_forge_redis::client(&aster_forge_redis::RedisEndpoint::Url(
+            "rediss://127.0.0.1:6380/0".into(),
+        ))
+        .expect("a rediss:// endpoint needs the Redis TLS backend");
     }
 
     #[tokio::test]

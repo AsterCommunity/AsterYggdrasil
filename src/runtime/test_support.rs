@@ -91,7 +91,6 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         db_handles: aster_forge_db::DbHandles::single(db),
         forge_stores: stores,
         clock: Arc::new(aster_forge_utils::time::SystemClock),
-        runtime_id: RuntimeId::generate(),
         config: config.clone(),
         runtime_config,
         cache,

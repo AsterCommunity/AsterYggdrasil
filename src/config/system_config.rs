@@ -3,8 +3,8 @@
 use crate::config::RuntimeConfig;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::errors::Result;
+use aster_forge_config::ConfigValueLookup;
 use aster_forge_config::{ConfigDefinition, ConfigValueType};
-use aster_forge_config::{ConfigValueLookup, SystemConfigEntry};
 
 impl ConfigValueLookup for RuntimeConfig {
     fn get_config_value(&self, key: &str) -> Option<String> {
@@ -35,20 +35,13 @@ where
         .map_err(Into::into)
 }
 
-/// Overlays registry schema metadata (value type, visibility, category,
-/// description, and so on) onto a `system_config` row. Rows whose source is
-/// not `System` are returned untouched so operator-defined custom keys keep
-/// their own metadata.
-pub fn apply_definition(config: SystemConfigEntry) -> SystemConfigEntry {
-    CONFIG_REGISTRY.apply_definition(config)
-}
-
 #[cfg(test)]
 mod tests {
     use aster_forge_utils::time::{Clock, SystemClock};
     use std::collections::HashMap;
 
-    use super::{apply_definition, normalize_system_value, validate_value_type};
+    use super::{normalize_system_value, validate_value_type};
+    use crate::config::definitions::CONFIG_REGISTRY;
     use crate::config::definitions::{CONFIG_CATEGORY_SITE_PUBLIC, PUBLIC_SITE_URL_KEY};
     use crate::config::yggdrasil::{YGGDRASIL_MAX_ACTIVE_TOKENS_KEY, YGGDRASIL_TOKEN_TTL_DAYS_KEY};
     use crate::config::{audit, cors, operations};
@@ -198,7 +191,7 @@ mod tests {
 
     #[test]
     fn apply_definition_overlays_schema_metadata_for_system_rows() {
-        let config = apply_definition(model(
+        let config = CONFIG_REGISTRY.apply_definition(model(
             PUBLIC_SITE_URL_KEY,
             r#"["https://forge.example.com"]"#,
             ConfigSource::System,
@@ -210,7 +203,8 @@ mod tests {
             "Public origins used to build externally visible application URLs"
         );
 
-        let custom = apply_definition(model("custom.demo", "value", ConfigSource::Custom));
+        let custom =
+            CONFIG_REGISTRY.apply_definition(model("custom.demo", "value", ConfigSource::Custom));
         assert_eq!(custom.category, "");
         assert_eq!(custom.description, "");
     }

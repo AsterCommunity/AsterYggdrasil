@@ -38,6 +38,7 @@ aster_forge_logging = { version = "=0.1.0-beta.1" }
 aster_forge_mail = { version = "=0.1.0-beta.1" }
 aster_forge_metrics = { version = "=0.1.0-beta.1" }
 aster_forge_panic = { version = "=0.1.0-beta.1" }
+aster_forge_redis = { version = "=0.1.0-beta.1", default-features = false }
 aster_forge_runtime = { version = "=0.1.0-beta.1" }
 aster_forge_storage_core = { version = "=0.1.0-beta.1" }
 aster_forge_tasks = { version = "=0.1.0-beta.1", default-features = false }
@@ -255,6 +256,10 @@ aster_forge_http = { workspace = true, features = ["json"] }
 aster_forge_logging = { workspace = true }
 aster_forge_metrics = { workspace = true, features = ["db"] }
 aster_forge_panic = { workspace = true }
+# The Redis TLS backend for every Forge crate that talks to Redis (cache, config sync): without
+# it a `rediss://` endpoint is refused as needing TLS.
+# TODO(AF): drop once cache/events/config default to rustls for redis
+aster_forge_redis = { workspace = true, features = ["rustls-aws-lc-rs"] }
 aster_forge_runtime = { workspace = true, features = ["db", "store"] }
 aster_forge_mail = { workspace = true, features = ["runtime-component", "store"] }
 aster_forge_storage_core = { workspace = true }

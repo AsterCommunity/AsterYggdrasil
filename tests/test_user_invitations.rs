@@ -681,3 +681,35 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
     assert_eq!(row.status, UserInvitationStatus::Pending);
     assert!(row.accepted_user_id.is_none());
 }
+
+/// Expiry follows the injected clock: the same invitation verifies at creation
+/// and is expired once the clock passes its TTL, with no sleeping and no
+/// rewritten row.
+#[actix_web::test]
+async fn test_invitation_expiry_follows_the_injected_clock() {
+    let clock = aster_forge_utils::time::ManualClock::new(SystemClock.now());
+    let state = common::rebuild_state(&common::setup().await, |parts| {
+        parts.clock = std::sync::Arc::new(clock.clone());
+    });
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+    let invitation = create_invitation!(app, admin_token, "clock@example.com");
+    let token = extract_invitation_token(&invitation);
+    let verify = || {
+        test::TestRequest::get()
+            .uri(&format!(
+                "/api/v1/auth/invitations/{}",
+                urlencoding::encode(&token)
+            ))
+            .to_request()
+    };
+
+    assert_eq!(test::call_service(&app, verify()).await.status(), 200);
+
+    let expires_at: DateTime<Utc> = invitation["expires_at"].as_str().unwrap().parse().unwrap();
+    clock.set(expires_at + Duration::seconds(1));
+    let resp = test::call_service(&app, verify()).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "auth.invitation_expired");
+}

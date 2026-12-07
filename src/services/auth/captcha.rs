@@ -284,3 +284,6 @@ fn captcha_expired_error() -> AsterError {
         "captcha challenge is expired",
     )
 }
+
+#[cfg(test)]
+mod tests;

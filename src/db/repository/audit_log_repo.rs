@@ -22,9 +22,9 @@ pub struct AuditLogQuery<'a> {
     pub entity_type: Option<AuditEntityType>,
     /// Restricts results to entries targeting this entity id when set.
     pub entity_id: Option<i64>,
-    /// Excludes entries created at or after this instant when set.
+    /// Restricts results to entries created at or after this instant when set.
     pub after: Option<DateTime<Utc>>,
-    /// Excludes entries created after this instant when set.
+    /// Restricts results to entries created at or before this instant when set.
     pub before: Option<DateTime<Utc>>,
     /// Page size; clamped to 1..=200 entries.
     pub limit: u64,

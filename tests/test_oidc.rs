@@ -709,7 +709,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
 }
 
 #[actix_web::test]
-async fn admin_external_auth_provider_test_reports_discovery_failures_as_bad_request() {
+async fn admin_external_auth_provider_test_reports_unreachable_issuer_as_unavailable() {
     let state = common::setup().await;
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
@@ -725,9 +725,9 @@ async fn admin_external_auth_provider_test_reports_discovery_failures_as_bad_req
         }))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
+    // An unreachable issuer is a provider outage, not a client error.
+    assert_eq!(resp.status(), 503);
     let body: Value = test::read_body_json(resp).await;
-    // An unreachable issuer is a provider outage, reported as an external-auth error.
     assert_eq!(body["code"], "external_auth.error");
     assert!(
         body["msg"].as_str().unwrap().contains("discovery failed"),

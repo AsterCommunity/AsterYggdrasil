@@ -2,17 +2,6 @@
 
 use aster_forge_mail::MailTemplateCode;
 
-const REGISTER_ACTIVATION: MailTemplateCode = MailTemplateCode::new("register_activation");
-const CONTACT_CHANGE_CONFIRMATION: MailTemplateCode =
-    MailTemplateCode::new("contact_change_confirmation");
-const PASSWORD_RESET: MailTemplateCode = MailTemplateCode::new("password_reset");
-const PASSWORD_RESET_NOTICE: MailTemplateCode = MailTemplateCode::new("password_reset_notice");
-const CONTACT_CHANGE_NOTICE: MailTemplateCode = MailTemplateCode::new("contact_change_notice");
-const EXTERNAL_AUTH_EMAIL_VERIFICATION: MailTemplateCode =
-    MailTemplateCode::new("external_auth_email_verification");
-const LOGIN_EMAIL_CODE: MailTemplateCode = MailTemplateCode::new("login_email_code");
-const USER_INVITATION: MailTemplateCode = MailTemplateCode::new("user_invitation");
-
 /// One mail the product sends. The outbox stores its [`MailTemplate::code`]; the codes are the
 /// ones earlier releases stored, so queued rows keep rendering after an upgrade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,18 +37,9 @@ impl MailTemplate {
         Self::UserInvitation,
     ];
 
-    /// The template code stored on the outbox row.
+    /// The template code stored on the outbox row, built from [`Self::as_str`].
     pub const fn code(self) -> MailTemplateCode {
-        match self {
-            Self::RegisterActivation => REGISTER_ACTIVATION,
-            Self::ContactChangeConfirmation => CONTACT_CHANGE_CONFIRMATION,
-            Self::PasswordReset => PASSWORD_RESET,
-            Self::PasswordResetNotice => PASSWORD_RESET_NOTICE,
-            Self::ContactChangeNotice => CONTACT_CHANGE_NOTICE,
-            Self::ExternalAuthEmailVerification => EXTERNAL_AUTH_EMAIL_VERIFICATION,
-            Self::LoginEmailCode => LOGIN_EMAIL_CODE,
-            Self::UserInvitation => USER_INVITATION,
-        }
+        MailTemplateCode::new(self.as_str())
     }
 
     /// The stable wire name, equal to the stored code.

@@ -1,5 +1,4 @@
 use crate::config::definitions::{AUTH_COOKIE_SECURE_KEY, CONFIG_REGISTRY};
-use crate::config::system_config as shared_system_config;
 use crate::config::yggdrasil::YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -172,7 +171,7 @@ pub(crate) async fn list_cursor(
     let items: Vec<SystemConfig> = page
         .items
         .into_iter()
-        .map(apply_system_config_definition)
+        .map(|entry| CONFIG_REGISTRY.apply_definition(entry))
         .map(Into::into)
         .collect();
     tracing::debug!(
@@ -195,7 +194,7 @@ pub(crate) async fn get_by_key(
         .system_config
         .find(key)
         .await?
-        .map(apply_system_config_definition)
+        .map(|entry| CONFIG_REGISTRY.apply_definition(entry))
         .map(Into::into)
         .ok_or_else(|| {
             tracing::debug!(key, "system config not found");
@@ -342,7 +341,7 @@ async fn save_config(
                 updated_by,
             })
             .await?;
-        let saved = apply_system_config_definition(saved);
+        let saved = CONFIG_REGISTRY.apply_definition(saved);
         state.runtime_config().apply(saved.clone());
         state
             .config_sync()
@@ -453,10 +452,6 @@ fn validate_direct_config_update_target(key: &str) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn apply_system_config_definition(config: SystemConfigEntry) -> SystemConfigEntry {
-    shared_system_config::apply_definition(config)
 }
 
 fn config_warnings_for_key(

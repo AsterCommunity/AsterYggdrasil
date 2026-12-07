@@ -105,7 +105,9 @@ impl ValidatableConfig for Config {
 
 impl Config {
     /// The validated database configuration to connect with: the `[database]` URL, or the
-    /// default SQLite database under the instance root.
+    /// default SQLite database. A loaded configuration already holds the default URL anchored
+    /// under the instance root; a `Config` built in memory resolves the default relative to
+    /// the working directory.
     ///
     /// # Errors
     ///

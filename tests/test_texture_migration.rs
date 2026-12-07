@@ -9,11 +9,12 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
 const TEXTURE_MIGRATION: &str = "m20261129_000001_texture_assets_and_blobs";
 const FINGERPRINT_MIGRATION: &str = "m20261130_000001_wardrobe_item_fingerprints";
-/// The first migration that moves Forge-owned rows into the `aster_forge_*`
-/// tables. The texture tests stop right before it: those imports need the
-/// Forge tables that only `Migrator::run` creates, and they are irreversible,
-/// so a rollback from the head could not reach the texture migrations.
-const FIRST_FORGE_IMPORT: &str = "m20261208_000001_import_forge_runtime_leases";
+/// The first migration of the Forge adoption (its public id preflight, then the
+/// imports into the `aster_forge_*` tables). The texture tests stop right before
+/// it: the imports need the Forge tables that only `Migrator::run` creates, and
+/// they are irreversible, so a rollback from the head could not reach the
+/// texture migrations.
+const FIRST_FORGE_ADOPTION: &str = "m20261207_000001_require_canonical_public_ids";
 
 /// Position of `name` in the migration list: applying that many steps leaves
 /// the schema right before it.
@@ -36,7 +37,7 @@ fn steps_before(name: &str) -> u32 {
 )]
 async fn migrate_to_before_forge_imports(db: &DatabaseConnection) {
     let applied = u32::try_from(Migrator::get_applied_migrations(db).await.unwrap().len()).unwrap();
-    Migrator::up(db, Some(steps_before(FIRST_FORGE_IMPORT) - applied))
+    Migrator::up(db, Some(steps_before(FIRST_FORGE_ADOPTION) - applied))
         .await
         .unwrap();
 }

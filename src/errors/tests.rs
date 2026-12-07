@@ -219,3 +219,134 @@ fn system_config_store_errors_map_by_variant_with_the_key_as_data() {
     ));
     assert_eq!(database.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
 }
+
+#[test]
+fn external_auth_provider_failures_map_by_who_is_at_fault() {
+    use aster_forge_external_auth::{
+        ExternalAuthError, ProviderFailure, ProviderProblem, ProviderStep,
+    };
+
+    let unavailable = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        AsterErrorCode::ExternalAuthError,
+    );
+    let config = (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        AsterErrorCode::ConfigError,
+    );
+    let credentials = (
+        StatusCode::UNAUTHORIZED,
+        AsterErrorCode::AuthCredentialsFailed,
+    );
+    let server_error = ProviderProblem::Status {
+        status: 503,
+        error_code: None,
+    };
+    let client_error = ProviderProblem::Status {
+        status: 400,
+        error_code: None,
+    };
+    let cases = [
+        (
+            ProviderStep::Discovery,
+            ProviderProblem::Request,
+            unavailable,
+        ),
+        (
+            ProviderStep::TokenExchange,
+            ProviderProblem::Request,
+            unavailable,
+        ),
+        (ProviderStep::Userinfo, server_error, unavailable),
+        (ProviderStep::Jwks, server_error, unavailable),
+        (
+            ProviderStep::IdToken,
+            ProviderProblem::InvalidResponse,
+            unavailable,
+        ),
+        (
+            ProviderStep::Discovery,
+            ProviderProblem::IssuerMismatch,
+            config,
+        ),
+        (ProviderStep::Jwks, client_error, config),
+        (ProviderStep::TokenExchange, client_error, credentials),
+        (
+            ProviderStep::TokenExchange,
+            ProviderProblem::Refused { error_code: None },
+            credentials,
+        ),
+        (
+            ProviderStep::IdToken,
+            ProviderProblem::IdTokenRejected,
+            credentials,
+        ),
+        (
+            ProviderStep::Userinfo,
+            ProviderProblem::InvalidClaim { claim: "subject" },
+            credentials,
+        ),
+        (
+            ProviderStep::OpenId,
+            ProviderProblem::ClientIdMismatch,
+            credentials,
+        ),
+    ];
+    for (step, problem, (status, code)) in cases {
+        let error = AsterError::from(ExternalAuthError::Provider(ProviderFailure::new(
+            step, problem,
+        )));
+        assert_eq!(error.status_code(), status, "{step:?} {problem:?}");
+        assert_eq!(error.api_error_code(), code, "{step:?} {problem:?}");
+    }
+}
+
+#[test]
+fn task_control_outcomes_become_interruptions_and_others_internal_errors() {
+    use super::TaskInterruption;
+    use aster_forge_tasks::TaskCoreError;
+
+    let cases = [
+        (
+            TaskCoreError::LeaseLost {
+                task_id: 7,
+                processing_token: 1,
+            },
+            Some(TaskInterruption::LeaseLost),
+        ),
+        (
+            TaskCoreError::LeaseRenewalTimedOut {
+                task_id: 7,
+                processing_token: 1,
+            },
+            Some(TaskInterruption::LeaseRenewalTimedOut),
+        ),
+        (
+            TaskCoreError::CancellationRequested {
+                task_id: 7,
+                processing_token: 1,
+            },
+            Some(TaskInterruption::CancellationRequested),
+        ),
+        (
+            TaskCoreError::WorkerShutdownRequested {
+                task_id: 7,
+                processing_token: 1,
+            },
+            Some(TaskInterruption::WorkerShutdownRequested),
+        ),
+    ];
+    for (error, interruption) in cases {
+        assert_eq!(AsterError::from(error).task_interruption(), interruption);
+    }
+}
+
+#[test]
+fn config_section_errors_hand_back_the_product_error() {
+    let error = AsterError::from(aster_forge_config::ConfigCoreError::invalid_section(
+        "deployment",
+        AsterError::validation_error("invalid deployment profile"),
+    ));
+    assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+    assert_eq!(error.message(), "invalid deployment profile");
+}

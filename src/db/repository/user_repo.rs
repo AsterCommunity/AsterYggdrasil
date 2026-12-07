@@ -84,7 +84,11 @@ pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<user
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(super::locked_row)
+        .map(|locked| {
+            locked
+                .into_option()
+                .map(aster_forge_db::lock::Locked::into_row)
+        })
 }
 
 /// Batch-loads users by id, ordered by id ascending.
