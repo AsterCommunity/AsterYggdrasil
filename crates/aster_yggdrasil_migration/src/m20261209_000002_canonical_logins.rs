@@ -17,6 +17,8 @@
 //! byte-exact
 //! (`utf8mb4_0900_bin`). Irreversible: the original spelling is not kept.
 
+// TODO(AF #393): add a preflight that calls CanonicalColumns::check before m20261209_000001
+
 use aster_forge_auth::migrations::{
     CanonicalColumns, CanonicalColumnsError, CanonicalForm, CanonicalTable,
 };
