@@ -139,7 +139,11 @@ pub async fn find_by_id_locked<C: InTransaction>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
-        .map(super::locked_row)
+        .map(|locked| {
+            locked
+                .into_option()
+                .map(aster_forge_db::lock::Locked::into_row)
+        })
 }
 
 /// Finds a ban against a user currently in force for one capability scope.
