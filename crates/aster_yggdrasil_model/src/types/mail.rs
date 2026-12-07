@@ -8,6 +8,8 @@ const CONTACT_CHANGE_CONFIRMATION: MailTemplateCode =
 const PASSWORD_RESET: MailTemplateCode = MailTemplateCode::new("password_reset");
 const PASSWORD_RESET_NOTICE: MailTemplateCode = MailTemplateCode::new("password_reset_notice");
 const CONTACT_CHANGE_NOTICE: MailTemplateCode = MailTemplateCode::new("contact_change_notice");
+const CONTACT_CHANGE_ADDRESS_IN_USE: MailTemplateCode =
+    MailTemplateCode::new("contact_change_address_in_use");
 const EXTERNAL_AUTH_EMAIL_VERIFICATION: MailTemplateCode =
     MailTemplateCode::new("external_auth_email_verification");
 const LOGIN_EMAIL_CODE: MailTemplateCode = MailTemplateCode::new("login_email_code");
@@ -27,6 +29,9 @@ pub enum MailTemplate {
     PasswordResetNotice,
     /// Notice to the old address that the contact email changed.
     ContactChangeNotice,
+    /// Notice to an address another account already owns that someone asked
+    /// to change their account email to it; sent instead of a confirmation link.
+    ContactChangeAddressInUse,
     /// Email verification during an external sign-in.
     ExternalAuthEmailVerification,
     /// One-time sign-in code.
@@ -37,12 +42,13 @@ pub enum MailTemplate {
 
 impl MailTemplate {
     /// Every template, in declaration order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::RegisterActivation,
         Self::ContactChangeConfirmation,
         Self::PasswordReset,
         Self::PasswordResetNotice,
         Self::ContactChangeNotice,
+        Self::ContactChangeAddressInUse,
         Self::ExternalAuthEmailVerification,
         Self::LoginEmailCode,
         Self::UserInvitation,
@@ -56,6 +62,7 @@ impl MailTemplate {
             Self::PasswordReset => PASSWORD_RESET,
             Self::PasswordResetNotice => PASSWORD_RESET_NOTICE,
             Self::ContactChangeNotice => CONTACT_CHANGE_NOTICE,
+            Self::ContactChangeAddressInUse => CONTACT_CHANGE_ADDRESS_IN_USE,
             Self::ExternalAuthEmailVerification => EXTERNAL_AUTH_EMAIL_VERIFICATION,
             Self::LoginEmailCode => LOGIN_EMAIL_CODE,
             Self::UserInvitation => USER_INVITATION,
@@ -70,6 +77,7 @@ impl MailTemplate {
             Self::PasswordReset => "password_reset",
             Self::PasswordResetNotice => "password_reset_notice",
             Self::ContactChangeNotice => "contact_change_notice",
+            Self::ContactChangeAddressInUse => "contact_change_address_in_use",
             Self::ExternalAuthEmailVerification => "external_auth_email_verification",
             Self::LoginEmailCode => "login_email_code",
             Self::UserInvitation => "user_invitation",

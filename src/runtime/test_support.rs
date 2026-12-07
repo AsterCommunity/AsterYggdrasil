@@ -125,6 +125,12 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     state
 }
 
+/// The fixed verification master key of test states.
+pub fn test_verification_key() -> aster_forge_crypto::MasterKey {
+    aster_forge_crypto::MasterKey::new(crate::config::TEST_VERIFICATION_SECRET_KEY)
+        .expect("the test verification master key should be valid")
+}
+
 /// Connects an in-memory SQLite database, runs every migration and builds the Forge stores.
 pub async fn memory_database() -> TestDatabase {
     let handles = crate::db::open_database(
@@ -141,8 +147,8 @@ pub async fn memory_database() -> TestDatabase {
     let ready = aster_yggdrasil_migration::Migrator::run(&db)
         .await
         .expect("test database migration should run");
-    let stores =
-        ForgeStores::connect(&ready, RuntimeId::generate()).expect("Forge stores should build");
+    let stores = ForgeStores::connect(&ready, RuntimeId::generate(), &test_verification_key())
+        .expect("Forge stores should build");
     TestDatabase { db, stores }
 }
 

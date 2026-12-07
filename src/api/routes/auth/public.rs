@@ -211,6 +211,7 @@ pub async fn resend_register_activation(
 #[derive(Clone, Copy)]
 enum ContactVerificationRedirectStatus {
     EmailChanged,
+    EmailInUse,
     Expired,
     Invalid,
     Missing,
@@ -221,6 +222,7 @@ impl ContactVerificationRedirectStatus {
     fn as_query_value(self) -> &'static str {
         match self {
             Self::EmailChanged => "email-changed",
+            Self::EmailInUse => "email-in-use",
             Self::Expired => "expired",
             Self::Invalid => "invalid",
             Self::Missing => "missing",
@@ -305,6 +307,15 @@ pub async fn confirm_contact_verification(
             return Ok(contact_verification_redirect_response(
                 fallback_path,
                 ContactVerificationRedirectStatus::Invalid,
+                None,
+            ));
+        }
+        // Another account confirmed the address first: the change failed and
+        // nothing changed; the owner chooses another address.
+        Err(error) if error.api_error_code() == AsterErrorCode::AuthEmailExists => {
+            return Ok(contact_verification_redirect_response(
+                fallback_path,
+                ContactVerificationRedirectStatus::EmailInUse,
                 None,
             ));
         }

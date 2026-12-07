@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::config::{RuntimeConfig, branding, mail, site_url};
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_mail::StoredMailPayload;
 use aster_forge_mail::{
     MailTemplateCatalog, MailTemplateCatalogBuilder, MailTemplateDefinition,
     MailTemplateRegistryError, RenderedMail, TemplateVariableGroup, TemplateVariableSpec,
 };
 use aster_forge_utils::html::escape_html;
-use aster_forge_mail::StoredMailPayload;
 use aster_yggdrasil_model::types::mail::MailTemplate;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +75,18 @@ pub struct ContactChangeNoticePayload {
     pub previous_email: String,
     /// Email address now active on the account.
     pub new_email: String,
+    /// Branding title; falls back to the default title when absent.
+    #[serde(default = "default_site_name")]
+    pub site_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Variables for the `contact_change_address_in_use` notice: sent to an
+/// address another account already owns when someone asks to change their
+/// account email to it, instead of a confirmation link. It names no account.
+pub struct ContactChangeAddressInUsePayload {
+    /// The address the notice goes to.
+    pub email: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -149,6 +161,8 @@ pub enum MailTemplatePayload {
     PasswordResetNotice(PasswordResetNoticePayload),
     /// Notice sent to the previous address after an email change confirms.
     ContactChangeNotice(ContactChangeNoticePayload),
+    /// Notice sent to an address another account owns, instead of a link.
+    ContactChangeAddressInUse(ContactChangeAddressInUsePayload),
     /// Verification link for an external auth login missing a verified email.
     ExternalAuthEmailVerification(ExternalAuthEmailVerificationPayload),
     /// One-time login code.
@@ -208,6 +222,14 @@ impl MailTemplatePayload {
         })
     }
 
+    /// Builds the address-in-use notice payload for the outbox.
+    pub fn contact_change_address_in_use(email: &str, site_name: &str) -> Self {
+        Self::ContactChangeAddressInUse(ContactChangeAddressInUsePayload {
+            email: email.to_string(),
+            site_name: site_name.to_string(),
+        })
+    }
+
     /// Builds the external auth email verification payload for the outbox.
     pub fn external_auth_email_verification(
         email: &str,
@@ -259,9 +281,8 @@ impl MailTemplatePayload {
             Self::PasswordReset(_) => MailTemplate::PasswordReset,
             Self::PasswordResetNotice(_) => MailTemplate::PasswordResetNotice,
             Self::ContactChangeNotice(_) => MailTemplate::ContactChangeNotice,
-            Self::ExternalAuthEmailVerification(_) => {
-                MailTemplate::ExternalAuthEmailVerification
-            }
+            Self::ContactChangeAddressInUse(_) => MailTemplate::ContactChangeAddressInUse,
+            Self::ExternalAuthEmailVerification(_) => MailTemplate::ExternalAuthEmailVerification,
             Self::LoginEmailCode(_) => MailTemplate::LoginEmailCode,
             Self::UserInvitation(_) => MailTemplate::UserInvitation,
         }
@@ -277,6 +298,9 @@ impl MailTemplatePayload {
             Self::PasswordReset(payload) => serialize_payload(payload).map(StoredMailPayload),
             Self::PasswordResetNotice(payload) => serialize_payload(payload).map(StoredMailPayload),
             Self::ContactChangeNotice(payload) => serialize_payload(payload).map(StoredMailPayload),
+            Self::ContactChangeAddressInUse(payload) => {
+                serialize_payload(payload).map(StoredMailPayload)
+            }
             Self::ExternalAuthEmailVerification(payload) => {
                 serialize_payload(payload).map(StoredMailPayload)
             }
@@ -287,14 +311,12 @@ impl MailTemplatePayload {
 
     /// Decodes a stored outbox payload back into the typed variant selected
     /// by `template`; fails when the stored JSON does not match.
-    pub fn from_stored(
-        template: MailTemplate,
-        payload: &StoredMailPayload,
-    ) -> Result<Self> {
+    pub fn from_stored(template: MailTemplate, payload: &StoredMailPayload) -> Result<Self> {
         match template {
-            MailTemplate::RegisterActivation => Ok(Self::RegisterActivation(
-                deserialize_payload(template, payload.as_ref())?,
-            )),
+            MailTemplate::RegisterActivation => Ok(Self::RegisterActivation(deserialize_payload(
+                template,
+                payload.as_ref(),
+            )?)),
             MailTemplate::ContactChangeConfirmation => Ok(Self::ContactChangeConfirmation(
                 deserialize_payload(template, payload.as_ref())?,
             )),
@@ -308,12 +330,12 @@ impl MailTemplatePayload {
             MailTemplate::ContactChangeNotice => Ok(Self::ContactChangeNotice(
                 deserialize_payload(template, payload.as_ref())?,
             )),
-            MailTemplate::ExternalAuthEmailVerification => {
-                Ok(Self::ExternalAuthEmailVerification(deserialize_payload(
-                    template,
-                    payload.as_ref(),
-                )?))
-            }
+            MailTemplate::ContactChangeAddressInUse => Ok(Self::ContactChangeAddressInUse(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::ExternalAuthEmailVerification => Ok(Self::ExternalAuthEmailVerification(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
             MailTemplate::LoginEmailCode => Ok(Self::LoginEmailCode(deserialize_payload(
                 template,
                 payload.as_ref(),
@@ -407,6 +429,8 @@ const CONTACT_CHANGE_NOTICE_VARIABLES: &[TemplateVariableSpec] = &[
     NEW_EMAIL_VARIABLE,
     SITE_NAME_VARIABLE,
 ];
+const CONTACT_CHANGE_ADDRESS_IN_USE_VARIABLES: &[TemplateVariableSpec] =
+    &[EMAIL_VARIABLE, SITE_NAME_VARIABLE];
 const EXTERNAL_AUTH_EMAIL_VERIFICATION_VARIABLES: &[TemplateVariableSpec] = &[
     EMAIL_VARIABLE,
     VERIFICATION_URL_VARIABLE,
@@ -458,6 +482,12 @@ const MAIL_TEMPLATE_DEFINITIONS: &[MailTemplateDefinition] = &[
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_contact_change_notice",
         CONTACT_CHANGE_NOTICE_VARIABLES,
+    ),
+    MailTemplateDefinition::new(
+        MailTemplate::ContactChangeAddressInUse.code(),
+        crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
+        "settings_mail_template_group_contact_change_address_in_use",
+        CONTACT_CHANGE_ADDRESS_IN_USE_VARIABLES,
     ),
     MailTemplateDefinition::new(
         MailTemplate::ExternalAuthEmailVerification.code(),
@@ -583,6 +613,16 @@ pub fn render(
                 ("username", escape_html(&payload.username)),
                 ("previous_email", escape_html(&payload.previous_email)),
                 ("new_email", escape_html(&payload.new_email)),
+                ("site_name", escape_html(&payload.site_name)),
+            ],
+        ),
+        MailTemplatePayload::ContactChangeAddressInUse(payload) => placeholder_set(
+            vec![
+                ("email", payload.email.clone()),
+                ("site_name", payload.site_name.clone()),
+            ],
+            vec![
+                ("email", escape_html(&payload.email)),
                 ("site_name", escape_html(&payload.site_name)),
             ],
         ),
@@ -790,12 +830,7 @@ mod tests {
         let runtime_config = RuntimeConfig::new();
         let payload = MailTemplatePayload::register_activation("A&B", "token-123", "Drive & Files");
         let stored = payload.to_stored().unwrap();
-        let rendered = render(
-            &runtime_config,
-            MailTemplate::RegisterActivation,
-            &stored,
-        )
-        .unwrap();
+        let rendered = render(&runtime_config, MailTemplate::RegisterActivation, &stored).unwrap();
 
         assert!(rendered.text_body.contains("token=token-123"));
         assert!(rendered.html_body.starts_with("<!doctype html>"));
@@ -903,8 +938,7 @@ mod tests {
         let stored = payload.to_stored().unwrap();
 
         let decoded =
-            MailTemplatePayload::from_stored(MailTemplate::ContactChangeNotice, &stored)
-                .unwrap();
+            MailTemplatePayload::from_stored(MailTemplate::ContactChangeNotice, &stored).unwrap();
 
         assert_eq!(decoded, payload);
     }

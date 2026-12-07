@@ -1,0 +1,251 @@
+//! Email ownership is decided by the confirmed address only: a pending change
+//! reserves nothing, the unique index on `users.email` decides who owns an
+//! address, and starting a change never reveals whether an address is
+//! registered. Runs on the configured backend
+//! (`ASTER_TEST_DATABASE_BACKEND=sqlite|postgres|mysql`).
+
+#[macro_use]
+mod common;
+
+use aster_yggdrasil::api::error_code::AsterErrorCode;
+use aster_yggdrasil::db::repository::user_repo;
+use aster_yggdrasil::runtime::AppState;
+use aster_yggdrasil::services::auth::local::{self, EmailChangeOutcome};
+use aster_yggdrasil_model::types::user::UserRole;
+
+async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
+    let hash = local::hash_password_with_runtime(state, "password1234")
+        .await
+        .unwrap();
+    user_repo::create(state.writer_db(), username, email, &hash, UserRole::User)
+        .await
+        .unwrap()
+        .id
+}
+
+/// Starts an email change and returns the link mailed for it, if one was.
+async fn request_change(state: &AppState, user_id: i64, address: &str) -> Option<String> {
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender).unwrap();
+    common::flush_mail_outbox(state).await;
+    let before = sender.messages().len();
+    match local::request_email_change(state, user_id, address)
+        .await
+        .unwrap()
+    {
+        EmailChangeOutcome::Requested(info) => {
+            assert_eq!(
+                info.pending_email.as_deref(),
+                Some(address.trim().to_ascii_lowercase().as_str())
+            );
+        }
+        EmailChangeOutcome::CoolingDown { .. } => panic!("unexpected cooldown"),
+    }
+    common::clear_verification_cooldowns(state).await;
+    common::flush_mail_outbox(state).await;
+    let messages = sender.messages();
+    let message = messages.get(before..)?.last()?;
+    common::extract_token_from_mail_message(message, "token=")
+}
+
+fn email_of(state: &AppState, user_id: i64) -> impl std::future::Future<Output = String> + '_ {
+    async move {
+        user_repo::find_by_id(state.writer_db(), user_id)
+            .await
+            .unwrap()
+            .email
+    }
+}
+
+#[actix_web::test]
+async fn a_pending_change_reserves_nothing_and_the_first_confirmation_wins() {
+    let state = common::setup().await;
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    let link = request_change(&state, alice, "shared@example.test")
+        .await
+        .expect("a free address gets a link");
+
+    // The address is free for anyone else until it is confirmed.
+    let bob = create_user(&state, "bob", "shared@example.test").await;
+    assert_eq!(email_of(&state, bob).await, "shared@example.test");
+
+    let error = local::confirm_contact_verification(&state, &link)
+        .await
+        .expect_err("the address is owned now");
+    assert_eq!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
+    let alice_row = user_repo::find_by_id(state.writer_db(), alice)
+        .await
+        .unwrap();
+    assert_eq!(alice_row.email, "alice@example.test", "no partial state");
+    assert_eq!(
+        alice_row.pending_email.as_deref(),
+        Some("shared@example.test")
+    );
+}
+
+#[actix_web::test]
+async fn an_owned_address_gets_a_notice_and_the_same_answer_as_a_free_one() {
+    let state = common::setup().await;
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    create_user(&state, "bob", "bob@example.test").await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender).unwrap();
+
+    let free_link = request_change(&state, alice, "free@example.test")
+        .await
+        .expect("a free address gets a link");
+    let owned = request_change(&state, alice, " BOB@Example.test ").await;
+    assert!(owned.is_none(), "an owned address never gets a link");
+    let notice = sender.last_message().unwrap();
+    assert_eq!(notice.to.address, "bob@example.test");
+    assert!(notice.subject.contains("Tried to Use Your Email Address"));
+    assert_eq!(email_of(&state, alice).await, "alice@example.test");
+
+    // The earlier link to the free address was revoked by the newer request.
+    let error = local::confirm_contact_verification(&state, &free_link)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ContactVerificationInvalid
+    );
+}
+
+#[actix_web::test]
+async fn concurrent_confirmations_of_one_address_have_exactly_one_winner() {
+    let state = common::setup().await;
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    let bob = create_user(&state, "bob", "bob@example.test").await;
+    let alice_link = request_change(&state, alice, "contested@example.test")
+        .await
+        .unwrap();
+    let bob_link = request_change(&state, bob, "contested@example.test")
+        .await
+        .unwrap();
+
+    let (first, second) = tokio::join!(
+        local::confirm_contact_verification(&state, &alice_link),
+        local::confirm_contact_verification(&state, &bob_link),
+    );
+    let outcomes = [first, second];
+    assert_eq!(outcomes.iter().filter(|outcome| outcome.is_ok()).count(), 1);
+    let loser = outcomes
+        .iter()
+        .find_map(|outcome| outcome.as_ref().err())
+        .unwrap();
+    assert_eq!(loser.api_error_code(), AsterErrorCode::AuthEmailExists);
+    let owners = [email_of(&state, alice).await, email_of(&state, bob).await];
+    assert_eq!(
+        owners
+            .iter()
+            .filter(|email| *email == "contested@example.test")
+            .count(),
+        1
+    );
+}
+
+#[actix_web::test]
+async fn a_pending_address_never_resolves_a_login_or_a_reset() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    request_change(&state, alice, "pending@example.test")
+        .await
+        .unwrap();
+
+    let req = actix_web::test::TestRequest::post()
+        .uri("/api/v1/auth/login")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .set_json(serde_json::json!({
+            "identifier": "pending@example.test",
+            "password": "password1234"
+        }))
+        .to_request();
+    assert_eq!(actix_web::test::call_service(&app, req).await.status(), 401);
+
+    let reset = local::request_password_reset(&state, "pending@example.test")
+        .await
+        .unwrap();
+    assert!(
+        reset.user.is_none(),
+        "no account is resolved by a pending address"
+    );
+}
+
+#[actix_web::test]
+async fn links_are_bound_to_their_purpose_used_once_and_superseded() {
+    let state = common::setup().await;
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    let old_link = request_change(&state, alice, "first@example.test")
+        .await
+        .unwrap();
+    let new_link = request_change(&state, alice, "second@example.test")
+        .await
+        .unwrap();
+
+    // The older link is dead once a newer change was requested.
+    let error = local::confirm_contact_verification(&state, &old_link)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ContactVerificationInvalid
+    );
+
+    // A reset link cannot confirm an email change, nor the other way round.
+    common::flush_mail_outbox(&state).await;
+    local::request_password_reset(&state, "alice@example.test")
+        .await
+        .unwrap();
+    common::flush_mail_outbox(&state).await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender).unwrap();
+    let reset_link =
+        common::extract_token_from_mail_message(&sender.last_message().unwrap(), "token=").unwrap();
+    let error = local::confirm_contact_verification(&state, &reset_link)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ContactVerificationInvalid
+    );
+    let error = local::confirm_password_reset(&state, &new_link, "anotherpassword1")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ContactVerificationInvalid
+    );
+
+    // The live link confirms once; a replay is refused.
+    let confirmed = local::confirm_contact_verification(&state, &new_link)
+        .await
+        .unwrap();
+    assert_eq!(confirmed.target, "second@example.test");
+    assert_eq!(email_of(&state, alice).await, "second@example.test");
+    let error = local::confirm_contact_verification(&state, &new_link)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ContactVerificationInvalid
+    );
+}
+
+#[actix_web::test]
+async fn normalized_variants_of_an_owned_address_collide() {
+    let state = common::setup().await;
+    create_user(&state, "bob", "bob@example.test").await;
+    let app = create_test_app!(state.clone());
+    let req = actix_web::test::TestRequest::post()
+        .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .set_json(serde_json::json!({
+            "username": "bobclone",
+            "email": "  BOB@EXAMPLE.test ",
+            "password": "password1234"
+        }))
+        .to_request();
+    let resp = actix_web::test::call_service(&app, req).await;
+    let status = resp.status();
+    let body: serde_json::Value = actix_web::test::read_body_json(resp).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["code"], "auth.email_exists");
+}

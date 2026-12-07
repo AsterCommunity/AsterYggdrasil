@@ -285,11 +285,15 @@ fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
 
 /// `[auth]` secrets generated on first start: `(key, environment override)`.
 /// A key its override supplies is never generated or written back.
-const GENERATED_AUTH_SECRETS: [(&str, &str); 2] = [
+const GENERATED_AUTH_SECRETS: [(&str, &str); 3] = [
     ("mfa_secret_key", "ASTER__AUTH__MFA_SECRET_KEY"),
     (
         "signature_key_secret_key",
         "ASTER__AUTH__SIGNATURE_KEY_SECRET_KEY",
+    ),
+    (
+        "verification_secret_key",
+        "ASTER__AUTH__VERIFICATION_SECRET_KEY",
     ),
 ];
 

@@ -13,13 +13,6 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use super::model::{ConstraintCheck, CountMismatch, TablePlan, VerificationReport};
 use super::plan::COPY_TABLE_ORDER;
 
-#[derive(Debug, Clone, Copy)]
-struct ExpressionUniqueCheck {
-    table: &'static str,
-    constraint: &'static str,
-    expressions: &'static [&'static str],
-}
-
 #[derive(Debug)]
 struct UniqueIndex {
     table: String,
@@ -89,8 +82,6 @@ where
         return Ok(verification);
     }
 
-    validate_single_active_index(source, source.get_database_backend()).await?;
-    validate_single_active_index(target, target_backend).await?;
     let unique_indexes = load_unique_indexes(target, target_backend, plans).await?;
     let expected_indexes =
         load_unique_indexes(source, source.get_database_backend(), plans).await?;
@@ -121,8 +112,7 @@ where
             ));
         }
     }
-    let expression_checks = expression_unique_checks();
-    verification.checked_unique_constraints = unique_indexes.len() + expression_checks.len();
+    verification.checked_unique_constraints = unique_indexes.len();
     for index in unique_indexes {
         let violations = count_duplicate_groups(
             target,
@@ -141,24 +131,6 @@ where
                     index.name
                 },
                 columns: index.columns,
-                violations,
-            });
-        }
-    }
-
-    for check in expression_checks {
-        let violations =
-            count_expression_duplicates(target, target_backend, check.table, check.expressions)
-                .await?;
-        if violations > 0 {
-            verification.unique_conflicts.push(ConstraintCheck {
-                table: check.table.to_string(),
-                constraint: check.constraint.to_string(),
-                columns: check
-                    .expressions
-                    .iter()
-                    .map(|value| value.to_string())
-                    .collect(),
                 violations,
             });
         }
@@ -261,150 +233,6 @@ pub(super) fn verification_message(verification: &VerificationReport, ready: boo
     )
 }
 
-async fn validate_single_active_index<C: ConnectionTrait>(
-    db: &C,
-    backend: DbBackend,
-) -> Result<()> {
-    let sql = match backend {
-        DbBackend::Sqlite => {
-            "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='contact_verification_tokens' AND name='idx_contact_verification_tokens_single_active'"
-        }
-        DbBackend::Postgres => {
-            "SELECT pg_get_indexdef(idx.indexrelid) FROM pg_index idx JOIN pg_class t ON t.oid=idx.indrelid JOIN pg_class i ON i.oid=idx.indexrelid JOIN pg_namespace ns ON ns.oid=t.relnamespace WHERE ns.nspname=current_schema() AND t.relname='contact_verification_tokens' AND i.relname='idx_contact_verification_tokens_single_active' AND idx.indisunique AND idx.indisvalid AND idx.indpred IS NULL"
-        }
-        DbBackend::MySql => {
-            "SELECT CONCAT('unique ', GROUP_CONCAT(COALESCE(column_name, expression) ORDER BY seq_in_index SEPARATOR ',')) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='contact_verification_tokens' AND index_name='idx_contact_verification_tokens_single_active' AND non_unique=0 AND is_visible='YES' GROUP BY index_name"
-        }
-        _ => {
-            return Err(AsterError::validation_error(
-                "unsupported index verification backend",
-            ));
-        }
-    };
-    let row = db
-        .query_one_raw(Statement::from_string(backend, sql))
-        .await
-        .map_aster_err(migration_database_error)?;
-    let definition = row
-        .map(|row| {
-            row.try_get_by_index::<String>(0)
-                .map_aster_err(migration_database_error)
-        })
-        .transpose()?;
-    let mut tokens = normalized_index_definition(backend, &definition.unwrap_or_default())?;
-    let null_cast = normalized_index_definition(backend, "NULL::integer")?;
-    while let Some(index) = tokens.windows(3).position(|window| window == null_cast) {
-        tokens.drain(index + 1..index + 3);
-    }
-    let keys = normalized_index_definition(
-        backend,
-        "user_id, channel, purpose, CASE WHEN consumed_at IS NULL THEN 1 ELSE NULL END",
-    )?;
-    let definition_matches = match backend {
-        DbBackend::MySql => tokens
-            .strip_prefix(normalized_index_definition(backend, "unique")?.as_slice())
-            .is_some_and(|actual| actual == keys),
-        DbBackend::Postgres => {
-            tokens.starts_with(&normalized_index_definition(
-                backend,
-                "CREATE UNIQUE INDEX",
-            )?) && tokens
-                .windows(2)
-                .position(|window| window == ["keyword:using", "word:btree"])
-                .is_some_and(|index| tokens[index + 2..] == keys)
-        }
-        DbBackend::Sqlite => {
-            tokens.starts_with(&normalized_index_definition(
-                backend,
-                "CREATE UNIQUE INDEX",
-            )?) && tokens
-                .windows(2)
-                .position(|window| window == ["keyword:on", "word:contact_verification_tokens"])
-                .is_some_and(|index| tokens[index + 2..] == keys)
-        }
-        _ => false,
-    };
-    if !definition_matches {
-        return Err(AsterError::validation_error(
-            "required unique index idx_contact_verification_tokens_single_active is missing or has an unexpected definition",
-        ));
-    }
-    Ok(())
-}
-
-fn normalized_index_definition(backend: DbBackend, definition: &str) -> Result<Vec<String>> {
-    let invalid =
-        || AsterError::validation_error("required unique index has an unexpected definition");
-    let mut characters = definition.chars().peekable();
-    let mut tokens = Vec::new();
-    while let Some(character) = characters.next() {
-        match character {
-            value if value.is_ascii_whitespace() || matches!(value, '(' | ')' | ';') => {}
-            ',' | '.' => tokens.push(character.to_string()),
-            ':' if characters.next_if_eq(&':').is_some() => tokens.push("::".into()),
-            '\"' | '`' | '[' => {
-                let close = if character == '[' { ']' } else { character };
-                let mut identifier = String::new();
-                loop {
-                    let value = characters.next().ok_or_else(invalid)?;
-                    if value == close {
-                        break;
-                    }
-                    if !value.is_ascii_alphanumeric() && value != '_' {
-                        return Err(invalid());
-                    }
-                    identifier.push(if backend == DbBackend::Postgres {
-                        value
-                    } else {
-                        value.to_ascii_lowercase()
-                    });
-                }
-                tokens.push(format!("word:{identifier}"));
-            }
-            value if value.is_ascii_alphabetic() || value == '_' => {
-                let mut word = value.to_ascii_lowercase().to_string();
-                while let Some(next) =
-                    characters.next_if(|value| value.is_ascii_alphanumeric() || *value == '_')
-                {
-                    word.push(next.to_ascii_lowercase());
-                }
-                let kind = if matches!(
-                    word.as_str(),
-                    "create"
-                        | "unique"
-                        | "index"
-                        | "on"
-                        | "using"
-                        | "case"
-                        | "when"
-                        | "is"
-                        | "null"
-                        | "then"
-                        | "else"
-                        | "end"
-                        | "integer"
-                ) {
-                    "keyword"
-                } else {
-                    "word"
-                };
-                tokens.push(format!("{kind}:{word}"));
-            }
-            value if value.is_ascii_digit() => {
-                let mut number = value.to_string();
-                while let Some(next) = characters.next_if(char::is_ascii_digit) {
-                    number.push(next);
-                }
-                tokens.push(format!("number:{number}"));
-            }
-            // The supported expression has no string literals, comments or
-            // operators. Reject these rather than erasing SQL token boundaries.
-            _ => return Err(invalid()),
-        }
-    }
-    Ok(tokens)
-}
-
 fn index_collations_match(
     source_backend: DbBackend,
     target_backend: DbBackend,
@@ -445,7 +273,7 @@ where
             if scalar_i64(db, backend, &format!("SELECT COUNT(*) FROM pg_index idx JOIN pg_class t ON t.oid=idx.indrelid JOIN pg_namespace ns ON ns.oid=t.relnamespace WHERE ns.nspname=current_schema() AND t.relname IN ({table_filter}) AND idx.indisunique AND idx.indpred IS NOT NULL")).await? > 0 {
                 return Err(AsterError::validation_error("partial unique indexes are unsupported by migration verification"));
             }
-            if scalar_i64(db, backend, &format!("SELECT COUNT(*) FROM pg_index idx JOIN pg_class t ON t.oid=idx.indrelid JOIN pg_namespace ns ON ns.oid=t.relnamespace JOIN pg_class i ON i.oid=idx.indexrelid WHERE ns.nspname=current_schema() AND t.relname IN ({table_filter}) AND idx.indisunique AND idx.indexprs IS NOT NULL AND NOT (t.relname='contact_verification_tokens' AND i.relname='idx_contact_verification_tokens_single_active')")).await? > 0 {
+            if scalar_i64(db, backend, &format!("SELECT COUNT(*) FROM pg_index idx JOIN pg_class t ON t.oid=idx.indrelid JOIN pg_namespace ns ON ns.oid=t.relnamespace WHERE ns.nspname=current_schema() AND t.relname IN ({table_filter}) AND idx.indisunique AND idx.indexprs IS NOT NULL")).await? > 0 {
                 return Err(AsterError::validation_error("custom expression unique indexes are unsupported by migration verification"));
             }
             let sql = format!(
@@ -497,7 +325,7 @@ where
             if scalar_i64(db, backend, &format!("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name IN ({table_filter}) AND non_unique=0 AND sub_part IS NOT NULL")).await? > 0 {
                 return Err(AsterError::validation_error("prefix unique indexes are unsupported by migration verification"));
             }
-            if scalar_i64(db, backend, &format!("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name IN ({table_filter}) AND non_unique=0 AND column_name IS NULL AND NOT (table_name='contact_verification_tokens' AND index_name='idx_contact_verification_tokens_single_active')")).await? > 0 {
+            if scalar_i64(db, backend, &format!("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name IN ({table_filter}) AND non_unique=0 AND column_name IS NULL")).await? > 0 {
                 return Err(AsterError::validation_error("custom expression unique indexes are unsupported by migration verification"));
             }
             let sql = format!(
@@ -510,7 +338,6 @@ where
                  WHERE s.table_schema = DATABASE() \
                    AND s.table_name IN ({table_filter}) \
                    AND s.non_unique = 0 \
-                   AND NOT (s.table_name='contact_verification_tokens' AND s.index_name='idx_contact_verification_tokens_single_active') \
                  GROUP BY s.table_name, s.index_name \
                  ORDER BY s.table_name, s.index_name"
             );
@@ -603,11 +430,6 @@ where
             let name: String = row
                 .try_get("", "name")
                 .map_aster_err(migration_database_error)?;
-            if plan.name == "contact_verification_tokens"
-                && name == "idx_contact_verification_tokens_single_active"
-            {
-                continue;
-            }
             let origin: String = row
                 .try_get("", "origin")
                 .map_aster_err(migration_database_error)?;
@@ -706,45 +528,6 @@ where
     );
     let sql = format!("SELECT COUNT(*) FROM ({inner}) AS duplicate_groups");
     scalar_i64(db, backend, &sql).await
-}
-
-fn expression_unique_checks() -> &'static [ExpressionUniqueCheck] {
-    &[ExpressionUniqueCheck {
-        table: "contact_verification_tokens",
-        constraint: "idx_contact_verification_tokens_single_active",
-        expressions: &[
-            "user_id",
-            "channel",
-            "purpose",
-            "CASE WHEN consumed_at IS NULL THEN 1 ELSE NULL END",
-        ],
-    }]
-}
-
-async fn count_expression_duplicates<C>(
-    db: &C,
-    backend: DbBackend,
-    table: &str,
-    expressions: &[&str],
-) -> Result<i64>
-where
-    C: ConnectionTrait,
-{
-    let table = quote_ident(backend, table);
-    let where_clause = expressions
-        .iter()
-        .map(|expression| format!("({expression}) IS NOT NULL"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
-    let group_by = expressions.join(", ");
-    scalar_i64(
-        db,
-        backend,
-        &format!(
-            "SELECT COUNT(*) FROM (SELECT 1 FROM {table} WHERE {where_clause} GROUP BY {group_by} HAVING COUNT(*) > 1) AS duplicate_groups"
-        ),
-    )
-    .await
 }
 
 async fn load_foreign_keys<C>(
@@ -1177,38 +960,6 @@ mod tests {
             &["NOCASE".into()],
             &[],
         ));
-    }
-
-    #[test]
-    fn required_index_distinguishes_literals_operators_and_quoted_identifiers() {
-        let normalized_index_definition =
-            |definition: &str| normalized_index_definition(DbBackend::Sqlite, definition);
-        let bare = "CREATE UNIQUE INDEX idx ON contact_verification_tokens(user_id,channel,purpose,CASE WHEN consumed_at IS NULL THEN 1 ELSE NULL END)";
-        let quoted = "CREATE UNIQUE INDEX \"idx\" ON `contact_verification_tokens`([user_id],channel,purpose,CASE WHEN \"consumed_at\" IS NULL THEN 1 ELSE NULL END)";
-        assert_eq!(
-            normalized_index_definition(bare).unwrap(),
-            normalized_index_definition(quoted).unwrap()
-        );
-        assert_ne!(
-            normalized_index_definition(bare).unwrap(),
-            normalized_index_definition(&bare.replace("IS NULL", "IS \"NULL\"")).unwrap()
-        );
-        for expression in [
-            "'consumed_at'",
-            "consumed_at+0",
-            "consumed_at/*comment*/",
-            "consumed_at||''",
-        ] {
-            assert!(normalized_index_definition(&bare.replace("consumed_at", expression)).is_err());
-        }
-    }
-
-    #[test]
-    fn postgres_quoted_identifier_case_is_significant() {
-        let normalize =
-            |value: &str| normalized_index_definition(DbBackend::Postgres, value).unwrap();
-        assert_eq!(normalize("consumed_at"), normalize("\"consumed_at\""));
-        assert_ne!(normalize("consumed_at"), normalize("\"Consumed_At\""));
     }
 
     #[tokio::test]

@@ -651,6 +651,28 @@ impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
     }
 }
 
+impl From<aster_forge_auth::verification::VerificationStoreError> for AsterError {
+    fn from(value: aster_forge_auth::verification::VerificationStoreError) -> Self {
+        use aster_forge_auth::verification::VerificationStoreError;
+
+        match value {
+            VerificationStoreError::Database(error) => Self::from(error),
+            other => Self::internal_error(other.to_string()),
+        }
+    }
+}
+
+impl From<aster_forge_auth::verification::CooldownStoreError> for AsterError {
+    fn from(value: aster_forge_auth::verification::CooldownStoreError) -> Self {
+        use aster_forge_auth::verification::CooldownStoreError;
+
+        match value {
+            CooldownStoreError::Database(error) => Self::from(error),
+            other => Self::internal_error(other.to_string()),
+        }
+    }
+}
+
 impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskCoreError) -> Self {
         use aster_forge_tasks::TaskCoreError;

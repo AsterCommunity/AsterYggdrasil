@@ -6,11 +6,10 @@ mod common;
 use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
-use aster_yggdrasil::db::repository::{auth_session_repo, contact_verification_token_repo, passkey_repo, user_repo};
-use aster_yggdrasil::entities::{auth_session, contact_verification_token, passkey};
+use aster_yggdrasil::db::repository::{auth_session_repo, passkey_repo, user_repo};
+use aster_yggdrasil::entities::{auth_session, passkey};
 use aster_yggdrasil::types::{
-    auth::TokenType, auth::VerificationChannel, auth::VerificationPurpose,
-    passkey::StoredPasskeyCredential, user::UserRole, user::UserStatus,
+    auth::TokenType, passkey::StoredPasskeyCredential, user::UserRole, user::UserStatus,
 };
 use base64::Engine as _;
 use chrono::{Duration, Utc};
@@ -470,10 +469,13 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = state.forge_stores.system_config.find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
-    .await
-    .unwrap()
-    .expect("public_site_url config should be stored");
+    let stored = state
+        .forge_stores
+        .system_config
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
+        .await
+        .unwrap()
+        .expect("public_site_url config should be stored");
     assert_eq!(stored.value, r#"["https://skin.example.test"]"#);
     assert_eq!(stored.updated_by, Some(1));
     assert_eq!(
@@ -923,8 +925,6 @@ async fn register_activation_resend_hides_email_policy_rejection() {
 
 #[actix_web::test]
 async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_tokens() {
-    use sea_orm::{ColumnTrait, QueryFilter};
-
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
         aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
@@ -971,16 +971,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
     )
     .expect("activation mail should contain token");
 
-    let token_hash = aster_forge_crypto::sha256_hex(token.as_bytes());
-    let record = contact_verification_token::Entity::find()
-        .filter(contact_verification_token::Column::TokenHash.eq(token_hash))
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("activation token record should exist");
-    let mut active: contact_verification_token::ActiveModel = record.into();
-    active.expires_at = Set(Utc::now() - Duration::seconds(1));
-    active.update(state.writer_db()).await.unwrap();
+    common::expire_verification_links(&state).await;
 
     let req = test::TestRequest::get()
         .uri(&format!(
@@ -994,7 +985,8 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/app/login?contact_verification=expired")
+        // Forge answers an expired link like any other dead one.
+        Some("/app/login?contact_verification=invalid")
     );
 
     let req = test::TestRequest::post()
@@ -1040,85 +1032,6 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
             .and_then(|value| value.to_str().ok()),
         Some("/app/login?contact_verification=invalid")
     );
-}
-
-#[actix_web::test]
-async fn contact_verification_tokens_allow_only_one_unconsumed_token_per_purpose() {
-    let state = common::setup().await;
-    let db = state.writer_db().clone();
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let user = user_repo::find_by_email(&db, "admin@example.com")
-        .await
-        .unwrap()
-        .expect("admin user should exist");
-    let now = Utc::now();
-
-    contact_verification_token_repo::create(
-        &db,
-        contact_verification_token::ActiveModel {
-            user_id: Set(user.id),
-            channel: Set(VerificationChannel::Email),
-            purpose: Set(VerificationPurpose::RegisterActivation),
-            target: Set(user.email.clone()),
-            token_hash: Set("token-hash-1".to_string()),
-            expires_at: Set(now + Duration::minutes(10)),
-            consumed_at: Set(None),
-            created_at: Set(now),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-
-    let duplicate = contact_verification_token_repo::create(
-        &db,
-        contact_verification_token::ActiveModel {
-            user_id: Set(user.id),
-            channel: Set(VerificationChannel::Email),
-            purpose: Set(VerificationPurpose::RegisterActivation),
-            target: Set(user.email.clone()),
-            token_hash: Set("token-hash-2".to_string()),
-            expires_at: Set(now + Duration::minutes(20)),
-            consumed_at: Set(None),
-            created_at: Set(now + Duration::seconds(1)),
-            ..Default::default()
-        },
-    )
-    .await;
-    assert!(duplicate.is_err());
-
-    let first = contact_verification_token_repo::find_latest_active_for_user(
-        &db,
-        user.id,
-        VerificationChannel::Email,
-        VerificationPurpose::RegisterActivation,
-    )
-    .await
-    .unwrap()
-    .expect("first token should still be active");
-    assert!(
-        contact_verification_token_repo::mark_consumed_if_unused(&db, first.id)
-            .await
-            .unwrap()
-    );
-
-    contact_verification_token_repo::create(
-        &db,
-        contact_verification_token::ActiveModel {
-            user_id: Set(user.id),
-            channel: Set(VerificationChannel::Email),
-            purpose: Set(VerificationPurpose::RegisterActivation),
-            target: Set(user.email),
-            token_hash: Set("token-hash-3".to_string()),
-            expires_at: Set(now + Duration::minutes(30)),
-            consumed_at: Set(None),
-            created_at: Set(now + Duration::seconds(2)),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
 }
 
 #[actix_web::test]
@@ -1219,10 +1132,13 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = state.forge_stores.system_config.find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
-    .await
-    .unwrap()
-    .expect("public_site_url config should be stored");
+    let stored = state
+        .forge_stores
+        .system_config
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
+        .await
+        .unwrap()
+        .expect("public_site_url config should be stored");
     assert_eq!(stored.value, r#"["http://localhost:3000"]"#);
 }
 
@@ -2044,7 +1960,7 @@ async fn auth_register_requires_username_at_least_four_characters() {
         body["msg"]
             .as_str()
             .unwrap_or_default()
-            .contains("username must be 4-16 characters")
+            .contains("username must be at least 4 characters")
     );
 }
 
@@ -2055,20 +1971,20 @@ async fn auth_register_enforces_username_policy_boundaries() {
     let _ = setup_admin!(app);
 
     for (index, (username, expected_message)) in [
-        ("abc", "username must be 4-16 characters"),
-        ("a2345678901234567", "username must be 4-16 characters"),
+        ("abc", "username must be at least 4 characters"),
+        (
+            "a2345678901234567",
+            "username must be at most 16 characters",
+        ),
         (
             "bad.name",
-            "username may only contain letters, numbers, underscores and hyphens",
+            "username contains a character that is not allowed",
         ),
         (
             "bad name",
-            "username may only contain letters, numbers, underscores and hyphens",
+            "username contains a character that is not allowed",
         ),
-        (
-            "用户名",
-            "username may only contain letters, numbers, underscores and hyphens",
-        ),
+        ("用户名", "username may only contain ASCII characters"),
     ]
     .into_iter()
     .enumerate()
@@ -2211,7 +2127,7 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
         body["msg"]
             .as_str()
             .unwrap_or_default()
-            .contains("username may only contain letters, numbers, underscores and hyphens")
+            .contains("username contains a character that is not allowed")
     );
 
     let req = test::TestRequest::post()
@@ -2453,7 +2369,8 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = common::audit_entries(&state).await
+    let audit = common::audit_entries(&state)
+        .await
         .into_iter()
         .find(|entry| {
             entry.action.to_string() == "admin_create_user"
@@ -2537,7 +2454,8 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let update_details: Vec<String> = common::audit_entries(&state).await
+    let update_details: Vec<String> = common::audit_entries(&state)
+        .await
         .into_iter()
         .filter(|entry| entry.action.to_string() == "admin_update_user")
         .filter_map(|entry| entry.details)
@@ -3276,7 +3194,8 @@ async fn password_reset_rotates_session_sends_notice_and_records_audit() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let actions: Vec<String> = common::audit_entries(&state).await
+    let actions: Vec<String> = common::audit_entries(&state)
+        .await
         .into_iter()
         .map(|entry| entry.action.to_string())
         .collect();
@@ -3286,10 +3205,7 @@ async fn password_reset_rotates_session_sends_notice_and_records_audit() {
 
 #[actix_web::test]
 async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
-    use sea_orm::{ColumnTrait, IntoActiveModel, QueryFilter};
-
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
@@ -3348,6 +3264,8 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "auth.contact_verification_invalid");
 
+    // Cooldowns run from each send, so a new request waits out the first.
+    common::clear_verification_cooldowns(&state).await;
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/password/reset/request")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -3361,16 +3279,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
             .last_message()
             .expect("password reset email should be sent"),
     );
-    let token_hash = aster_forge_crypto::sha256_hex(expired_token.as_bytes());
-    let record = contact_verification_token::Entity::find()
-        .filter(contact_verification_token::Column::TokenHash.eq(token_hash))
-        .one(&db)
-        .await
-        .unwrap()
-        .expect("password reset token record should exist");
-    let mut active = record.into_active_model();
-    active.expires_at = Set(Utc::now() - Duration::seconds(1));
-    active.update(&db).await.unwrap();
+    common::expire_verification_links(&state).await;
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/password/reset/confirm")
@@ -3381,9 +3290,10 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
         }))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 410);
+    // Forge answers an expired link like any other dead one.
+    assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.contact_verification_expired");
+    assert_eq!(body["code"], "auth.contact_verification_invalid");
 }
 
 #[actix_web::test]
@@ -3411,6 +3321,17 @@ async fn email_change_confirms_resends_and_sends_notice() {
         .unwrap()
         .expect("admin user should still use old email");
     assert_eq!(user.pending_email.as_deref(), Some("new-admin@example.com"));
+
+    // Within the cooldown the account's own resend is refused with Retry-After.
+    let req = test::TestRequest::post()
+        .uri("/api/v1/auth/email/change/resend")
+        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
+        .insert_header(common::csrf_header(&csrf))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 429);
+    assert!(resp.headers().contains_key("Retry-After"));
+    common::clear_verification_cooldowns(&state).await;
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/email/change/resend")
@@ -3465,7 +3386,7 @@ async fn email_change_confirms_resends_and_sends_notice() {
 }
 
 #[actix_web::test]
-async fn email_change_rejects_conflicts_and_pending_activation() {
+async fn email_change_to_an_owned_address_sends_a_notice_and_pending_activation_is_refused() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
@@ -3489,9 +3410,18 @@ async fn email_change_rejects_conflicts_and_pending_activation() {
         .set_json(serde_json::json!({ "new_email": "other@example.com" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
+    // The answer never reveals that the address is registered.
+    assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.email_exists");
+    assert_eq!(body["data"]["pending_email"], "other@example.com");
+    common::flush_mail_outbox(&state).await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
+        .expect("test state should use memory mail sender");
+    let notice = sender
+        .last_message()
+        .expect("the owner should get a notice");
+    assert_eq!(notice.to.address, "other@example.com");
+    assert!(!notice.text_body.contains("token="), "no confirmation link");
 
     let mut admin = user_repo::find_by_email(state.writer_db(), "admin@example.com")
         .await
@@ -3614,7 +3544,12 @@ async fn concurrent_contact_verification_requests_send_one_email_per_cooldown() 
     );
     let sent = [first.unwrap(), second.unwrap()]
         .into_iter()
-        .filter(Option::is_some)
+        .filter(|outcome| {
+            matches!(
+                outcome,
+                Some(aster_yggdrasil::services::auth::local::EmailChangeOutcome::Requested(_))
+            )
+        })
         .count();
     assert_eq!(
         sent, 1,
@@ -4031,225 +3966,4 @@ async fn concurrent_password_changes_abort_the_stale_one() {
         "the stored hash must belong to the winning change"
     );
     assert!(after.session_version > before.session_version);
-}
-
-/// Two application instances contending for the database the way a
-/// deployment does: separate instances (pools) on PostgreSQL and MySQL; one
-/// instance on SQLite, whose deployments serialize every write transaction
-/// through a single writer connection (a second SQLite process on the same
-/// file fails with `database is locked` before any constraint is checked).
-async fn contending_instances() -> (
-    aster_yggdrasil::runtime::AppState,
-    aster_yggdrasil::runtime::AppState,
-    aster_forge_utils::raii::TempDirGuard,
-) {
-    let (state, peer, guard) = common::setup_instance_pair().await;
-    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
-        return (state.clone(), state, guard);
-    }
-    (state, peer, guard)
-}
-
-/// Polls the server's lock-wait view until a session of this test's database
-/// waits on a row lock; fails after 10 s. A condition, not a fixed delay.
-async fn wait_for_lock_waiter(state: &aster_yggdrasil::runtime::AppState) {
-    use sea_orm::{ConnectionTrait, DbBackend, Statement};
-
-    // Both instance pools hold their single connection (the request and the
-    // rival), so observe through a separate one.
-    let db = aster_yggdrasil::db::open_database(
-            &state.config.database_config().unwrap(),
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .unwrap()
-        .writer()
-        .clone();
-    let backend = db.get_database_backend();
-    let sql = match backend {
-        DbBackend::Postgres => {
-            "SELECT COUNT(*)::bigint FROM pg_stat_activity \
-             WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        }
-        DbBackend::MySql => {
-            "SELECT COUNT(*) FROM performance_schema.data_lock_waits w \
-             JOIN performance_schema.data_locks l \
-               ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
-             WHERE l.OBJECT_SCHEMA = DATABASE()"
-        }
-        backend => panic!("no lock-wait view for {backend:?}"),
-    };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let waiting: i64 = db
-            .query_one_raw(Statement::from_string(backend, sql))
-            .await
-            .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
-            .unwrap();
-        if waiting > 0 {
-            db.close().await.unwrap();
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the claim never blocked on the rival's lock"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-}
-
-/// Two accounts race to claim the same new address. The rival's claim is held
-/// in an open transaction while the request runs, so the request's
-/// availability check sees nothing and its own write lands on the
-/// `idx_users_pending_email` unique index once the rival commits. The loser
-/// must get the ordinary `auth.email_exists` validation response, never a raw
-/// database error or a distinguishable message.
-///
-/// Needs row-level write concurrency (PostgreSQL, MySQL). SQLite serializes
-/// the request behind the rival's transaction, so its availability check
-/// already sees the committed claim; that path is covered by
-/// `concurrent_email_change_requests_for_one_address_admit_exactly_one`, and
-/// the unique-violation mapping itself by the service's unit tests on SQLite.
-#[actix_web::test]
-async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
-    use sea_orm::{ColumnTrait, QueryFilter};
-
-    let (state, peer, _guard) = common::setup_instance_pair().await;
-    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
-        return;
-    }
-    let winner = user_repo::create(
-        state.writer_db(),
-        "racewinner",
-        "race-winner@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-    let loser = user_repo::create(
-        state.writer_db(),
-        "raceloser",
-        "race-loser@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-    const CONTESTED: &str = "contested@example.com";
-
-    let rival = aster_forge_db::transaction::begin(peer.writer_db())
-        .await
-        .unwrap();
-    aster_yggdrasil::entities::user::Entity::update_many()
-        .col_expr(
-            aster_yggdrasil::entities::user::Column::PendingEmail,
-            sea_orm::sea_query::Expr::value(Some(CONTESTED.to_string())),
-        )
-        .filter(aster_yggdrasil::entities::user::Column::Id.eq(winner.id))
-        .exec(&rival)
-        .await
-        .unwrap();
-
-    let request = {
-        let state = state.clone();
-        let loser_id = loser.id;
-        tokio::spawn(async move {
-            aster_yggdrasil::services::auth::local::request_email_change(
-                &state, loser_id, CONTESTED,
-            )
-            .await
-        })
-    };
-    // Sync point: commit only once the database reports the request waiting
-    // on a lock. The only lock it can wait for is the rival's uncommitted
-    // `idx_users_pending_email` entry, taken by the claim's UPDATE, so the
-    // request has provably passed its availability check (which saw no
-    // claim) and the unique violation must surface through the mapping.
-    wait_for_lock_waiter(&peer).await;
-    aster_forge_db::transaction::commit(rival).await.unwrap();
-
-    let error = request
-        .await
-        .unwrap()
-        .expect_err("the second claim of a pending email must be rejected");
-    assert_eq!(
-        error.api_error_code(),
-        AsterErrorCode::AuthEmailExists,
-        "backend {:?}: {error:?}",
-        state.writer_db().get_database_backend()
-    );
-    assert_eq!(error.status_code(), 400);
-    assert_eq!(error.message(), "email already exists");
-
-    let loser = user_repo::find_by_id(state.writer_db(), loser.id)
-        .await
-        .unwrap();
-    assert_eq!(loser.pending_email, None, "the losing claim must roll back");
-    let winner = user_repo::find_by_id(state.writer_db(), winner.id)
-        .await
-        .unwrap();
-    assert_eq!(winner.pending_email.as_deref(), Some(CONTESTED));
-    let loser_tokens = contact_verification_token::Entity::find()
-        .filter(contact_verification_token::Column::UserId.eq(loser.id))
-        .all(state.writer_db())
-        .await
-        .unwrap();
-    assert!(
-        loser_tokens.is_empty(),
-        "no verification token may be issued for the losing claim"
-    );
-}
-
-/// Two accounts submit the same new address at the same time: exactly one
-/// claim wins, the other gets the same `auth.email_exists` response the
-/// availability check gives.
-#[actix_web::test]
-async fn concurrent_email_change_requests_for_one_address_admit_exactly_one() {
-    let (state, peer, _guard) = contending_instances().await;
-    let first = user_repo::create(
-        state.writer_db(),
-        "concurrent1",
-        "concurrent-1@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-    let second = user_repo::create(
-        state.writer_db(),
-        "concurrent2",
-        "concurrent-2@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-
-    let (left, right) = tokio::join!(
-        aster_yggdrasil::services::auth::local::request_email_change(
-            &state,
-            first.id,
-            "shared-target@example.com"
-        ),
-        aster_yggdrasil::services::auth::local::request_email_change(
-            &peer,
-            second.id,
-            "shared-target@example.com"
-        ),
-    );
-    let outcomes = [left, right];
-    assert_eq!(
-        outcomes.iter().filter(|outcome| outcome.is_ok()).count(),
-        1,
-        "exactly one claim may win: {outcomes:?}"
-    );
-    let error = outcomes
-        .into_iter()
-        .find_map(Result::err)
-        .expect("one claim must lose");
-    assert_eq!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
-    assert_eq!(error.message(), "email already exists");
 }

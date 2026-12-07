@@ -195,6 +195,15 @@ pub struct AuthConfig {
     /// stored signature key unreadable: back it up together with the database.
     #[serde(default = "AuthConfig::unset_secret")]
     pub signature_key_secret_key: secrecy::SecretString,
+    /// Master key of the one-time verification tokens and send cooldowns
+    /// (activation, password reset and email change): Forge derives the
+    /// verification code hash key and the cooldown digest key from it.
+    /// Generated on first startup and persisted into the config file (or
+    /// supplied through `ASTER__AUTH__VERIFICATION_SECRET_KEY`); server startup
+    /// refuses a missing or weak one. Replacing it ends running send cooldowns
+    /// early; links already mailed stay valid.
+    #[serde(default = "AuthConfig::unset_secret")]
+    pub verification_secret_key: secrecy::SecretString,
     /// Per-process cap for concurrent Argon2 password hash/verify jobs.
     ///
     /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
@@ -212,6 +221,7 @@ impl Default for AuthConfig {
             jwt_secret: Self::default_jwt_secret(),
             mfa_secret_key: Self::default_mfa_secret_key(),
             signature_key_secret_key: Self::generated_master_key(),
+            verification_secret_key: Self::generated_master_key(),
             password_hash_max_concurrency: Self::default_password_hash_max_concurrency(),
             bootstrap_insecure_cookies: Self::default_bootstrap_insecure_cookies(),
         }
@@ -225,12 +235,16 @@ impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 5)?;
+        let mut state = serializer.serialize_struct("AuthConfig", 6)?;
         state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
         state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
         state.serialize_field(
             "signature_key_secret_key",
             self.signature_key_secret_key.expose_secret(),
+        )?;
+        state.serialize_field(
+            "verification_secret_key",
+            self.verification_secret_key.expose_secret(),
         )?;
         state.serialize_field(
             "password_hash_max_concurrency",
@@ -284,6 +298,18 @@ impl AuthConfig {
             &self.signature_key_secret_key,
         )
     }
+    /// The validated master key of the verification tokens and cooldowns.
+    ///
+    /// # Errors
+    /// A configuration error naming the setting and the fix when the key is
+    /// unset or fails the Forge master-key rule; it never contains the key.
+    pub fn verification_master_key(&self) -> crate::errors::Result<aster_forge_crypto::MasterKey> {
+        master_key(
+            "auth.verification_secret_key",
+            "ASTER__AUTH__VERIFICATION_SECRET_KEY",
+            &self.verification_secret_key,
+        )
+    }
     fn default_password_hash_max_concurrency() -> usize {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
     }
@@ -323,9 +349,10 @@ impl ValidatableConfig for AuthConfig {
                 ),
             ));
         }
-        // The signature master key is checked where startup builds its sealer
-        // (`signature_key_master_key`), with the full actionable message:
-        // commands that never open the key do not need it.
+        // The master keys are checked where startup uses them
+        // (`signature_key_master_key`, `verification_master_key`), with the
+        // full actionable message: commands that never use them do not need
+        // them.
         Ok(())
     }
 }

@@ -133,21 +133,6 @@ pub async fn find_by_email<C: ConnectionTrait>(db: &C, email: &str) -> Result<Op
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Loads a user whose pending (not yet verified) email change matches `email`.
-///
-/// Used to resolve verification tokens targeting an email swap; returns `None` when no
-/// account has that address queued.
-pub async fn find_by_pending_email<C: ConnectionTrait>(
-    db: &C,
-    email: &str,
-) -> Result<Option<user::Model>> {
-    User::find()
-        .filter(user::Column::PendingEmail.eq(email))
-        .one(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
-}
-
 /// Loads a user by exact username.
 ///
 /// Returns `None` when no account carries that username.

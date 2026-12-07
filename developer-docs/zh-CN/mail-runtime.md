@@ -48,6 +48,7 @@ contact_change_confirmation
 password_reset
 password_reset_notice
 contact_change_notice
+contact_change_address_in_use
 external_auth_email_verification
 login_email_code
 ```

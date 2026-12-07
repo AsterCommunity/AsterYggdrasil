@@ -15,7 +15,6 @@ const TABLES: &[&str] = &[
     "users",
     "user_profiles",
     "auth_sessions",
-    "contact_verification_tokens",
     "user_invitations",
     "external_auth_providers",
     "external_auth_identities",
@@ -556,14 +555,6 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
     assert!(text.contains("1 count mismatch(es)"), "{text}");
     assert!(text.contains("1 foreign-key violation(s)"), "{text}");
     assert!(!text.contains("not checked"), "{text}");
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
-        .await
-        .unwrap();
-    db.close().await.unwrap();
-    let missing_index = run_cli(&args, &[]);
-    assert!(!missing_index.status.success());
-    assert!(String::from_utf8_lossy(&missing_index.stderr).contains("required unique index"));
 }
 
 #[tokio::test]
@@ -1837,34 +1828,6 @@ async fn verification_rejects_replaced_foreign_key_with_unchanged_count() {
 }
 
 #[tokio::test]
-async fn verification_rejects_only_missing_single_active_index() {
-    let (_guard, source) = temp_sqlite_url("migration-index-only-source");
-    let (_target_guard, target) = temp_sqlite_url("migration-index-only-target");
-    seed_database(&source, 1).await.close().await.unwrap();
-    assert_ready_report(&run_migration(&source, &target, &[]).await);
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
-        .await
-        .unwrap();
-    db.close().await.unwrap();
-    let output = run_cli(
-        &[
-            "database-migrate",
-            "--source-database-url",
-            &source,
-            "--target-database-url",
-            &target,
-            "--verify-only",
-            "--output-format",
-            "json",
-        ],
-        &[],
-    );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("required unique index"));
-}
-
-#[tokio::test]
 async fn changed_resume_plan_fails_before_target_schema_updates() {
     let (_guard, source) = temp_sqlite_url("migration-pre-ddl-plan-source");
     let (_target_guard, target) = temp_sqlite_url("migration-pre-ddl-plan-target");
@@ -2032,7 +1995,7 @@ async fn verification_rejects_missing_ordinary_unique_constraint() {
 }
 
 #[tokio::test]
-async fn altered_expression_index_and_partial_unique_index_are_rejected() {
+async fn partial_unique_index_is_rejected() {
     let (_guard, source) = temp_sqlite_url("migration-altered-index-source");
     let (_target_guard, target) = temp_sqlite_url("migration-altered-index-target");
     seed_database(&source, 1).await.close().await.unwrap();
@@ -2048,20 +2011,7 @@ async fn altered_expression_index_and_partial_unique_index_are_rejected() {
         "--output-format",
         "json",
     ];
-    for suffix in [", id)", ") WHERE consumed_at IS NOT NULL"] {
-        db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
-            .await
-            .unwrap();
-        db.execute_unprepared(&format!("CREATE UNIQUE INDEX idx_contact_verification_tokens_single_active ON contact_verification_tokens (user_id,channel,purpose,(CASE WHEN consumed_at IS NULL THEN 1 ELSE NULL END){suffix}")).await.unwrap();
-        let output = run_cli(&args, &[]);
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("required unique index"));
-    }
-    db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
-        .await
-        .unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX idx_contact_verification_tokens_single_active ON contact_verification_tokens (user_id,channel,purpose,(CASE WHEN consumed_at IS NULL THEN 1 ELSE NULL END))").await.unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON contact_verification_tokens(user_id) WHERE consumed_at IS NULL").await.unwrap();
+    db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON auth_sessions(user_id) WHERE revoked_at IS NULL").await.unwrap();
     let output = run_cli(&args, &[]);
     assert!(!output.status.success());
     assert!(
@@ -2077,7 +2027,7 @@ async fn postgres_partial_unique_index_is_rejected_without_counting_consumed_row
     let target = common::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON contact_verification_tokens(user_id) WHERE consumed_at IS NULL").await.unwrap();
+    db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON auth_sessions(user_id) WHERE revoked_at IS NULL").await.unwrap();
     let output = run_cli(
         &[
             "database-migrate",
@@ -2338,35 +2288,6 @@ async fn postgres_custom_expression_unique_index_is_explicitly_rejected() {
                 .contains("custom expression unique indexes are unsupported")
         );
     }
-    db.close().await.unwrap();
-}
-
-#[tokio::test]
-async fn sqlite_string_literal_cannot_impersonate_required_index_column() {
-    let (_guard, source) = temp_sqlite_url("migration-literal-index");
-    let (_target_guard, target) = temp_sqlite_url("migration-literal-index-target");
-    seed_database(&source, 1).await.close().await.unwrap();
-    assert_ready_report(&run_migration(&source, &target, &[]).await);
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
-        .await
-        .unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX idx_contact_verification_tokens_single_active ON contact_verification_tokens (user_id,channel,purpose,(CASE WHEN 'consumed_at' IS NULL THEN 1 ELSE NULL END))").await.unwrap();
-    let output = run_cli(
-        &[
-            "database-migrate",
-            "--source-database-url",
-            &source,
-            "--target-database-url",
-            &target,
-            "--verify-only",
-            "--output-format",
-            "json",
-        ],
-        &[],
-    );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected definition"));
     db.close().await.unwrap();
 }
 
@@ -2636,48 +2557,6 @@ async fn postgres_generated_columns_are_computed_by_the_target() {
     assert_eq!(value.try_get_by_index::<i64>(0).unwrap(), 2);
     source_db.close().await.unwrap();
     target_db.close().await.unwrap();
-}
-
-#[tokio::test]
-async fn mysql_same_named_unique_index_on_another_table_is_not_skipped() {
-    let (_guard, source) = temp_sqlite_url("migration-mysql-index-name");
-    seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::mysql_test_database_url().await;
-    assert_ready_report(&run_migration(&source, &target, &[]).await);
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX idx_contact_verification_tokens_single_active ON users(password_hash)",
-    )
-    .await
-    .unwrap();
-    let output = run_cli(
-        &[
-            "database-migrate",
-            "--source-database-url",
-            &target,
-            "--target-database-url",
-            &source,
-            "--verify-only",
-            "--output-format",
-            "json",
-        ],
-        &[],
-    );
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["data"]["ready_to_cutover"], false);
-    assert!(
-        report["data"]["verification"]["missing_unique_constraints"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|key| key.as_str().unwrap().contains("password_hash"))
-    );
-    db.close().await.unwrap();
 }
 
 #[tokio::test]
@@ -3010,45 +2889,6 @@ async fn postgres_verification_cannot_reuse_one_foreign_key_for_two_source_keys(
     );
     source_db.close().await.unwrap();
     target_db.close().await.unwrap();
-}
-
-#[tokio::test]
-async fn postgres_expression_index_must_reference_the_exact_quoted_column() {
-    let (_guard, source) = temp_sqlite_url("migration-quoted-column");
-    seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
-    assert_ready_report(&run_migration(&source, &target, &[]).await);
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "ALTER TABLE contact_verification_tokens ADD COLUMN \"Consumed_At\" TIMESTAMPTZ",
-    )
-    .await
-    .unwrap();
-    db.execute_unprepared("DROP INDEX idx_contact_verification_tokens_single_active")
-        .await
-        .unwrap();
-    db.execute_unprepared("UPDATE contact_verification_tokens SET \"Consumed_At\" = consumed_at")
-        .await
-        .unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX idx_contact_verification_tokens_single_active ON contact_verification_tokens(user_id,channel,purpose,(CASE WHEN \"Consumed_At\" IS NULL THEN 1 ELSE NULL END))",
-    ).await.unwrap();
-    let output = run_cli(
-        &[
-            "database-migrate",
-            "--source-database-url",
-            &source,
-            "--target-database-url",
-            &target,
-            "--verify-only",
-            "--output-format",
-            "json",
-        ],
-        &[],
-    );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("required unique index"));
-    db.close().await.unwrap();
 }
 
 #[tokio::test]

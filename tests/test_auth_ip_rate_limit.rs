@@ -34,23 +34,39 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
     };
     config.network_trust.trusted_proxies =
         aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
-    }, aster_forge_cache::CacheMetrics::disabled())
+    let cache = aster_forge_cache::create_cache(
+        &aster_forge_cache::CacheConfig {
+            backend: "memory".to_string(),
+            default_ttl: 60,
+            ..Default::default()
+        },
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
     .await;
     let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
+    // The login failure backoff lives in the auth runtimes, on this cache.
+    let runtime_config =
+        common::install_runtime_config(&base.forge_stores, &config, cache.clone()).await;
     let state = common::rebuild_state(&base, |parts| {
         parts.config = std::sync::Arc::new(config);
+        parts.runtime_config = runtime_config;
         parts.cache = cache;
         parts.rate_limiter = rate_limiter;
         parts.mail_sender = aster_forge_mail::memory_sender();
         parts.metrics = aster_forge_metrics::NoopMetrics::arc();
     });
-    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY, value: r#"["http://localhost"]"#, visibility: None, sensitivity: None, updated_by: None })
-    .await
-    .expect("public_site_url config should update");
+    let saved = state
+        .forge_stores
+        .system_config
+        .upsert(aster_forge_config::SystemConfigUpsert {
+            key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+            value: r#"["http://localhost"]"#,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        })
+        .await
+        .expect("public_site_url config should update");
     state.runtime_config().apply(saved);
     state
 }
@@ -505,7 +521,10 @@ async fn web_login_ip_rejections_do_not_feed_the_backoff() {
     let app = create_test_app!(state);
     let login = LOGIN;
 
-    let flooder = "198.51.100.200:12345";
+    // The backoff buckets a source by its IPv6 /64 while the IP limit keys
+    // each address, so addresses of one /64 share a backoff bucket but each
+    // get their own IP budget.
+    let flooder = "[2001:db8:7:7::200]:12345";
     let (status, ..) = send(&app, request(login, flooder)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "failure 1");
     for _ in 0..5 {
@@ -513,23 +532,23 @@ async fn web_login_ip_rejections_do_not_feed_the_backoff() {
         assert_web_limited(login, &limited);
     }
 
-    let (status, ..) = send(&app, request(login, "198.51.100.201:12345")).await;
+    let (status, ..) = send(&app, request(login, "[2001:db8:7:7::201]:12345")).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
         "failure 2: the IP-limited flood must not have counted"
     );
-    let (status, ..) = send(&app, request(login, "198.51.100.202:12345")).await;
+    let (status, ..) = send(&app, request(login, "[2001:db8:7:7::202]:12345")).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
         "failure 3 starts the backoff"
     );
-    let backoff = send(&app, request(login, "198.51.100.203:12345")).await;
+    let backoff = send(&app, request(login, "[2001:db8:7:7::203]:12345")).await;
     assert_web_limited(login, &backoff);
     assert!(
         matches!(backoff.1, Some(1..=2)),
-        "a fresh client sees the 2s backoff, not an IP limit: {:?}",
+        "a fresh address of the /64 sees the 2s backoff, not an IP limit: {:?}",
         backoff.1
     );
 }

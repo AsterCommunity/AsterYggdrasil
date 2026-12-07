@@ -22,7 +22,7 @@ Schema sections and their owners:
 Notes:
 
 - `texture_storage` keeps the TOML/wire key `object_storage` via `#[serde(rename = "object_storage", alias = "texture_storage")]` so deployed configuration files keep working; the Rust domain name is texture-first.
-- `auth` carries boot-time-only secrets (`jwt_secret`, `mfa_secret_key`, `signature_key_secret_key`); rotating them requires a restart. Missing `mfa_secret_key` and `signature_key_secret_key` are generated on first start and written back to `config.toml` through Forge's `ensure_generated_secrets` (atomic, `0600`, never overwriting a value and never writing back one an `ASTER__AUTH__*` variable supplies). `signature_key_secret_key` is a Forge `MasterKey` sealing `yggdrasil_signature_private_key`; server startup refuses a missing or weak one.
+- `auth` carries boot-time-only secrets (`jwt_secret`, `mfa_secret_key`, `signature_key_secret_key`, `verification_secret_key`); rotating them requires a restart. Missing `mfa_secret_key`, `signature_key_secret_key` and `verification_secret_key` are generated on first start and written back to `config.toml` through Forge's `ensure_generated_secrets` (atomic, `0600`, never overwriting a value and never writing back one an `ASTER__AUTH__*` variable supplies). `signature_key_secret_key` is a Forge `MasterKey` sealing `yggdrasil_signature_private_key`; `verification_secret_key` is the Forge `MasterKey` the verification token and cooldown stores derive their keys from; server startup refuses a missing or weak one.
 - Database credentials accept either a plain URL or an inline table (`base_url`/`username`/`password`) to keep raw credentials out of debug output.
 
 ## RuntimeConfig

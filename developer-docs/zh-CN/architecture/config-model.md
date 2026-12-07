@@ -22,7 +22,7 @@ AsterYggdrasil 使用与 AsterDrive 相同的三轨配置模型，Forge 拥有�
 注意：
 
 - `texture_storage` 通过 `#[serde(rename = "object_storage", alias = "texture_storage")]` 保留 TOML/wire 键 `object_storage`，已部署的配置文件继续可用；Rust 域名以 texture 优先。
-- `auth` 承载仅启动期的密钥（`jwt_secret`、`mfa_secret_key`、`signature_key_secret_key`）；轮换需要重启。缺失的 `mfa_secret_key` 与 `signature_key_secret_key` 在首次启动时生成，并通过 Forge 的 `ensure_generated_secrets` 写回 `config.toml`（原子写入、`0600`、不覆盖已有值、不写回由 `ASTER__AUTH__*` 环境变量提供的值）。`signature_key_secret_key` 是密封 `yggdrasil_signature_private_key` 的 Forge `MasterKey`，缺失或强度不足时服务拒绝启动。
+- `auth` 承载仅启动期的密钥（`jwt_secret`、`mfa_secret_key`、`signature_key_secret_key`、`verification_secret_key`）；轮换需要重启。缺失的 `mfa_secret_key`、`signature_key_secret_key` 与 `verification_secret_key` 在首次启动时生成，并通过 Forge 的 `ensure_generated_secrets` 写回 `config.toml`（原子写入、`0600`、不覆盖已有值、不写回由 `ASTER__AUTH__*` 环境变量提供的值）。`signature_key_secret_key` 是密封 `yggdrasil_signature_private_key` 的 Forge `MasterKey`；`verification_secret_key` 是验证令牌与冷却存储派生密钥所用的 Forge `MasterKey`；缺失或强度不足时服务拒绝启动。
 - 数据库凭据接受纯 URL 或 inline table（`base_url`/`username`/`password`），避免原始凭据进入 debug 输出。
 
 ## RuntimeConfig

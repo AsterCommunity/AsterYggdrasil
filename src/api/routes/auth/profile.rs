@@ -25,12 +25,13 @@ use actix_web::{HttpRequest, HttpResponse, web};
         (status = 400, description = "Validation error"),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "Account pending activation"),
-        (status = 429, description = "Per-IP auth rate limit"),
+        (status = 429, description = "Per-IP auth rate limit or email change cooldown (with Retry-After)"),
     ),
     security(("bearer" = [])),
 )]
-/// Starts an email change for the current user by sending a confirmation
-/// email to the new address.
+/// Starts an email change for the current user. The answer is the same
+/// whether or not the address is registered: a free address gets a
+/// confirmation link, an address another account owns gets a notice.
 pub async fn request_email_change(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -41,7 +42,16 @@ pub async fn request_email_change(
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
-    let info = local::request_email_change(state.get_ref(), user.id, &body.new_email).await?;
+    let info = match local::request_email_change(state.get_ref(), user.id, &body.new_email).await? {
+        local::EmailChangeOutcome::Requested(info) => info,
+        local::EmailChangeOutcome::CoolingDown {
+            retry_after_seconds,
+        } => {
+            return Ok(
+                crate::api::middleware::rate_limit::too_many_requests_response(retry_after_seconds),
+            );
+        }
+    };
     let audit_ctx = audit::AuditContext::from_request(&req, user.id);
     audit::log(
         state.get_ref(),
@@ -63,9 +73,8 @@ pub async fn request_email_change(
     operation_id = "resend_email_change",
     responses(
         (status = 200, description = "Email change confirmation resend request accepted", body = inline(ApiResponse<ActionMessageResp>)),
-        (status = 400, description = "No pending email change"),
         (status = 401, description = "Missing or invalid access token"),
-        (status = 429, description = "Per-IP auth rate limit"),
+        (status = 429, description = "Per-IP auth rate limit or email change cooldown (with Retry-After)"),
     ),
     security(("bearer" = [])),
 )]
@@ -79,7 +88,17 @@ pub async fn resend_email_change(
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
-    let result = local::resend_email_change(state.get_ref(), user.id).await?;
+    let result = match local::resend_email_change(state.get_ref(), user.id).await? {
+        Some(local::EmailChangeOutcome::CoolingDown {
+            retry_after_seconds,
+        }) => {
+            return Ok(
+                crate::api::middleware::rate_limit::too_many_requests_response(retry_after_seconds),
+            );
+        }
+        Some(local::EmailChangeOutcome::Requested(info)) => Some(info),
+        None => None,
+    };
     if let Some(info) = result {
         let audit_ctx = audit::AuditContext::from_request(&req, info.id);
         audit::log(

@@ -137,6 +137,9 @@ export function useAccountSettingsPageController() {
 					: t("personalSettings.emailChangeConfirmed"),
 			);
 			void refreshUser();
+		} else if (redirect.status === "email-in-use") {
+			toast.error(t("personalSettings.emailChangeAddressInUse"));
+			void refreshUser();
 		}
 
 		navigate(

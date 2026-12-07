@@ -54,6 +54,7 @@ async fn prepare_state(
     // A missing or weak master key refuses startup before the database opens.
     let signature_sealer =
         crate::config::yggdrasil::signature_key_sealer(config.auth.signature_key_master_key()?);
+    let verification_key = config.auth.verification_master_key()?;
     let clock: Arc<dyn aster_forge_utils::time::Clock> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let database = config.database_config()?;
@@ -62,6 +63,7 @@ async fn prepare_state(
         metrics,
         clock.clone(),
         runtime_id.clone(),
+        &verification_key,
     )
     .await?;
     let (db_handles, forge_stores) = (prepared.handles, prepared.stores);

@@ -26,6 +26,11 @@ fn init_test_process_state() {}
 
 /// The Forge stores over `writer`, for a database whose schema was cloned or migrated by
 /// another instance: the preflight checks every Forge table instead of migrating.
+fn test_verification_key() -> aster_forge_crypto::MasterKey {
+    aster_forge_crypto::MasterKey::new(aster_yggdrasil::config::TEST_VERIFICATION_SECRET_KEY)
+        .expect("the test verification master key should be valid")
+}
+
 async fn preflight_forge_stores(
     writer: &sea_orm::DatabaseConnection,
 ) -> aster_yggdrasil::db::ForgeStores {
@@ -35,11 +40,17 @@ async fn preflight_forge_stores(
         .require::<aster_forge_audit::AuditLogStore>()
         .require::<aster_forge_tasks::ScheduledTaskDbStore>()
         .require::<aster_forge_runtime::RuntimeLeaseDbStore>()
+        .require::<aster_forge_auth::verification::VerificationTokenStore>()
+        .require::<aster_forge_auth::verification::CooldownStore>()
         .run()
         .await
         .expect("the Forge schema should be present");
-    aster_yggdrasil::db::ForgeStores::connect(&ready, aster_forge_utils::id::RuntimeId::generate())
-        .expect("Forge stores should build")
+    aster_yggdrasil::db::ForgeStores::connect(
+        &ready,
+        aster_forge_utils::id::RuntimeId::generate(),
+        &test_verification_key(),
+    )
+    .expect("Forge stores should build")
 }
 
 pub async fn set_foreign_key_checks(
@@ -698,6 +709,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         aster_yggdrasil::db::ForgeStores::connect(
             &ready,
             aster_forge_utils::id::RuntimeId::generate(),
+            &test_verification_key(),
         )
         .expect("Forge stores should build")
     };
@@ -791,6 +803,9 @@ async fn build_state_for_handles(
             ),
             signature_key_secret_key: secrecy::SecretString::from(
                 aster_yggdrasil::config::TEST_SIGNATURE_KEY_SECRET_KEY.to_string(),
+            ),
+            verification_secret_key: secrecy::SecretString::from(
+                aster_yggdrasil::config::TEST_VERIFICATION_SECRET_KEY.to_string(),
             ),
             bootstrap_insecure_cookies: true,
             ..Default::default()
@@ -974,6 +989,30 @@ pub fn seal_signature_key(state: &AppState, private_key_pem: &str) -> String {
         private_key_pem,
     )
     .expect("the test signature key should seal")
+}
+
+/// Expires every outstanding verification link (activation, password
+/// reset, email change), as if its lifetime had passed.
+pub async fn expire_verification_links(state: &AppState) {
+    use sea_orm::ConnectionTrait;
+    state
+        .writer_db()
+        .execute_unprepared(
+            "UPDATE aster_forge_auth_verification_tokens SET expires_at = issued_at",
+        )
+        .await
+        .expect("verification links should expire");
+}
+
+/// Ends every running verification send cooldown, as if its period had
+/// passed.
+pub async fn clear_verification_cooldowns(state: &AppState) {
+    use sea_orm::ConnectionTrait;
+    state
+        .writer_db()
+        .execute_unprepared("DELETE FROM aster_forge_auth_verification_cooldowns")
+        .await
+        .expect("verification cooldowns should clear");
 }
 
 /// Parses a login identifier under the product's username policy.

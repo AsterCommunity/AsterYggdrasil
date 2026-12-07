@@ -142,9 +142,10 @@ where
     Ok(scopes)
 }
 
-/// Creates a user with a pre-computed Argon2 hash so the
-/// expensive hashing can run before the caller acquires a transaction or a
-/// lock (registration/bootstrap hold a sentinel row lock across creation).
+/// Creates an active, pre-verified user with a pre-computed Argon2 hash so
+/// the expensive hashing can run before the caller acquires a transaction or
+/// a lock (registration/bootstrap hold a sentinel row lock across creation).
+/// Goes through [`create_user_with_role`], the one checked creation path.
 pub(super) async fn create_user_prehashed<C, S>(
     state: &S,
     db: &C,
@@ -158,10 +159,10 @@ where
     C: ConnectionTrait,
     S: RuntimeConfigRuntimeState + ?Sized,
 {
-    create_user_with_options(
-        state,
+    create_user_with_role(
         db,
-        CreateUserInput {
+        state,
+        CreateUserWithRoleInput {
             username,
             email,
             password,
@@ -169,69 +170,10 @@ where
             role,
             status: UserStatus::Active,
             must_change_password: false,
+            email_verified_at: Some(Utc::now()),
         },
     )
     .await
-}
-
-struct CreateUserInput<'a> {
-    username: &'a str,
-    email: &'a str,
-    password: &'a str,
-    /// Pre-computed Argon2 hash of `password`; when `Some`, it is stored
-    /// as-is and the expensive hashing runs outside any transaction/lock the
-    /// caller holds. `password` is still policy-validated either way.
-    password_hash: Option<String>,
-    role: UserRole,
-    status: UserStatus,
-    must_change_password: bool,
-}
-
-async fn create_user_with_options<C, S>(
-    state: &S,
-    db: &C,
-    input: CreateUserInput<'_>,
-) -> Result<user::Model>
-where
-    C: ConnectionTrait,
-    S: RuntimeConfigRuntimeState + ?Sized,
-{
-    let CreateUserInput {
-        username,
-        email,
-        password,
-        password_hash: precomputed_hash,
-        role,
-        status,
-        must_change_password,
-    } = input;
-    tracing::debug!(username, role = ?role, "creating user record");
-    let email = validate_identity_input(username, email, password)?;
-    let password_hash = match precomputed_hash {
-        Some(hash) => hash,
-        None => {
-            let runtimes = state.runtime_config().auth_runtimes()?;
-            runtimes
-                .password_hash_runtime()
-                .hash_password(password)
-                .await
-                .map_err(|error| {
-                    AsterError::internal_error(format!("password hashing failed: {error}"))
-                })?
-        }
-    };
-    let user = user_repo::create_with_options(
-        db,
-        username,
-        &email,
-        &password_hash,
-        role,
-        status,
-        must_change_password,
-    )
-    .await?;
-    tracing::debug!(user_id = user.id, username, role = ?user.role, "user record created");
-    Ok(user)
 }
 
 /// Parses a username under
@@ -323,11 +265,9 @@ where
             "username already exists",
         ));
     }
-    if user_repo::find_by_email(db, &email).await?.is_some()
-        || user_repo::find_by_pending_email(db, &email)
-            .await?
-            .is_some()
-    {
+    // Only a confirmed address is owned; a pending email change reserves
+    // nothing. The unique index on `users.email` arbitrates races.
+    if user_repo::find_by_email(db, &email).await?.is_some() {
         return Err(email_already_exists_error());
     }
 
@@ -423,24 +363,6 @@ where
 /// indistinguishable to the client.
 pub(super) fn email_already_exists_error() -> AsterError {
     AsterError::validation_error_code(AsterErrorCode::AuthEmailExists, "email already exists")
-}
-
-pub(super) async fn ensure_email_available<C: ConnectionTrait>(
-    db: &C,
-    email: &str,
-    exclude_user_id: Option<i64>,
-) -> Result<()> {
-    if let Some(existing) = user_repo::find_by_email(db, email).await?
-        && Some(existing.id) != exclude_user_id
-    {
-        return Err(email_already_exists_error());
-    }
-    if let Some(existing) = user_repo::find_by_pending_email(db, email).await?
-        && Some(existing.id) != exclude_user_id
-    {
-        return Err(email_already_exists_error());
-    }
-    Ok(())
 }
 
 /// Verifies a plaintext password against a stored Argon2 hash through the

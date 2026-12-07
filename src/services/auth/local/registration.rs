@@ -1,19 +1,17 @@
 //! Local authentication and session service.
 
-use super::contact_verification::issue_contact_verification_token;
+use super::contact_verification::issue_activation_link;
 use super::session::{AuthTokenBundle, issue_tokens};
 use super::shared::{AuthUserInfo, validate_identity_input};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY;
 use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};
-use crate::db::repository::{user_repo};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
-use crate::services::mail::outbox::enqueue;
-use crate::services::mail::template::MailTemplatePayload;
 use crate::services::ops::audit;
 use actix_web::HttpRequest;
-use aster_yggdrasil_model::types::{auth::VerificationPurpose, user::UserRole, user::UserStatus};
+use aster_yggdrasil_model::types::{user::UserRole, user::UserStatus};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -233,69 +231,54 @@ where
     validate_identity_input(username, email, password)?;
     let password_hash =
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
-    let user =
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            state
-                .forge_stores()
-                .system_config
-                .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
-                .await?;
-            let is_first_user = user_repo::count_all(txn).await? == 0;
-            let role = if is_first_user {
-                UserRole::Admin
-            } else {
-                UserRole::User
-            };
-            tracing::debug!(username, role = ?role, "creating local user");
-            if auth_policy.register_activation_enabled && !is_first_user {
-                let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::
-                    from_runtime_config(state.runtime_config());
-                let site_name = crate::config::branding::title_or_default(state.runtime_config());
-                let user = super::shared::create_user_with_role(
-                    txn,
-                    state,
-                    super::shared::CreateUserWithRoleInput {
-                        username,
-                        email,
-                        password,
-                        password_hash: Some(password_hash.clone()),
-                        role,
-                        status: UserStatus::Active,
-                        must_change_password: false,
-                        email_verified_at: None,
-                    },
-                )
-                .await?;
-                let token = issue_contact_verification_token(
-                    txn,
-                    user.id,
-                    VerificationPurpose::RegisterActivation,
-                    &user.email,
-                    policy.register_activation_ttl_secs,
-                )
-                .await?;
-                enqueue(
-                    state,
-                    txn,
-                    &user.email,
-                    Some(&user.username),
-                    MailTemplatePayload::register_activation(&user.username, &token, &site_name),
-                )
-                .await?;
-                return Ok(user);
-            }
-            super::shared::create_user_prehashed(
-                state,
+    let user = aster_forge_auth::with_auth_transaction(state.writer_db(), async |auth| {
+        let txn = auth.transaction();
+        state
+            .forge_stores()
+            .system_config
+            .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
+            .await?;
+        let is_first_user = user_repo::count_all(txn).await? == 0;
+        let role = if is_first_user {
+            UserRole::Admin
+        } else {
+            UserRole::User
+        };
+        tracing::debug!(username, role = ?role, "creating local user");
+        if auth_policy.register_activation_enabled && !is_first_user {
+            let user = super::shared::create_user_with_role(
                 txn,
-                username,
-                email,
-                password,
-                password_hash,
-                role,
+                state,
+                super::shared::CreateUserWithRoleInput {
+                    username,
+                    email,
+                    password,
+                    password_hash: Some(password_hash.clone()),
+                    role,
+                    status: UserStatus::Active,
+                    must_change_password: false,
+                    email_verified_at: None,
+                },
             )
-            .await
-        })
-        .await?;
+            .await?;
+            // The insert holds the new row's lock: the account comes first in Forge's lock
+            // order, then the activation cooldown and link.
+            let account = auth.account_locked(aster_forge_auth::AccountId::new(user.id));
+            issue_activation_link(state, account, &user).await?;
+            return Ok(user);
+        }
+        super::shared::create_user_prehashed(
+            state,
+            txn,
+            username,
+            email,
+            password,
+            password_hash,
+            role,
+        )
+        .await
+    })
+    .await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(
         state,

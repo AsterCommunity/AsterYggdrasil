@@ -37,6 +37,10 @@ mfa_secret_key = "replace-with-another-long-random-secret"
 # characters. Back it up together with the database: losing it makes the
 # stored signature key unreadable.
 signature_key_secret_key = "replace-with-64-hex-characters-from-32-random-bytes"
+# Master key of the activation, password reset and email change links and
+# their send cooldowns. Generated on first start when missing; at least 32
+# printable ASCII characters. Replacing it only ends running cooldowns early.
+verification_secret_key = "replace-with-other-64-hex-characters"
 # Per-process cap for concurrent Argon2 hash/verify jobs. Each job reserves
 # about 64 MiB of working memory, so 2 allows roughly 128 MiB of concurrent
 # Argon2 memory. Small instances can use 1; restart required. The default

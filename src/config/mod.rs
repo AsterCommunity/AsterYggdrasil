@@ -16,6 +16,12 @@ pub const TEST_JWT_SECRET: &str = "aster-yggdrasil-test-jwt-secret-0123456789abc
 pub const TEST_SIGNATURE_KEY_SECRET_KEY: &str =
     "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
 
+/// Fixed verification master key (`auth.verification_secret_key`) for test
+/// states that share one database, so every instance derives the same
+/// cooldown digests.
+pub const TEST_VERIFICATION_SECRET_KEY: &str =
+    "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
 /// Runtime-editable audit log settings helpers.
 pub mod audit;
 /// Startup-time authentication budgets and derived runtime auth settings.

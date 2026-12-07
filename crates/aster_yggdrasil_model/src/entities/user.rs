@@ -38,7 +38,8 @@ pub struct Model {
     /// When the account email was verified; `None` until a verification token is consumed.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub email_verified_at: Option<DateTimeUtc>,
-    /// Email awaiting confirmation after a change request; replaces the primary email once verified.
+    /// Address the owner last asked to change their email to, shown until a confirmation
+    /// writes it to `email`; it reserves nothing and no account is resolved by it.
     pub pending_email: Option<String>,
     /// When the account was created.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
@@ -66,9 +67,6 @@ pub enum Relation {
     /// Display-profile extension row (display name, avatar).
     #[sea_orm(has_one = "super::user_profile::Entity")]
     UserProfile,
-    /// Outstanding contact (email) verification tokens for this account.
-    #[sea_orm(has_many = "super::contact_verification_token::Entity")]
-    ContactVerificationTokens,
     /// Yggdrasil launcher tokens issued to this account.
     #[sea_orm(has_many = "super::yggdrasil_token::Entity")]
     YggdrasilTokens,
@@ -104,12 +102,6 @@ impl Related<super::passkey::Entity> for Entity {
 impl Related<super::user_profile::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::UserProfile.def()
-    }
-}
-
-impl Related<super::contact_verification_token::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::ContactVerificationTokens.def()
     }
 }
 

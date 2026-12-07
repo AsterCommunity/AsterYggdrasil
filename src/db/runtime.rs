@@ -66,6 +66,7 @@ pub async fn prepare_database_handles(
     metrics: &SharedMetricsRecorder,
     clock: Arc<dyn Clock>,
     instance: RuntimeId,
+    verification_key: &aster_forge_crypto::MasterKey,
 ) -> Result<PreparedDatabase> {
     let mut handles = crate::db::open_database(config, metrics).await?;
     let ready = match aster_yggdrasil_migration::Migrator::run(handles.writer()).await {
@@ -76,7 +77,7 @@ pub async fn prepare_database_handles(
         }
     };
     crate::db::texture_search::ensure_texture_search_ready(handles.writer()).await?;
-    let stores = ForgeStores::connect(&ready.with_clock(clock), instance)
+    let stores = ForgeStores::connect(&ready.with_clock(clock), instance, verification_key)
         .map_err(|error| AsterError::database_operation(error.to_string()))?;
     handles.attach_reader().await?;
     Ok(PreparedDatabase { handles, stores })
@@ -114,6 +115,7 @@ mod tests {
             &aster_forge_metrics::NoopMetrics::arc(),
             std::sync::Arc::new(aster_forge_utils::time::SystemClock),
             aster_forge_utils::id::RuntimeId::generate(),
+            &aster_forge_crypto::MasterKey::generate(),
         )
         .await
     }
@@ -293,7 +295,10 @@ mod tests {
             .iter()
             .map(|component| component.name)
             .collect::<Vec<_>>();
-        assert_eq!(component_names, vec![aster_forge_runtime::DATABASE_COMPONENT]);
+        assert_eq!(
+            component_names,
+            vec![aster_forge_runtime::DATABASE_COMPONENT]
+        );
         assert_eq!(report.status(), HealthStatus::Healthy);
     }
 }

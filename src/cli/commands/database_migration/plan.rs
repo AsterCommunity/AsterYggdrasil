@@ -16,7 +16,6 @@ pub(super) const COPY_TABLE_ORDER: &[&str] = &[
     "users",
     "user_profiles",
     "auth_sessions",
-    "contact_verification_tokens",
     "user_invitations",
     "external_auth_providers",
     "external_auth_identities",
@@ -45,6 +44,8 @@ pub(super) const COPY_TABLE_ORDER: &[&str] = &[
     "aster_forge_mail_outbox",
     "aster_forge_runtime_leases",
     "aster_forge_scheduled_tasks",
+    "aster_forge_auth_verification_tokens",
+    "aster_forge_auth_verification_cooldowns",
 ];
 
 pub(super) const MIGRATION_TABLE: &str = "seaql_migrations";

@@ -373,6 +373,11 @@ describe("LoginPage", () => {
 			"error",
 		],
 		[
+			"/app/login?contact_verification=email-in-use",
+			"login.contactVerificationEmailInUse",
+			"error",
+		],
+		[
 			"/app/login?password_reset=success",
 			"login.passwordResetSuccess",
 			"success",

@@ -5,8 +5,7 @@
 
 use aster_forge_db::{DriverError, DriverStage};
 use aster_forge_db_migration::{
-    ForgeMigrations, ForgeMigrationsError, ForgeReady, MigrationLockOptions,
-    run_product_migrations,
+    ForgeMigrations, ForgeMigrationsError, ForgeReady, MigrationLockOptions, run_product_migrations,
 };
 use aster_forge_utils::error::OperatorDetail;
 use sea_orm_migration::sea_orm::{
@@ -31,6 +30,7 @@ pub fn forge_migrations() -> ForgeMigrations {
         .extend(aster_forge_config::migrations())
         .extend(aster_forge_mail::migrations())
         .extend(aster_forge_audit::migrations())
+        .extend(aster_forge_auth::verification::migrations())
 }
 
 /// Why [`Migrator::run`] failed.
@@ -152,9 +152,7 @@ impl MigratorTrait for StartupMigrator {
         let connection = db.into_database_executor();
         // Inspect under the migration lock, not before it: a competing process may have
         // completed the upgrade while this instance was waiting.
-        let has_pending = !Self::get_pending_migrations(&connection)
-            .await?
-            .is_empty();
+        let has_pending = !Self::get_pending_migrations(&connection).await?.is_empty();
         <Migrator as MigratorTrait>::up(reborrow(&connection), steps).await?;
         if has_pending && connection.get_database_backend() == DbBackend::Sqlite {
             let violations = connection

@@ -78,6 +78,8 @@ export function useExternalAuthRecovery({
 			toast.error(t("login.contactVerificationInvalid"));
 		} else if (contactVerification?.status === "expired") {
 			toast.error(t("login.contactVerificationExpired"));
+		} else if (contactVerification?.status === "email-in-use") {
+			toast.error(t("login.contactVerificationEmailInUse"));
 		} else if (contactVerification?.status === "missing") {
 			toast.error(t("login.contactVerificationMissing"));
 		}

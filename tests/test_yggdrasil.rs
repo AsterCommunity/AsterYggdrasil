@@ -3014,7 +3014,7 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
         resp,
         500,
         "InternalServerError",
-        "invalid yggdrasil signature private key PEM",
+        "cannot open the stored yggdrasil signature private key",
     )
     .await;
 }

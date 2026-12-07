@@ -224,6 +224,13 @@ pub const MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT_KEY: &str =
 /// Runtime key: HTML body override for the contact change notice.
 pub const MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML_KEY: &str =
     "mail_template_contact_change_notice_html";
+/// Runtime key: subject line override for the notice sent to an address
+/// another account owns when someone asks to change their email to it.
+pub const MAIL_TEMPLATE_CONTACT_CHANGE_ADDRESS_IN_USE_SUBJECT_KEY: &str =
+    "mail_template_contact_change_address_in_use_subject";
+/// Runtime key: HTML body override for the address-in-use notice.
+pub const MAIL_TEMPLATE_CONTACT_CHANGE_ADDRESS_IN_USE_HTML_KEY: &str =
+    "mail_template_contact_change_address_in_use_html";
 /// Runtime key: subject line override for external-auth email verification
 /// mail.
 pub const MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT_KEY: &str =
@@ -1456,6 +1463,38 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_MAIL_TEMPLATE,
         description: "HTML template for contact change notice emails",
+        normalize_fn: Some(normalize_mail_template_body),
+        ..ConfigDefinition::private_system()
+    },
+    ConfigDefinition {
+        key: MAIL_TEMPLATE_CONTACT_CHANGE_ADDRESS_IN_USE_SUBJECT_KEY,
+        label_i18n_key: "settings_item_mail_template_contact_change_address_in_use_subject_label",
+        description_i18n_key: "settings_item_mail_template_contact_change_address_in_use_subject_desc",
+        value_type: ConfigValueType::String,
+        default_fn: || {
+            crate::config::mail::default_template_subject(MailTemplate::ContactChangeAddressInUse)
+                .to_string()
+        },
+        requires_restart: false,
+        is_sensitive: false,
+        category: CONFIG_CATEGORY_MAIL_TEMPLATE,
+        description: "Subject template for the notice sent to an address already in use by another account",
+        normalize_fn: Some(normalize_mail_template_subject),
+        ..ConfigDefinition::private_system()
+    },
+    ConfigDefinition {
+        key: MAIL_TEMPLATE_CONTACT_CHANGE_ADDRESS_IN_USE_HTML_KEY,
+        label_i18n_key: "settings_item_mail_template_contact_change_address_in_use_html_label",
+        description_i18n_key: "settings_item_mail_template_contact_change_address_in_use_html_desc",
+        value_type: ConfigValueType::Multiline,
+        default_fn: || {
+            crate::config::mail::default_template_html(MailTemplate::ContactChangeAddressInUse)
+                .to_string()
+        },
+        requires_restart: false,
+        is_sensitive: false,
+        category: CONFIG_CATEGORY_MAIL_TEMPLATE,
+        description: "HTML template for the notice sent to an address already in use by another account",
         normalize_fn: Some(normalize_mail_template_body),
         ..ConfigDefinition::private_system()
     },

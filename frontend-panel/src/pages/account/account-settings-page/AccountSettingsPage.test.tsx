@@ -316,6 +316,28 @@ describe("AccountSettingsPage", () => {
 		expect(useAuthStore.getState().user?.email).toBe("next@example.com");
 	});
 
+	it("reports a confirmation refused because another account owns the address", async () => {
+		authServiceMock.me.mockResolvedValueOnce({
+			...baseUser,
+			pending_email: "taken@example.com",
+		});
+		renderPage(
+			{
+				...baseUser,
+				pending_email: "taken@example.com",
+			},
+			"/app/settings/security?contact_verification=email-in-use",
+		);
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"That email address now belongs to another account. Choose another address.",
+			),
+		);
+		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
+		expect(useAuthStore.getState().user?.email).toBe(baseUser.email);
+	});
+
 	it("renders the personal settings page with account details and session entry", () => {
 		renderPage();
 
