@@ -124,13 +124,22 @@ async fn confirm_from_another_browser_fails_and_creates_no_identity() {
         assert_eq!(location(&resp), INVALID_REDIRECT);
         assert!(common::extract_cookie(&resp, "aster_access").is_none());
     }
-    // A cookie of another flow is not a proof for this one.
+    // A cookie of another flow is not a proof for this one, and a guessed value under this
+    // flow's cookie name is not either.
     let foreign = RecoveryBrowser {
         cookie_name: format!("{RECOVERY_COOKIE_PREFIX}{}", "0".repeat(64)),
         ..browser.clone()
     };
-    let resp = confirm_oidc_email_verification(&app, &token, Some(&foreign)).await;
-    assert_eq!(location(&resp), INVALID_REDIRECT);
+    let forged = RecoveryBrowser {
+        cookie_value: "forged-proof".to_string(),
+        ..browser.clone()
+    };
+    for other in [&foreign, &forged] {
+        let resp = confirm_oidc_email_verification(&app, &token, Some(other)).await;
+        assert_eq!(location(&resp), INVALID_REDIRECT);
+    }
+    let resp = link_oidc_with_password(&app, &forged, "owner", "password123").await;
+    assert_eq!(resp.status(), 400);
 
     assert!(identities(&state).await.is_empty());
     assert_eq!(
