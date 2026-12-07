@@ -41,4 +41,4 @@ TTL key（`auth_access_token_ttl_secs`、`auth_refresh_token_ttl_secs` 等）热
 
 ## Config Sync
 
-多实例部署启用 `config_sync`（`redis` backend）。管理端变更通过 `aster_forge_config::ConfigSyncRuntime` 发布 reload 通知；follower 应用到自己的 `RuntimeConfig` 快照。命名空间为 `aster_yggdrasil.config_reload`。
+多实例部署启用 `config_sync`（`redis` backend）。管理端变更通过 `aster_forge_config::ConfigSyncRuntime` 发布 reload 通知；follower 应用到自己的 `RuntimeConfig` 快照。消息命名空间为 `com.astercosm.yggdrasil`，默认主题为 `com.astercosm.yggdrasil.config-reload`（`src/components.rs`）。

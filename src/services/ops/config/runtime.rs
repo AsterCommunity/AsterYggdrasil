@@ -17,9 +17,6 @@ use tokio_util::sync::CancellationToken;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
 
-/// Product namespace used for cross-process config reload notifications.
-pub const CONFIG_RELOAD_NAMESPACE: &str = "aster_yggdrasil";
-
 /// Runs the config reload subscription worker until shutdown.
 pub async fn run_config_reload_subscription<S>(
     state: Arc<S>,

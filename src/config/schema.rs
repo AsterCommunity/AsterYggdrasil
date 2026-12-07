@@ -56,7 +56,7 @@ pub struct Config {
     #[serde(default)]
     pub cache: CacheConfig,
     /// Pub/sub backend used to propagate runtime config reloads between
-    /// instances; defaults to the `aster_yggdrasil.config_reload` topic.
+    /// instances; defaults to the [`crate::components::CONFIG_RELOAD_TOPIC`] topic.
     #[serde(default = "default_config_sync")]
     pub config_sync: ConfigSyncConfig,
     /// Where texture files are stored (local disk or S3/MinIO).
@@ -121,7 +121,7 @@ impl Config {
 
 fn default_config_sync() -> ConfigSyncConfig {
     ConfigSyncConfig {
-        topic: "aster_yggdrasil.config_reload".to_string(),
+        topic: crate::components::CONFIG_RELOAD_TOPIC.as_str().to_owned(),
         ..ConfigSyncConfig::default()
     }
 }

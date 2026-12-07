@@ -98,7 +98,9 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
             .expect("test object storage should initialize"),
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
+            crate::components::PRODUCT_NAMESPACE.as_str(),
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer,
         rate_limiter,
