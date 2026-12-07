@@ -12,6 +12,7 @@ use actix_web::{App, HttpResponse, test as actix_test, web};
 use aster_forge_cache::{CacheConfig, GcraLimiter, RedisEvictionPolicy, create_cache};
 use aster_forge_utils::net::TrustedProxies;
 use aster_yggdrasil::api::middleware::rate_limit::IpRateLimits;
+use aster_yggdrasil::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use aster_yggdrasil::config::RateLimitConfig;
 use testcontainers::{
     ContainerAsync, GenericImage, ImageExt,
@@ -74,6 +75,8 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
         .expect("the Redis container passes the GCRA startup checks");
     let limits = IpRateLimits::from_config(&config, &TrustedProxies::default(), &limiter)
         .expect("the default tiers build");
+    let usernames = YggdrasilRateLimiter::from_config(&config, &limiter)
+        .expect("the per-username limiters build");
     let ok = || async { HttpResponse::Ok().finish() };
     let app = actix_test::init_service(
         App::new()
@@ -112,6 +115,8 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
     for path in paths {
         assert_eq!(status(path).await, 200, "{path} admits while Redis decides");
     }
+    assert!(usernames.check_authenticate("Steve").await.is_none());
+    assert!(usernames.check_signout("Steve").await.is_none());
 
     container
         .stop_with_timeout(Some(0))
@@ -125,6 +130,15 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
             "{path} guards credentials and must refuse without a shared decision"
         );
     }
+    // The per-username authenticate and signout limits guard credentials too.
+    assert!(
+        usernames.check_authenticate("Alex").await.is_some(),
+        "authenticate must refuse without a shared decision"
+    );
+    assert!(
+        usernames.check_signout("Alex").await.is_some(),
+        "signout must refuse without a shared decision"
+    );
     for path in ["/public", "/api", "/yggdrasil-api", "/write"] {
         assert_eq!(
             status(path).await,

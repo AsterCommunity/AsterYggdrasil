@@ -102,10 +102,22 @@ async fn run_task_cleanup_body(state: web::Data<AppState>) -> RuntimeTaskRunOutc
     }
 }
 
+/// The live holder of the lease, through Forge's lease store: `None` once the
+/// lease expired or was released.
 async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
-    // Forge keeps the lease model private; a raw query is the honest way to
-    // observe the current owner from the shared table. Placeholder style
-    // follows the backend: MySQL takes `?`, everything else takes `$N`.
+    state
+        .forge_stores
+        .runtime_leases
+        .current_holder(LEASE_ID.as_str())
+        .await
+        .expect("runtime lease lookup should succeed")
+        .map(|holder| (holder.owner_id, holder.expires_at))
+}
+
+/// The stored owner and expiry of the lease row, released or not; the store's
+/// `current_holder` hides a released row.
+// TODO(AF #384): use the Forge test-support lease snapshot
+async fn lease_row_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
     let backend = state.writer_db().get_database_backend();
     let placeholder = match backend {
         sea_orm::DatabaseBackend::MySql => "?",
@@ -135,6 +147,7 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
 
 /// `created_at` of the lease row: it identifies the row itself, which an
 /// expired takeover keeps (Forge updates the owner and expiry in place).
+// TODO(AF #384): use the Forge test-support lease snapshot
 async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
     let backend = state.writer_db().get_database_backend();
     let placeholder = match backend {
@@ -163,6 +176,7 @@ async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
 /// executing it. Quiet runs do not create task-history records, so the
 /// catalog — not the background_task table — is the observable here. Forge's
 /// scheduled task store has no read API, so the test reads the table.
+// TODO(AF #384): use the Forge test-support scheduled-task reader
 async fn cleanup_task_last_finished_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
     let backend = state.writer_db().get_database_backend();
     let (namespace_ph, name_ph) = match backend {
@@ -471,7 +485,7 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         .expect("the primary group should not panic");
     let leader_final = runs[leader].load(Ordering::SeqCst);
     assert_eq!(
-        lease_owner_and_expiry(&instances[standby]).await,
+        lease_row_owner_and_expiry(&instances[standby]).await,
         Some((lease_owner.clone(), chrono::DateTime::UNIX_EPOCH)),
         "a graceful stop must release the lease, not leave it to expire"
     );
