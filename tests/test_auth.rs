@@ -1259,7 +1259,7 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
         body["msg"]
             .as_str()
             .unwrap_or_default()
-            .contains("public_site_url"),
+            .contains("must not include a path"),
         "{body}"
     );
     assert_eq!(user_repo::count_all(state.writer_db()).await.unwrap(), 0);
