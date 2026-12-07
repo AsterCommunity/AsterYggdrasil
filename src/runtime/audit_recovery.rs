@@ -28,6 +28,7 @@ pub(super) async fn finish_audit(
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::io;
 
     use super::{finish_audit, recovery_directory};
@@ -52,7 +53,7 @@ mod tests {
                 details: Some(r#"{"safe":true}"#.into()),
                 ip_address: None,
                 user_agent: None,
-                created_at: chrono::Utc::now(),
+                created_at: SystemClock.now(),
             })
             .await
             .unwrap();

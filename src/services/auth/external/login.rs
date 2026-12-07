@@ -1,4 +1,4 @@
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use sea_orm::ActiveValue::Set;
 
 use crate::db::repository::{external_auth_login_flow_repo, external_auth_provider_repo};
@@ -72,7 +72,7 @@ pub async fn start_login(
         .start_authorization(&external_auth_provider_config(&provider), &redirect_uri)
         .await
         .map_err(AsterError::from)?;
-    let now = Utc::now();
+    let now = state.clock().now();
     let ttl = u64_to_i64(FLOW_TTL_SECS, "external auth login flow ttl")?;
     let flow = external_auth_login_flow::ActiveModel {
         provider_id: Set(provider.id),
@@ -139,7 +139,7 @@ pub async fn finish_callback(
     let flow = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
         &state_hash(state_value),
-        Utc::now(),
+        state.clock().now(),
     )
     .await?
     .ok_or_else(|| {
@@ -217,9 +217,12 @@ pub async fn finish_callback(
     if external_auth_claims_missing_email(&user_claims) {
         // Existing bindings are keyed by issuer + subject, so they may sign in
         // even when the current callback cannot provide an email snapshot.
-        if let Some(resolved) =
-            resolve_existing_external_auth_identity(state.writer_db(), &user_claims, Utc::now())
-                .await?
+        if let Some(resolved) = resolve_existing_external_auth_identity(
+            state.writer_db(),
+            &user_claims,
+            state.clock().now(),
+        )
+        .await?
         {
             tracing::debug!(
                 provider_id = provider.id,

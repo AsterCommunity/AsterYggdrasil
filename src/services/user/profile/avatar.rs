@@ -1,7 +1,6 @@
 //! User avatar service.
 
 use actix_multipart::Multipart;
-use chrono::Utc;
 use sea_orm::Set;
 use tokio::io::AsyncReadExt;
 
@@ -95,7 +94,7 @@ where
         "wrote user avatar variants"
     );
 
-    let now = Utc::now();
+    let now = state.clock().now();
     let saved = match existing.clone() {
         Some(current) => {
             let mut active: user_profile::ActiveModel = current.into();
@@ -181,7 +180,7 @@ where
         ));
     }
 
-    let now = Utc::now();
+    let now = state.clock().now();
     let saved = match existing.clone() {
         Some(current) => {
             let next_version = current.avatar_version.saturating_add(1);

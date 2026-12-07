@@ -4,7 +4,8 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{user_operator_scope_repo, user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
-    DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
+    ClockRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState,
+    RuntimeConfigRuntimeState,
 };
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
@@ -13,7 +14,7 @@ use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::{
     permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
 };
@@ -155,7 +156,7 @@ pub(super) async fn create_user_prehashed<C, S>(
 ) -> Result<user::Model>
 where
     C: ConnectionTrait,
-    S: RuntimeConfigRuntimeState + ?Sized,
+    S: ClockRuntimeState + RuntimeConfigRuntimeState + ?Sized,
 {
     create_user_with_options(
         state,
@@ -193,7 +194,7 @@ async fn create_user_with_options<C, S>(
 ) -> Result<user::Model>
 where
     C: ConnectionTrait,
-    S: RuntimeConfigRuntimeState + ?Sized,
+    S: ClockRuntimeState + RuntimeConfigRuntimeState + ?Sized,
 {
     let CreateUserInput {
         username,
@@ -221,6 +222,7 @@ where
     };
     let user = user_repo::create_with_options(
         db,
+        state.clock().now(),
         username,
         &email,
         &password_hash,
@@ -332,7 +334,7 @@ pub async fn create_user_with_role<C, S>(
 ) -> Result<user::Model>
 where
     C: ConnectionTrait,
-    S: RuntimeConfigRuntimeState + ?Sized,
+    S: ClockRuntimeState + RuntimeConfigRuntimeState + ?Sized,
 {
     validate_username(input.username)?;
     let email = NormalizedEmail::parse(input.email)?.into_string();
@@ -356,7 +358,7 @@ where
         return Err(email_already_exists_error());
     }
 
-    let now = Utc::now();
+    let now = state.clock().now();
     let public_uuid = user_repo::unique_public_uuid(db).await?;
     user::ActiveModel {
         public_uuid: Set(public_uuid),
@@ -413,6 +415,7 @@ pub(super) fn validate_identity_input(
 /// concurrent bumps stomp each other back to a stale value.
 pub(super) async fn store_password_hash_in_connection<C>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     new_hash: String,
 ) -> Result<()>
@@ -428,7 +431,7 @@ where
             user::Column::SessionVersion,
             Expr::col(user::Column::SessionVersion).add(1),
         )
-        .col_expr(user::Column::UpdatedAt, Expr::value(Utc::now()))
+        .col_expr(user::Column::UpdatedAt, Expr::value(now))
         .filter(user::Column::Id.eq(user_id))
         .filter(user::Column::SessionVersion.gte(0))
         .filter(user::Column::SessionVersion.lt(i64::MAX))

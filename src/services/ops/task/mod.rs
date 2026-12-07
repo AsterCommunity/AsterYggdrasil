@@ -22,7 +22,7 @@ pub mod types;
 #[cfg(test)]
 pub(crate) use spec::TexturePreviewGenerateTask;
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use sea_orm::DatabaseConnection;
 
 use crate::config::operations;
@@ -71,6 +71,7 @@ pub(in crate::services::ops::task) async fn mark_task_progress(
 ) -> Result<()> {
     update_task_progress_db(
         state.writer_db(),
+        state.clock().now(),
         lease_guard,
         current,
         total,
@@ -82,6 +83,7 @@ pub(in crate::services::ops::task) async fn mark_task_progress(
 
 pub(in crate::services::ops::task) async fn update_task_progress_db(
     db: &DatabaseConnection,
+    now: DateTime<Utc>,
     lease_guard: &TaskLeaseGuard,
     current: i64,
     total: i64,
@@ -91,7 +93,6 @@ pub(in crate::services::ops::task) async fn update_task_progress_db(
     let status_text = status_text.map(truncate_status_text);
     let steps_json = serialize_task_steps(steps)?;
     let lease = lease_guard.lease();
-    let now = Utc::now();
     tracing::debug!(
         task_id = lease.task_id,
         processing_token = lease.processing_token,
@@ -139,7 +140,7 @@ pub(in crate::services::ops::task) async fn set_task_runtime_json(
     runtime_json: Option<&str>,
 ) -> Result<()> {
     let lease = lease_guard.lease();
-    let now = Utc::now();
+    let now = state.clock().now();
     tracing::debug!(
         task_id = lease.task_id,
         processing_token = lease.processing_token,
@@ -178,7 +179,7 @@ pub(in crate::services::ops::task) async fn set_task_display_name(
     display_name: &str,
 ) -> Result<()> {
     let lease = lease_guard.lease();
-    let now = Utc::now();
+    let now = state.clock().now();
     let display_name = truncate_display_name(display_name);
     tracing::debug!(
         task_id = lease.task_id,
@@ -221,7 +222,7 @@ pub(in crate::services::ops::task) async fn mark_task_succeeded(
     status_text: Option<&str>,
     steps: &[aster_forge_tasks::TaskStepInfo],
 ) -> Result<()> {
-    let now = Utc::now();
+    let now = state.clock().now();
     let status_text = status_text.map(truncate_status_text);
     let steps_json = serialize_task_steps(steps)?;
     let lease = lease_guard.lease();

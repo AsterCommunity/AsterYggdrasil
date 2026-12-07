@@ -18,8 +18,9 @@
 //! and triggers (the PostgreSQL extension stays installed, other schemas may
 //! use it).
 
+use aster_forge_db::ExecuteSql;
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend};
+use sea_orm_migration::sea_orm::DatabaseBackend;
 
 use crate::texture_search::{
     MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_EXTENSION, POSTGRES_TRIGRAM_INDEXES,
@@ -63,13 +64,13 @@ impl MigrationTrait for Migration {
             }
             DatabaseBackend::MySql => {
                 let db = manager.get_connection();
-                db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = OFF")
+                db.execute_sql("SET SESSION innodb_ft_enable_stopword = OFF")
                     .await?;
                 let created = create_mysql_fulltext_indexes(manager).await;
                 // MySQL migrations run on a dedicated session, but restore the
                 // default anyway so nothing after this step inherits it.
                 let restored = db
-                    .execute_unprepared("SET SESSION innodb_ft_enable_stopword = ON")
+                    .execute_sql("SET SESSION innodb_ft_enable_stopword = ON")
                     .await;
                 created?;
                 restored?;
@@ -132,7 +133,7 @@ async fn create_mysql_fulltext_indexes(manager: &SchemaManager<'_>) -> Result<()
             index.table,
             &[index.column],
         )?;
-        manager.get_connection().execute_unprepared(&sql).await?;
+        manager.get_connection().execute_sql(&sql).await?;
     }
     Ok(())
 }

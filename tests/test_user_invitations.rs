@@ -4,6 +4,7 @@
 mod common;
 
 use actix_web::test;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
 use aster_yggdrasil::entities::user_invitation;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
@@ -158,7 +159,7 @@ async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
         .expect("invitation lookup should succeed")
         .expect("invitation row should exist")
         .into_active_model();
-    active.expires_at = Set(Utc::now() - Duration::minutes(1));
+    active.expires_at = Set(SystemClock.now() - Duration::minutes(1));
     active
         .update(db)
         .await

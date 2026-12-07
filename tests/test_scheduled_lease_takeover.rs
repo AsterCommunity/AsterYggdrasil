@@ -4,6 +4,7 @@
 //! unaffected by design (they never touch the runtime lease); the queued-task
 //! claim at the end pins that boundary.
 
+use aster_forge_utils::time::{Clock, SystemClock};
 use std::time::Duration;
 
 use actix_web::web;
@@ -259,7 +260,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         "the standby must keep holding the lease"
     );
     assert!(
-        renewed_expires_at > Utc::now(),
+        renewed_expires_at > SystemClock.now(),
         "the taken-over lease must be renewed past now, expires at {renewed_expires_at}"
     );
 
@@ -299,7 +300,7 @@ async fn insert_due_queue_task(state: &AppState) -> i64 {
     use aster_yggdrasil_model::types::task::{BackgroundTaskKind, StoredTaskPayload};
     use sea_orm::{ActiveModelTrait, Set};
 
-    let now = Utc::now();
+    let now = SystemClock.now();
     background_task::ActiveModel {
         kind: Set(BackgroundTaskKind::SystemRuntime),
         status: Set(aster_yggdrasil_model::types::task::BackgroundTaskStatus::Pending),

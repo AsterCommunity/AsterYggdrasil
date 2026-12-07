@@ -72,8 +72,11 @@ async fn prepare_state(
     let runtime_config =
         crate::config::runtime::prepare_runtime_config(&forge_stores.system_config, &config.auth)
             .await?;
-    crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
-        .await?;
+    crate::services::yggdrasil::session_forward::ensure_builtin_servers(
+        db_handles.writer(),
+        clock.now(),
+    )
+    .await?;
     crate::services::yggdrasil::signature::ensure_signature_key(
         db_handles.writer(),
         &forge_stores.system_config,

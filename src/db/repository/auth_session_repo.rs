@@ -3,7 +3,7 @@
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::auth_session::{self, Entity as AuthSession};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
@@ -107,12 +107,13 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
 /// Ordered by `last_seen_at` descending, most recently active first.
 pub async fn list_active_for_user<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
 ) -> Result<Vec<auth_session::Model>> {
     AuthSession::find()
         .filter(auth_session::Column::UserId.eq(user_id))
         .filter(auth_session::Column::RevokedAt.is_null())
-        .filter(auth_session::Column::RefreshExpiresAt.gt(Utc::now()))
+        .filter(auth_session::Column::RefreshExpiresAt.gt(now))
         .order_by_desc(auth_session::Column::LastSeenAt)
         .all(db)
         .await
@@ -120,10 +121,10 @@ pub async fn list_active_for_user<C: ConnectionTrait>(
 }
 
 /// Counts currently active sessions across all users: not revoked and not past refresh expiry.
-pub async fn count_active<C: ConnectionTrait>(db: &C) -> Result<u64> {
+pub async fn count_active<C: ConnectionTrait>(db: &C, now: DateTime<Utc>) -> Result<u64> {
     AuthSession::find()
         .filter(auth_session::Column::RevokedAt.is_null())
-        .filter(auth_session::Column::RefreshExpiresAt.gt(Utc::now()))
+        .filter(auth_session::Column::RefreshExpiresAt.gt(now))
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)
@@ -215,12 +216,13 @@ pub async fn revoke_by_id_for_user<C: ConnectionTrait>(
 /// or reused.
 ///
 /// Returns `true` on transition, `false` when no unrevoked session matches.
-pub async fn revoke_by_refresh_jti<C: ConnectionTrait>(db: &C, refresh_jti: &str) -> Result<bool> {
+pub async fn revoke_by_refresh_jti<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    refresh_jti: &str,
+) -> Result<bool> {
     let result = AuthSession::update_many()
-        .col_expr(
-            auth_session::Column::RevokedAt,
-            Expr::value(Some(chrono::Utc::now())),
-        )
+        .col_expr(auth_session::Column::RevokedAt, Expr::value(Some(now)))
         .filter(auth_session::Column::CurrentRefreshJti.eq(refresh_jti))
         .filter(auth_session::Column::RevokedAt.is_null())
         .exec(db)
@@ -274,6 +276,7 @@ mod tests {
         revoke_by_refresh_jti, rotate_refresh,
     };
     use crate::db::repository::user_repo;
+    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::entities::auth_session;
     use aster_yggdrasil_model::types::user::UserRole;
     use chrono::{Duration, Utc};
@@ -286,6 +289,7 @@ mod tests {
     async fn insert_user(db: &sea_orm::DatabaseConnection, suffix: &str) -> i64 {
         user_repo::create(
             db,
+            SystemClock.now(),
             &format!("session-user-{suffix}"),
             &format!("session-user-{suffix}@example.com"),
             "password-hash",
@@ -302,7 +306,7 @@ mod tests {
         refresh_jti: &str,
         expires_at: chrono::DateTime<Utc>,
     ) -> auth_session::ActiveModel {
-        let now = Utc::now();
+        let now = SystemClock.now();
         auth_session::ActiveModel {
             id: Set(id.to_string()),
             user_id: Set(user_id),
@@ -321,7 +325,7 @@ mod tests {
     async fn create_find_rotate_list_and_revoke_session_by_refresh_jti() {
         let db = build_test_db().await;
         let user_id = insert_user(&db, "flow").await;
-        let expires_at = Utc::now() + Duration::hours(1);
+        let expires_at = SystemClock.now() + Duration::hours(1);
 
         let first = create(
             &db,
@@ -349,7 +353,7 @@ mod tests {
                 expires_at,
                 Some("127.0.0.2"),
                 Some("Safari"),
-                Utc::now(),
+                SystemClock.now(),
             )
             .await
             .unwrap()
@@ -377,9 +381,21 @@ mod tests {
         assert!(session_ids.contains(&first.id));
         assert!(session_ids.contains(&second.id));
 
-        assert!(revoke_by_refresh_jti(&db, "jti-three").await.unwrap());
-        assert!(!revoke_by_refresh_jti(&db, "jti-three").await.unwrap());
-        assert!(!revoke_by_refresh_jti(&db, "missing-jti").await.unwrap());
+        assert!(
+            revoke_by_refresh_jti(&db, SystemClock.now(), "jti-three")
+                .await
+                .unwrap()
+        );
+        assert!(
+            !revoke_by_refresh_jti(&db, SystemClock.now(), "jti-three")
+                .await
+                .unwrap()
+        );
+        assert!(
+            !revoke_by_refresh_jti(&db, SystemClock.now(), "missing-jti")
+                .await
+                .unwrap()
+        );
 
         db.close().await.unwrap();
     }
@@ -388,7 +404,7 @@ mod tests {
     async fn delete_expired_removes_only_expired_sessions() {
         let db = build_test_db().await;
         let user_id = insert_user(&db, "cleanup").await;
-        let now = Utc::now();
+        let now = SystemClock.now();
         let expired = create(
             &db,
             session_model(

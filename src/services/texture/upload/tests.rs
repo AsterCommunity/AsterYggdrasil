@@ -4,6 +4,7 @@ use super::store_wardrobe_texture;
 use crate::db::repository::{texture_blob_repo, user_repo};
 use crate::services::texture::TextureErrorKind;
 use crate::services::texture::shared::temporary_processed_path;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_model::types::{
     user::UserRole,
     yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
@@ -51,6 +52,7 @@ async fn processed_temp_file_is_removed_on_success_and_failure() {
     let state = state_with_root(&root).await;
     let owner = user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "upload-temp-owner",
         "upload-temp-owner@example.test",
         "hash",

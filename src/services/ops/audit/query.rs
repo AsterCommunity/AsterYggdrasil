@@ -139,7 +139,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::super::context::AuditContext;
     use super::super::filters::{AuditLogFilterQuery, AuditLogFilters};
@@ -162,7 +162,7 @@ mod tests {
             log_with_writer_and_config(
                 state.audit_writer(),
                 &runtime_config,
-                Utc::now(),
+                SystemClock.now(),
                 AuditLogInput {
                     ctx: &ctx,
                     action: AuditAction::SystemSetup,
@@ -262,7 +262,7 @@ mod tests {
                             details: None,
                             ip_address: None,
                             user_agent: None,
-                            created_at: Utc::now(),
+                            created_at: SystemClock.now(),
                         },
                     )
                     .await

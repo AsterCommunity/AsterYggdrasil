@@ -90,7 +90,7 @@ pub async fn delete_provider<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> 
 }
 
 pub async fn create_login_flow<C: ConnectionTrait>(
-    db: &C,
+    db: &C, now: DateTime<Utc>,
     provider_id: i64,
     state: &str,
     redirect_uri: &str,
@@ -101,7 +101,7 @@ pub async fn create_login_flow<C: ConnectionTrait>(
         state: Set(state.to_string()),
         redirect_uri: Set(redirect_uri.to_string()),
         expires_at: Set(expires_at),
-        created_at: Set(chrono::Utc::now()),
+        created_at: Set(now),
         ..Default::default()
     }
     .insert(db)
@@ -123,7 +123,7 @@ pub async fn cleanup_expired_login_flows<C: ConnectionTrait>(
 
 #[allow(dead_code)]
 pub async fn link_identity<C: ConnectionTrait>(
-    db: &C,
+    db: &C, now: DateTime<Utc>,
     user_id: i64,
     provider_id: i64,
     subject: &str,
@@ -136,7 +136,7 @@ pub async fn link_identity<C: ConnectionTrait>(
         subject: Set(subject.to_string()),
         email: Set(email),
         display_name: Set(display_name),
-        linked_at: Set(chrono::Utc::now()),
+        linked_at: Set(now),
         ..Default::default()
     }
     .insert(db)
@@ -166,7 +166,7 @@ mod tests {
         kind: ExternalAuthProviderKind,
         enabled: bool,
     ) -> external_auth_provider::ActiveModel {
-        let now = Utc::now();
+        let now = SystemClock.now();
         external_auth_provider::ActiveModel {
             slug: Set(slug.to_string()),
             display_name: Set(display_name.to_string()),
@@ -289,7 +289,7 @@ mod tests {
         let db = build_test_db().await;
         let provider =
             insert_test_provider(&db, "oidc", "OIDC", ExternalAuthProviderKind::Oidc, true).await;
-        let now = Utc::now();
+        let now = SystemClock.now();
 
         let flow = create_login_flow(
             &db,

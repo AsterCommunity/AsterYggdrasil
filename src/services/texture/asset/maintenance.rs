@@ -93,7 +93,7 @@ where
     }
 
     // Retry failed deletes and reclaim crashed uploads after the IO budget.
-    let cutoff = chrono::Utc::now() - chrono::Duration::hours(1);
+    let cutoff = state.clock().now() - chrono::Duration::hours(1);
     for blob in texture_blob_repo::list_all(state.writer_db()).await? {
         let counted_as_skipped = match visited.get(&blob.id) {
             // Attempted (or kept for a live reference) above; a retry in
@@ -172,7 +172,13 @@ where
         return Ok(false);
     }
     if blob.state == MinecraftTextureBlobState::Uploading
-        && !texture_blob_repo::claim_stale_upload(state.writer_db(), blob.id, cutoff).await?
+        && !texture_blob_repo::claim_stale_upload(
+            state.writer_db(),
+            state.clock().now(),
+            blob.id,
+            cutoff,
+        )
+        .await?
     {
         return Ok(false);
     }
@@ -279,7 +285,8 @@ where
         return Ok(false);
     }
     if blob.state != MinecraftTextureBlobState::CleanupClaimed
-        && !texture_blob_repo::claim_cleanup(state.writer_db(), blob.id).await?
+        && !texture_blob_repo::claim_cleanup(state.writer_db(), state.clock().now(), blob.id)
+            .await?
     {
         return Ok(false);
     }

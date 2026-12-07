@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, Set};
 
 use super::{
@@ -35,9 +35,9 @@ pub(in crate::services::ops::task) struct TypedTaskCreate<S: BackgroundTaskSpec>
 impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
     pub(in crate::services::ops::task) fn new(
         display_name: impl Into<String>,
+        now: DateTime<Utc>,
         payload: S::Payload,
     ) -> Self {
-        let now = Utc::now();
         Self {
             display_name: display_name.into(),
             payload,
@@ -257,7 +257,8 @@ pub(in crate::services::ops::task) async fn create_typed_task_record<S: Backgrou
     let task = insert_typed_task_record(
         state,
         state.writer_db(),
-        TypedTaskCreate::<S>::new(display_name, payload.clone()).creator_user_id(creator_user_id),
+        TypedTaskCreate::<S>::new(display_name, state.clock().now(), payload.clone())
+            .creator_user_id(creator_user_id),
     )
     .await?;
     state.wake_background_task_dispatcher();

@@ -139,7 +139,7 @@ fn email_policy_error_kind(error_text: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::*;
     use crate::config::RuntimeConfig;
@@ -158,7 +158,7 @@ mod tests {
             namespace: String::new(),
             category: crate::config::definitions::CONFIG_CATEGORY_AUTH_EMAIL_POLICY.to_string(),
             description: "test".to_string(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }
@@ -262,6 +262,7 @@ mod redaction_tests {
     use super::*;
     use crate::config::RuntimeConfig;
     use aster_forge_logging::test_support::CapturedLogs;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     fn config_model(key: &str, value: &str) -> aster_forge_config::SystemConfigEntry {
         aster_forge_config::SystemConfigEntry {
@@ -276,7 +277,7 @@ mod redaction_tests {
             namespace: String::new(),
             category: crate::config::definitions::CONFIG_CATEGORY_AUTH_EMAIL_POLICY.to_string(),
             description: "test".to_string(),
-            updated_at: chrono::Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

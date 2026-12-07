@@ -4,6 +4,8 @@
 mod common;
 
 use actix_web::test;
+use aster_forge_db::ExecuteSql;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
 use aster_yggdrasil::db::repository::{background_task_repo, user_repo};
 use aster_yggdrasil::entities::background_task;
@@ -11,7 +13,7 @@ use aster_yggdrasil::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
     task::StoredTaskResult,
 };
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use sea_orm::{ActiveValue::Set, ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -152,7 +154,7 @@ async fn assert_background_task_display_name_column_len(
 }
 
 async fn assert_background_task_display_name_accepts_expanded_len(db: &DatabaseConnection) {
-    let now = Utc::now();
+    let now = SystemClock.now();
     let display_name = "x".repeat(OLD_BACKGROUND_TASK_DISPLAY_NAME_LIMIT + 1);
     assert!(display_name.len() <= EXPANDED_BACKGROUND_TASK_DISPLAY_NAME_LIMIT);
 
@@ -344,6 +346,10 @@ async fn test_mysql_smoke_foundation_contracts() {
 /// identifier migration runs.
 const MIGRATIONS_THROUGH_USER_BANS: u32 = 15;
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "steps the product migrator through historical prefixes and rolls the permission rewrite back; Migrator::run only migrates to the head"
+)]
 async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: DbBackend) {
     let db = match backend {
         DbBackend::Sqlite => {
@@ -369,9 +375,19 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 
     seed_legacy_permission_rows(&db, backend).await;
 
-    aster_yggdrasil_migration::Migrator::up(&db, None)
-        .await
-        .expect("remaining migrations should apply");
+    // Stop before the Forge table imports: they need the Forge tables that
+    // only `Migrator::run` creates, and they are irreversible, so the
+    // rollback below could not reach the permission migration through them.
+    let before_forge_imports = aster_yggdrasil_migration::Migrator::migrations()
+        .iter()
+        .position(|migration| migration.name() == "m20261208_000001_import_forge_runtime_leases")
+        .expect("the first Forge import migration is registered");
+    aster_yggdrasil_migration::Migrator::up(
+        &db,
+        Some(u32::try_from(before_forge_imports).expect("migration count fits u32")),
+    )
+    .await
+    .expect("remaining historical migrations should apply");
 
     assert_rewritten_permission_rows(&db, backend).await;
     assert_operator_scope_column_width(&db, backend, 256).await;
@@ -385,7 +401,7 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     // permission columns — is removed from the ledger, so the second
     // rollback step targets the permission-id migration itself.
     use aster_yggdrasil_migration::MigratorTrait;
-    db.execute_unprepared(
+    db.execute_sql(
         "DELETE FROM seaql_migrations \
          WHERE version = 'm20261129_000001_texture_assets_and_blobs'",
     )
@@ -405,7 +421,7 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 /// Inserts legacy short-name scope rows with raw SQL; the typed application
 /// layer now rejects these values by design, so the test must bypass it.
 async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend) {
-    let now = Utc::now();
+    let now = SystemClock.now();
 
     let users_sql = match backend {
         DbBackend::Postgres => {

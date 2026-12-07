@@ -124,6 +124,7 @@ fn action_wire_values(actions: &[AuditAction]) -> Vec<&str> {
 mod tests {
     use aster_forge_audit::{AuditLogCreate, AuditLogEntry, AuditLogStore};
     use aster_forge_utils::idempotency_key::IdempotencyKey;
+    use aster_forge_utils::time::{Clock, SystemClock};
     use chrono::{Duration, Utc};
 
     use super::{
@@ -204,7 +205,7 @@ mod tests {
         store.create_many(Vec::new()).await.unwrap();
         assert_eq!(all_audit_count(store).await, 0);
 
-        let created_at = Utc::now();
+        let created_at = SystemClock.now();
         let entry = create(
             &test_db,
             audit_request(
@@ -236,7 +237,7 @@ mod tests {
     {
         let test_db = build_test_db().await;
         let store = &test_db.stores.audit_logs;
-        let base = Utc::now();
+        let base = SystemClock.now();
         store
             .create_many(vec![
                 audit_request(
@@ -309,7 +310,7 @@ mod tests {
     async fn find_with_filters_applies_all_supported_predicates() {
         let test_db = build_test_db().await;
         let store = &test_db.stores.audit_logs;
-        let base = Utc::now();
+        let base = SystemClock.now();
         let ignored_by_action = create(
             &test_db,
             audit_request(
@@ -393,7 +394,7 @@ mod tests {
     async fn find_with_filters_pages_by_created_at_cursor() {
         let test_db = build_test_db().await;
         let store = &test_db.stores.audit_logs;
-        let base = Utc::now();
+        let base = SystemClock.now();
         let first = create(
             &test_db,
             audit_request(
@@ -493,7 +494,7 @@ mod tests {
     async fn delete_before_keeps_cutoff_and_cursor_list_orders_recent_entries() {
         let test_db = build_test_db().await;
         let store = &test_db.stores.audit_logs;
-        let cutoff = Utc::now();
+        let cutoff = SystemClock.now();
         let old = create(
             &test_db,
             audit_request(

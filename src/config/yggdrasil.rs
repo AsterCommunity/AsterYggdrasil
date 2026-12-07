@@ -542,6 +542,7 @@ mod tests {
     use super::*;
     use aster_forge_config::SystemConfigEntry;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
+    use aster_forge_utils::time::{Clock, SystemClock};
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,
@@ -555,7 +556,7 @@ mod tests {
             namespace: String::new(),
             category: String::new(),
             description: String::new(),
-            updated_at: chrono::Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

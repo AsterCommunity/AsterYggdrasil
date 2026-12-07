@@ -5,6 +5,7 @@
 #[macro_use]
 mod common;
 
+use aster_forge_utils::time::{Clock, SystemClock};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
@@ -315,6 +316,7 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
             .unwrap();
     aster_yggdrasil::db::repository::user_repo::create_with_options(
         state.writer_db(),
+        SystemClock.now(),
         "disabled-player",
         "disabled-player@example.com",
         &password_hash,
@@ -348,6 +350,7 @@ async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
             .unwrap();
     aster_yggdrasil::db::repository::user_repo::create_with_options(
         state.writer_db(),
+        SystemClock.now(),
         "disabled-launcher",
         "disabled-launcher@example.com",
         &password_hash,

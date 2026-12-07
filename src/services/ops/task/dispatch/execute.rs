@@ -159,6 +159,7 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
     ) -> Result<bool> {
         background_task_repo::mark_retry(
             self.state.writer_db(),
+            self.state.clock().now(),
             task.id,
             lease.processing_token,
             retry.attempt_count,
@@ -178,7 +179,7 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
             self.state.writer_db(),
             task.id,
             lease.processing_token,
-            Utc::now(),
+            self.state.clock().now(),
             BackgroundTaskStatus::Retry,
         )
         .await
@@ -197,10 +198,11 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     use aster_forge_tasks::{ClaimedTaskExecutionStore, TaskLease};
-    use chrono::{Duration, Utc};
+    use chrono::Duration;
     use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 
     use super::BackgroundTaskExecutionStore;
@@ -224,7 +226,7 @@ mod tests {
     #[tokio::test]
     async fn shutdown_release_returns_processing_task_to_retry_without_failure_update() {
         let state = test_state().await;
-        let now = Utc::now();
+        let now = SystemClock.now();
         let task = background_task::ActiveModel {
             kind: Set(BackgroundTaskKind::SystemRuntime),
             status: Set(BackgroundTaskStatus::Processing),

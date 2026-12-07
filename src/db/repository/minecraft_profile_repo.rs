@@ -29,13 +29,13 @@ pub struct MinecraftProfileFilters {
 /// Inserts a new Minecraft profile row.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     uuid: &str,
     name: &str,
     texture_model: MinecraftTextureModel,
     uploadable_textures: &str,
 ) -> Result<minecraft_profile::Model> {
-    let now = chrono::Utc::now();
     minecraft_profile::ActiveModel {
         user_id: Set(user_id),
         uuid: Set(uuid.to_string()),
@@ -172,6 +172,7 @@ pub async fn lock_by_id<C: InTransaction>(
 /// Returns `None` when no profile with that id exists.
 pub async fn update_name_by_id<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     id: i64,
     name: &str,
 ) -> Result<Option<minecraft_profile::Model>> {
@@ -184,7 +185,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
@@ -195,6 +196,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
 /// Returns `None` when no profile with that id exists.
 pub async fn touch_by_id<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     id: i64,
 ) -> Result<Option<minecraft_profile::Model>> {
     let Some(existing) = MinecraftProfile::find_by_id(id)
@@ -205,7 +207,7 @@ pub async fn touch_by_id<C: ConnectionTrait>(
         return Ok(None);
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))

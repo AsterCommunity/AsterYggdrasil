@@ -3,6 +3,7 @@
 //! claims, and unstarted claims release back to retry under the original
 //! token fence.
 
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::services::ops::task::FallbackTaskConsumer;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{
@@ -13,7 +14,7 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 mod common;
 
 async fn insert_due_task(state: &aster_yggdrasil::runtime::AppState, name: &str) -> i64 {
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
     background_task::ActiveModel {
         kind: Set(BackgroundTaskKind::SystemRuntime),
         status: Set(BackgroundTaskStatus::Pending),
@@ -162,7 +163,7 @@ async fn stale_processing_lease_is_taken_over_by_another_instance() {
     let state = setup().await;
     let instance = consumer(&state);
     // A crashed worker left this task Processing with an expired lease.
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
     let task_id = insert_due_task(&state, "orphaned").await;
     let mut update: background_task::ActiveModel = background_task::Entity::find_by_id(task_id)
         .one(state.writer_db())
@@ -194,7 +195,7 @@ async fn stale_processing_lease_is_taken_over_by_another_instance() {
 async fn not_yet_due_and_backed_off_tasks_are_not_claimed() {
     let state = setup().await;
     let instance = consumer(&state);
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
 
     // Scheduled for the future.
     let future_id = insert_due_task(&state, "future").await;

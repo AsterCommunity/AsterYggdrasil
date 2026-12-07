@@ -7,6 +7,7 @@ use actix_web::test;
 use aster_forge_mail::{
     MailDeliveryError, MailMessage, MailSendResult, MailSendTimeout, MailSender, StoredMailPayload,
 };
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
 use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::background_task;
@@ -42,7 +43,7 @@ async fn insert_failed_retryable_task(
     display_name: &str,
     attempt_count: i32,
 ) -> i64 {
-    let now = Utc::now();
+    let now = SystemClock.now();
     let task = aster_yggdrasil::db::repository::background_task_repo::create(
         state.writer_db(),
         background_task::ActiveModel {
@@ -101,7 +102,7 @@ impl MailSender for FailingMailSender {
 }
 
 fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_mail::MailOutboxCreate {
-    let now = Utc::now();
+    let now = SystemClock.now();
     aster_forge_mail::MailOutboxCreate {
         idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
             "test:{}",
@@ -822,7 +823,7 @@ async fn admin_task_cleanup_records_audit_log() {
     let state = common::setup().await;
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let finished_before = chrono::Utc::now();
+    let finished_before = SystemClock.now();
 
     let req = test::TestRequest::post()
         .uri("/api/v1/admin/tasks/cleanup")

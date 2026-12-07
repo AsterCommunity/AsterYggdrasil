@@ -44,7 +44,10 @@ where
         state, profile_id,
     )
     .await;
-    if let Err(error) = minecraft_profile_repo::touch_by_id(state.writer_db(), profile_id).await {
+    if let Err(error) =
+        minecraft_profile_repo::touch_by_id(state.writer_db(), state.clock().now(), profile_id)
+            .await
+    {
         tracing::warn!(
             error = %error,
             profile_id,

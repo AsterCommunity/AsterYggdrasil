@@ -6,6 +6,7 @@ mod common;
 mod external_auth;
 
 use actix_web::test;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::db::repository::external_auth_provider_repo;
 use aster_yggdrasil::entities::{external_auth_identity, user};
 use external_auth::oauth2::*;
@@ -532,8 +533,8 @@ async fn existing_identity_can_login_without_verified_email() {
         subject: Set("oauth2-subject-1".to_string()),
         email_snapshot: Set(Some("oauth2-linked@example.com".to_string())),
         display_name_snapshot: Set(Some("Linked OAuth2 User".to_string())),
-        created_at: Set(chrono::Utc::now()),
-        updated_at: Set(chrono::Utc::now()),
+        created_at: Set(SystemClock.now()),
+        updated_at: Set(SystemClock.now()),
         last_login_at: Set(None),
         ..Default::default()
     }
@@ -611,8 +612,8 @@ async fn existing_identity_can_login_without_email() {
         subject: Set("oauth2-subject-1".to_string()),
         email_snapshot: Set(None),
         display_name_snapshot: Set(Some("Linked OAuth2 User".to_string())),
-        created_at: Set(chrono::Utc::now()),
-        updated_at: Set(chrono::Utc::now()),
+        created_at: Set(SystemClock.now()),
+        updated_at: Set(SystemClock.now()),
         last_login_at: Set(None),
         ..Default::default()
     }
@@ -864,8 +865,8 @@ async fn finish_callback_rejects_disabled_user_with_existing_identity() {
         subject: Set("disabled-user-subject".to_string()),
         email_snapshot: Set(Some("disabled-oauth2@example.com".to_string())),
         display_name_snapshot: Set(None),
-        created_at: Set(chrono::Utc::now()),
-        updated_at: Set(chrono::Utc::now()),
+        created_at: Set(SystemClock.now()),
+        updated_at: Set(SystemClock.now()),
         last_login_at: Set(None),
         ..Default::default()
     }

@@ -268,6 +268,7 @@ where
                 .await?;
                 let token = issue_contact_verification_token(
                     txn,
+                    state.clock().now(),
                     user.id,
                     VerificationPurpose::RegisterActivation,
                     &user.email,

@@ -13,6 +13,7 @@ use aster_forge_config::{ConfigSource, ConfigVisibility};
 use aster_forge_tasks::{
     TaskExecutionContext, TaskLease, TaskLeaseGuard, TaskStepInfo, TaskStepStatus,
 };
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
@@ -49,7 +50,7 @@ fn task_model(
     status: BackgroundTaskStatus,
     payload_json: StoredTaskPayload,
 ) -> background_task::Model {
-    let now = Utc::now();
+    let now = SystemClock.now();
     background_task::Model {
         id: 42,
         kind: BackgroundTaskKind::SystemRuntime,
@@ -198,16 +199,17 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
             namespace: String::new(),
             category: String::new(),
             description: String::new(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         });
 
-    let started_at = Utc::now() - Duration::minutes(2);
-    let finished_at = Utc::now();
+    let started_at = SystemClock.now() - Duration::minutes(2);
+    let finished_at = SystemClock.now();
     let result =
         RuntimeTaskResult::from_timestamps(started_at, finished_at, Some("done".to_string()), None);
     let active = TypedTaskCreate::<SystemRuntimeTask>::new(
         "x".repeat(TASK_DISPLAY_NAME_MAX_LEN + 16),
+        SystemClock.now(),
         RuntimeTaskPayload {
             task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::TaskCleanup),
         },
@@ -286,9 +288,13 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     let first = insert_typed_task_record(
         &state,
         state.writer_db(),
-        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task", payload.clone())
-            .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
-            .unwrap(),
+        TypedTaskCreate::<SystemRuntimeTask>::new(
+            "Runtime task",
+            SystemClock.now(),
+            payload.clone(),
+        )
+        .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+        .unwrap(),
     )
     .await
     .unwrap();
@@ -296,9 +302,13 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     let second = insert_typed_task_record(
         &state,
         state.writer_db(),
-        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task duplicate", payload)
-            .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
-            .unwrap(),
+        TypedTaskCreate::<SystemRuntimeTask>::new(
+            "Runtime task duplicate",
+            SystemClock.now(),
+            payload,
+        )
+        .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+        .unwrap(),
     )
     .await
     .unwrap();
@@ -321,8 +331,8 @@ async fn task_info_decodes_payload_steps_result_and_retryability() {
         progress_current: 1,
         progress_total: 1,
         detail: Some("done".to_string()),
-        started_at: Some(Utc::now()),
-        finished_at: Some(Utc::now()),
+        started_at: Some(SystemClock.now()),
+        finished_at: Some(SystemClock.now()),
     }];
     let result = RuntimeTaskResult {
         duration_ms: 10,

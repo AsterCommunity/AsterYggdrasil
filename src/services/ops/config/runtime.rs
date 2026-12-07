@@ -117,7 +117,7 @@ mod tests {
     use sea_orm::DatabaseConnection;
 
     use crate::db::ForgeStores;
-    use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+    use crate::runtime::{ClockRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
 
     struct ReloadState {
         writer: DatabaseConnection,
@@ -125,6 +125,12 @@ mod tests {
         stores: ForgeStores,
         clock: Arc<dyn Clock>,
         runtime_config: Arc<crate::config::RuntimeConfig>,
+    }
+
+    impl ClockRuntimeState for ReloadState {
+        fn clock(&self) -> &Arc<dyn Clock> {
+            &self.clock
+        }
     }
 
     impl DatabaseRuntimeState for ReloadState {
@@ -138,10 +144,6 @@ mod tests {
 
         fn forge_stores(&self) -> &ForgeStores {
             &self.stores
-        }
-
-        fn clock(&self) -> &Arc<dyn Clock> {
-            &self.clock
         }
     }
 

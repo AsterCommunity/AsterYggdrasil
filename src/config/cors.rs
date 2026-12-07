@@ -226,7 +226,7 @@ fn parse_bool_str(value: &str) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use crate::config::RuntimeConfig;
     use crate::config::definitions::CONFIG_CATEGORY_NETWORK_CORS;
@@ -253,7 +253,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_NETWORK_CORS.to_string(),
             description: "test".to_string(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

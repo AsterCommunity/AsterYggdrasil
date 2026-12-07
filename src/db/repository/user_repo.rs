@@ -281,13 +281,12 @@ pub async fn count_profiles_by_user_ids<C: ConnectionTrait>(
 /// an empty slice returns an empty map without querying.
 pub async fn count_active_sessions_by_user_ids<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_ids: &[i64],
 ) -> Result<std::collections::HashMap<i64, u64>> {
     if user_ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-
-    let now = chrono::Utc::now();
     let rows = auth_session::Entity::find()
         .select_only()
         .column(auth_session::Column::UserId)
@@ -335,6 +334,7 @@ pub struct AdminUpdateUserInput {
 /// immediately (signup flows verify upstream).
 pub async fn create<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     username: &str,
     email: &str,
     password_hash: &str,
@@ -342,6 +342,7 @@ pub async fn create<C: ConnectionTrait>(
 ) -> Result<user::Model> {
     create_with_options(
         db,
+        now,
         username,
         email,
         password_hash,
@@ -355,8 +356,13 @@ pub async fn create<C: ConnectionTrait>(
 /// Inserts a user account with explicit status and must-change-password settings.
 ///
 /// Same defaults as [`create`] otherwise: fresh public UUID, `session_version` 1, verified email.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "every column of a new account is an explicit argument, plus the write time"
+)]
 pub async fn create_with_options<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     username: &str,
     email: &str,
     password_hash: &str,
@@ -364,7 +370,6 @@ pub async fn create_with_options<C: ConnectionTrait>(
     status: UserStatus,
     must_change_password: bool,
 ) -> Result<user::Model> {
-    let now = chrono::Utc::now();
     let public_uuid = unique_public_uuid(db).await?;
     user::ActiveModel {
         public_uuid: Set(public_uuid),
@@ -405,6 +410,7 @@ pub async fn unique_public_uuid<C: ConnectionTrait>(db: &C) -> Result<String> {
 /// Returns the updated user; unknown ids are a `record_not_found` error.
 pub async fn update_admin<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     id: i64,
     input: AdminUpdateUserInput,
 ) -> Result<user::Model> {
@@ -431,7 +437,7 @@ pub async fn update_admin<C: ConnectionTrait>(
     if input.bump_session_version {
         active.session_version = Set(active.session_version.unwrap() + 1);
     }
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     active
         .update(db)
         .await
@@ -439,12 +445,13 @@ pub async fn update_admin<C: ConnectionTrait>(
 }
 
 /// Revokes every unrevoked auth session of a user, returning how many were revoked.
-pub async fn revoke_sessions_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<u64> {
+pub async fn revoke_sessions_for_user<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    user_id: i64,
+) -> Result<u64> {
     let result = auth_session::Entity::update_many()
-        .col_expr(
-            auth_session::Column::RevokedAt,
-            Expr::value(Some(chrono::Utc::now())),
-        )
+        .col_expr(auth_session::Column::RevokedAt, Expr::value(Some(now)))
         .filter(auth_session::Column::UserId.eq(user_id))
         .filter(auth_session::Column::RevokedAt.is_null())
         .exec(db)
@@ -461,14 +468,18 @@ pub async fn revoke_sessions_for_user<C: ConnectionTrait>(db: &C, user_id: i64) 
 /// concurrent bump had already invalidated.
 ///
 /// Unknown ids are a `record_not_found` error.
-pub async fn bump_session_version<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<()> {
+pub async fn bump_session_version<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    user_id: i64,
+) -> Result<()> {
     use sea_orm::sea_query::Expr;
     let outcome = User::update_many()
         .col_expr(
             user::Column::SessionVersion,
             Expr::col(user::Column::SessionVersion).add(1),
         )
-        .col_expr(user::Column::UpdatedAt, Expr::value(chrono::Utc::now()))
+        .col_expr(user::Column::UpdatedAt, Expr::value(now))
         .filter(user::Column::Id.eq(user_id))
         .filter(user::Column::SessionVersion.gte(0))
         .filter(user::Column::SessionVersion.lt(i64::MAX))
@@ -500,6 +511,7 @@ mod tests {
         bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id,
         find_by_identifier, find_by_ids, find_by_public_uuid,
     };
+    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
         crate::runtime::test_support::memory_database().await.db
@@ -513,6 +525,7 @@ mod tests {
 
         let user = create(
             &db,
+            SystemClock.now(),
             "repo-user",
             "repo-user@example.com",
             "password-hash",
@@ -566,7 +579,9 @@ mod tests {
         );
         assert!(find_by_identifier(&db, "missing").await.unwrap().is_none());
 
-        bump_session_version(&db, user.id).await.unwrap();
+        bump_session_version(&db, SystemClock.now(), user.id)
+            .await
+            .unwrap();
         let bumped = find_by_id(&db, user.id).await.unwrap();
         assert_eq!(bumped.session_version, 2);
         assert!(bumped.updated_at >= user.updated_at);
@@ -581,6 +596,7 @@ mod tests {
 
         let first = create(
             &db,
+            SystemClock.now(),
             "repo-user-a",
             "repo-user-a@example.com",
             "password-hash",
@@ -590,6 +606,7 @@ mod tests {
         .unwrap();
         let second = create(
             &db,
+            SystemClock.now(),
             "repo-user-b",
             "repo-user-b@example.com",
             "password-hash",
@@ -599,6 +616,7 @@ mod tests {
         .unwrap();
         let third = create(
             &db,
+            SystemClock.now(),
             "repo-user-c",
             "repo-user-c@example.com",
             "password-hash",
@@ -625,7 +643,7 @@ mod tests {
         let missing = find_by_id(&db, 404).await.unwrap_err();
         assert!(missing.message().contains("user #404"));
         assert!(
-            bump_session_version(&db, 404)
+            bump_session_version(&db, SystemClock.now(), 404)
                 .await
                 .unwrap_err()
                 .message()
@@ -640,6 +658,7 @@ mod tests {
         let db = build_test_db().await;
         let user = create(
             &db,
+            SystemClock.now(),
             "delete-user",
             "delete-user@example.com",
             "password-hash",
