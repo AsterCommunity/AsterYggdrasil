@@ -1,17 +1,19 @@
 //! `m20261209_000002_canonical_logins` (Forge's `CanonicalColumns`) on SQLite, PostgreSQL and
 //! MySQL: stored usernames and email addresses take their canonical form, values that collide
-//! once canonical or do not parse refuse the upgrade without changing anything, and MySQL
-//! compares the columns byte for byte.
+//! once canonical or do not parse refuse the upgrade without changing anything (the preflight
+//! refuses before any DDL of the upgrade), and MySQL compares the columns byte for byte.
 
 #[macro_use]
 mod common;
 
 use aster_forge_db::ExecuteSql;
 use aster_forge_utils::time::{Clock, SystemClock};
-use aster_yggdrasil_migration::Migrator;
+use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
 const MIGRATION: &str = "m20261209_000002_canonical_logins";
+/// The preflight that checks the same declaration before any DDL of the upgrade.
+const PREFLIGHT: &str = "m20261128_000001_require_canonical_logins";
 
 /// The `MySQL` columns the migration makes byte-exact, with the definition they had before.
 const MYSQL_FOLDING_COLUMNS: [(&str, &str); 4] = [
@@ -102,7 +104,7 @@ async fn insert_user(
         sql,
         [
             i64::from(index).into(),
-            format!("{index:032x}").into(),
+            uuid::Uuid::new_v4().simple().to_string().into(),
             user.username.into(),
             user.email.into(),
             user.pending_email.map(str::to_owned).into(),
@@ -327,6 +329,119 @@ async fn exercise_refusal(database_url: &str, backend: DbBackend) {
     db.close().await.unwrap();
 }
 
+/// Applies the migrations the previous release had, stopping right before the preflight: the
+/// schema an operator upgrades from.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "seeds the previous release's schema; Migrator::run only migrates to the head"
+)]
+async fn migrate_to_previous_release(db: &DatabaseConnection) {
+    let steps = Migrator::migrations()
+        .iter()
+        .position(|migration| migration.name() == PREFLIGHT)
+        .expect("the preflight is registered");
+    Migrator::up(db, Some(u32::try_from(steps).unwrap()))
+        .await
+        .expect("the previous release's migrations should apply");
+}
+
+/// Upgrading a database whose username has no canonical form (a 3-character name an older
+/// external-auth provisioning stored) is refused by the preflight before any DDL of the
+/// upgrade: the tables and indexes the upgrade drops are still there, no migration of the
+/// upgrade is recorded, and the stored values are untouched, so the old release still runs.
+async fn exercise_preflight_refusal(database_url: &str, backend: DbBackend) {
+    let db = connect(database_url, backend).await;
+    migrate_to_previous_release(&db).await;
+    let ledger_before = strings(
+        &db,
+        backend,
+        "SELECT version FROM seaql_migrations ORDER BY version",
+    )
+    .await;
+    insert_user(
+        &db,
+        backend,
+        1,
+        &StoredUser {
+            username: "Abc",
+            email: "abc@example.com",
+            pending_email: Some("New@Example.com"),
+        },
+    )
+    .await;
+
+    let Err(error) = Migrator::run(&db).await else {
+        panic!("a username outside the policy must refuse the upgrade");
+    };
+    let message = error.operator_detail().to_string();
+    for expected in [
+        "users.username of key 1: \"Abc\" does not parse or fit",
+        "UPDATE users SET username = '<new username>' WHERE id = <key>;",
+    ] {
+        assert!(
+            message.contains(expected),
+            "{expected} missing from {message}"
+        );
+    }
+
+    let manager = SchemaManager::new(&db);
+    assert!(
+        manager
+            .has_table("contact_verification_tokens")
+            .await
+            .unwrap()
+    );
+    assert!(
+        manager
+            .has_index("users", "idx_users_pending_email")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        strings(
+            &db,
+            backend,
+            "SELECT version FROM seaql_migrations ORDER BY version"
+        )
+        .await,
+        ledger_before,
+        "no migration of the upgrade is recorded"
+    );
+    assert_eq!(usernames(&db, backend).await, ["Abc"]);
+    assert_eq!(
+        strings(&db, backend, "SELECT pending_email FROM users").await,
+        some(&["New@Example.com"])
+    );
+    if backend == DbBackend::MySql {
+        let collation = strings(
+            &db,
+            backend,
+            "SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() \
+             AND TABLE_NAME = 'users' AND COLUMN_NAME = 'username'",
+        )
+        .await;
+        assert_ne!(
+            collation,
+            some(&["utf8mb4_0900_bin"]),
+            "the collation is unchanged"
+        );
+    }
+
+    // Renamed, the upgrade goes through.
+    db.execute_sql("UPDATE users SET username = 'abcd' WHERE id = 1")
+        .await
+        .unwrap();
+    Migrator::run(&db).await.expect("the upgrade should apply");
+    assert_eq!(usernames(&db, backend).await, ["abcd"]);
+    assert!(
+        !manager
+            .has_table("contact_verification_tokens")
+            .await
+            .unwrap()
+    );
+    db.close().await.unwrap();
+}
+
 fn sqlite_url(label: &str) -> (String, String) {
     let path = format!(
         "/tmp/asteryggdrasil-canonical-usernames-{label}-{}.db",
@@ -365,4 +480,59 @@ async fn postgres_colliding_or_unparsable_values_refuse_the_upgrade() {
 async fn mysql_usernames_and_addresses_become_canonical_and_byte_exact() {
     let url = common::empty_mysql_test_database_url().await;
     exercise_canonicalization(&url, DbBackend::MySql).await;
+}
+
+#[actix_web::test]
+async fn sqlite_preflight_refuses_before_any_upgrade_ddl() {
+    let (url, path) = sqlite_url("preflight");
+    exercise_preflight_refusal(&url, DbBackend::Sqlite).await;
+    let _ = tokio::fs::remove_file(path).await;
+}
+
+#[actix_web::test]
+async fn postgres_preflight_refuses_before_any_upgrade_ddl() {
+    let url = common::empty_postgres_test_database_url().await;
+    exercise_preflight_refusal(&url, DbBackend::Postgres).await;
+}
+
+#[actix_web::test]
+async fn mysql_preflight_refuses_before_any_upgrade_ddl() {
+    let url = common::empty_mysql_test_database_url().await;
+    exercise_preflight_refusal(&url, DbBackend::MySql).await;
+}
+
+/// Usernames and addresses are stored canonical in byte-exact columns (`utf8mb4_0900_bin` on
+/// MySQL, where `LIKE` follows the column's collation); the admin user search still ignores
+/// the keyword's letter case. Runs on the configured backend.
+#[actix_web::test]
+async fn admin_user_search_ignores_letter_case() {
+    use aster_yggdrasil::db::repository::user_repo::{self, AdminUserFilters};
+    use aster_yggdrasil_model::types::user::UserRole;
+
+    let state = common::setup().await;
+    let created = user_repo::create(
+        state.writer_db(),
+        state.clock().now(),
+        "casefinder",
+        "case.finder@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    for keyword in ["CaseFinder", "SEFIN", "Case.Finder@EXAMPLE", "example.COM"] {
+        let page = user_repo::list_admin_cursor(
+            state.writer_db(),
+            AdminUserFilters {
+                keyword: Some(keyword.to_owned()),
+                ..AdminUserFilters::default()
+            },
+            100,
+            None,
+        )
+        .await
+        .unwrap();
+        let ids: Vec<i64> = page.items.iter().map(|user| user.id).collect();
+        assert_eq!(ids, [created.id], "{keyword:?}");
+    }
 }

@@ -14,6 +14,7 @@
 
 pub use sea_orm_migration::prelude::*;
 
+mod canonical_logins;
 mod coordination;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
@@ -35,6 +36,7 @@ mod m20260626_000002_background_task_dedupe_key;
 mod m20260626_000003_scheduled_tasks;
 mod m20260626_000004_widen_mail_outbox_template_code;
 mod m20261126_000001_namespace_permission_ids;
+mod m20261128_000001_require_canonical_logins;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
@@ -78,6 +80,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260626_000003_scheduled_tasks::Migration),
             Box::new(m20260626_000004_widen_mail_outbox_template_code::Migration),
             Box::new(m20261126_000001_namespace_permission_ids::Migration),
+            Box::new(m20261128_000001_require_canonical_logins::Migration),
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
