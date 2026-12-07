@@ -1,6 +1,7 @@
-//! `m20261209_000001_canonical_usernames` on SQLite, PostgreSQL and MySQL:
-//! stored usernames are lowercased, colliding usernames refuse the upgrade
-//! without changing anything, and MySQL compares the column byte for byte.
+//! `m20261209_000002_canonical_logins` (Forge's `CanonicalColumns`) on SQLite, PostgreSQL and
+//! MySQL: stored usernames and email addresses take their canonical form, values that collide
+//! once canonical or do not parse refuse the upgrade without changing anything, and MySQL
+//! compares the columns byte for byte.
 
 #[macro_use]
 mod common;
@@ -10,8 +11,27 @@ use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_migration::Migrator;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
-const MIGRATION: &str = "m20261209_000001_canonical_usernames";
+const MIGRATION: &str = "m20261209_000002_canonical_logins";
 
+/// The `MySQL` columns the migration makes byte-exact, with the definition they had before.
+const MYSQL_FOLDING_COLUMNS: [(&str, &str); 4] = [
+    (
+        "users",
+        "username varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
+    ),
+    (
+        "users",
+        "email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
+    ),
+    (
+        "users",
+        "pending_email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL",
+    ),
+    (
+        "user_invitations",
+        "email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
+    ),
+];
 async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
     match backend {
         DbBackend::Sqlite => aster_yggdrasil::db::open_database(
@@ -32,9 +52,9 @@ async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
     }
 }
 
-/// Migrates everything, then takes the canonical-username migration back out of the ledger
-/// (and, on MySQL, gives `users.username` its earlier case-folding collation), so the next run
-/// applies it to the rows a test inserts.
+/// Migrates everything, then takes the canonicalization back out of the ledger (and, on MySQL,
+/// gives the columns their earlier case-folding collation), so the next run applies it to the
+/// rows a test inserts.
 async fn migrate_to_before(db: &DatabaseConnection, backend: DbBackend) {
     Migrator::run(db).await.expect("migrations should apply");
     db.execute_sql(&format!(
@@ -43,26 +63,37 @@ async fn migrate_to_before(db: &DatabaseConnection, backend: DbBackend) {
     .await
     .unwrap();
     if backend == DbBackend::MySql {
-        db.execute_sql(
-            "ALTER TABLE users MODIFY username varchar(128) \
-             CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
-        )
-        .await
-        .unwrap();
+        for (table, definition) in MYSQL_FOLDING_COLUMNS {
+            db.execute_sql(&format!("ALTER TABLE {table} MODIFY {definition}"))
+                .await
+                .unwrap();
+        }
     }
 }
 
-async fn insert_user(db: &DatabaseConnection, backend: DbBackend, index: u32, username: &str) {
+/// A user row as an older release could store it.
+struct StoredUser<'a> {
+    username: &'a str,
+    email: &'a str,
+    pending_email: Option<&'a str>,
+}
+
+async fn insert_user(
+    db: &DatabaseConnection,
+    backend: DbBackend,
+    index: u32,
+    user: &StoredUser<'_>,
+) {
     let sql = match backend {
         DbBackend::Postgres => {
-            "INSERT INTO users (public_uuid, username, email, password_hash, role, status, \
-             session_version, created_at, updated_at) \
-             VALUES ($1, $2, $3, 'hash', 'user', 'active', 1, $4, $5)"
+            "INSERT INTO users (id, public_uuid, username, email, pending_email, password_hash, \
+             role, status, session_version, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, 'hash', 'user', 'active', 1, $6, $7)"
         }
         _ => {
-            "INSERT INTO users (public_uuid, username, email, password_hash, role, status, \
-             session_version, created_at, updated_at) \
-             VALUES (?, ?, ?, 'hash', 'user', 'active', 1, ?, ?)"
+            "INSERT INTO users (id, public_uuid, username, email, pending_email, password_hash, \
+             role, status, session_version, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, 'hash', 'user', 'active', 1, ?, ?)"
         }
     };
     let now = SystemClock.now();
@@ -70,9 +101,11 @@ async fn insert_user(db: &DatabaseConnection, backend: DbBackend, index: u32, us
         backend,
         sql,
         [
+            i64::from(index).into(),
             format!("{index:032x}").into(),
-            username.into(),
-            format!("user{index}@example.com").into(),
+            user.username.into(),
+            user.email.into(),
+            user.pending_email.map(str::to_owned).into(),
             now.into(),
             now.into(),
         ],
@@ -81,16 +114,49 @@ async fn insert_user(db: &DatabaseConnection, backend: DbBackend, index: u32, us
     .expect("user row should insert");
 }
 
-async fn usernames(db: &DatabaseConnection, backend: DbBackend) -> Vec<String> {
-    db.query_all_raw(Statement::from_string(
+async fn insert_invitation(db: &DatabaseConnection, backend: DbBackend, inviter: u32, email: &str) {
+    let sql = match backend {
+        DbBackend::Postgres => {
+            "INSERT INTO user_invitations (email, token_hash, status, invited_by, expires_at, \
+             created_at, updated_at) VALUES ($1, $2, 'pending', $3, $4, $5, $6)"
+        }
+        _ => {
+            "INSERT INTO user_invitations (email, token_hash, status, invited_by, expires_at, \
+             created_at, updated_at) VALUES (?, ?, 'pending', ?, ?, ?, ?)"
+        }
+    };
+    let now = SystemClock.now();
+    db.execute_raw(Statement::from_sql_and_values(
         backend,
-        "SELECT username FROM users ORDER BY id",
+        sql,
+        [
+            email.into(),
+            format!("hash-{}", uuid::Uuid::new_v4().simple()).into(),
+            i64::from(inviter).into(),
+            now.into(),
+            now.into(),
+            now.into(),
+        ],
     ))
     .await
-    .unwrap()
-    .iter()
-    .map(|row| row.try_get::<String>("", "username").unwrap())
-    .collect()
+    .expect("invitation row should insert");
+}
+
+async fn strings(db: &DatabaseConnection, backend: DbBackend, sql: &str) -> Vec<Option<String>> {
+    db.query_all_raw(Statement::from_string(backend, sql))
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.try_get_by_index::<Option<String>>(0).unwrap())
+        .collect()
+}
+
+async fn usernames(db: &DatabaseConnection, backend: DbBackend) -> Vec<String> {
+    strings(db, backend, "SELECT username FROM users ORDER BY id")
+        .await
+        .into_iter()
+        .map(Option::unwrap)
+        .collect()
 }
 
 async fn applied(db: &DatabaseConnection, backend: DbBackend) -> bool {
@@ -103,12 +169,37 @@ async fn applied(db: &DatabaseConnection, backend: DbBackend) -> bool {
     .is_empty()
 }
 
-async fn exercise_lowercasing(database_url: &str, backend: DbBackend) {
+fn some(values: &[&str]) -> Vec<Option<String>> {
+    values
+        .iter()
+        .map(|value| Some((*value).to_owned()))
+        .collect()
+}
+
+async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
     let db = connect(database_url, backend).await;
     migrate_to_before(&db, backend).await;
-    insert_user(&db, backend, 1, "Alice-01").await;
-    insert_user(&db, backend, 2, "bob_02").await;
-    insert_user(&db, backend, 3, "CAROL").await;
+    let users = [
+        StoredUser {
+            username: "Alice-01",
+            email: "Alice@Example.COM",
+            pending_email: Some(" New@Example.com "),
+        },
+        StoredUser {
+            username: "bob_02",
+            email: "bob@example.com",
+            pending_email: None,
+        },
+        StoredUser {
+            username: "CAROL",
+            email: "carol@B\u{00FC}cher.example",
+            pending_email: Some("new@example.com"),
+        },
+    ];
+    for (index, user) in (1..).zip(&users) {
+        insert_user(&db, backend, index, user).await;
+    }
+    insert_invitation(&db, backend, 1, "Invitee@Example.com").await;
 
     Migrator::run(&db)
         .await
@@ -118,55 +209,115 @@ async fn exercise_lowercasing(database_url: &str, backend: DbBackend) {
         usernames(&db, backend).await,
         ["alice-01", "bob_02", "carol"]
     );
+    assert_eq!(
+        strings(&db, backend, "SELECT email FROM users ORDER BY id").await,
+        some(&[
+            "alice@example.com",
+            "bob@example.com",
+            "carol@b\u{00FC}cher.example"
+        ])
+    );
+    assert_eq!(
+        strings(&db, backend, "SELECT pending_email FROM users ORDER BY id").await,
+        [
+            Some("new@example.com".to_owned()),
+            None,
+            Some("new@example.com".to_owned())
+        ],
+        "pending addresses may repeat"
+    );
+    assert_eq!(
+        strings(&db, backend, "SELECT email FROM user_invitations").await,
+        some(&["invitee@example.com"])
+    );
     if backend == DbBackend::MySql {
-        let row = db
-            .query_one_raw(Statement::from_string(
-                backend,
-                "SELECT COLLATION_NAME AS collation_name FROM information_schema.COLUMNS \
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' \
-                 AND COLUMN_NAME = 'username'",
-            ))
-            .await
-            .unwrap()
-            .unwrap();
-        let collation: String = row.try_get("", "collation_name").unwrap();
-        assert_eq!(collation, "utf8mb4_0900_bin");
-    }
-    // The unique index still holds, byte for byte.
-    let duplicate = db
-        .execute_raw(Statement::from_string(
+        let collations = strings(
+            &db,
             backend,
-            "UPDATE users SET username = 'alice-01' WHERE username = 'carol'",
-        ))
+            "SELECT COLLATION_NAME FROM information_schema.COLUMNS \
+             WHERE TABLE_SCHEMA = DATABASE() AND ((TABLE_NAME = 'users' \
+             AND COLUMN_NAME IN ('username', 'email', 'pending_email')) \
+             OR (TABLE_NAME = 'user_invitations' AND COLUMN_NAME = 'email'))",
+        )
         .await;
-    assert!(duplicate.is_err(), "usernames stay unique");
+        assert_eq!(collations, some(&["utf8mb4_0900_bin"; 4]));
+    }
+    // The unique indexes still hold, byte for byte.
+    for update in [
+        "UPDATE users SET username = 'alice-01' WHERE username = 'carol'",
+        "UPDATE users SET email = 'alice@example.com' WHERE username = 'carol'",
+    ] {
+        let duplicate = db
+            .execute_raw(Statement::from_string(backend, update))
+            .await;
+        assert!(duplicate.is_err(), "{update} must violate a unique index");
+    }
+    // A rerun finds everything canonical.
+    db.execute_sql(&format!(
+        "DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"
+    ))
+    .await
+    .unwrap();
+    Migrator::run(&db).await.expect("a rerun should apply");
+    assert_eq!(
+        usernames(&db, backend).await,
+        ["alice-01", "bob_02", "carol"]
+    );
     db.close().await.unwrap();
 }
 
-/// Usernames differing only in case can only exist where the old column
-/// compared case-sensitively (SQLite and PostgreSQL); MySQL's case-folding
-/// unique index never allowed them.
-async fn exercise_collision_refusal(database_url: &str, backend: DbBackend) {
+/// Usernames and addresses differing only in case can only exist where the old columns compared
+/// case-sensitively (SQLite and PostgreSQL); MySQL's case-folding unique indexes never allowed
+/// them. A value that does not parse is refused on every backend.
+async fn exercise_refusal(database_url: &str, backend: DbBackend) {
     let db = connect(database_url, backend).await;
     migrate_to_before(&db, backend).await;
-    insert_user(&db, backend, 1, "Alice").await;
-    insert_user(&db, backend, 2, "alice").await;
-    insert_user(&db, backend, 3, "Bob-1").await;
+    for (index, user) in (1..).zip([
+        StoredUser {
+            username: "Alice",
+            email: "alice@example.com",
+            pending_email: None,
+        },
+        StoredUser {
+            username: "alice",
+            email: "ALICE2@example.com",
+            pending_email: None,
+        },
+        StoredUser {
+            username: "Bob-1",
+            email: "Alice2@Example.com",
+            pending_email: Some("not an address"),
+        },
+    ]) {
+        insert_user(&db, backend, index, &user).await;
+    }
 
     let Err(error) = Migrator::run(&db).await else {
-        panic!("colliding usernames must refuse the migration");
+        panic!("colliding and unparsable values must refuse the migration");
     };
     let message = error.operator_detail().to_string();
-    assert!(message.contains("alice (2 accounts)"), "{message}");
-    assert!(message.contains("Rename all but one"), "{message}");
+    for expected in [
+        "users.username \"alice\" is the canonical value of key 1 (\"Alice\"), key 2 (\"alice\")",
+        "users.email \"alice2@example.com\" is the canonical value of key 2 (\"ALICE2@example.com\"), key 3 (\"Alice2@Example.com\")",
+        "users.pending_email of key 3: \"not an address\" does not parse or fit",
+        "no row was rewritten",
+    ] {
+        assert!(
+            message.contains(expected),
+            "{expected} missing from {message}"
+        );
+    }
     assert!(!message.contains("bob-1"), "{message}");
     assert_eq!(usernames(&db, backend).await, ["Alice", "alice", "Bob-1"]);
     assert!(!applied(&db, backend).await);
 
-    // Once the operator renames one of them, the upgrade goes through.
-    db.execute_sql("UPDATE users SET username = 'alice2' WHERE username = 'alice'")
-        .await
-        .unwrap();
+    // Once the operator fixes the listed rows, the upgrade goes through.
+    for fix in [
+        "UPDATE users SET username = 'alice2' WHERE id = 2",
+        "UPDATE users SET email = 'bob@example.com', pending_email = NULL WHERE id = 3",
+    ] {
+        db.execute_sql(fix).await.unwrap();
+    }
     Migrator::run(&db)
         .await
         .expect("the migration should apply");
@@ -183,33 +334,33 @@ fn sqlite_url(label: &str) -> (String, String) {
 }
 
 #[actix_web::test]
-async fn sqlite_usernames_are_lowercased() {
+async fn sqlite_usernames_and_addresses_become_canonical() {
     let (url, path) = sqlite_url("lower");
-    exercise_lowercasing(&url, DbBackend::Sqlite).await;
+    exercise_canonicalization(&url, DbBackend::Sqlite).await;
     let _ = tokio::fs::remove_file(path).await;
 }
 
 #[actix_web::test]
-async fn sqlite_colliding_usernames_refuse_the_upgrade() {
+async fn sqlite_colliding_or_unparsable_values_refuse_the_upgrade() {
     let (url, path) = sqlite_url("collide");
-    exercise_collision_refusal(&url, DbBackend::Sqlite).await;
+    exercise_refusal(&url, DbBackend::Sqlite).await;
     let _ = tokio::fs::remove_file(path).await;
 }
 
 #[actix_web::test]
-async fn postgres_usernames_are_lowercased() {
+async fn postgres_usernames_and_addresses_become_canonical() {
     let url = common::empty_postgres_test_database_url().await;
-    exercise_lowercasing(&url, DbBackend::Postgres).await;
+    exercise_canonicalization(&url, DbBackend::Postgres).await;
 }
 
 #[actix_web::test]
-async fn postgres_colliding_usernames_refuse_the_upgrade() {
+async fn postgres_colliding_or_unparsable_values_refuse_the_upgrade() {
     let url = common::empty_postgres_test_database_url().await;
-    exercise_collision_refusal(&url, DbBackend::Postgres).await;
+    exercise_refusal(&url, DbBackend::Postgres).await;
 }
 
 #[actix_web::test]
-async fn mysql_usernames_are_lowercased_and_compared_byte_for_byte() {
+async fn mysql_usernames_and_addresses_become_canonical_and_byte_exact() {
     let url = common::empty_mysql_test_database_url().await;
-    exercise_lowercasing(&url, DbBackend::MySql).await;
+    exercise_canonicalization(&url, DbBackend::MySql).await;
 }

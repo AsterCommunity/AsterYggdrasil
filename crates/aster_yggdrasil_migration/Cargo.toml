@@ -28,6 +28,7 @@ aster_forge_mail = { workspace = true, features = ["migrations"] }
 aster_forge_runtime = { workspace = true, features = ["migrations"] }
 aster_forge_tasks = { workspace = true, features = ["migrations"] }
 aster_forge_utils = { workspace = true }
+aster_forge_validation = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }

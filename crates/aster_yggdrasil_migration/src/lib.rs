@@ -44,8 +44,8 @@ mod m20261208_000003_import_forge_system_config;
 mod m20261208_000004_import_forge_mail_outbox;
 mod m20261208_000005_import_forge_audit_logs;
 mod m20261208_000006_end_integer_subject_sessions;
-mod m20261209_000001_canonical_usernames;
-mod m20261209_000002_confirmed_email_ownership;
+mod m20261209_000001_confirmed_email_ownership;
+mod m20261209_000002_canonical_logins;
 pub mod texture_search;
 mod time;
 
@@ -87,8 +87,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261208_000004_import_forge_mail_outbox::Migration),
             Box::new(m20261208_000005_import_forge_audit_logs::Migration),
             Box::new(m20261208_000006_end_integer_subject_sessions::Migration),
-            Box::new(m20261209_000001_canonical_usernames::Migration),
-            Box::new(m20261209_000002_confirmed_email_ownership::Migration),
+            Box::new(m20261209_000001_confirmed_email_ownership::Migration),
+            Box::new(m20261209_000002_canonical_logins::Migration),
         ]
     }
 }

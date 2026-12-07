@@ -337,6 +337,9 @@ async fn search_matches_display_name_tag_and_uploader_ranked_by_field() {
         "display name, then tag, then uploader; newest first within a tier"
     );
     assert!(!results.contains(&unrelated));
+    // Usernames are stored lowercase; the uploader match ignores the query's letter case on
+    // every backend, MySQL's byte-exact username column included.
+    assert_eq!(fx.public("DragonSlayer").await, vec![by_username]);
 
     assert_eq!(fx.public("Crimson").await, vec![named_old]);
     assert_eq!(fx.public("fire").await, vec![tagged, both_name_and_tag]);

@@ -92,6 +92,9 @@ pub fn texture_search_exprs(backend: DbBackend, query: &str) -> TextureSearchExp
             )
             .to_owned(),
     );
+    // Usernames are stored ASCII-lowercased in byte-exact columns (`utf8mb4_0900_bin` on MySQL,
+    // where `MATCH` follows the column's collation), so the query is folded the same way.
+    let username_query = query.to_ascii_lowercase();
     let uploader = Expr::expr(
         minecraft_texture::Column::UserId.in_subquery(
             Query::select()
@@ -101,7 +104,7 @@ pub fn texture_search_exprs(backend: DbBackend, query: &str) -> TextureSearchExp
                     backend,
                     user::Column::Username,
                     Some((user::Column::Id, SQLITE_USER_USERNAME.virtual_table)),
-                    query,
+                    &username_query,
                 ))
                 .to_owned(),
         ),
