@@ -51,11 +51,9 @@ mod tests {
     /// checker (api/http.rs); tests that mount the scrape route do the same.
     #[cfg(feature = "metrics")]
     fn scrape_auth_data(
-        config: &aster_forge_metrics::MetricsBasicAuthConfig,
-    ) -> web::Data<crate::api::middleware::metrics_auth::MetricsAuth> {
-        web::Data::new(crate::api::middleware::metrics_auth::MetricsAuth::new(
-            config.clone(),
-        ))
+        prometheus: &aster_forge_metrics::PrometheusSettings,
+    ) -> web::Data<aster_forge_middleware::actix::metrics_auth::MetricsBasicAuth> {
+        crate::api::routes::health::metrics_basic_auth(prometheus).unwrap()
     }
 
     fn test_frontend() -> actix_web::web::Data<crate::api::routes::frontend::FrontendSite> {
@@ -122,7 +120,7 @@ mod tests {
         let app = actix_test::init_service(
             App::new()
                 .app_data(web::Data::new(recorder.provider().unwrap()))
-                .app_data(scrape_auth_data(&Default::default()))
+                .app_data(scrape_auth_data(&config.prometheus))
                 .configure(|cfg| {
                     crate::api::configure(
                         cfg,
@@ -244,7 +242,7 @@ mod tests {
 
             let app = App::new().app_data(web::Data::new(provider.clone()));
             #[cfg(feature = "metrics")]
-            let app = app.app_data(scrape_auth_data(&Default::default()));
+            let app = app.app_data(scrape_auth_data(&config.prometheus));
             let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
             let app = actix_test::init_service(app.configure(|cfg| {
                 crate::api::configure(
@@ -307,9 +305,7 @@ mod tests {
             App::new()
                 .app_data(web::Data::new(state))
                 .app_data(web::Data::new(recorder.provider().unwrap()))
-                .app_data(scrape_auth_data(
-                    config.prometheus.basic_auth.as_ref().unwrap(),
-                ))
+                .app_data(scrape_auth_data(&config.prometheus))
                 .configure(|cfg| {
                     crate::api::configure(
                         cfg,

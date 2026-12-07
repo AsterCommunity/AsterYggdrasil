@@ -99,13 +99,8 @@ fn build_http_service_component(
     // One scrape-auth checker per process, shared by all HTTP workers and
     // independent of login's Argon2 work budget.
     #[cfg(feature = "metrics")]
-    let metrics_auth = web::Data::new(crate::api::middleware::metrics_auth::MetricsAuth::new(
-        observability
-            .prometheus
-            .basic_auth
-            .clone()
-            .unwrap_or_default(),
-    ));
+    let metrics_auth = crate::api::routes::health::metrics_basic_auth(&observability.prometheus)
+        .map_err(io::Error::other)?;
     let server = HttpServer::new(move || {
         // The Prometheus export resource reads the instance-owned Forge provider
         // from app data. Only inject it when the pull exporter is configured.

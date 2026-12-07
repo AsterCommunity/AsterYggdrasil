@@ -201,6 +201,7 @@ metrics = [
     "aster_forge_metrics/backend-prometheus",
     "aster_forge_metrics/runtime-health",
     "aster_forge_metrics/basic-auth",
+    "aster_forge_middleware/metrics-auth",
 ]
 otlp-metrics = [
     "server",

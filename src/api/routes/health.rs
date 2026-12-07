@@ -9,6 +9,33 @@ use actix_web::{HttpResponse, web};
 const READY_DB_UNAVAILABLE_MESSAGE: &str = "Database unavailable";
 const READY_RUNTIME_UNAVAILABLE_MESSAGE: &str = "Runtime unavailable";
 const READY_ROLE_NOT_READY_MESSAGE: &str = "Process role is initializing or draining";
+/// Realm of the scrape route's Basic challenge; the name is product-owned.
+#[cfg(feature = "metrics")]
+const METRICS_REALM: &str = "AsterYggdrasil metrics";
+
+/// Builds the process-wide scrape credential checker that
+/// [`aster_forge_middleware::actix::metrics_auth::MetricsBasicAuthMiddleware`] reads from app
+/// data. Build it once, outside the HTTP worker factory, and register the same `Data` in every
+/// worker so scrape and login traffic keep separate password-work budgets. A missing
+/// `[observability.prometheus.basic_auth]` section leaves the scrape route open.
+///
+/// # Errors
+///
+/// [`aster_forge_middleware::actix::metrics_auth::MetricsBasicAuthError`] when the realm cannot
+/// be sent in a challenge.
+#[cfg(feature = "metrics")]
+pub fn metrics_basic_auth(
+    prometheus: &aster_forge_metrics::PrometheusSettings,
+) -> Result<
+    web::Data<aster_forge_middleware::actix::metrics_auth::MetricsBasicAuth>,
+    aster_forge_middleware::actix::metrics_auth::MetricsBasicAuthError,
+> {
+    aster_forge_middleware::actix::metrics_auth::MetricsBasicAuth::new(
+        prometheus.basic_auth.clone().unwrap_or_default(),
+        METRICS_REALM,
+    )
+    .map(web::Data::new)
+}
 
 /// Builds the `/health` scope with liveness and readiness probes (GET and HEAD),
 /// plus the Prometheus scrape route when the metrics feature and exporter are enabled.
@@ -23,9 +50,8 @@ pub fn routes(observability: &aster_forge_metrics::ObservabilityConfig) -> actix
     #[cfg(feature = "metrics")]
     if observability.prometheus.enabled {
         return scope.service(
-            aster_forge_observability::actix::prometheus_resource("/metrics").wrap(
-                actix_web::middleware::from_fn(crate::api::middleware::metrics_auth::middleware),
-            ),
+            aster_forge_observability::actix::prometheus_resource("/metrics")
+                .wrap(aster_forge_middleware::actix::metrics_auth::MetricsBasicAuthMiddleware),
         );
     }
     #[cfg(not(feature = "metrics"))]
