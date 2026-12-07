@@ -19,7 +19,7 @@ fn unfiltered() -> AuditLogFilters {
 /// Stores `count` entries in one transaction, `entity_id` counting from 1.
 async fn insert_entries(state: &AppState, count: i64, action: AuditAction) {
     let store = &state.forge_stores.audit_logs;
-    let created_at = chrono::Utc::now();
+    let created_at = state.clock.now();
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         for entity_id in 1..=count {
             let outcome = store

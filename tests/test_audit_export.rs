@@ -81,7 +81,7 @@ async fn insert_entry(
         details: Some(serde_json::json!({ "source": "export-test", "n": 1 }).to_string()),
         ip_address: Some("203.0.113.7".to_string()),
         user_agent: Some("export-test".to_string()),
-        created_at: chrono::Utc::now(),
+        created_at: state.clock.now(),
     };
     let created = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         store.create_in(txn, request).await
