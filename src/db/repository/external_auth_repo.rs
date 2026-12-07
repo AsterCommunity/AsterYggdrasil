@@ -90,7 +90,7 @@ pub async fn delete_provider<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> 
 }
 
 pub async fn create_login_flow<C: ConnectionTrait>(
-    db: &C, now: DateTime<Utc>,
+    db: &C,
     provider_id: i64,
     state: &str,
     redirect_uri: &str,
@@ -101,7 +101,7 @@ pub async fn create_login_flow<C: ConnectionTrait>(
         state: Set(state.to_string()),
         redirect_uri: Set(redirect_uri.to_string()),
         expires_at: Set(expires_at),
-        created_at: Set(now),
+        created_at: Set(chrono::Utc::now()),
         ..Default::default()
     }
     .insert(db)
@@ -123,7 +123,7 @@ pub async fn cleanup_expired_login_flows<C: ConnectionTrait>(
 
 #[allow(dead_code)]
 pub async fn link_identity<C: ConnectionTrait>(
-    db: &C, now: DateTime<Utc>,
+    db: &C,
     user_id: i64,
     provider_id: i64,
     subject: &str,
@@ -136,7 +136,7 @@ pub async fn link_identity<C: ConnectionTrait>(
         subject: Set(subject.to_string()),
         email: Set(email),
         display_name: Set(display_name),
-        linked_at: Set(now),
+        linked_at: Set(chrono::Utc::now()),
         ..Default::default()
     }
     .insert(db)
@@ -151,13 +151,26 @@ mod tests {
         find_enabled_provider_by_slug, find_provider_by_id, find_provider_by_slug, insert_provider,
         link_identity, list_enabled_providers, list_enabled_providers_by_kind,
     };
-    use aster_forge_db::DatabaseConfig;
+    use crate::config::DatabaseConfig;
     use crate::db::repository::user_repo;
     use aster_yggdrasil_model::entities::external_auth_provider;
     use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
     use aster_yggdrasil_model::types::user::UserRole;
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        crate::runtime::test_support::memory_database().await.db
+        let db = crate::db::connect_with_metrics(
+            &DatabaseConfig {
+                url: "sqlite::memory:".into(),
+                pool_size: 1,
+                retry_count: 0,
+            },
+            aster_forge_metrics::NoopMetrics::arc(),
+        )
+        .await
+        .expect("external auth repo test DB should connect");
+        aster_yggdrasil_migration::Migrator::up(&db, None)
+            .await
+            .expect("external auth repo test migrations should succeed");
+        db
     }
 
     fn provider_active_model(
@@ -166,7 +179,7 @@ mod tests {
         kind: ExternalAuthProviderKind,
         enabled: bool,
     ) -> external_auth_provider::ActiveModel {
-        let now = SystemClock.now();
+        let now = Utc::now();
         external_auth_provider::ActiveModel {
             slug: Set(slug.to_string()),
             display_name: Set(display_name.to_string()),
@@ -289,7 +302,7 @@ mod tests {
         let db = build_test_db().await;
         let provider =
             insert_test_provider(&db, "oidc", "OIDC", ExternalAuthProviderKind::Oidc, true).await;
-        let now = SystemClock.now();
+        let now = Utc::now();
 
         let flow = create_login_flow(
             &db,
