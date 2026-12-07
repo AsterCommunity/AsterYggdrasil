@@ -5,9 +5,9 @@
 #[macro_use]
 mod common;
 
-use aster_yggdrasil_migration::Migrator;
 use aster_forge_db::ExecuteSql;
 use aster_forge_utils::time::{Clock, SystemClock};
+use aster_yggdrasil_migration::Migrator;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
 const MIGRATION: &str = "m20261209_000001_canonical_usernames";
@@ -153,10 +153,9 @@ async fn exercise_collision_refusal(database_url: &str, backend: DbBackend) {
     insert_user(&db, backend, 2, "alice").await;
     insert_user(&db, backend, 3, "Bob-1").await;
 
-    let error = Migrator::run(&db)
-        .await
-        .err()
-        .expect("colliding usernames must refuse the migration");
+    let Err(error) = Migrator::run(&db).await else {
+        panic!("colliding usernames must refuse the migration");
+    };
     let message = error.operator_detail().to_string();
     assert!(message.contains("alice (2 accounts)"), "{message}");
     assert!(message.contains("Rename all but one"), "{message}");

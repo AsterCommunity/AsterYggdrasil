@@ -25,9 +25,9 @@ async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
         &hash,
         UserRole::User,
     )
-        .await
-        .unwrap()
-        .id
+    .await
+    .unwrap()
+    .id
 }
 
 /// Starts an email change and returns the link mailed for it, if one was.
@@ -54,13 +54,11 @@ async fn request_change(state: &AppState, user_id: i64, address: &str) -> Option
     common::extract_token_from_mail_message(message, "token=")
 }
 
-fn email_of(state: &AppState, user_id: i64) -> impl std::future::Future<Output = String> + '_ {
-    async move {
-        user_repo::find_by_id(state.writer_db(), user_id)
-            .await
-            .unwrap()
-            .email
-    }
+async fn email_of(state: &AppState, user_id: i64) -> String {
+    user_repo::find_by_id(state.writer_db(), user_id)
+        .await
+        .unwrap()
+        .email
 }
 
 #[actix_web::test]

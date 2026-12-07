@@ -16,6 +16,8 @@
 //!
 //! Irreversible: the original letter case is not kept.
 
+// TODO(AF): replace with aster_forge_auth::migrations::canonicalize_usernames
+
 use aster_forge_db::ExecuteSql;
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use sea_orm_migration::prelude::*;
