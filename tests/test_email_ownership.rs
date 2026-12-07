@@ -7,7 +7,7 @@
 #[macro_use]
 mod common;
 
-use aster_forge_utils::time::Clock;
+use aster_forge_utils::time::{Clock, ManualClock};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy;
 use aster_yggdrasil::db::repository::user_repo;
@@ -34,7 +34,12 @@ async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
 }
 
 /// Starts an email change and returns the link mailed for it, if one was.
-async fn request_change(state: &AppState, user_id: i64, address: &str) -> Option<String> {
+async fn request_change(
+    state: &AppState,
+    clock: &ManualClock,
+    user_id: i64,
+    address: &str,
+) -> Option<String> {
     let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender).unwrap();
     common::flush_mail_outbox(state).await;
     let before = sender.messages().len();
@@ -50,7 +55,7 @@ async fn request_change(state: &AppState, user_id: i64, address: &str) -> Option
         }
         EmailChangeOutcome::CoolingDown { .. } => panic!("unexpected cooldown"),
     }
-    common::auth::clear_verification_cooldowns(state).await;
+    common::auth::clear_verification_cooldowns(state, clock);
     common::flush_mail_outbox(state).await;
     let messages = sender.messages();
     let message = messages.get(before..)?.last()?;
@@ -66,9 +71,9 @@ async fn email_of(state: &AppState, user_id: i64) -> String {
 
 #[actix_web::test]
 async fn a_pending_change_reserves_nothing_and_the_first_confirmation_wins() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let alice = create_user(&state, "alice", "alice@example.test").await;
-    let link = request_change(&state, alice, "shared@example.test")
+    let link = request_change(&state, &clock, alice, "shared@example.test")
         .await
         .expect("a free address gets a link");
 
@@ -92,15 +97,15 @@ async fn a_pending_change_reserves_nothing_and_the_first_confirmation_wins() {
 
 #[actix_web::test]
 async fn an_owned_address_gets_a_notice_and_the_same_answer_as_a_free_one() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let alice = create_user(&state, "alice", "alice@example.test").await;
     create_user(&state, "bob", "bob@example.test").await;
     let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender).unwrap();
 
-    let free_link = request_change(&state, alice, "free@example.test")
+    let free_link = request_change(&state, &clock, alice, "free@example.test")
         .await
         .expect("a free address gets a link");
-    let owned = request_change(&state, alice, " BOB@Example.test ").await;
+    let owned = request_change(&state, &clock, alice, " BOB@Example.test ").await;
     assert!(owned.is_none(), "an owned address never gets a link");
     let notice = sender.last_message().unwrap();
     assert_eq!(notice.to.address, "bob@example.test");
@@ -119,13 +124,13 @@ async fn an_owned_address_gets_a_notice_and_the_same_answer_as_a_free_one() {
 
 #[actix_web::test]
 async fn concurrent_confirmations_of_one_address_have_exactly_one_winner() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let alice = create_user(&state, "alice", "alice@example.test").await;
     let bob = create_user(&state, "bob", "bob@example.test").await;
-    let alice_link = request_change(&state, alice, "contested@example.test")
+    let alice_link = request_change(&state, &clock, alice, "contested@example.test")
         .await
         .unwrap();
-    let bob_link = request_change(&state, bob, "contested@example.test")
+    let bob_link = request_change(&state, &clock, bob, "contested@example.test")
         .await
         .unwrap();
 
@@ -152,10 +157,10 @@ async fn concurrent_confirmations_of_one_address_have_exactly_one_winner() {
 
 #[actix_web::test]
 async fn a_pending_address_never_resolves_a_login_or_a_reset() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let app = create_test_app!(state.clone());
     let alice = create_user(&state, "alice", "alice@example.test").await;
-    request_change(&state, alice, "pending@example.test")
+    request_change(&state, &clock, alice, "pending@example.test")
         .await
         .unwrap();
 
@@ -180,12 +185,12 @@ async fn a_pending_address_never_resolves_a_login_or_a_reset() {
 
 #[actix_web::test]
 async fn links_are_bound_to_their_purpose_used_once_and_superseded() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let alice = create_user(&state, "alice", "alice@example.test").await;
-    let old_link = request_change(&state, alice, "first@example.test")
+    let old_link = request_change(&state, &clock, alice, "first@example.test")
         .await
         .unwrap();
-    let new_link = request_change(&state, alice, "second@example.test")
+    let new_link = request_change(&state, &clock, alice, "second@example.test")
         .await
         .unwrap();
 
@@ -260,6 +265,7 @@ async fn normalized_variants_of_an_owned_address_collide() {
 
 /// Reads the timestamps an email change stored: the link's issue and expiry, the end of each
 /// cooldown it started, and the account's `updated_at`.
+// TODO(AF #400): use the auth store test-support reads
 async fn stamped_times(state: &AppState, user_id: i64) -> StampedTimes {
     use sea_orm::ConnectionTrait;
     let db = state.writer_db();

@@ -129,26 +129,35 @@ pub fn seal_new_signature_key(state: &AppState) -> String {
         .expect("the test signature key should seal")
 }
 
-/// Expires every outstanding verification link (activation, password
-/// reset, email change), as if its lifetime had passed.
-pub async fn expire_verification_links(state: &AppState) {
-    use aster_forge_db::ExecuteSql;
-    state
-        .writer_db()
-        .execute_sql("UPDATE aster_forge_auth_verification_tokens SET expires_at = issued_at")
-        .await
-        .expect("verification links should expire");
+/// Moves `clock` past the longest verification link lifetime `state`'s runtime config sets
+/// (activation, password reset, email change), so every outstanding link has expired. The
+/// verification stores read that clock (see [`with_manual_clock`]).
+pub fn expire_verification_links(state: &AppState, clock: &ManualClock) {
+    let policy = aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+        state.runtime_config(),
+    );
+    let longest = policy
+        .register_activation_ttl_secs
+        .max(policy.contact_change_ttl_secs)
+        .max(policy.password_reset_ttl_secs);
+    clock.advance(seconds(longest) + chrono::TimeDelta::seconds(1));
 }
 
-/// Ends every running verification send cooldown, as if its period had
-/// passed.
-pub async fn clear_verification_cooldowns(state: &AppState) {
-    use aster_forge_db::ExecuteSql;
-    state
-        .writer_db()
-        .execute_sql("DELETE FROM aster_forge_auth_verification_cooldowns")
-        .await
-        .expect("verification cooldowns should clear");
+/// Moves `clock` past the longest verification send cooldown `state`'s runtime config sets, so
+/// every running cooldown has ended. Shorter than every link lifetime by default, so links
+/// issued before stay valid.
+pub fn clear_verification_cooldowns(state: &AppState, clock: &ManualClock) {
+    let policy = aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+        state.runtime_config(),
+    );
+    let longest = policy
+        .resend_cooldown_secs
+        .max(policy.password_reset_request_cooldown_secs);
+    clock.advance(seconds(longest) + chrono::TimeDelta::seconds(1));
+}
+
+fn seconds(value: u64) -> chrono::TimeDelta {
+    chrono::TimeDelta::seconds(i64::try_from(value).expect("the configured period should fit"))
 }
 
 /// Parses a login identifier under the product's username policy.

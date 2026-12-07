@@ -926,7 +926,7 @@ async fn register_activation_resend_hides_email_policy_rejection() {
 
 #[actix_web::test]
 async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_tokens() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     state.runtime_config.apply(common::system_config_model(
         aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
         "true",
@@ -972,7 +972,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
     )
     .expect("activation mail should contain token");
 
-    common::auth::expire_verification_links(&state).await;
+    common::auth::expire_verification_links(&state, &clock);
 
     let req = test::TestRequest::get()
         .uri(&format!(
@@ -3207,7 +3207,7 @@ async fn password_reset_rotates_session_sends_notice_and_records_audit() {
 
 #[actix_web::test]
 async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
@@ -3267,7 +3267,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
     assert_eq!(body["code"], "auth.contact_verification_invalid");
 
     // Cooldowns run from each send, so a new request waits out the first.
-    common::auth::clear_verification_cooldowns(&state).await;
+    common::auth::clear_verification_cooldowns(&state, &clock);
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/password/reset/request")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -3281,7 +3281,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
             .last_message()
             .expect("password reset email should be sent"),
     );
-    common::auth::expire_verification_links(&state).await;
+    common::auth::expire_verification_links(&state, &clock);
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/password/reset/confirm")
@@ -3300,7 +3300,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
 
 #[actix_web::test]
 async fn email_change_confirms_resends_and_sends_notice() {
-    let state = common::setup().await;
+    let (state, clock) = common::auth::with_manual_clock(&common::setup().await).await;
     let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
@@ -3333,7 +3333,7 @@ async fn email_change_confirms_resends_and_sends_notice() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 429);
     assert!(resp.headers().contains_key("Retry-After"));
-    common::auth::clear_verification_cooldowns(&state).await;
+    common::auth::clear_verification_cooldowns(&state, &clock);
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/email/change/resend")
