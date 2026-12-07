@@ -54,19 +54,30 @@ fn unbound_flow_is_refused_whatever_the_request_presents() {
 }
 
 #[test]
-fn proofs_are_looked_up_by_the_flow_token_hash() {
+fn proofs_are_matched_by_value_whatever_cookie_carried_them() {
     let proof = RecoveryBrowserProof::generate();
     let flow = flow_with_binding(Some(proof.hash()));
-    let key = binding_key("oev_flow");
+    let other = RecoveryBrowserProof::generate();
+    // The flow token was replaced since: the cookie is still named after the old one.
     let proofs = RecoveryBrowserProofs::from_pairs([
-        ("unrelated", "value"),
-        (key.as_str(), proof.cookie_value()),
+        ("unrelated", other.cookie_value()),
+        ("previous-key", proof.cookie_value()),
     ]);
-    assert_eq!(proofs.for_flow(&flow), Some(&proof));
+    let (key, matched) = proofs.require_for(&flow).expect("bound proof should match");
+    assert_eq!(key, "previous-key");
+    assert_eq!(matched, &proof);
+
+    let strangers = RecoveryBrowserProofs::from_pairs([(
+        binding_key("oev_flow").as_str(),
+        other.cookie_value(),
+    )]);
     assert!(
-        RecoveryBrowserProofs::default().for_flow(&flow).is_none(),
-        "no cookie, no proof"
+        strangers.require_for(&flow).is_err(),
+        "a cookie named after this flow is no proof without its value"
     );
+    assert!(RecoveryBrowserProofs::default().require_for(&flow).is_err());
+    let unbound = flow_with_binding(None);
+    assert!(proofs.require_for(&unbound).is_err());
 }
 
 #[test]

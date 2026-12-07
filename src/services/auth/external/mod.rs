@@ -629,7 +629,6 @@ pub struct ExternalAuthProviderAuditDetails<'a> {
 /// email address or an account password. The flow token stays valid until the
 /// flow expires (`EMAIL_VERIFICATION_FLOW_TTL_SECS`, 30 minutes), and only
 /// together with `browser_proof`, which the route stores in the browser.
-#[derive(Debug)]
 pub struct PendingExternalAuthEmailVerification {
     /// Opaque `oev_` flow token identifying the pending verification flow;
     /// only its hash is stored server-side.

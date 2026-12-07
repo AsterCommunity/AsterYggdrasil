@@ -9,7 +9,6 @@
 //! Cookie names and attributes belong to the HTTP layer. This module only knows the binding
 //! key (the flow token hash, which the cookie name embeds) and the proof value.
 
-use std::collections::HashMap;
 use std::fmt;
 
 use base64::Engine as _;
@@ -61,11 +60,14 @@ pub fn binding_key(flow_token: &str) -> String {
     token_hash(flow_token)
 }
 
-/// Every recovery proof the request carried, keyed by binding key. The verification link
-/// names the flow only through its mail token, so confirm looks its proof up by the flow it
-/// found instead of by a cookie name the request chose.
+/// Every recovery proof the request carried, with the binding key its cookie was named by.
+///
+/// Confirm finds its flow through the mail token, so it picks the proof whose hash matches the
+/// flow's stored binding rather than trusting a cookie name: after the flow token is replaced,
+/// the browser may still hold the proof under the previous key (a lost confirm response), and
+/// that proof is just as valid.
 #[derive(Default)]
-pub struct RecoveryBrowserProofs(HashMap<String, RecoveryBrowserProof>);
+pub struct RecoveryBrowserProofs(Vec<(String, RecoveryBrowserProof)>);
 
 impl RecoveryBrowserProofs {
     /// Collects `(binding key, proof)` pairs read from the request cookies.
@@ -83,11 +85,17 @@ impl RecoveryBrowserProofs {
         )
     }
 
-    pub(super) fn for_flow(
+    /// The proof bound to `flow` and the key of the cookie that carried it. Refused like
+    /// [`ensure_initiating_browser`] when none matches.
+    pub(super) fn require_for(
         &self,
         flow: &external_auth_email_verification_flow::Model,
-    ) -> Option<&RecoveryBrowserProof> {
-        self.0.get(&flow.flow_token_hash)
+    ) -> Result<(&str, &RecoveryBrowserProof)> {
+        self.0
+            .iter()
+            .find(|(_, proof)| proof_matches(flow, proof))
+            .map(|(key, proof)| (key.as_str(), proof))
+            .ok_or_else(not_the_initiating_browser)
     }
 }
 
@@ -107,16 +115,26 @@ pub(super) fn ensure_initiating_browser<'a>(
     flow: &external_auth_email_verification_flow::Model,
     proof: Option<&'a RecoveryBrowserProof>,
 ) -> Result<&'a RecoveryBrowserProof> {
-    match (flow.browser_binding_hash.as_deref(), proof) {
-        (Some(expected), Some(proof))
-            if bool::from(proof.hash().as_bytes().ct_eq(expected.as_bytes())) =>
-        {
-            Ok(proof)
-        }
-        _ => Err(AsterError::contact_verification_invalid(
-            "external auth recovery must continue in the browser that started it",
-        )),
-    }
+    proof
+        .filter(|proof| proof_matches(flow, proof))
+        .ok_or_else(not_the_initiating_browser)
+}
+
+fn not_the_initiating_browser() -> AsterError {
+    AsterError::contact_verification_invalid(
+        "external auth recovery must continue in the browser that started it",
+    )
+}
+
+/// Whether `proof` hashes to the flow's stored binding, compared in constant time. A flow without
+/// a binding matches nothing.
+fn proof_matches(
+    flow: &external_auth_email_verification_flow::Model,
+    proof: &RecoveryBrowserProof,
+) -> bool {
+    flow.browser_binding_hash
+        .as_deref()
+        .is_some_and(|expected| bool::from(proof.hash().as_bytes().ct_eq(expected.as_bytes())))
 }
 
 #[cfg(test)]

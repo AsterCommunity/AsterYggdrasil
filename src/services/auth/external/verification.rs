@@ -227,8 +227,8 @@ pub async fn start_email_verification(
 }
 
 /// Confirms the emailed verification token from the browser that started the
-/// flow (its proof is looked up among `browser_proofs` by the flow the token
-/// names).
+/// flow: one of `browser_proofs` must match the binding of the flow the token
+/// names, whatever flow token its cookie was named after.
 ///
 /// When the address has no account, the flow is consumed exactly once inside
 /// the transaction that provisions the account and links the identity.
@@ -259,7 +259,9 @@ pub async fn confirm_email_verification(
     .ok_or_else(|| {
         AsterError::contact_verification_invalid("external auth email verification link is invalid")
     })?;
-    let browser_proof = ensure_initiating_browser(&flow, browser_proofs.for_flow(&flow))?;
+    // The cookie that carried the proof is spent, whichever flow token it was named after.
+    let (spent_binding_key, browser_proof) = browser_proofs.require_for(&flow)?;
+    let spent_binding_key = spent_binding_key.to_string();
     let email = flow.target_email.clone().ok_or_else(|| {
         AsterError::contact_verification_invalid(
             "external auth email verification target is missing",
@@ -272,7 +274,12 @@ pub async fn confirm_email_verification(
             "external auth provider is disabled",
         ));
     }
-    let spent_binding_key = flow.flow_token_hash.clone();
+    // The domain policy may have changed since start; check it before anything moves on.
+    if !email_domain_allowed(&provider, &email)? {
+        return Err(AsterError::auth_forbidden(
+            "external auth email domain is not allowed for this provider",
+        ));
+    }
 
     if let Some(user) = user_repo::find_by_email(state.writer_db(), &email).await? {
         if !user.status.is_active() || user.email_verified_at.is_none() {

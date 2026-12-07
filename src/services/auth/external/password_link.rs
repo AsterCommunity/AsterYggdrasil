@@ -88,6 +88,7 @@ pub async fn link_with_password(
 
     let pending = PendingLink {
         flow_id: flow.id,
+        flow_token_hash: &flow.flow_token_hash,
         browser_proof,
     };
     let session = aster_forge_db::transaction::with_transaction(
@@ -108,10 +109,11 @@ pub async fn link_with_password(
 }
 
 /// A recovery flow whose identity waits for its account's sign-in. Holds the
-/// proof the request presented so the completion rechecks the binding on the
-/// locked row.
+/// flow token hash the request looked the flow up by and the proof it
+/// presented, so the completion rechecks both on the locked row.
 struct PendingLink<'a> {
     flow_id: i64,
+    flow_token_hash: &'a str,
     browser_proof: &'a RecoveryBrowserProof,
 }
 
@@ -140,32 +142,37 @@ async fn lock_authenticated_account<C: InTransaction>(
 ///
 /// Runs under the account lock, then locks the flow and the provider (lock
 /// order: account, flow, provider, identity) and rechecks everything the link
-/// depends on: the flow is still unconsumed and unexpired and bound to the
-/// presented browser; the provider is still enabled and allows the account's
-/// email domain; when the flow carries a verified target address, it is still
-/// this account's address; and the identity is not owned by another account.
-/// The flow is consumed by a guarded update, so a replay or a concurrent
-/// second completion fails and rolls its transaction back.
+/// depends on: the flow is still unconsumed and unexpired, still under the
+/// flow token the request used and bound to the presented browser; the
+/// provider is still enabled and allows the account's email domain; when the
+/// flow carries a verified target address, it is still this account's
+/// address; and the identity is not owned by another account. The flow is
+/// consumed by a guarded update, so a replay or a concurrent second completion
+/// fails and rolls its transaction back.
 async fn complete_pending_link<C: InTransaction>(
     txn: &C,
     state: &impl ClockRuntimeState,
     pending: &PendingLink<'_>,
     account: &user::Model,
 ) -> Result<()> {
-    let flow = external_auth_email_verification_flow_repo::lock_by_id(txn, pending.flow_id).await?;
-    // Read the clock after the lock, so the expiry and consumption times are not older than
-    // a completion that committed while this one waited.
-    let now = state.clock().now();
-    let flow = flow
-        .filter(|flow| flow.consumed_at.is_none() && flow.expires_at > now)
-        .ok_or_else(|| {
-            AsterError::contact_verification_invalid(
-                "external auth login flow has already been used",
-            )
-        })?;
-    ensure_initiating_browser(&flow, Some(pending.browser_proof))?;
-    let provider = external_auth_provider_repo::lock_by_id(txn, flow.provider_id)
+    let flow = external_auth_email_verification_flow_repo::lock_by_id(txn, pending.flow_id)
         .await?
+        .ok_or_else(flow_already_used)?;
+    let provider = external_auth_provider_repo::lock_by_id(txn, flow.provider_id).await?;
+    // Read the clock after the last lock: a flow that expired while this
+    // transaction waited, or that a completion committed meanwhile, is seen as such.
+    let now = state.clock().now();
+    if flow.consumed_at.is_some() || flow.expires_at <= now {
+        return Err(flow_already_used());
+    }
+    // A confirm may have replaced the flow token after the request looked the flow up.
+    if flow.flow_token_hash != pending.flow_token_hash {
+        return Err(AsterError::contact_verification_invalid(
+            "external auth recovery flow moved to a newer link",
+        ));
+    }
+    ensure_initiating_browser(&flow, Some(pending.browser_proof))?;
+    let provider = provider
         .filter(|provider| provider.enabled)
         .ok_or_else(|| AsterError::auth_forbidden("external auth provider is disabled"))?;
     if !email_domain_allowed(&provider, &account.email)? {
@@ -196,9 +203,11 @@ async fn complete_pending_link<C: InTransaction>(
     if !external_auth_email_verification_flow_repo::mark_consumed_if_unused(txn, flow.id, now)
         .await?
     {
-        return Err(AsterError::contact_verification_invalid(
-            "external auth login flow has already been used",
-        ));
+        return Err(flow_already_used());
     }
     Ok(())
+}
+
+fn flow_already_used() -> AsterError {
+    AsterError::contact_verification_invalid("external auth login flow has already been used")
 }
