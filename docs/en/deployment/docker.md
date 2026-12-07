@@ -96,7 +96,7 @@ Use the real source address or CIDR used between the proxy and the application.
 
 Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. The current Docker guide covers single-instance deployments.
 
-For multi-instance production deployments, set `deployment.profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks.
+For multi-instance production deployments, set `deployment.profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks. With the Redis cache, rate limits are one limit per tier across every instance, so Redis must not evict their keys: with the default `rate_limit.redis_eviction = "require_no_eviction"`, startup is refused unless Redis runs with `maxmemory-policy noeviction` (or without a `maxmemory` limit). Managed Redis services often default to an evicting policy such as `volatile-lru`; change it, or set `rate_limit.redis_eviction = "accept_eviction_risk"` to start anyway and accept that an evicted bucket resets its limit.
 
 ## Signing Key
 

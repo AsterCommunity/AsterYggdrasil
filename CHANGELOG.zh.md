@@ -19,15 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
-- **升级后所有用户需要重新登录一次** — 站点会话 token 改用账号的 public UUID 而不是数字 id 标识账号(AsterForge `0.1.0-beta.1`)。迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session,每个网页会话都会失效一次,用户需要重新登录;Yggdrasil 启动器 token 不受影响。迁移在修改任何数据前会检查每个 `users.public_uuid` 是否为规范的小写 UUID v4;否则升级会停止,并列出最多 20 个需要修复的用户 id(不会自动重新生成)。
+- **升级后所有用户需要重新登录一次** — 站点会话 token 改用账号的 public UUID 而不是数字 id 标识账号(AsterForge `0.1.0-beta.1`)。迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session,每个网页会话都会失效一次,用户需要重新登录;Yggdrasil 启动器 token 不受影响。在下面的 Forge 表导入之前,迁移 `m20261207_000001_require_canonical_public_ids` 会检查每个 `users.public_uuid` 是否为规范的小写 UUID v4;否则升级会停止,数据库仍保持旧版本的结构,并列出最多 20 个需要修复的用户 id(不会自动重新生成)。
 
 - **Forge 自有表;升级前停止所有实例** — 运行时配置、邮件 outbox、审计日志、定时任务和运行时租约迁到 AsterForge 自己的表(`aster_forge_system_config`、`aster_forge_mail_outbox`、`aster_forge_audit_logs`、`aster_forge_scheduled_tasks`、`aster_forge_runtime_leases`),这些表由 Forge 的迁移在产品迁移之前创建(记录在 `aster_forge_migrations`)。迁移 `m20261208_000001`–`000005` 复制数据并删除旧表,不可回滚;升级前请先备份数据库,回滚只能恢复备份。这是硬切换:新实例迁移前必须停止所有运行中的实例,否则旧实例会继续使用已删除的表。定时任务改用 `com.astercosm.yggdrasil` 命名空间。离线 `database-migrate` 会复制这些新表。
 
-- **`[logging]` 配置结构变化** — `level` 取 `off`、`error`、`warn`、`info`、`debug`、`trace` 之一;按模块的级别写在 `targets`;输出改为 `[[logging.outputs]]` 列表,支持 `kind = "console"`(`format`)和 `kind = "file"`(`path`、`format`、`rotation`、`retention`)。旧的 `format`、`file`、`enable_rotation`、`max_backups` 会在启动时被拒绝;日志文件打不开或 `RUST_LOG` 无效也会阻止启动;有效的 `RUST_LOG` 会替换 `level` 和 `targets`。Forge 输出的日志改用其统一字段词表(例如 `task.name` 改为 `task`),依赖这些字段的日志查询需要更新。详见配置文档。
+- **`[logging]` 配置结构变化** — `level` 取 `off`、`error`、`warn`、`info`、`debug`、`trace` 之一;按模块的级别写在 `targets`;输出改为 `[[logging.outputs]]` 列表,支持 `kind = "console"`(`format`)和 `kind = "file"`(`path`、`format`、`rotation`、`retention`)。旧的 `format`、`file`、`enable_rotation`、`max_backups` 会在启动时被拒绝;日志文件打不开或 `RUST_LOG` 无效也会阻止启动;有效的 `RUST_LOG` 会替换 `level` 和 `targets`。Forge 输出的日志改用其统一字段词表(例如 `task.name` 改为 `task`),依赖这些字段的日志查询需要更新。详见配置文档。 **升级前先编辑 `config.toml`:** 旧版本首次启动时会把所有默认值写进 `data/config.toml`,因此几乎所有现有实例都带有旧 key。对照如下:`format = "text"` → `[[logging.outputs]]` 中 `kind = "console"`、`format = "text"`;`file = "logs/aster.log"` → 换成 `kind = "file"`、`path = "logs/aster.log"`、`format` 不变的输出(想同时保留控制台输出就再加一个 console 输出);`enable_rotation = true` → 该输出的 `rotation = "daily"`(`false` → `"never"`);`max_backups = 5` → `retention = 5`;删除 `file = ""` 和其他旧 key。
 
 - **启动时拒绝无效的网络和限流配置** — `network_trust.trusted_proxies` 中格式错误的条目现在会阻止启动。使用 Redis cache 时限流桶由所有实例共享;`rate_limit.redis_eviction`(默认 `require_no_eviction`)在 Redis 可能淘汰 key 时拒绝启动,设为 `accept_eviction_risk` 可照常启动。Redis 不可达期间,`auth` 层和 Yggdrasil `authenticate`/`signout` 会拒绝请求,其他层退回到进程内限流。
 
 - **运行时标识改用反向域名;升级需停掉全部实例** — 定时维护任务的 lease 改为 `com.astercosm.yggdrasil.background-tasks`(原 `aster_yggdrasil.background_tasks`),`config_sync.topic` 默认值改为 `com.astercosm.yggdrasil.config-reload`(原 `aster_yggdrasil.config_reload`),配置 reload 消息与定时任务去重键改用 `com.astercosm.yggdrasil` 命名空间。新旧实例持有不同的 lease,也互相忽略 reload 通知,因此多实例部署升级时要先停掉全部实例,再启动新版本;本版本不支持滚动升级。显式设置了 `config_sync.topic` 的部署保留原主题,但消息命名空间已变,同样需要停掉全部实例。lease 无需数据迁移;已存储的定时任务在定时任务导入迁移中移到新命名空间。(#140)
+
+- **外部登录提供方故障返回 503** — 外部认证提供方不可达、返回 5xx 状态或返回格式错误的文档时,登录(以及管理端的提供方测试)现在以 `503` 和 `external_auth.error` 失败,而不是 `400` 或把责任推给用户的 `401 auth.credentials_failed`;其他发现(discovery)与 JWKS 失败属于配置错误(`500 config.error`),拒绝、4xx 回复以及被拒的 token 或 claim 仍为 `401 auth.credentials_failed`。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
