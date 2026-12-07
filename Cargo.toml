@@ -317,6 +317,8 @@ sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_db = { workspace = true, features = ["test-support"] }
 aster_forge_logging = { workspace = true, features = ["test-support"] }
+aster_forge_runtime = { workspace = true, features = ["test-support"] }
+aster_forge_tasks = { workspace = true, features = ["test-support"] }
 aster_forge_test = { workspace = true, features = ["mysql", "postgres", "process"] }
 aster_forge_utils = { workspace = true, features = ["test-support"] }
 fs2 = { workspace = true }

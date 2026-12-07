@@ -14,7 +14,6 @@ use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
 use chrono::Utc;
 use common::setup;
-use sea_orm::ConnectionTrait;
 use tokio_util::sync::CancellationToken;
 
 mod common;
@@ -114,94 +113,49 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
         .map(|holder| (holder.owner_id, holder.expires_at))
 }
 
-/// The stored owner and expiry of the lease row, released or not; the store's
-/// `current_holder` hides a released row.
-// TODO(AF #384): use the Forge test-support lease snapshot
-async fn lease_row_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
-    let backend = state.writer_db().get_database_backend();
-    let placeholder = match backend {
-        sea_orm::DatabaseBackend::MySql => "?",
-        _ => "$1",
-    };
-    let row = state
-        .writer_db()
-        .query_one_raw(sea_orm::Statement::from_sql_and_values(
-            backend,
-            format!(
-                "SELECT owner_id, expires_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
-            ),
-            [LEASE_ID.as_str().into()],
-        ))
-        .await
-        .expect("runtime lease query should succeed");
-    row.map(|row| {
-        let owner = row
-            .try_get::<String>("", "owner_id")
-            .expect("owner_id should decode as a string");
-        let expires_at = row
-            .try_get::<chrono::DateTime<Utc>>("", "expires_at")
-            .expect("expires_at should decode as a timestamp");
-        (owner, expires_at)
-    })
-}
-
-/// `created_at` of the lease row: it identifies the row itself, which an
-/// expired takeover keeps (Forge updates the owner and expiry in place).
-// TODO(AF #384): use the Forge test-support lease snapshot
-async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
-    let backend = state.writer_db().get_database_backend();
-    let placeholder = match backend {
-        sea_orm::DatabaseBackend::MySql => "?",
-        _ => "$1",
-    };
+/// The lease row as stored, released or not: `current_holder` hides a
+/// released row, and `created_at` identifies the row, which an expired takeover
+/// keeps (Forge updates the owner and expiry in place).
+async fn lease_row(state: &AppState) -> Option<aster_forge_runtime::RuntimeLeaseSnapshot> {
     state
-        .writer_db()
-        .query_one_raw(sea_orm::Statement::from_sql_and_values(
-            backend,
-            format!(
-                "SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
-            ),
-            [LEASE_ID.as_str().into()],
-        ))
+        .forge_stores
+        .runtime_leases
+        .find(LEASE_ID.as_str())
         .await
-        .expect("runtime lease query should succeed")
-        .map(|row| {
-            row.try_get::<chrono::DateTime<Utc>>("", "created_at")
-                .expect("created_at should decode as a timestamp")
-        })
+        .expect("runtime lease lookup should succeed")
 }
 
-/// Reads the scheduled task catalog row for the cleanup task; `last_finished_at`
+/// The stored owner and expiry of the lease row, released or not.
+async fn lease_row_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
+    lease_row(state)
+        .await
+        .map(|row| (row.owner.owner_id, row.owner.expires_at))
+}
+
+/// `created_at` of the lease row.
+async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    lease_row(state).await.map(|row| row.created_at)
+}
+
+/// The cleanup task's `last_finished_at` in the scheduled task catalog: its
 /// advancing is the authoritative signal that the current lease holder keeps
 /// executing it. Quiet runs do not create task-history records, so the
-/// catalog — not the background_task table — is the observable here. Forge's
-/// scheduled task store has no read API, so the test reads the table.
-// TODO(AF #384): use the Forge test-support scheduled-task reader
+/// catalog — not the background_task table — is the observable here.
 async fn cleanup_task_last_finished_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
-    let backend = state.writer_db().get_database_backend();
-    let (namespace_ph, name_ph) = match backend {
-        sea_orm::DatabaseBackend::MySql => ("?", "?"),
-        _ => ("$1", "$2"),
-    };
-    let row = state
-        .writer_db()
-        .query_one_raw(sea_orm::Statement::from_sql_and_values(
-            backend,
-            format!(
-                "SELECT last_finished_at FROM aster_forge_scheduled_tasks \
-                 WHERE namespace = {namespace_ph} AND task_name = {name_ph}"
-            ),
-            [
-                NAMESPACE.as_str().into(),
-                SystemRuntimeTaskKind::TaskCleanup.as_str().into(),
-            ],
-        ))
+    let key = aster_forge_tasks::ScheduledTaskKey::new(
+        NAMESPACE,
+        aster_forge_tasks::RegisteredRuntimeTaskKind::wire_value(
+            SystemRuntimeTaskKind::TaskCleanup,
+        )
+        .clone(),
+    );
+    state
+        .forge_stores
+        .scheduled_tasks
+        .find(&key)
         .await
-        .expect("scheduled task catalog query should succeed");
-    row.and_then(|row| {
-        row.try_get::<Option<chrono::DateTime<Utc>>>("", "last_finished_at")
-            .expect("last_finished_at should decode as a timestamp")
-    })
+        .expect("scheduled task catalog lookup should succeed")
+        .and_then(|task| task.last_finished_at)
 }
 
 /// Polls an async condition until it yields a value or the timeout fires.
