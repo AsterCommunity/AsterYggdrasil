@@ -1,11 +1,11 @@
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 use aster_yggdrasil_model::entities::external_auth_email_verification_flow;
 
 use super::{RecoveryBrowserProof, RecoveryBrowserProofs, binding_key, ensure_initiating_browser};
 
 fn flow_with_binding(binding_hash: Option<String>) -> external_auth_email_verification_flow::Model {
-    let now = Utc::now();
+    let now = DateTime::<Utc>::UNIX_EPOCH;
     external_auth_email_verification_flow::Model {
         id: 7,
         provider_id: 1,

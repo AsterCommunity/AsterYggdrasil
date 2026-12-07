@@ -26,6 +26,9 @@ export type ExternalAuthRecoveryState = {
 	emailError: string;
 	emailSubmitting: boolean;
 	flowToken: string;
+	/** The verified email belongs to an existing account: only signing in to
+	 * it with its password finishes the link. */
+	linkPending: boolean;
 	mode: ExternalAuthRecoveryMode;
 	password: string;
 	passwordError: string;
@@ -86,12 +89,17 @@ export function useExternalAuthRecovery({
 			toast.success(t("login.passwordResetSuccess"));
 		}
 
-		if (externalAuthStatus === "email_required" && externalAuthFlow) {
+		if (
+			(externalAuthStatus === "email_required" ||
+				externalAuthStatus === "link_pending") &&
+			externalAuthFlow
+		) {
 			setRecovery({
 				email,
 				emailError: "",
 				emailSubmitting: false,
 				flowToken: externalAuthFlow,
+				linkPending: externalAuthStatus === "link_pending",
 				mode: "password",
 				password: "",
 				passwordError: "",

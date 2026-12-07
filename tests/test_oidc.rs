@@ -1046,8 +1046,8 @@ async fn microsoft_callback_missing_email_uses_local_email_verification_flow() {
     assert!(scope.split_whitespace().any(|item| item == "email"));
 
     let resp = finish_microsoft_callback(&app, &provider.key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
-    assert!(!flow_token.is_empty());
+    let flow = oidc_email_required_flow(&resp);
+    assert!(!flow.flow_token.is_empty());
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1140,7 +1140,7 @@ async fn finish_callback_falls_back_to_manual_binding_for_unverified_auto_link_e
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1148,7 +1148,7 @@ async fn finish_callback_falls_back_to_manual_binding_for_unverified_auto_link_e
         .expect("identities should query");
     assert!(identities.is_empty());
 
-    let resp = link_oidc_with_password(&app, &flow_token, "unverified-user", "password123").await;
+    let resp = link_oidc_with_password(&app, &flow, "unverified-user", "password123").await;
     assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
 
@@ -1288,7 +1288,7 @@ async fn finish_callback_falls_back_to_manual_binding_when_auto_provision_disabl
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1301,7 +1301,7 @@ async fn finish_callback_falls_back_to_manual_binding_when_auto_provision_disabl
         .expect("users should query");
     assert_eq!(users.len(), 2);
 
-    let resp = link_oidc_with_password(&app, &flow_token, "manual-link-user", "password123").await;
+    let resp = link_oidc_with_password(&app, &flow, "manual-link-user", "password123").await;
     assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
 
@@ -1351,7 +1351,7 @@ async fn finish_callback_respects_global_registration_setting_for_auto_provision
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1364,7 +1364,7 @@ async fn finish_callback_respects_global_registration_setting_for_auto_provision
         .expect("users should query");
     assert_eq!(users.len(), 2);
 
-    let resp = link_oidc_with_password(&app, &flow_token, "reg-closed", "password123").await;
+    let resp = link_oidc_with_password(&app, &flow, "reg-closed", "password123").await;
     assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
 
@@ -1409,12 +1409,15 @@ async fn manual_binding_respects_global_registration_setting_only_when_email_ver
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    let resp =
-        start_oidc_email_verification(&app, &flow_token, "manual-registration-closed@example.com")
-            .await;
-    assert_eq!(resp.status(), 403);
+    // Start answers the same whatever the address; the registration policy is applied at
+    // confirm, where only the mailbox owner in the initiating browser sees it.
+    assert_start_oidc_email_verification_ok(&app, &flow, "manual-registration-closed@example.com")
+        .await;
+    let token = latest_oidc_email_verification_token(&state).await;
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
+    assert_oidc_error_redirect(&resp);
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1507,12 +1510,11 @@ async fn no_email_claim_can_register_after_local_email_verification() {
     let state_value =
         start_oidc_login(&app, &mock_provider, &provider_key, "/settings/security").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    assert_start_oidc_email_verification_ok(&app, &flow_token, "fallback-provision@example.com")
-        .await;
+    assert_start_oidc_email_verification_ok(&app, &flow, "fallback-provision@example.com").await;
     let token = latest_oidc_email_verification_token(&state).await;
-    let resp = confirm_oidc_email_verification(&app, &token).await;
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
     assert_eq!(resp.status(), 302);
     assert_eq!(
         resp.headers()
@@ -1621,19 +1623,26 @@ async fn no_email_claim_falls_back_to_local_email_verification_for_existing_user
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/files").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    assert_start_oidc_email_verification_ok(&app, &flow_token, "fallback-link@example.com").await;
+    assert_start_oidc_email_verification_ok(&app, &flow, "fallback-link@example.com").await;
     let token = latest_oidc_email_verification_token(&state).await;
-    let resp = confirm_oidc_email_verification(&app, &token).await;
-    assert_eq!(resp.status(), 302);
-    assert_eq!(
-        resp.headers()
-            .get("Location")
-            .and_then(|value| value.to_str().ok()),
-        Some("http://localhost:8080/files?auth_redirect=login_success")
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
+    let pending = oidc_link_pending_flow(&resp);
+    assert!(
+        external_auth_identity::Entity::find()
+            .all(state.writer_db())
+            .await
+            .expect("identities should query")
+            .is_empty(),
+        "confirming the address of an existing account must not link it"
     );
+
+    let resp = link_oidc_with_password(&app, &pending, "fb-link-user", "password123").await;
+    assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["return_path"], "/files");
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1672,19 +1681,20 @@ async fn manual_email_verification_can_link_existing_user_without_auto_link_enab
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/files").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    assert_start_oidc_email_verification_ok(&app, &flow_token, "manual-email-link@example.com")
-        .await;
+    assert_start_oidc_email_verification_ok(&app, &flow, "manual-email-link@example.com").await;
     let token = latest_oidc_email_verification_token(&state).await;
-    let resp = confirm_oidc_email_verification(&app, &token).await;
-    assert_eq!(resp.status(), 302);
-    assert_eq!(
-        resp.headers()
-            .get("Location")
-            .and_then(|value| value.to_str().ok()),
-        Some("http://localhost:8080/files?auth_redirect=login_success")
-    );
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
+    let pending = oidc_link_pending_flow(&resp);
+    let resp = link_oidc_with_password(
+        &app,
+        &pending,
+        "manual-email-link@example.com",
+        "password123",
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
 
     let identities = external_auth_identity::Entity::find()
@@ -1728,9 +1738,9 @@ async fn no_email_claim_can_link_after_local_password_login() {
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/files").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    let resp = link_oidc_with_password(&app, &flow_token, "pwd-link-user", "password123").await;
+    let resp = link_oidc_with_password(&app, &flow, "pwd-link-user", "password123").await;
     assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
     assert!(common::extract_cookie(&resp, "aster_refresh").is_some());
@@ -1747,7 +1757,7 @@ async fn no_email_claim_can_link_after_local_password_login() {
     assert_eq!(identities[0].subject, "fallback-password-link-subject");
     assert_eq!(identities[0].email_snapshot.as_deref(), None);
 
-    let resp = link_oidc_with_password(&app, &flow_token, "pwd-link-user", "password123").await;
+    let resp = link_oidc_with_password(&app, &flow, "pwd-link-user", "password123").await;
     assert_eq!(resp.status(), 400);
 
     server.stop(true).await;
@@ -1779,9 +1789,9 @@ async fn oidc_password_link_rejects_wrong_password_without_sending_email() {
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    let resp = link_oidc_with_password(&app, &flow_token, "pwd-link-wrong", "wrong-password").await;
+    let resp = link_oidc_with_password(&app, &flow, "pwd-link-wrong", "wrong-password").await;
     assert_eq!(resp.status(), 401);
     assert!(common::extract_cookie(&resp, "aster_access").is_none());
 
@@ -1820,19 +1830,21 @@ async fn oidc_email_verification_respects_global_registration_setting() {
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
     state.runtime_config.apply(common::system_config_model(
         aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY,
         "false",
     ));
 
-    let resp = start_oidc_email_verification(
+    assert_start_oidc_email_verification_ok(
         &app,
-        &flow_token,
+        &flow,
         "registration-closed-fallback@example.com",
     )
     .await;
-    assert_eq!(resp.status(), 403);
+    let token = latest_oidc_email_verification_token(&state).await;
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
+    assert_oidc_error_redirect(&resp);
 
     let users = user::Entity::find()
         .all(state.writer_db())
@@ -1870,9 +1882,9 @@ async fn oidc_email_verification_enforces_entered_email_domain() {
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
+    let flow = oidc_email_required_flow(&resp);
 
-    let resp = start_oidc_email_verification(&app, &flow_token, "user@example.org").await;
+    let resp = start_oidc_email_verification(&app, &flow, "user@example.org").await;
     assert_eq!(resp.status(), 403);
     let users = user::Entity::find()
         .all(state.writer_db())
@@ -1905,14 +1917,14 @@ async fn oidc_email_verification_rejects_replay() {
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
-    assert_start_oidc_email_verification_ok(&app, &flow_token, "fallback-replay@example.com").await;
+    let flow = oidc_email_required_flow(&resp);
+    assert_start_oidc_email_verification_ok(&app, &flow, "fallback-replay@example.com").await;
     let token = latest_oidc_email_verification_token(&state).await;
 
-    let resp = confirm_oidc_email_verification(&app, &token).await;
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
     assert_eq!(resp.status(), 302);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
-    let resp = confirm_oidc_email_verification(&app, &token).await;
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&flow)).await;
     assert_eq!(resp.status(), 302);
     let location = resp
         .headers()
@@ -1955,20 +1967,19 @@ async fn oidc_email_verification_rejects_expired_pending_flow() {
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
-    let flow_token = oidc_email_required_flow(&resp);
-    let mut flow = external_auth_email_verification_flow::Entity::find()
+    let flow = oidc_email_required_flow(&resp);
+    let mut row = external_auth_email_verification_flow::Entity::find()
         .one(state.writer_db())
         .await
         .expect("flow should query")
         .expect("flow should exist")
         .into_active_model();
-    flow.expires_at = Set(SystemClock.now() - Duration::minutes(1));
-    flow.update(state.writer_db())
+    row.expires_at = Set(SystemClock.now() - Duration::minutes(1));
+    row.update(state.writer_db())
         .await
         .expect("flow should update");
 
-    let resp =
-        start_oidc_email_verification(&app, &flow_token, "fallback-expired@example.com").await;
+    let resp = start_oidc_email_verification(&app, &flow, "fallback-expired@example.com").await;
     assert_eq!(resp.status(), 400);
 
     server.stop(true).await;

@@ -206,6 +206,49 @@ describe("LoginPage", () => {
 		);
 	});
 
+	it("finishes a pending existing-account link only through password sign-in", async () => {
+		renderLoginPage(
+			"/app/login?external_auth=link_pending&flow=flow-2&return_path=%2Fapp%2Faccount",
+		);
+
+		expect(
+			await screen.findByText("login.externalAuthLinkPendingTitle"),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("login.externalAuthLinkPendingDescription"),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("tab", { name: "login.externalAuthEmailTab" }),
+		).not.toBeInTheDocument();
+
+		fireEvent.change(screen.getByLabelText("login.identifier"), {
+			target: { value: "alex" },
+		});
+		fireEvent.change(screen.getByLabelText("login.password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "login.externalAuthPasswordSubmit",
+			}),
+		);
+
+		await waitFor(() =>
+			expect(authServiceMock.linkExternalAuthWithPassword).toHaveBeenCalledWith(
+				{
+					flow_token: "flow-2",
+					identifier: "alex",
+					password: "secret-password",
+				},
+			),
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId("location")).toHaveTextContent(
+				"/app/account?auth_redirect=external_auth_linked",
+			),
+		);
+	});
+
 	it("does not submit external auth password linking until required fields are present", async () => {
 		renderLoginPage("/app/login?external_auth=email_required&flow=flow-1");
 

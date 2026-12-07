@@ -1,5 +1,9 @@
 //! External authentication routes under `/auth/external-auth`.
 
+use super::cookies::{
+    RECOVERY_BINDING_COOKIE_PREFIX, build_recovery_binding_cookie, clear_recovery_binding_cookie,
+    recovery_binding_cookie_name,
+};
 use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_request};
 use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
@@ -13,10 +17,6 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::auth::local::AuthUserInfo;
 use crate::services::{auth::external, auth::local};
-use super::cookies::{
-    RECOVERY_BINDING_COOKIE_PREFIX, build_recovery_binding_cookie, clear_recovery_binding_cookie,
-    recovery_binding_cookie_name,
-};
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_api::{

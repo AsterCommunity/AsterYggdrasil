@@ -1,11 +1,13 @@
 pub mod dex;
 pub mod mock;
+pub mod recovery;
 
 pub use dex::{
     DEX_TEST_IMAGE_TAG, DEX_TEST_USER_EMAIL, DEX_TEST_USER_SUBJECT, complete_dex_password_login,
     dex_config, reserve_localhost_port, wait_for_dex_discovery,
 };
 pub use mock::start_mock_external_auth_provider;
+pub use recovery::*;
 
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
 use aster_forge_utils::time::{Clock, SystemClock};
@@ -370,119 +372,6 @@ pub fn assert_oidc_error_redirect<B>(resp: &ServiceResponse<B>) {
     assert!(location.starts_with("http://localhost:8080/app/login?external_auth=error"));
     assert!(common::extract_cookie(resp, "aster_access").is_none());
     assert!(common::extract_cookie(resp, "aster_refresh").is_none());
-}
-
-pub fn oidc_email_required_flow<B>(resp: &ServiceResponse<B>) -> String {
-    assert_eq!(resp.status(), 302);
-    let location = resp
-        .headers()
-        .get("Location")
-        .and_then(|value| value.to_str().ok())
-        .expect("OIDC email required redirect location should exist");
-    assert!(location.starts_with("http://localhost:8080/app/login?external_auth=email_required"));
-    assert!(common::extract_cookie(resp, "aster_access").is_none());
-    assert!(common::extract_cookie(resp, "aster_refresh").is_none());
-    let parsed = reqwest::Url::parse(location).expect("redirect location should parse");
-    parsed
-        .query_pairs()
-        .find(|(key, _)| key == "flow")
-        .map(|(_, value)| value.into_owned())
-        .expect("email required redirect should include flow token")
-}
-
-pub async fn start_oidc_email_verification<S, B, E>(
-    app: &S,
-    flow_token: &str,
-    email: &str,
-) -> ServiceResponse<B>
-where
-    S: actix_web::dev::Service<
-            actix_http::Request,
-            Response = actix_web::dev::ServiceResponse<B>,
-            Error = E,
-        >,
-    B: MessageBody,
-    E: std::fmt::Debug,
-{
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/external-auth/email-verification/start")
-        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
-        .set_json(serde_json::json!({
-            "flow_token": flow_token,
-            "email": email
-        }))
-        .to_request();
-    test::call_service(app, req).await
-}
-
-pub async fn assert_start_oidc_email_verification_ok<S, B, E>(
-    app: &S,
-    flow_token: &str,
-    email: &str,
-) where
-    S: actix_web::dev::Service<
-            actix_http::Request,
-            Response = actix_web::dev::ServiceResponse<B>,
-            Error = E,
-        >,
-    B: MessageBody,
-    E: std::fmt::Debug,
-{
-    let resp = start_oidc_email_verification(app, flow_token, email).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(
-        body["data"]["message"],
-        "external auth email verification email sent"
-    );
-}
-
-pub async fn confirm_oidc_email_verification<S, B, E>(app: &S, token: &str) -> ServiceResponse<B>
-where
-    S: actix_web::dev::Service<
-            actix_http::Request,
-            Response = actix_web::dev::ServiceResponse<B>,
-            Error = E,
-        >,
-    B: MessageBody,
-    E: std::fmt::Debug,
-{
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/external-auth/email-verification/confirm?token={}",
-            urlencoding::encode(token)
-        ))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .to_request();
-    test::call_service(app, req).await
-}
-
-pub async fn link_oidc_with_password<S, B, E>(
-    app: &S,
-    flow_token: &str,
-    identifier: &str,
-    password: &str,
-) -> ServiceResponse<B>
-where
-    S: actix_web::dev::Service<
-            actix_http::Request,
-            Response = actix_web::dev::ServiceResponse<B>,
-            Error = E,
-        >,
-    B: MessageBody,
-    E: std::fmt::Debug,
-{
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/external-auth/password-link")
-        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "flow_token": flow_token,
-            "identifier": identifier,
-            "password": password
-        }))
-        .to_request();
-    test::call_service(app, req).await
 }
 
 pub async fn latest_oidc_email_verification_token(

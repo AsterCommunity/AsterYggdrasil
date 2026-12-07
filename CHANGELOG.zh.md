@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **外部登录的恢复流程必须在发起它的浏览器中完成;已有账号需登录后才会绑定** — 外部登录需要邮箱验证或密码绑定时,完成提供方回调的浏览器现在会收到一个按流程区分的 HttpOnly Cookie(`SameSite=Lax`,Secure 跟随 `auth_cookie_secure`,路径 `/api/v1/auth/external-auth`,30 分钟),服务端只保存其哈希。发送验证邮件、打开验证链接和密码绑定都需要它,因此邮件里的链接必须在该浏览器中打开。确认的邮箱属于已有账号时不再直接绑定:面板会要求输入该账号的密码,外部身份在这次登录的同一事务中绑定,绑定前重新检查提供方、其允许的域名、已确认的邮箱和该身份的归属;重放或并发的完成请求不会再绑定第二次。密码绑定同样如此。Passkey 登录不会完成待绑定的流程。发起验证现在对提供方域名策略允许的任何地址都给出相同回答;禁用、未验证和不存在的账号以及注册开关改在确认时处理。同一地址在 `auth_contact_verification_resend_cooldown_secs`(默认 60 秒)内的再次发信会被静默跳过,同一外部身份在此期间再次请求会得到 `429`。恢复流程中的邮箱地址现在与本地账号邮箱使用相同的规范化。迁移 `m20261208_000010_bind_external_recovery` 新增绑定列和两个索引;升级前发起的恢复流程会被拒绝,需要重新进行外部登录。
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。

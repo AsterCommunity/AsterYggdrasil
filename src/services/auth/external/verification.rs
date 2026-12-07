@@ -15,9 +15,7 @@ use aster_yggdrasil_model::entities::{
     external_auth_email_verification_flow, external_auth_provider,
 };
 
-use super::binding::{
-    RecoveryBrowserProof, RecoveryBrowserProofs, ensure_initiating_browser,
-};
+use super::binding::{RecoveryBrowserProof, RecoveryBrowserProofs, ensure_initiating_browser};
 use super::normalize::{
     email_domain_allowed, normalize_email_for_external_auth, normalize_flow_token, token_hash,
 };
@@ -327,8 +325,7 @@ pub async fn confirm_email_verification(
                 "external auth email verification link has already been used",
             ));
         }
-        provision_external_auth_user_with_verified_email(&txn, state, &provider, &claims, now)
-            .await
+        provision_external_auth_user_with_verified_email(&txn, state, &provider, &claims, now).await
     }
     .await;
 

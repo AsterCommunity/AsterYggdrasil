@@ -439,12 +439,16 @@ function ExternalAuthRecoveryPanel({
 						<p className="font-semibold text-slate-900 dark:text-white">
 							{externalAuthRecovery.sent
 								? t("login.externalAuthEmailSentTitle")
-								: t("login.externalAuthRecoveryTitle")}
+								: externalAuthRecovery.linkPending
+									? t("login.externalAuthLinkPendingTitle")
+									: t("login.externalAuthRecoveryTitle")}
 						</p>
 						<p className="mt-1 leading-6">
 							{externalAuthRecovery.sent
 								? t("login.externalAuthEmailSentHint")
-								: t("login.externalAuthRecoveryDescription")}
+								: externalAuthRecovery.linkPending
+									? t("login.externalAuthLinkPendingDescription")
+									: t("login.externalAuthRecoveryDescription")}
 						</p>
 					</div>
 				</div>
@@ -459,16 +463,18 @@ function ExternalAuthRecoveryPanel({
 						)
 					}
 				>
-					<TabsList className="grid h-10 grid-cols-2">
-						<TabsTrigger value="password">
-							<Icon name="Lock" className="size-4" />
-							{t("login.externalAuthPasswordTab")}
-						</TabsTrigger>
-						<TabsTrigger value="email">
-							<Icon name="EnvelopeSimple" className="size-4" />
-							{t("login.externalAuthEmailTab")}
-						</TabsTrigger>
-					</TabsList>
+					{externalAuthRecovery.linkPending ? null : (
+						<TabsList className="grid h-10 grid-cols-2">
+							<TabsTrigger value="password">
+								<Icon name="Lock" className="size-4" />
+								{t("login.externalAuthPasswordTab")}
+							</TabsTrigger>
+							<TabsTrigger value="email">
+								<Icon name="EnvelopeSimple" className="size-4" />
+								{t("login.externalAuthEmailTab")}
+							</TabsTrigger>
+						</TabsList>
+					)}
 
 					{externalAuthRecovery.mode === "password" ? (
 						<div className="mt-4 grid gap-4">

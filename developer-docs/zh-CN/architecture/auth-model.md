@@ -83,6 +83,15 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 - **单次延迟有上限,但挡不住持续拒绝。** 被拦截的尝试不计数也不延长退避,退避上限 60s,失败槽位 15 分钟后自行过期,登录成功即清零,因此每次失败尝试最多让真实用户多等一分钟。但攻击者若在每次退避结束时再失败一次(约每分钟一个请求),就能让该标识符一直处于退避;Web 登录开启验证码可抬高成本,Yggdrasil `authenticate` 前有 IP 与按用户名的令牌桶。改为按「标识符 + 来源」退避或豁免最近认证过的来源可以消除这一点,但会削弱对口令喷洒的防护,属于单独的决策。
 - **响应。** Web API 与 IP 限流一致(`429`、`rate_limited`、`Retry-After`);Yggdrasil 与其按用户名限流一致(`429 TooManyRequestsException`、`Retry-After`)。
 
+## 外部认证恢复流程
+
+外部登录无法直接对应到账号时(没有可用的邮箱声明,或未开启自动绑定/自动开户),会进入恢复流程:验证一个邮箱,或用已有账号的密码绑定。代码:`src/services/auth/external/{binding,verification,password_link}.rs`。
+
+- **浏览器绑定。** 回调响应设置 `aster_external_recovery_<flow token 哈希>`(HttpOnly;`SameSite=Lax`,让邮件链接的顶层跳转能带上它;Secure 跟随 `auth_cookie_secure`;路径 `/api/v1/auth/external-auth`;30 分钟),值是随机证明;流程行只保存 `browser_binding_hash`。发起、确认和密码绑定都以常量时间比较证明的哈希。没有绑定的行(迁移 `m20261208_000010` 之前创建的)一律拒绝。
+- **发起验证** 对提供方域名策略允许的任何地址给出相同回答,账号状态和注册开关在确认时处理。发信量:同一地址在 `auth_contact_verification_resend_cooldown_secs` 内的再次发信被静默跳过;同一外部身份在此期间再次请求得到 `429`。
+- **确认** 时若邮箱没有账号,在同一事务中消费流程并开户。若邮箱属于已有账号则不绑定:流程换发新的 flow token(证明不变),面板显示 `external_auth=link_pending`,只有密码绑定能完成它。
+- **密码绑定** 先校验密码,再在一个事务中锁定账号(状态、已验证邮箱和 `session_version` 未变)、流程(未消费、未过期、绑定相同)和提供方(已启用、域名允许),检查已确认的邮箱仍属于该账号、身份不归其他账号所有,然后绑定、用条件更新消费流程并写入会话。重放或并发的第二次完成会失败并回滚。Passkey 登录不会完成待绑定流程:它不携带流程,绑定 Cookie 也只作用于外部认证路由。
+
 ## 协议凭据
 
 Yggdrasil token 是独立凭据族（`yggdrasil_token` 表、sha256 哈希的 access token、`selected_profile` 绑定）。它与站点 JWT 会话相互独立，由档案删除、管理员删号、封禁（`yggdrasil_access`）以及 `invalidate`/`signout` 吊销。
