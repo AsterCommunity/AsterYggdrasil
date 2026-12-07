@@ -129,11 +129,12 @@ async fn concurrent_collection_of_one_fingerprint_yields_exactly_one_entry() {
     let connections = writer_connections(&state, assets.len()).await;
 
     // No owner lock: the unique constraint alone must arbitrate.
-    let outcomes = futures::future::join_all(assets.iter().zip(&connections).map(
-        |(texture, db)| async move {
-            collect(db, texture, None).await
-        },
-    ))
+    let outcomes = futures::future::join_all(
+        assets
+            .iter()
+            .zip(&connections)
+            .map(|(texture, db)| async move { collect(db, texture, None).await }),
+    )
     .await;
 
     let winners = outcomes
@@ -173,8 +174,7 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
         .await
         .unwrap();
 
-    let outcome =
-        collect(state.writer_db(), &texture, Some("New")).await;
+    let outcome = collect(state.writer_db(), &texture, Some("New")).await;
     match outcome {
         wardrobe_item_repo::CollectOutcome::Collected {
             entry,
@@ -185,8 +185,7 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
 
     // A second asset with the same fingerprint resolves to the named entry.
     let duplicate = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    match collect(state.writer_db(), &duplicate, None).await
-    {
+    match collect(state.writer_db(), &duplicate, None).await {
         wardrobe_item_repo::CollectOutcome::Duplicate(entry) => {
             assert_eq!(entry.texture_id, texture.id);
             assert_eq!(entry.display_name.as_deref(), Some("Original"));

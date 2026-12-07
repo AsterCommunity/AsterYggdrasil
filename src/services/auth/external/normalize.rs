@@ -21,7 +21,11 @@ pub(super) fn normalize_key(value: &str) -> Result<String> {
     forge_normalize::normalize_provider_key(value).map_err(crate::errors::AsterError::from)
 }
 
-pub(super) fn normalize_required(value: &str, field: &'static str, max_len: usize) -> Result<String> {
+pub(super) fn normalize_required(
+    value: &str,
+    field: &'static str,
+    max_len: usize,
+) -> Result<String> {
     forge_normalize::normalize_required_field(value, field, max_len)
         .map_err(crate::errors::AsterError::from)
 }

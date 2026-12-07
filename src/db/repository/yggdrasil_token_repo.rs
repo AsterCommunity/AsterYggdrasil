@@ -390,9 +390,7 @@ mod tests {
     use chrono::{Duration, Utc};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        db
+        crate::runtime::test_support::memory_database().await.db
     }
 
     async fn insert_user(db: &sea_orm::DatabaseConnection) -> i64 {

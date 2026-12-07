@@ -128,14 +128,12 @@ async fn drop_stale_test_databases(
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .expect("stale test database cleanup should connect")
-        .writer()
-        .clone();
+    let admin_db =
+        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("stale test database cleanup should connect")
+            .writer()
+            .clone();
 
     for database_name in database_names {
         let drop_sql = format!(
@@ -157,14 +155,12 @@ async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str)
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .expect("mysql test admin connection should succeed")
-        .writer()
-        .clone();
+    let admin_db =
+        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("mysql test admin connection should succeed")
+            .writer()
+            .clone();
 
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
@@ -387,13 +383,13 @@ async fn provision_isolated_test_database_url_with_template(
                 retry_count: 0,
             };
             let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
+                &admin_cfg,
+                &aster_forge_metrics::NoopMetrics::arc(),
+            )
             .await
             .expect("MySQL test admin connection should succeed")
-        .writer()
-        .clone();
+            .writer()
+            .clone();
             admin_db
                 .execute_unprepared(&format!(
                     "CREATE DATABASE {}",
@@ -430,13 +426,9 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
         pool_size: 1,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &db_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("postgres template database connection should succeed")
+    let db = aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("postgres template database connection should succeed")
         .writer()
         .clone();
 
@@ -545,7 +537,9 @@ pub async fn setup_with_memory_cache() -> AppState {
         default_ttl: 60,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled()).await;
+    let cache =
+        aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled())
+            .await;
 
     rebuild_state(&base, |parts| {
         parts.cache = cache;
@@ -618,13 +612,9 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
         pool_size: 1,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &db_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("mysql schema template connection should succeed")
+    let db = aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("mysql schema template connection should succeed")
         .writer()
         .clone();
 
@@ -821,11 +811,9 @@ async fn build_state_for_handles(
         .await
         .expect("auth runtimes should install");
 
-    let cache = aster_forge_cache::create_cache(
-        &config.cache,
-        aster_forge_cache::CacheMetrics::disabled(),
-    )
-    .await;
+    let cache =
+        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
+            .await;
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)

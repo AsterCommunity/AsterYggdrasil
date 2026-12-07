@@ -208,7 +208,10 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
     assert_background_task_display_name_column_len(state.writer_db(), backend).await;
     assert_background_task_display_name_accepts_expanded_len(state.writer_db()).await;
 
-    let configs = state.forge_stores.system_config.list_all()
+    let configs = state
+        .forge_stores
+        .system_config
+        .list_all()
         .await
         .expect("system config defaults should query");
     assert!(
@@ -284,13 +287,9 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
         pool_size: 8,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("sqlite lock smoke database should connect")
+    let db = aster_yggdrasil::db::open_database(&cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("sqlite lock smoke database should connect")
         .writer()
         .clone();
 
@@ -353,14 +352,11 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
                 pool_size: 1,
                 retry_count: 0,
             };
-            aster_yggdrasil::db::open_database(
-            &cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
+            aster_yggdrasil::db::open_database(&cfg, &aster_forge_metrics::NoopMetrics::arc())
                 .await
                 .expect("migration rewrite database should connect")
-        .writer()
-        .clone()
+                .writer()
+                .clone()
         }
         _ => sea_orm::Database::connect(database_url)
             .await

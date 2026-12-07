@@ -143,8 +143,8 @@ mod tests {
 
     use super::*;
     use crate::config::RuntimeConfig;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,

@@ -1,11 +1,11 @@
 //! Runtime system configuration definitions.
 
-use aster_yggdrasil_model::types::mail::MailTemplate;
 use aster_forge_config::{
     ConfigCoreError, ConfigDefinition, ConfigRegistry, ConfigValueLookup, ConfigValueType,
     Result as ConfigCoreResult, normalize_bool_config_value,
 };
 use aster_forge_utils::bool_like::parse_bool_like;
+use aster_yggdrasil_model::types::mail::MailTemplate;
 
 use crate::config::{
     audit, auth_runtime, avatar, branding, cors, local_email_policy, mail, operations, site_url,
@@ -362,7 +362,10 @@ fn normalize_cookie_secure(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_cookie_secure_config_value(value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_cookie_secure_config_value(value),
+    )
 }
 
 fn normalize_allow_user_registration(
@@ -370,7 +373,10 @@ fn normalize_allow_user_registration(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_allow_user_registration_config_value(value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_allow_user_registration_config_value(value),
+    )
 }
 
 fn normalize_register_activation_enabled(
@@ -378,7 +384,10 @@ fn normalize_register_activation_enabled(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_register_activation_enabled_config_value(value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_register_activation_enabled_config_value(value),
+    )
 }
 
 fn normalize_auth_bool(
@@ -386,7 +395,10 @@ fn normalize_auth_bool(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_auth_bool_config_value(key, value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_auth_bool_config_value(key, value),
+    )
 }
 
 fn normalize_email_code_login_bool(
@@ -394,9 +406,10 @@ fn normalize_email_code_login_bool(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_email_code_login_bool_config_value(
-        key, value,
-    ))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_email_code_login_bool_config_value(key, value),
+    )
 }
 
 fn normalize_token_ttl(
@@ -404,7 +417,10 @@ fn normalize_token_ttl(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_token_ttl_config_value(key, value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_token_ttl_config_value(key, value),
+    )
 }
 
 fn normalize_captcha_length(
@@ -412,7 +428,10 @@ fn normalize_captcha_length(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_captcha_length_config_value(value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_captcha_length_config_value(value),
+    )
 }
 
 fn normalize_captcha_preset(
@@ -420,7 +439,10 @@ fn normalize_captcha_preset(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_captcha_preset_config_value(value))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_captcha_preset_config_value(value),
+    )
 }
 
 fn normalize_captcha_max_attempts(
@@ -428,9 +450,10 @@ fn normalize_captcha_max_attempts(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, auth_runtime::normalize_captcha_max_attempts_config_value(
-        value,
-    ))
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_captcha_max_attempts_config_value(value),
+    )
 }
 
 fn normalize_local_email_policy(
@@ -438,7 +461,10 @@ fn normalize_local_email_policy(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, local_email_policy::normalize_local_email_policy_config_value(key, value))
+    map_normalizer_result(
+        key,
+        local_email_policy::normalize_local_email_policy_config_value(key, value),
+    )
 }
 
 fn normalize_gravatar_base_url(
@@ -494,7 +520,10 @@ fn normalize_mail_template_subject(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, mail::normalize_mail_template_subject_config_value(value))
+    map_normalizer_result(
+        key,
+        mail::normalize_mail_template_subject_config_value(value),
+    )
 }
 
 fn normalize_mail_template_body(
@@ -586,9 +615,10 @@ fn normalize_texture_preview(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, texture_preview::normalize_texture_preview_config_value(
-        key, value,
-    ))
+    map_normalizer_result(
+        key,
+        texture_preview::normalize_texture_preview_config_value(key, value),
+    )
 }
 
 fn normalize_texture_library_bool(
@@ -628,7 +658,10 @@ fn normalize_branding_wordmark_dark_url(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, branding::normalize_wordmark_dark_url_config_value(value))
+    map_normalizer_result(
+        key,
+        branding::normalize_wordmark_dark_url_config_value(value),
+    )
 }
 
 fn normalize_branding_wordmark_light_url(
@@ -636,7 +669,10 @@ fn normalize_branding_wordmark_light_url(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(key, branding::normalize_wordmark_light_url_config_value(value))
+    map_normalizer_result(
+        key,
+        branding::normalize_wordmark_light_url_config_value(value),
+    )
 }
 
 /// Every runtime config definition seeded by `ensure_defaults()` and served
@@ -1272,10 +1308,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_register_activation_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::RegisterActivation,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::RegisterActivation)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1290,10 +1324,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_register_activation_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::RegisterActivation,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::RegisterActivation).to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1308,10 +1339,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_contact_change_confirmation_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::ContactChangeConfirmation,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::ContactChangeConfirmation)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1326,10 +1355,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_contact_change_confirmation_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::ContactChangeConfirmation,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::ContactChangeConfirmation)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1344,10 +1371,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_password_reset_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::PasswordReset,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::PasswordReset).to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1362,10 +1386,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_password_reset_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::PasswordReset,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::PasswordReset).to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1380,10 +1401,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_password_reset_notice_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::PasswordResetNotice,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::PasswordResetNotice)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1398,10 +1417,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_password_reset_notice_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::PasswordResetNotice,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::PasswordResetNotice)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1416,10 +1433,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_contact_change_notice_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::ContactChangeNotice,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::ContactChangeNotice)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1434,10 +1449,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_contact_change_notice_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::ContactChangeNotice,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::ContactChangeNotice)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1470,10 +1483,8 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_external_auth_email_verification_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::ExternalAuthEmailVerification,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::ExternalAuthEmailVerification)
+                .to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1488,10 +1499,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_login_email_code_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::LoginEmailCode,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::LoginEmailCode).to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1506,10 +1514,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_login_email_code_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::LoginEmailCode,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::LoginEmailCode).to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1524,10 +1529,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_user_invitation_subject_desc",
         value_type: ConfigValueType::String,
         default_fn: || {
-            crate::config::mail::default_template_subject(
-                MailTemplate::UserInvitation,
-            )
-            .to_string()
+            crate::config::mail::default_template_subject(MailTemplate::UserInvitation).to_string()
         },
         requires_restart: false,
         is_sensitive: false,
@@ -1542,10 +1544,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         description_i18n_key: "settings_item_mail_template_user_invitation_html_desc",
         value_type: ConfigValueType::Multiline,
         default_fn: || {
-            crate::config::mail::default_template_html(
-                MailTemplate::UserInvitation,
-            )
-            .to_string()
+            crate::config::mail::default_template_html(MailTemplate::UserInvitation).to_string()
         },
         requires_restart: false,
         is_sensitive: false,

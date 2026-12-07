@@ -540,8 +540,8 @@ fn skin_domain_matches_host(domain: &str, host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,

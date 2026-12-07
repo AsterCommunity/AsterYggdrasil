@@ -1,9 +1,9 @@
 //! Repository helpers for user capability bans.
 
-use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
 use aster_yggdrasil_model::entities::user_ban_event::{self, Entity as UserBanEvent};
 use aster_yggdrasil_model::types::{

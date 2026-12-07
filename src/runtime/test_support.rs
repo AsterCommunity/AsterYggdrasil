@@ -27,7 +27,11 @@ pub struct TestDatabase {
 /// The process's GCRA limiter over a fresh memory cache, for tests that build rate limit
 /// tiers without an `AppState`.
 pub async fn memory_rate_limiter() -> aster_forge_cache::GcraLimiter {
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig::default(), aster_forge_cache::CacheMetrics::disabled()).await;
+    let cache = aster_forge_cache::create_cache(
+        &aster_forge_cache::CacheConfig::default(),
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await;
     aster_forge_cache::GcraLimiter::new(cache, aster_forge_cache::RedisEvictionPolicy::default())
         .await
         .expect("memory GCRA limiter should start")
@@ -71,7 +75,9 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         )
         .await
         .expect("auth runtimes should install in test state");
-    let cache = aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled()).await;
+    let cache =
+        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
+            .await;
     let rate_limiter = aster_forge_cache::GcraLimiter::new(
         cache.clone(),
         aster_forge_cache::RedisEvictionPolicy::default(),

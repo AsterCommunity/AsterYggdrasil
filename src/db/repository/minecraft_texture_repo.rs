@@ -1,9 +1,9 @@
 //! Minecraft texture asset repository.
 
-use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::entities::texture_library_round;
@@ -1165,9 +1165,7 @@ mod tests {
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        db
+        crate::runtime::test_support::memory_database().await.db
     }
 
     async fn owner(db: &sea_orm::DatabaseConnection) -> i64 {

@@ -130,7 +130,11 @@ where
         .filter(|days| *days > 0)
         .unwrap_or(90);
     let cutoff = state.clock().now() - chrono::Duration::days(retention_days);
-    Ok(state.forge_stores().audit_logs.delete_before(cutoff).await?)
+    Ok(state
+        .forge_stores()
+        .audit_logs
+        .delete_before(cutoff)
+        .await?)
 }
 
 #[cfg(test)]
@@ -223,7 +227,6 @@ mod tests {
 
         let all = query(&state, unfiltered(), 50, None).await.unwrap();
         assert_eq!(all.total, AuditEntityType::COUNT as u64);
-
     }
 
     #[tokio::test]
@@ -240,37 +243,37 @@ mod tests {
         let state = build_test_state().await;
         // Simulate a legacy row whose stored entity_type predates the enum.
         let store = &state.forge_stores.audit_logs;
-        let _created = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            store
-                .create_in(
-                    txn,
-                    aster_forge_audit::AuditLogCreate {
-                        idempotency_key:
-                            aster_forge_utils::idempotency_key::IdempotencyKey::parse(
-                                "test:legacy-entity",
-                            )
-                            .unwrap(),
-                        user_id: 0,
-                action: AuditAction::SystemSetup.as_str().to_string(),
-                entity_type: "ancient_unknown_entity".to_string(),
-                entity_id: None,
-                entity_name: Some("legacy".to_string()),
-                details: None,
-                ip_address: None,
-                        user_agent: None,
-                        created_at: Utc::now(),
-                    },
-                )
-                .await
-        })
-        .await
-        .expect("legacy wire-shaped row should insert");
+        let _created =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                store
+                    .create_in(
+                        txn,
+                        aster_forge_audit::AuditLogCreate {
+                            idempotency_key:
+                                aster_forge_utils::idempotency_key::IdempotencyKey::parse(
+                                    "test:legacy-entity",
+                                )
+                                .unwrap(),
+                            user_id: 0,
+                            action: AuditAction::SystemSetup.as_str().to_string(),
+                            entity_type: "ancient_unknown_entity".to_string(),
+                            entity_id: None,
+                            entity_name: Some("legacy".to_string()),
+                            details: None,
+                            ip_address: None,
+                            user_agent: None,
+                            created_at: Utc::now(),
+                        },
+                    )
+                    .await
+            })
+            .await
+            .expect("legacy wire-shaped row should insert");
 
         let result = query(&state, unfiltered(), 50, None).await;
         assert!(
             result.is_err(),
             "a row with an unknown stored entity_type must surface an error, not silently drop"
         );
-
     }
 }

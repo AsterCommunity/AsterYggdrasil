@@ -1,10 +1,10 @@
 //! User repository.
 
-use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::{
     auth_session, minecraft_profile,
     user::{self, Entity as User},
@@ -502,9 +502,7 @@ mod tests {
     };
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        db
+        crate::runtime::test_support::memory_database().await.db
     }
 
     #[tokio::test]

@@ -7,8 +7,8 @@
 use std::time::Duration;
 
 use actix_web::web;
-use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_tasks::TaskRuntimeStatus;
+use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
 use chrono::Utc;
@@ -141,7 +141,9 @@ async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
         .writer_db()
         .query_one_raw(sea_orm::Statement::from_sql_and_values(
             backend,
-            format!("SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"),
+            format!(
+                "SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
+            ),
             [LEASE_ID.as_str().into()],
         ))
         .await

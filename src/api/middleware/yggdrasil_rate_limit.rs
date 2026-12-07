@@ -41,7 +41,9 @@ impl YggdrasilRateLimiter {
             authenticate: keyed(ReverseDns::new(
                 "com.astercosm.yggdrasil.rate-limit.authenticate",
             ))?,
-            signout: keyed(ReverseDns::new("com.astercosm.yggdrasil.rate-limit.signout"))?,
+            signout: keyed(ReverseDns::new(
+                "com.astercosm.yggdrasil.rate-limit.signout",
+            ))?,
         })
     }
 
@@ -138,8 +140,18 @@ mod tests {
         )
         .unwrap();
 
-        assert!(limiter.check_authenticate("admin@example.com").await.is_none());
-        assert!(limiter.check_authenticate("admin@example.com").await.is_none());
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_none()
+        );
         assert!(limiter.check_signout("admin@example.com").await.is_none());
         assert!(limiter.check_signout("admin@example.com").await.is_none());
     }
@@ -152,8 +164,18 @@ mod tests {
         )
         .unwrap();
 
-        assert!(limiter.check_authenticate("admin@example.com").await.is_none());
-        assert!(limiter.check_authenticate("admin@example.com").await.is_some());
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_some()
+        );
         assert!(limiter.check_signout("admin@example.com").await.is_none());
         assert!(limiter.check_signout("admin@example.com").await.is_some());
     }
@@ -166,9 +188,24 @@ mod tests {
         )
         .unwrap();
 
-        assert!(limiter.check_authenticate("Admin@Example.com").await.is_none());
-        assert!(limiter.check_authenticate("other@example.com").await.is_none());
-        assert!(limiter.check_authenticate(" admin@example.com ").await.is_some());
+        assert!(
+            limiter
+                .check_authenticate("Admin@Example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate("other@example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate(" admin@example.com ")
+                .await
+                .is_some()
+        );
     }
 
     #[tokio::test]

@@ -127,21 +127,18 @@ async fn create_runtime_cache(
         aster_forge_cache::CacheMetrics::disabled(),
     )
     .await
-        .map_err(|error| {
-            AsterError::config_error(format!(
-                "configured cache backend could not be created: {error}"
-            ))
-        })
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "configured cache backend could not be created: {error}"
+        ))
+    })
 }
 
 #[cfg(test)]
 mod observability_startup_tests {
     use super::prepare_common_state;
     use crate::config::Config;
-    use std::{
-        path::PathBuf,
-        sync::Arc,
-    };
+    use std::{path::PathBuf, sync::Arc};
 
     struct TestRuntimeRoot(PathBuf);
 

@@ -76,13 +76,12 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
         self
     }
 
-    pub(in crate::services::ops::task) fn dedupe_key_str(
-        self,
-        dedupe_key: &str,
-    ) -> Result<Self> {
-        Ok(self.dedupe_key(aster_forge_utils::idempotency_key::IdempotencyKey::parse(
-            dedupe_key,
-        )?))
+    pub(in crate::services::ops::task) fn dedupe_key_str(self, dedupe_key: &str) -> Result<Self> {
+        Ok(
+            self.dedupe_key(aster_forge_utils::idempotency_key::IdempotencyKey::parse(
+                dedupe_key,
+            )?),
+        )
     }
 
     pub(in crate::services::ops::task) fn next_run_at(

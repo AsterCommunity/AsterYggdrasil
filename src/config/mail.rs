@@ -2,7 +2,6 @@
 
 use crate::config::RuntimeConfig;
 use crate::errors::{AsterError, Result};
-use aster_yggdrasil_model::types::mail::MailTemplate;
 use aster_forge_mail::{
     MailRuntimeSettings,
     normalize_mail_address_config_value as forge_normalize_mail_address_config_value,
@@ -13,6 +12,7 @@ use aster_forge_mail::{
     normalize_smtp_host_config_value as forge_normalize_smtp_host_config_value,
     normalize_smtp_port_config_value as forge_normalize_smtp_port_config_value, parse_smtp_port,
 };
+use aster_yggdrasil_model::types::mail::MailTemplate;
 
 pub use crate::config::definitions::{
     MAIL_FROM_ADDRESS_KEY, MAIL_FROM_NAME_KEY, MAIL_SECURITY_KEY, MAIL_SMTP_HOST_KEY,
@@ -120,14 +120,10 @@ pub fn default_template_subject(code: MailTemplate) -> &'static str {
             include_str!("mail_templates/external_auth_email_verification.subject.txt")
                 .trim_end_matches(['\r', '\n'])
         }
-        MailTemplate::LoginEmailCode => {
-            include_str!("mail_templates/login_email_code.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplate::UserInvitation => {
-            include_str!("mail_templates/user_invitation.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
+        MailTemplate::LoginEmailCode => include_str!("mail_templates/login_email_code.subject.txt")
+            .trim_end_matches(['\r', '\n']),
+        MailTemplate::UserInvitation => include_str!("mail_templates/user_invitation.subject.txt")
+            .trim_end_matches(['\r', '\n']),
     }
 }
 

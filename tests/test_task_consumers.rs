@@ -138,9 +138,18 @@ async fn unstarted_claim_releases_back_to_retry_under_original_token() {
 }
 
 async fn set_quota(state: &aster_yggdrasil::runtime::AppState, limit: usize) {
-    state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY_KEY, value: &limit.to_string(), visibility: None, sensitivity: None, updated_by: Some(0) })
-    .await
-    .expect("quota config should upsert");
+    state
+        .forge_stores
+        .system_config
+        .upsert(aster_forge_config::SystemConfigUpsert {
+            key: aster_yggdrasil::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY_KEY,
+            value: &limit.to_string(),
+            visibility: None,
+            sensitivity: None,
+            updated_by: Some(0),
+        })
+        .await
+        .expect("quota config should upsert");
     state
         .runtime_config()
         .reload(&state.forge_stores.system_config)

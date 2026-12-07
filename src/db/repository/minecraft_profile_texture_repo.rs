@@ -315,7 +315,7 @@ mod tests {
     impl Fixture {
         async fn new() -> Self {
             let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
+            let db = test_db.db.clone();
             let user_id = user_repo::create(
                 &db,
                 "binding-owner",

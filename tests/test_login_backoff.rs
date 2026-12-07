@@ -31,11 +31,14 @@ async fn setup_with_backoff() -> AppState {
         write: wide,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
-    }, aster_forge_cache::CacheMetrics::disabled())
+    let cache = aster_forge_cache::create_cache(
+        &aster_forge_cache::CacheConfig {
+            backend: "memory".to_string(),
+            default_ttl: 60,
+            ..Default::default()
+        },
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
     .await;
     let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
     let state = common::rebuild_state(&base, |parts| {
@@ -45,9 +48,18 @@ async fn setup_with_backoff() -> AppState {
         parts.mail_sender = aster_forge_mail::memory_sender();
         parts.metrics = aster_forge_metrics::NoopMetrics::arc();
     });
-    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY, value: r#"["http://localhost"]"#, visibility: None, sensitivity: None, updated_by: None })
-    .await
-    .expect("public_site_url config should update");
+    let saved = state
+        .forge_stores
+        .system_config
+        .upsert(aster_forge_config::SystemConfigUpsert {
+            key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+            value: r#"["http://localhost"]"#,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        })
+        .await
+        .expect("public_site_url config should update");
     state.runtime_config().apply(saved);
     state
 }

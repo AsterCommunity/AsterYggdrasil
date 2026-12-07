@@ -293,7 +293,10 @@ mod tests {
             .iter()
             .map(|component| component.name)
             .collect::<Vec<_>>();
-        assert_eq!(component_names, vec![aster_forge_runtime::DATABASE_COMPONENT]);
+        assert_eq!(
+            component_names,
+            vec![aster_forge_runtime::DATABASE_COMPONENT]
+        );
         assert_eq!(report.status(), HealthStatus::Healthy);
     }
 }

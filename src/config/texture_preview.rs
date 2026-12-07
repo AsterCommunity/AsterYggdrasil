@@ -509,8 +509,8 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     #[test]
     fn normalizes_background_aliases_and_hex() {
         assert_eq!(

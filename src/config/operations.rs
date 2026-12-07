@@ -131,8 +131,8 @@ mod tests {
         normalize_interval_config_value, task_list_max_limit,
     };
     use crate::config::{RuntimeConfig, definitions::CONFIG_CATEGORY_RUNTIME_TASKS};
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     fn model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,

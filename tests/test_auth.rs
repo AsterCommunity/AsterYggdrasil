@@ -6,7 +6,9 @@ mod common;
 use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
-use aster_yggdrasil::db::repository::{auth_session_repo, contact_verification_token_repo, passkey_repo, user_repo};
+use aster_yggdrasil::db::repository::{
+    auth_session_repo, contact_verification_token_repo, passkey_repo, user_repo,
+};
 use aster_yggdrasil::entities::{auth_session, contact_verification_token, passkey};
 use aster_yggdrasil::types::{
     auth::TokenType, auth::VerificationChannel, auth::VerificationPurpose,
@@ -470,10 +472,13 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = state.forge_stores.system_config.find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
-    .await
-    .unwrap()
-    .expect("public_site_url config should be stored");
+    let stored = state
+        .forge_stores
+        .system_config
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
+        .await
+        .unwrap()
+        .expect("public_site_url config should be stored");
     assert_eq!(stored.value, r#"["https://skin.example.test"]"#);
     assert_eq!(stored.updated_by, Some(1));
     assert_eq!(
@@ -1219,10 +1224,13 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = state.forge_stores.system_config.find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
-    .await
-    .unwrap()
-    .expect("public_site_url config should be stored");
+    let stored = state
+        .forge_stores
+        .system_config
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
+        .await
+        .unwrap()
+        .expect("public_site_url config should be stored");
     assert_eq!(stored.value, r#"["http://localhost:3000"]"#);
 }
 
@@ -2453,7 +2461,8 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = common::audit_entries(&state).await
+    let audit = common::audit_entries(&state)
+        .await
         .into_iter()
         .find(|entry| {
             entry.action.to_string() == "admin_create_user"
@@ -2537,7 +2546,8 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let update_details: Vec<String> = common::audit_entries(&state).await
+    let update_details: Vec<String> = common::audit_entries(&state)
+        .await
         .into_iter()
         .filter(|entry| entry.action.to_string() == "admin_update_user")
         .filter_map(|entry| entry.details)
@@ -3276,7 +3286,8 @@ async fn password_reset_rotates_session_sends_notice_and_records_audit() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let actions: Vec<String> = common::audit_entries(&state).await
+    let actions: Vec<String> = common::audit_entries(&state)
+        .await
         .into_iter()
         .map(|entry| entry.action.to_string())
         .collect();
@@ -4058,13 +4069,13 @@ async fn wait_for_lock_waiter(state: &aster_yggdrasil::runtime::AppState) {
     // Both instance pools hold their single connection (the request and the
     // rival), so observe through a separate one.
     let db = aster_yggdrasil::db::open_database(
-            &state.config.database_config().unwrap(),
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
+        &state.config.database_config().unwrap(),
+        &aster_forge_metrics::NoopMetrics::arc(),
+    )
     .await
     .unwrap()
-        .writer()
-        .clone();
+    .writer()
+    .clone();
     let backend = db.get_database_backend();
     let sql = match backend {
         DbBackend::Postgres => {

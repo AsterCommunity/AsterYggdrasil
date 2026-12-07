@@ -206,10 +206,13 @@ mod tests {
         config.rate_limit.enabled = enabled;
         BackoffState {
             config: Arc::new(config),
-            cache: aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-                backend: "memory".to_string(),
-                ..Default::default()
-            }, aster_forge_cache::CacheMetrics::disabled())
+            cache: aster_forge_cache::create_cache(
+                &aster_forge_cache::CacheConfig {
+                    backend: "memory".to_string(),
+                    ..Default::default()
+                },
+                aster_forge_cache::CacheMetrics::disabled(),
+            )
             .await,
         }
     }

@@ -467,7 +467,9 @@ where
             Ok::<_, AsterError>(value.trim().to_string())
         })
         .transpose()?;
-    let normalized_email = email.map(|value| NormalizedEmail::parse(&value).map(NormalizedEmail::into_string)).transpose()?;
+    let normalized_email = email
+        .map(|value| NormalizedEmail::parse(&value).map(NormalizedEmail::into_string))
+        .transpose()?;
     let password_hash = match password {
         Some(password) => {
             local::validate_password(&password)?;

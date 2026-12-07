@@ -23,7 +23,9 @@ mod tests {
             &state.forge_stores.audit_logs,
             crate::db::repository::audit_log_repo::AuditLogQuery {
                 user_id: None,
-                action: Some(aster_yggdrasil_model::types::audit::AuditAction::ServerStart.as_str()),
+                action: Some(
+                    aster_yggdrasil_model::types::audit::AuditAction::ServerStart.as_str(),
+                ),
                 entity_type: None,
                 entity_id: None,
                 after: None,

@@ -157,9 +157,7 @@ mod tests {
     use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
     use aster_yggdrasil_model::types::user::UserRole;
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        db
+        crate::runtime::test_support::memory_database().await.db
     }
 
     fn provider_active_model(

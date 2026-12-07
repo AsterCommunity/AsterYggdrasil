@@ -4,10 +4,10 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::types::mail::MailTemplate;
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
 use aster_yggdrasil::entities::user_invitation;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
+use aster_yggdrasil::types::mail::MailTemplate;
 use aster_yggdrasil::types::user::UserInvitationStatus;
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::{
@@ -135,10 +135,7 @@ async fn latest_invitation_outbox(db: &sea_orm::DatabaseConnection) -> QueuedInv
             Alias::new("payload_json"),
         ])
         .from(Alias::new("aster_forge_mail_outbox"))
-        .and_where(
-            Expr::col(Alias::new("template_code"))
-                .eq(MailTemplate::UserInvitation.as_str()),
-        )
+        .and_where(Expr::col(Alias::new("template_code")).eq(MailTemplate::UserInvitation.as_str()))
         .order_by(Alias::new("id"), Order::Desc)
         .limit(1)
         .to_owned();

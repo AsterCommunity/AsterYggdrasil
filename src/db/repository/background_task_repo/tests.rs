@@ -17,9 +17,7 @@ use chrono::{Duration, Utc};
 use sea_orm::{ActiveModelTrait, Set};
 
 async fn build_test_db() -> sea_orm::DatabaseConnection {
-    let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-    db
+    crate::runtime::test_support::memory_database().await.db
 }
 
 fn runtime_payload(task_name: &str) -> StoredTaskPayload {

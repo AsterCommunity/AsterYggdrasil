@@ -246,19 +246,14 @@ mod tests {
             .unwrap()
         );
         assert!(
-            tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(
-                &temp_root,
-                active_expired
-            ))
-            .await
-            .unwrap()
+            tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(&temp_root, active_expired))
+                .await
+                .unwrap()
         );
         assert!(
-            !tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(
-                &temp_root, orphan_id
-            ))
-            .await
-            .unwrap()
+            !tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(&temp_root, orphan_id))
+                .await
+                .unwrap()
         );
     }
 

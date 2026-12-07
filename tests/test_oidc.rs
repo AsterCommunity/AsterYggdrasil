@@ -11,8 +11,8 @@ use aster_yggdrasil::db::repository::{
     external_auth_identity_repo, external_auth_login_flow_repo, external_auth_provider_repo,
 };
 use aster_yggdrasil::entities::{
-    external_auth_email_verification_flow, external_auth_identity,
-    external_auth_login_flow, external_auth_provider, user,
+    external_auth_email_verification_flow, external_auth_identity, external_auth_login_flow,
+    external_auth_provider, user,
 };
 use aster_yggdrasil::services::auth::external;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
@@ -616,8 +616,10 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit_entry = common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider).await
-        .expect("draft test should write an audit log");
+    let audit_entry =
+        common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider)
+            .await
+            .expect("draft test should write an audit log");
     assert_eq!(audit_entry.user_id, 1);
     assert_eq!(
         audit_entry.entity_type,
@@ -653,8 +655,10 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit_entry = common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider).await
-        .expect("failed draft test should write an audit log");
+    let audit_entry =
+        common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider)
+            .await
+            .expect("failed draft test should write an audit log");
     let details: Value = serde_json::from_str(
         audit_entry
             .details

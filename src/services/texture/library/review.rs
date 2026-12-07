@@ -1,6 +1,5 @@
 //! Texture submission and round-addressed moderation.
 
-use aster_forge_db::transaction::InTransaction;
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
     texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
@@ -16,6 +15,7 @@ use crate::services::texture::validation::{
 };
 use crate::services::user;
 use aster_forge_api::CursorPage;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;

@@ -458,15 +458,23 @@ mod tests {
             .unwrap()
             .expect("missing key should be generated");
         assert!(generated.contains("BEGIN PRIVATE KEY"));
-        let second = ensure_signature_key(&db, &test_db.stores.system_config).await.unwrap();
+        let second = ensure_signature_key(&db, &test_db.stores.system_config)
+            .await
+            .unwrap();
         assert!(second.is_none());
 
-        let stored = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+        let stored = test_db
+            .stores
+            .system_config
+            .find(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(stored.value, generated);
-        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
+        let public = test_db
+            .stores
+            .system_config
+            .find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -480,9 +488,18 @@ mod tests {
         crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .unwrap();
-        test_db.stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: "   ", visibility: None, sensitivity: None, updated_by: None })
-        .await
-        .unwrap();
+        test_db
+            .stores
+            .system_config
+            .upsert(aster_forge_config::SystemConfigUpsert {
+                key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+                value: "   ",
+                visibility: None,
+                sensitivity: None,
+                updated_by: None,
+            })
+            .await
+            .unwrap();
 
         let generated = ensure_signature_key(&db, &test_db.stores.system_config)
             .await
@@ -490,7 +507,10 @@ mod tests {
             .expect("blank key should be replaced");
 
         assert!(generated.contains("BEGIN PRIVATE KEY"));
-        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
+        let public = test_db
+            .stores
+            .system_config
+            .find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -505,14 +525,28 @@ mod tests {
             .await
             .unwrap();
         let private_key = generate_private_key_pem(2048).unwrap();
-        test_db.stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: &private_key, visibility: None, sensitivity: None, updated_by: None })
-        .await
-        .unwrap();
+        test_db
+            .stores
+            .system_config
+            .upsert(aster_forge_config::SystemConfigUpsert {
+                key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+                value: &private_key,
+                visibility: None,
+                sensitivity: None,
+                updated_by: None,
+            })
+            .await
+            .unwrap();
 
-        let generated = ensure_signature_key(&db, &test_db.stores.system_config).await.unwrap();
+        let generated = ensure_signature_key(&db, &test_db.stores.system_config)
+            .await
+            .unwrap();
 
         assert!(generated.is_none());
-        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
+        let public = test_db
+            .stores
+            .system_config
+            .find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
             .await
             .unwrap()
             .unwrap();

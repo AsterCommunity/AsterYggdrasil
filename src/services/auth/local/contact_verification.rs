@@ -1,11 +1,11 @@
 //! Contact verification flows: email change, password reset, register activation.
 
-use aster_forge_db::transaction::InTransaction;
 use super::shared::{
     AuthUserInfo, auth_user_info, email_already_exists_error, ensure_email_available,
     hash_password_with_runtime, is_email_verified, store_password_hash_in_connection,
     validate_password,
 };
+use aster_forge_db::transaction::InTransaction;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{contact_verification_token_repo, user_repo};

@@ -127,8 +127,7 @@ mod tests {
     use chrono::{Duration, Utc};
 
     use super::{
-        AuditLogQuery, count_distinct_users_created_between_with_actions,
-        find_with_filters_cursor,
+        AuditLogQuery, count_distinct_users_created_between_with_actions, find_with_filters_cursor,
     };
     use crate::runtime::test_support::{TestDatabase, memory_database};
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
@@ -179,7 +178,10 @@ mod tests {
     }
 
     async fn all_audit_count(store: &AuditLogStore) -> u64 {
-        find_with_filters_cursor(store, everything(1)).await.unwrap().total
+        find_with_filters_cursor(store, everything(1))
+            .await
+            .unwrap()
+            .total
     }
 
     fn everything(limit: u64) -> AuditLogQuery<'static> {
@@ -235,8 +237,8 @@ mod tests {
         let test_db = build_test_db().await;
         let store = &test_db.stores.audit_logs;
         let base = Utc::now();
-        store.create_many(
-            vec![
+        store
+            .create_many(vec![
                 audit_request(
                     10,
                     AuditAction::UserLogin,
@@ -282,10 +284,9 @@ mod tests {
                     "192.0.2.40",
                     base + Duration::seconds(4),
                 ),
-            ],
-        )
-        .await
-        .unwrap();
+            ])
+            .await
+            .unwrap();
 
         let count = count_distinct_users_created_between_with_actions(
             store,
@@ -559,7 +560,9 @@ mod tests {
         );
 
         assert_eq!(store.delete_before(cutoff).await.unwrap(), 1);
-        let after_delete = find_with_filters_cursor(store, everything(10)).await.unwrap();
+        let after_delete = find_with_filters_cursor(store, everything(10))
+            .await
+            .unwrap();
         assert!(after_delete.items.iter().all(|item| item.id != old.id));
         let remaining = find_with_filters_cursor(
             store,
