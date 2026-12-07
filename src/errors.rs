@@ -79,8 +79,9 @@ pub enum AsterError {
     /// Requested record does not exist; internal code E006, mapped to a 404
     /// response with `NotFound`.
     RecordNotFound(String),
-    /// External authentication provider flow failed; internal code E020,
-    /// mapped to a 400 response with `ExternalAuthError`.
+    /// The external authentication provider failed (unreachable, a 5xx status, a reply that
+    /// is not the expected document); internal code E020, mapped to a 503 response with
+    /// `ExternalAuthError`.
     ExternalAuthError(String),
     /// Mail subsystem has no usable SMTP configuration; internal code E030,
     /// mapped to a 503 response with `MailNotConfigured`, non-retryable.
@@ -367,7 +368,7 @@ impl AsterError {
         Self::RecordNotFound(message.into())
     }
 
-    /// Builds an external authentication provider failure from a message.
+    /// Builds an external authentication provider failure (`503`) from a message.
     pub fn external_auth_error(message: impl Into<String>) -> Self {
         Self::ExternalAuthError(message.into())
     }
@@ -505,7 +506,7 @@ impl AsterError {
             | Self::AuthTokenExpired(_) => StatusCode::UNAUTHORIZED,
             Self::AuthForbidden(_) => StatusCode::FORBIDDEN,
             Self::RecordNotFound(_) => StatusCode::NOT_FOUND,
-            Self::ExternalAuthError(_) => StatusCode::BAD_REQUEST,
+            Self::ExternalAuthError(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::MailNotConfigured(_) | Self::MailDeliveryFailed(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
@@ -750,10 +751,10 @@ fn provider_failure_error(
 
     match problem {
         ProviderProblem::Request | ProviderProblem::InvalidResponse => {
-            AsterError::service_unavailable_code(AsterErrorCode::ExternalAuthError, message)
+            AsterError::external_auth_error(message)
         }
         ProviderProblem::Status { status, .. } if status >= 500 => {
-            AsterError::service_unavailable_code(AsterErrorCode::ExternalAuthError, message)
+            AsterError::external_auth_error(message)
         }
         ProviderProblem::Status { .. }
         | ProviderProblem::Refused { .. }
