@@ -88,7 +88,7 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 外部登录无法直接对应到账号时(没有可用的邮箱声明,或未开启自动绑定/自动开户),会进入恢复流程:验证一个邮箱,或用已有账号的密码绑定。代码:`src/services/auth/external/{binding,verification,password_link}.rs`。
 
 - **浏览器绑定。** 回调响应设置 `aster_external_recovery_<flow token 哈希>`(HttpOnly;`SameSite=Lax`,让邮件链接的顶层跳转能带上它;Secure 跟随 `auth_cookie_secure`;路径 `/api/v1/auth/external-auth`;30 分钟),值是随机证明;流程行只保存 `browser_binding_hash`。发起、确认和密码绑定都以常量时间比较证明的哈希。没有绑定的行(迁移 `m20261208_000010` 之前创建的)一律拒绝。
-- **发起验证** 对提供方域名策略允许的任何地址给出相同回答,账号状态和注册开关在确认时处理。发信量:同一地址在 `auth_contact_verification_resend_cooldown_secs` 内的再次发信被静默跳过;同一外部身份在此期间再次请求得到 `429`。
+- **发起验证** 对提供方域名策略允许的任何地址给出相同回答,账号状态和注册开关在确认时处理。发信量:向某地址发信后,在 `auth_contact_verification_resend_cooldown_secs` 内再次向该地址发信会被静默跳过,同一外部身份在此期间再次请求得到 `429`。这些检查读取之前的请求,没有串行化,同时到达的请求可能各发一次;按 IP 的 `auth` 限流档限制这种突发。
 - **确认** 时若邮箱没有账号,在同一事务中消费流程并开户。若邮箱属于已有账号则不绑定:流程换发新的 flow token(证明不变),面板显示 `external_auth=link_pending`,只有密码绑定能完成它。
 - **密码绑定** 先校验密码,再在一个事务中锁定账号(状态、已验证邮箱和 `session_version` 未变)、流程(未消费、未过期、绑定相同)和提供方(已启用、域名允许),检查已确认的邮箱仍属于该账号、身份不归其他账号所有,然后绑定、用条件更新消费流程并写入会话。重放或并发的第二次完成会失败并回滚。Passkey 登录不会完成待绑定流程:它不携带流程,绑定 Cookie 也只作用于外部认证路由。
 
