@@ -727,12 +727,10 @@ async fn admin_external_auth_provider_test_reports_discovery_failures_as_bad_req
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    // An unreachable issuer is a provider outage, reported as an external-auth error.
+    assert_eq!(body["code"], "external_auth.error");
     assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("OIDC discovery failed"),
+        body["msg"].as_str().unwrap().contains("discovery failed"),
         "unexpected error message: {}",
         body["msg"]
     );

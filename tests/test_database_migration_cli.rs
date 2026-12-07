@@ -37,12 +37,12 @@ const TABLES: &[&str] = &[
     "minecraft_texture_tag_bindings",
     "minecraft_texture_reports",
     "yggdrasil_session_forward_servers",
-    "system_config",
-    "audit_logs",
-    "mail_outbox",
+    "aster_forge_system_config",
+    "aster_forge_audit_logs",
+    "aster_forge_mail_outbox",
     "background_tasks",
-    "runtime_leases",
-    "scheduled_tasks",
+    "aster_forge_runtime_leases",
+    "aster_forge_scheduled_tasks",
 ];
 
 /// The newest product migration; deleting its ledger row models a target
@@ -60,7 +60,7 @@ async fn assert_all_table_values(db: &DatabaseConnection, expected_users: usize)
     let (_guard, reference_url) = temp_sqlite_url("migration-reference");
     let reference = seed_database(&reference_url, expected_users).await;
     let tables = reference.query_all_raw(Statement::from_string(sea_orm::DbBackend::Sqlite,
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT IN ('seaql_migrations', 'm20261129_stage') ORDER BY name"
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT IN ('seaql_migrations', 'aster_forge_migrations', 'm20261129_stage') ORDER BY name"
     )).await.unwrap();
     let discovered: std::collections::BTreeSet<String> = tables
         .iter()
@@ -527,7 +527,7 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
     for sql in [
         "PRAGMA foreign_keys=OFF",
         "UPDATE minecraft_profile_textures SET texture_id=99999",
-        "DELETE FROM audit_logs",
+        "DELETE FROM aster_forge_audit_logs",
     ] {
         db.execute_sql(sql).await.unwrap();
     }
@@ -631,10 +631,12 @@ async fn preflight_rejects_same_endpoint_missing_tables_and_unknown_history() {
     let same = run_migration(&source, &source.replace("mode=rwc", "mode=ro"), &[]).await;
     assert!(!same.status.success());
     assert!(String::from_utf8_lossy(&same.stderr).contains("different database endpoints"));
-    db.execute_sql("DROP TABLE runtime_leases").await.unwrap();
+    db.execute_sql("DROP TABLE aster_forge_runtime_leases")
+        .await
+        .unwrap();
     let missing = run_migration(&source, &target, &[]).await;
     assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("runtime_leases"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("aster_forge_runtime_leases"));
     let (_history_guard, history_source) = temp_sqlite_url("migration-unknown-history");
     let history_db = seed_database(&history_source, 1).await;
     history_db.execute_sql("UPDATE seaql_migrations SET version='unknown' WHERE version=(SELECT MIN(version) FROM seaql_migrations)").await.unwrap();
@@ -1232,10 +1234,10 @@ async fn sqlite_encoded_paths_empty_query_and_missing_primary_key_preflight() {
         false
     );
     let db = Database::connect(&source).await.unwrap();
-    db.execute_sql("ALTER TABLE runtime_leases RENAME TO old_leases")
+    db.execute_sql("ALTER TABLE aster_forge_runtime_leases RENAME TO old_leases")
         .await
         .unwrap();
-    db.execute_sql("CREATE TABLE runtime_leases AS SELECT * FROM old_leases")
+    db.execute_sql("CREATE TABLE aster_forge_runtime_leases AS SELECT * FROM old_leases")
         .await
         .unwrap();
     db.execute_sql("DROP TABLE old_leases").await.unwrap();

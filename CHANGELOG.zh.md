@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **升级后所有用户需要重新登录一次** — 站点会话 token 改用账号的 public UUID 而不是数字 id 标识账号(AsterForge `0.1.0-beta.1`)。迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session,每个网页会话都会失效一次,用户需要重新登录;Yggdrasil 启动器 token 不受影响。迁移在修改任何数据前会检查每个 `users.public_uuid` 是否为规范的小写 UUID v4;否则升级会停止,并列出最多 20 个需要修复的用户 id(不会自动重新生成)。
+
+- **Forge 自有表;升级前停止所有实例** — 运行时配置、邮件 outbox、审计日志、定时任务和运行时租约迁到 AsterForge 自己的表(`aster_forge_system_config`、`aster_forge_mail_outbox`、`aster_forge_audit_logs`、`aster_forge_scheduled_tasks`、`aster_forge_runtime_leases`),这些表由 Forge 的迁移在产品迁移之前创建(记录在 `aster_forge_migrations`)。迁移 `m20261208_000001`–`000005` 复制数据并删除旧表,不可回滚;升级前请先备份数据库,回滚只能恢复备份。这是硬切换:新实例迁移前必须停止所有运行中的实例,否则旧实例会继续使用已删除的表。定时任务改用 `com.astercosm.yggdrasil` 命名空间。离线 `database-migrate` 会复制这些新表。
+
+- **`[logging]` 配置结构变化** — `level` 取 `off`、`error`、`warn`、`info`、`debug`、`trace` 之一;按模块的级别写在 `targets`;输出改为 `[[logging.outputs]]` 列表,支持 `kind = "console"`(`format`)和 `kind = "file"`(`path`、`format`、`rotation`、`retention`)。旧的 `format`、`file`、`enable_rotation`、`max_backups` 会在启动时被拒绝;日志文件打不开或 `RUST_LOG` 无效也会阻止启动;有效的 `RUST_LOG` 会替换 `level` 和 `targets`。Forge 输出的日志改用其统一字段词表(例如 `task.name` 改为 `task`),依赖这些字段的日志查询需要更新。详见配置文档。
+
+- **启动时拒绝无效的网络和限流配置** — `network_trust.trusted_proxies` 中格式错误的条目现在会阻止启动。使用 Redis cache 时限流桶由所有实例共享;`rate_limit.redis_eviction`(默认 `require_no_eviction`)在 Redis 可能淘汰 key 时拒绝启动,设为 `accept_eviction_risk` 可照常启动。Redis 不可达期间,`auth` 层和 Yggdrasil `authenticate`/`signout` 会拒绝请求,其他层退回到进程内限流。
+
 - **外部登录的恢复流程必须在发起它的浏览器中完成;已有账号需登录后才会绑定** — 外部登录需要邮箱验证或密码绑定时,完成提供方回调的浏览器现在会收到一个按流程区分的 HttpOnly Cookie(`SameSite=Lax`,Secure 跟随 `auth_cookie_secure`,路径 `/api/v1/auth/external-auth`,30 分钟),服务端只保存其哈希。发送验证邮件、打开验证链接和密码绑定都需要它,因此邮件里的链接必须在该浏览器中打开。确认的邮箱属于已有账号时不再直接绑定:面板会要求输入该账号的密码,外部身份在这次登录的同一事务中绑定,绑定前重新检查提供方、其允许的域名、已确认的邮箱和该身份的归属;重放或并发的完成请求不会再绑定第二次。密码绑定同样如此。Passkey 登录不会完成待绑定的流程。发起验证现在对提供方域名策略允许的任何地址都给出相同回答;禁用、未验证和不存在的账号以及注册开关改在确认时处理。同一地址在 `auth_contact_verification_resend_cooldown_secs`(默认 60 秒)内的再次发信会被静默跳过,同一外部身份在此期间再次请求会得到 `429`。恢复流程中的邮箱地址现在与本地账号邮箱使用相同的规范化。迁移 `m20261208_000010_bind_external_recovery` 新增绑定列和两个索引;升级前发起的恢复流程会被拒绝,需要重新进行外部登录。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:

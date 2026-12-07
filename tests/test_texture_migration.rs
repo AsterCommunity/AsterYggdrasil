@@ -28,6 +28,19 @@ fn steps_before(name: &str) -> u32 {
     u32::try_from(migration_index(name)).unwrap()
 }
 
+/// Applies the pending historical migrations, stopping right before the
+/// first Forge import (`steps` counts pending migrations, not positions).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "migrates to the last historical migration before the Forge imports, which need the Forge tables Migrator::run creates"
+)]
+async fn migrate_to_before_forge_imports(db: &DatabaseConnection) {
+    let applied = u32::try_from(Migrator::get_applied_migrations(db).await.unwrap().len()).unwrap();
+    Migrator::up(db, Some(steps_before(FIRST_FORGE_IMPORT) - applied))
+        .await
+        .unwrap();
+}
+
 async fn scalar(db: &DatabaseConnection, sql: &str) -> i64 {
     db.query_one_raw(Statement::from_string(db.get_database_backend(), sql))
         .await
@@ -118,9 +131,7 @@ async fn exercise_upgrade(url: &str) {
          VALUES (1,2,'other','pending','2026-11-03 00:00:00','2026-11-03 00:00:00')",
     ).await.unwrap();
 
-    Migrator::up(&db, Some(steps_before(FIRST_FORGE_IMPORT)))
-        .await
-        .unwrap();
+    migrate_to_before_forge_imports(&db).await;
     assert_eq!(
         scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
         3
@@ -223,9 +234,7 @@ async fn exercise_upgrade(url: &str) {
     );
     assert!(Migrator::down(&db, Some(1)).await.is_err());
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
-    Migrator::up(&db, Some(steps_before(FIRST_FORGE_IMPORT)))
-        .await
-        .unwrap();
+    migrate_to_before_forge_imports(&db).await;
     assert_wardrobe_fingerprints(&db).await;
     if db.get_database_backend() == DbBackend::Sqlite {
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
@@ -361,16 +370,10 @@ async fn mysql_product_migrator_waits_on_existing_runtime_lock() {
     exercise_migration_lock_contention(&common::empty_mysql_test_database_url().await).await;
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "migrates to the last historical migration before the Forge imports, which need the Forge tables Migrator::run creates"
-)]
 #[tokio::test]
 async fn empty_texture_upgrade_is_restartable() {
     let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-    Migrator::up(&db, Some(steps_before(FIRST_FORGE_IMPORT)))
-        .await
-        .unwrap();
+    migrate_to_before_forge_imports(&db).await;
     let migrations = Migrator::migrations();
     // Every product migration must be safe to re-run on its own completed
     // state (MySQL commits DDL statement by statement, so a resumed run can
