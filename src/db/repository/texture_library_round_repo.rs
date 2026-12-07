@@ -94,7 +94,11 @@ pub async fn find_by_id_locked<C: InTransaction>(
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(super::locked_row)
+        .map(|locked| {
+            locked
+                .into_option()
+                .map(aster_forge_db::lock::Locked::into_row)
+        })
 }
 
 /// Loads the texture's **active** round (`pending_review` or `published`),
@@ -116,7 +120,11 @@ pub async fn find_active_by_texture<C: InTransaction>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
-        .map(super::locked_row)
+        .map(|locked| {
+            locked
+                .into_option()
+                .map(aster_forge_db::lock::Locked::into_row)
+        })
 }
 
 /// Creates a new review round for the texture with the next per-texture

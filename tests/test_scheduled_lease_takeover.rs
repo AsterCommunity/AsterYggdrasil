@@ -19,8 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 mod common;
 
-const NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
-const LEASE_ID: ReverseDns = ReverseDns::new("aster_yggdrasil.background_tasks");
+const NAMESPACE: ReverseDns = aster_yggdrasil::components::PRODUCT_NAMESPACE;
+const LEASE_ID: ReverseDns = aster_yggdrasil::components::BACKGROUND_TASKS_LEASE_ID;
 const LEASE_TTL: Duration = Duration::from_secs(2);
 const RENEW_INTERVAL: Duration = Duration::from_millis(500);
 const STANDBY_RETRY: Duration = Duration::from_millis(250);
@@ -102,10 +102,22 @@ async fn run_task_cleanup_body(state: web::Data<AppState>) -> RuntimeTaskRunOutc
     }
 }
 
+/// The live holder of the lease, through Forge's lease store: `None` once the
+/// lease expired or was released.
 async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
-    // Forge keeps the lease model private; a raw query is the honest way to
-    // observe the current owner from the shared table. Placeholder style
-    // follows the backend: MySQL takes `?`, everything else takes `$N`.
+    state
+        .forge_stores
+        .runtime_leases
+        .current_holder(LEASE_ID.as_str())
+        .await
+        .expect("runtime lease lookup should succeed")
+        .map(|holder| (holder.owner_id, holder.expires_at))
+}
+
+/// The stored owner and expiry of the lease row, released or not; the store's
+/// `current_holder` hides a released row.
+// TODO(AF #384): use the Forge test-support lease snapshot
+async fn lease_row_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
     let backend = state.writer_db().get_database_backend();
     let placeholder = match backend {
         sea_orm::DatabaseBackend::MySql => "?",
@@ -133,10 +145,10 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
     })
 }
 
-/// A timestamp column of the lease row: `created_at` identifies the row
-/// itself (an expired takeover updates owner and expiry in place), and
-/// `last_renewed_at` is the store's own time of the last claim or renewal.
-async fn lease_timestamp(state: &AppState, column: &str) -> Option<chrono::DateTime<Utc>> {
+/// `created_at` of the lease row: it identifies the row itself, which an
+/// expired takeover keeps (Forge updates the owner and expiry in place).
+// TODO(AF #384): use the Forge test-support lease snapshot
+async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
     let backend = state.writer_db().get_database_backend();
     let placeholder = match backend {
         sea_orm::DatabaseBackend::MySql => "?",
@@ -147,16 +159,49 @@ async fn lease_timestamp(state: &AppState, column: &str) -> Option<chrono::DateT
         .query_one_raw(sea_orm::Statement::from_sql_and_values(
             backend,
             format!(
-                "SELECT {column} FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
+                "SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
             ),
             [LEASE_ID.as_str().into()],
         ))
         .await
         .expect("runtime lease query should succeed")
         .map(|row| {
-            row.try_get::<chrono::DateTime<Utc>>("", column)
-                .expect("lease timestamp should decode")
+            row.try_get::<chrono::DateTime<Utc>>("", "created_at")
+                .expect("created_at should decode as a timestamp")
         })
+}
+
+/// Reads the scheduled task catalog row for the cleanup task; `last_finished_at`
+/// advancing is the authoritative signal that the current lease holder keeps
+/// executing it. Quiet runs do not create task-history records, so the
+/// catalog — not the background_task table — is the observable here. Forge's
+/// scheduled task store has no read API, so the test reads the table.
+// TODO(AF #384): use the Forge test-support scheduled-task reader
+async fn cleanup_task_last_finished_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    let backend = state.writer_db().get_database_backend();
+    let (namespace_ph, name_ph) = match backend {
+        sea_orm::DatabaseBackend::MySql => ("?", "?"),
+        _ => ("$1", "$2"),
+    };
+    let row = state
+        .writer_db()
+        .query_one_raw(sea_orm::Statement::from_sql_and_values(
+            backend,
+            format!(
+                "SELECT last_finished_at FROM aster_forge_scheduled_tasks \
+                 WHERE namespace = {namespace_ph} AND task_name = {name_ph}"
+            ),
+            [
+                NAMESPACE.as_str().into(),
+                SystemRuntimeTaskKind::TaskCleanup.as_str().into(),
+            ],
+        ))
+        .await
+        .expect("scheduled task catalog query should succeed");
+    row.and_then(|row| {
+        row.try_get::<Option<chrono::DateTime<Utc>>>("", "last_finished_at")
+            .expect("last_finished_at should decode as a timestamp")
+    })
 }
 
 /// Polls an async condition until it yields a value or the timeout fires.
@@ -200,7 +245,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         lease_owner_and_expiry(&state).await
     });
 
-    let held_row_created_at = lease_timestamp(&state, "created_at")
+    let held_row_created_at = lease_created_at(&state)
         .await
         .expect("the holder must own the lease row");
 
@@ -225,7 +270,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
     assert_ne!(second_owner, first_owner, "a new owner must hold the lease");
     // Taking over an expired lease keeps the row (and its `created_at`).
     assert_eq!(
-        lease_timestamp(&state, "created_at").await,
+        lease_created_at(&state).await,
         Some(held_row_created_at),
         "an expired takeover must update the lease row in place"
     );
@@ -440,7 +485,7 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         .expect("the primary group should not panic");
     let leader_final = runs[leader].load(Ordering::SeqCst);
     assert_eq!(
-        lease_owner_and_expiry(&instances[standby]).await,
+        lease_row_owner_and_expiry(&instances[standby]).await,
         Some((lease_owner.clone(), chrono::DateTime::UNIX_EPOCH)),
         "a graceful stop must release the lease, not leave it to expire"
     );

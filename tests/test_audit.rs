@@ -959,11 +959,12 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(failed_details["template_code"], "register_activation");
     assert_eq!(failed_details["outbox_id"], failed_row.id);
     assert_eq!(failed_details["attempt_count"], 6);
-    // The failure detail is Forge's fixed description of the delivery error, never the
-    // server's own text.
-    assert!(
-        failed_details["error"]
-            .as_str()
-            .is_some_and(|error| !error.is_empty())
+    // The failure detail is Forge's fixed description of the delivery error.
+    assert_eq!(
+        failed_details["error"],
+        MailDeliveryError::TimedOut {
+            timeout: MailSendTimeout::DEFAULT,
+        }
+        .to_string()
     );
 }

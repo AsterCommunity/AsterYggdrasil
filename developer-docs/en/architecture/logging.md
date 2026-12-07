@@ -17,12 +17,12 @@ The same event may appear in both, with different fields and audiences. Never su
 
 ## Infrastructure
 
-`aster_forge_logging::init_logging` (called from bootstrap, installed once):
+`aster_forge_logging::Logging::from_config(&config.logging).init()` (called from bootstrap, installed once; the returned guard lives until exit):
 
-- `level` defaults to `info`; `RUST_LOG` takes precedence and a warning names the winner on conflict
-- `format`: `text` / `json`
-- Empty `file` writes stdout; a non-empty value enables daily rotation with `max_backups` retention
-- File writer failures fall back to stdout with a warning; a second subscriber install warns instead of panicking
+- `level` defaults to `info`; per-module levels go in `targets`; a valid `RUST_LOG` (`target=level` directives) replaces both and is reported once at INFO
+- `[[logging.outputs]]` lists the outputs: `kind = "console"` with `format = "text" | "json"`, and `kind = "file"` with `path`, `format`, `rotation` (`never` / `hourly` / `daily`) and `retention` (rotated files kept, or `"all"`)
+- Startup fails, with no fallback, on an unopenable log file, an invalid `RUST_LOG`, unknown `[logging]` keys or an already-installed subscriber
+- Tests capture events with `aster_forge_logging::test_support::CapturedLogs`
 
 No per-log configuration is needed; tune `RUST_LOG` when debugging.
 

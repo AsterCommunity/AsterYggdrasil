@@ -96,7 +96,7 @@ trusted_proxies = ["127.0.0.1"]
 
 周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前 Docker 文档只覆盖单实例部署。
 
-多实例部署应使用 `[deployment].profile = "cluster"`，并配置共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO。cluster 下 cache 不会回退到 memory，Redis degraded/unhealthy 会让 readiness 返回 503；Forge runtime lease/claim 负责协调全局后台任务。
+多实例部署应使用 `[deployment].profile = "cluster"`，并配置共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO。cluster 下 cache 不会回退到 memory，Redis degraded/unhealthy 会让 readiness 返回 503；Forge runtime lease/claim 负责协调全局后台任务。使用 Redis cache 时，每个限流层在所有实例间共享一个限额，所以 Redis 不能淘汰这些 key：默认 `rate_limit.redis_eviction = "require_no_eviction"` 下，除非 Redis 使用 `maxmemory-policy noeviction`（或未设置 `maxmemory` 上限），否则拒绝启动。托管 Redis 常默认使用 `volatile-lru` 等会淘汰 key 的策略；请改掉该策略，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` 照常启动，并接受被淘汰的限流桶会重置其限额。
 
 ## 签名 key
 

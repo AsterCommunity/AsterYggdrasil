@@ -7,7 +7,7 @@ use super::{
 };
 use crate::db::repository::background_task_repo;
 use crate::errors::Result;
-use crate::runtime::{RuntimeConfigRuntimeState, TaskRuntimeState};
+use crate::runtime::{ClockRuntimeState, RuntimeConfigRuntimeState, TaskRuntimeState};
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{BackgroundTaskStatus, StoredTaskResult, StoredTaskSteps};
 
@@ -152,13 +152,12 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
         self
     }
 
-    fn steps_json(&self) -> Result<Option<StoredTaskSteps>> {
+    fn steps_json(
+        &self,
+        clock: &dyn aster_forge_utils::time::Clock,
+    ) -> Result<Option<StoredTaskSteps>> {
         if self.include_steps {
-            serialize_task_steps(&registry::initial_task_steps(
-                S::KIND,
-                &aster_forge_utils::time::SystemClock,
-            ))
-            .map(Some)
+            serialize_task_steps(&registry::initial_task_steps(S::KIND, clock)).map(Some)
         } else {
             Ok(None)
         }
@@ -166,10 +165,10 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
 
     pub(in crate::services::ops::task) fn into_active_model(
         self,
-        state: &impl RuntimeConfigRuntimeState,
+        state: &(impl ClockRuntimeState + RuntimeConfigRuntimeState),
     ) -> Result<background_task::ActiveModel> {
         let payload_json = spec::serialize_payload::<S>(&self.payload)?;
-        let steps_json = self.steps_json()?;
+        let steps_json = self.steps_json(state.clock().as_ref())?;
 
         Ok(background_task::ActiveModel {
             kind: Set(S::KIND),
@@ -210,7 +209,7 @@ pub(in crate::services::ops::task) async fn insert_typed_task_record<
     C: ConnectionTrait,
     S: BackgroundTaskSpec,
 >(
-    state: &impl RuntimeConfigRuntimeState,
+    state: &(impl ClockRuntimeState + RuntimeConfigRuntimeState),
     db: &C,
     request: TypedTaskCreate<S>,
 ) -> Result<background_task::Model> {

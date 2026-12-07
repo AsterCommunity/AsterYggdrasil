@@ -38,6 +38,7 @@ mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
+mod m20261207_000001_require_canonical_public_ids;
 mod m20261208_000001_import_forge_runtime_leases;
 mod m20261208_000002_import_forge_scheduled_tasks;
 mod m20261208_000003_import_forge_system_config;
@@ -80,6 +81,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
+            Box::new(m20261207_000001_require_canonical_public_ids::Migration),
             Box::new(m20261208_000001_import_forge_runtime_leases::Migration),
             Box::new(m20261208_000002_import_forge_scheduled_tasks::Migration),
             Box::new(m20261208_000003_import_forge_system_config::Migration),

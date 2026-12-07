@@ -84,8 +84,6 @@ pub struct AppStateParts {
     pub forge_stores: ForgeStores,
     /// The wall clock every time-sensitive service reads.
     pub clock: Arc<dyn Clock>,
-    /// This process's runtime instance id.
-    pub runtime_id: RuntimeId,
     /// Static, file/CLI-loaded configuration.
     pub config: Arc<Config>,
     /// Database-backed runtime configuration.
@@ -123,9 +121,9 @@ impl AppState {
 
         Ok(Self {
             db_handles: parts.db_handles,
+            runtime_id: parts.forge_stores.instance.clone(),
             forge_stores: parts.forge_stores,
             clock: parts.clock,
-            runtime_id: parts.runtime_id,
             config: parts.config,
             runtime_config: parts.runtime_config,
             cache: parts.cache,

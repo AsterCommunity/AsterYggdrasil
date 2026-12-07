@@ -56,7 +56,7 @@ pub struct Config {
     #[serde(default)]
     pub cache: CacheConfig,
     /// Pub/sub backend used to propagate runtime config reloads between
-    /// instances; defaults to the `aster_yggdrasil.config_reload` topic.
+    /// instances; defaults to the [`crate::components::CONFIG_RELOAD_TOPIC`] topic.
     #[serde(default = "default_config_sync")]
     pub config_sync: ConfigSyncConfig,
     /// Where texture files are stored (local disk or S3/MinIO).
@@ -105,7 +105,9 @@ impl ValidatableConfig for Config {
 
 impl Config {
     /// The validated database configuration to connect with: the `[database]` URL, or the
-    /// default SQLite database under the instance root.
+    /// default SQLite database. A loaded configuration already holds the default URL anchored
+    /// under the instance root; a `Config` built in memory resolves the default relative to
+    /// the working directory.
     ///
     /// # Errors
     ///
@@ -121,7 +123,7 @@ impl Config {
 
 fn default_config_sync() -> ConfigSyncConfig {
     ConfigSyncConfig {
-        topic: "aster_yggdrasil.config_reload".to_string(),
+        topic: crate::components::CONFIG_RELOAD_TOPIC.as_str().to_owned(),
         ..ConfigSyncConfig::default()
     }
 }
