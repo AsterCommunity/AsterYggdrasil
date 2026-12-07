@@ -301,6 +301,8 @@ async fn exercise_refusal(database_url: &str, backend: DbBackend) {
         "users.email \"alice2@example.com\" is the canonical value of key 2 (\"ALICE2@example.com\"), key 3 (\"Alice2@Example.com\")",
         "users.pending_email of key 3: \"not an address\" does not parse or fit",
         "no row was rewritten",
+        "UPDATE users SET username = '<new username>' WHERE id = <key>;",
+        "DELETE FROM user_invitations WHERE id = <key>;",
     ] {
         assert!(
             message.contains(expected),
