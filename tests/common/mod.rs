@@ -763,6 +763,8 @@ pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::ra
     (first, second, guard)
 }
 
+/// `database_url` is the database the handles were opened on, kept in the
+/// static config so tests that open extra connections reach the same one.
 async fn build_state_for_handles(
     db_handles: aster_forge_db::DbHandles,
     forge_stores: aster_yggdrasil::db::ForgeStores,
@@ -791,11 +793,10 @@ async fn build_state_for_handles(
             enabled: false,
             ..Default::default()
         },
-        // The database this state is connected to, so a test can open another connection to
-        // it (for example to observe lock waits).
         database: aster_forge_db::DatabaseConfigInput {
             url: Some(database_url.into()),
-            ..Default::default()
+            pool_size: 1,
+            retry_count: 0,
         },
         ..Default::default()
     });
