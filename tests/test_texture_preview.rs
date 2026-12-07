@@ -255,3 +255,79 @@ async fn spawned_queue_consumer_executes_enqueued_preview_and_reports_ready() {
         "stopped runners must leave readiness so orchestrators rotate the instance"
     );
 }
+
+/// Each status of the latest task, on the configured database backend: an
+/// active task is reused, a finished or canceled one is rebuilt (a preview
+/// whose stored object was removed regenerates), all answering 202.
+#[actix_web::test]
+async fn latest_task_status_decides_between_reuse_and_rebuild() {
+    use sea_orm::{ActiveModelTrait, Set, Unchanged};
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
+    for (status, rebuilt) in [
+        (BackgroundTaskStatus::Processing, false),
+        (BackgroundTaskStatus::Retry, false),
+        (BackgroundTaskStatus::Succeeded, true),
+        (BackgroundTaskStatus::Canceled, true),
+    ] {
+        let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+        texture::clear_texture_byte_caches_for_tests();
+        let app = create_test_app!(state.clone());
+        let url = preview_url(&state, STEVE_HASH);
+        let resp = test::call_service(&app, test::TestRequest::get().uri(&url).to_request()).await;
+        assert_eq!(resp.status(), 202, "{status:?}");
+        let first = pending_preview_tasks(&state).await.remove(0);
+        let mut update = background_task::ActiveModel {
+            id: Unchanged(first.id),
+            ..Default::default()
+        };
+        update.status = Set(status);
+        update
+            .update(state.writer_db())
+            .await
+            .expect("status update should succeed");
+
+        let resp = test::call_service(&app, test::TestRequest::get().uri(&url).to_request()).await;
+        assert_eq!(resp.status(), 202, "{status:?}");
+        let tasks = pending_preview_tasks(&state).await;
+        assert_eq!(tasks.len(), if rebuilt { 2 } else { 1 }, "{status:?}");
+        if rebuilt {
+            let rebuild = tasks
+                .iter()
+                .find(|task| task.id != first.id)
+                .expect("the rebuild is a new row");
+            assert_eq!(rebuild.status, BackgroundTaskStatus::Pending, "{status:?}");
+            assert_eq!(rebuild.display_name, first.display_name, "{status:?}");
+        }
+    }
+}
+
+/// Concurrent first requests may both enqueue (preview tasks carry no dedupe
+/// key), never more than one each, and every task they leave targets the same
+/// variant; the next request then reuses an active task.
+#[actix_web::test]
+async fn concurrent_first_requests_leave_at_most_one_task_each() {
+    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
+    let (state, _storage_guard) = common::setup_with_isolated_storage().await;
+    texture::clear_texture_byte_caches_for_tests();
+    let app = create_test_app!(state.clone());
+    let url = preview_url(&state, STEVE_HASH);
+
+    let (first, second) = tokio::join!(
+        test::call_service(&app, test::TestRequest::get().uri(&url).to_request()),
+        test::call_service(&app, test::TestRequest::get().uri(&url).to_request()),
+    );
+    assert_eq!(first.status(), 202);
+    assert_eq!(second.status(), 202);
+    let tasks = pending_preview_tasks(&state).await;
+    assert!((1..=2).contains(&tasks.len()), "{} tasks", tasks.len());
+    assert!(
+        tasks
+            .iter()
+            .all(|task| task.status == BackgroundTaskStatus::Pending
+                && task.display_name == tasks[0].display_name)
+    );
+
+    let resp = test::call_service(&app, test::TestRequest::get().uri(&url).to_request()).await;
+    assert_eq!(resp.status(), 202);
+    assert_eq!(pending_preview_tasks(&state).await.len(), tasks.len());
+}
