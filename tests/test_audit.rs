@@ -135,6 +135,8 @@ async fn create_mail_outbox_row_with_attempt_count(
         return row;
     }
 
+    // A raw write: the outbox store moves attempt counts only through delivery, and a test
+    // cannot run five failed deliveries cheaply.
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Expr, ExprTrait, Query};
     let update = Query::update()

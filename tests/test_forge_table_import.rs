@@ -95,6 +95,8 @@ async fn count(db: &DatabaseConnection, table: &str) -> i64 {
     .unwrap()
 }
 
+// Raw reads on purpose: this test checks what the import wrote into the tables, which no
+// store API reports.
 async fn assert_imported(db: &DatabaseConnection) {
     assert_eq!(
         text(
