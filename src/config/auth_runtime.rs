@@ -35,7 +35,8 @@ pub const USERNAME_POLICY: aster_forge_validation::username::UsernamePolicy =
 /// Cache-key namespace of the login failure backoff shared by every local
 /// password path (web login, Yggdrasil `authenticate` and `signout`,
 /// external-auth password link).
-pub const LOGIN_BACKOFF_NAMESPACE: &str = "com.astercosm.yggdrasil.login-backoff";
+pub const LOGIN_BACKOFF_NAMESPACE: aster_forge_utils::reverse_dns::ReverseDns =
+    aster_forge_utils::reverse_dns::ReverseDns::new("com.astercosm.yggdrasil.login-backoff");
 
 /// Whether session cookies get the `Secure` flag when `auth_cookie_secure` is
 /// unset; defaults to true so production deployments do not ship insecure

@@ -251,30 +251,6 @@ pub async fn rotate_signature_key(
     Ok((private_saved, public_saved))
 }
 
-/// Generates an RSA private key of the given size and returns it as
-/// PKCS#8 PEM with LF line endings: test and fixture keys. The server stores
-/// keys only sealed ([`seal_private_key_pem`]).
-pub fn generate_private_key_pem(bits: usize) -> Result<String> {
-    generate_rsa_key(bits)?
-        .to_pkcs8_pem(LineEnding::LF)
-        .map(|pem| pem.to_string())
-        .map_err(|_| AsterError::internal_error("failed to encode yggdrasil signature private key"))
-}
-
-/// Seals a private key PEM (PKCS#8 or PKCS#1) in the form the signature key
-/// row stores.
-pub fn seal_private_key_pem(sealer: &SecretSealer, private_key_pem: &str) -> Result<String> {
-    seal_private_key(sealer, &parse_private_key_pem(private_key_pem.trim())?)
-}
-
-/// Derives the matching public key PEM from a private key PEM (PKCS#8 or
-/// PKCS#1 accepted).
-pub fn public_key_pem_from_private_key_pem(private_key_pem: &str) -> Result<String> {
-    tracing::debug!("deriving yggdrasil public key pem from private key pem");
-    let private_key = parse_private_key_pem(private_key_pem.trim())?;
-    public_key_pem(&private_key)
-}
-
 /// Keeps the stored signature public key row in sync with the private key:
 /// upserts the derived public key when it differs from the stored value.
 async fn sync_public_key_config(

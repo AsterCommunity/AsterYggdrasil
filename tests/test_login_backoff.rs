@@ -96,7 +96,7 @@ fn retry_after(headers: &actix_web::http::header::HeaderMap) -> Option<u64> {
 /// unknown identifier, with identical statuses, codes, and Retry-After.
 #[actix_web::test]
 async fn web_login_backoff_engages_identically_for_known_and_unknown_accounts() {
-    let (state, _clock) = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::auth::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -133,7 +133,7 @@ async fn web_login_backoff_engages_identically_for_known_and_unknown_accounts() 
 /// a blocked attempt neither counts nor extends the block.
 #[actix_web::test]
 async fn web_login_backoff_expires_and_success_resets_the_count() {
-    let (state, clock) = common::setup_with_login_backoff().await;
+    let (state, clock) = common::auth::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -163,7 +163,7 @@ async fn web_login_backoff_expires_and_success_resets_the_count() {
 /// backoff.
 #[actix_web::test]
 async fn web_login_captcha_failures_do_not_feed_the_backoff() {
-    let (state, _clock) = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::auth::setup_with_login_backoff().await;
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     state.runtime_config.apply(common::system_config_model(
@@ -187,7 +187,7 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
 /// protocol `TooManyRequestsException`, and treats unknown accounts the same.
 #[actix_web::test]
 async fn yggdrasil_authenticate_backoff_is_protocol_shaped_and_enumeration_safe() {
-    let (state, clock) = common::setup_with_login_backoff().await;
+    let (state, clock) = common::auth::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -290,7 +290,7 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
 /// getting the policy rejection instead of drifting into 429.
 #[actix_web::test]
 async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
-    let (state, _clock) = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::auth::setup_with_login_backoff().await;
     let password_hash =
         aster_yggdrasil::services::auth::local::hash_password_with_runtime(&state, "password1234")
             .await

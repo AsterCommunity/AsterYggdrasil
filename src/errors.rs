@@ -657,7 +657,9 @@ impl From<aster_forge_auth::verification::VerificationStoreError> for AsterError
 
         match value {
             VerificationStoreError::Database(error) => Self::from(error),
-            other => Self::internal_error(other.to_string()),
+            other @ (VerificationStoreError::InvalidEntry { .. }
+            | VerificationStoreError::AccountNotHeld
+            | VerificationStoreError::Clock) => Self::internal_error(other.to_string()),
         }
     }
 }
@@ -668,7 +670,9 @@ impl From<aster_forge_auth::verification::CooldownStoreError> for AsterError {
 
         match value {
             CooldownStoreError::Database(error) => Self::from(error),
-            other => Self::internal_error(other.to_string()),
+            other @ (CooldownStoreError::InvalidEntry { .. }
+            | CooldownStoreError::AccountNotHeld
+            | CooldownStoreError::Clock) => Self::internal_error(other.to_string()),
         }
     }
 }

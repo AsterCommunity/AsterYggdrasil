@@ -7,11 +7,14 @@
 #[macro_use]
 mod common;
 
+use aster_forge_utils::time::Clock;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
+use aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy;
 use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::auth::local::{self, EmailChangeOutcome};
 use aster_yggdrasil_model::types::user::UserRole;
+use chrono::{DateTime, TimeDelta, Utc};
 
 async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
     let hash = local::hash_password_with_runtime(state, "password1234")
@@ -47,7 +50,7 @@ async fn request_change(state: &AppState, user_id: i64, address: &str) -> Option
         }
         EmailChangeOutcome::CoolingDown { .. } => panic!("unexpected cooldown"),
     }
-    common::clear_verification_cooldowns(state).await;
+    common::auth::clear_verification_cooldowns(state).await;
     common::flush_mail_outbox(state).await;
     let messages = sender.messages();
     let message = messages.get(before..)?.last()?;
@@ -253,4 +256,94 @@ async fn normalized_variants_of_an_owned_address_collide() {
     let body: serde_json::Value = actix_web::test::read_body_json(resp).await;
     assert_eq!(status, 400, "{body}");
     assert_eq!(body["code"], "auth.email_exists");
+}
+
+/// Reads the timestamps an email change stored: the link's issue and expiry, the end of each
+/// cooldown it started, and the account's `updated_at`.
+async fn stamped_times(state: &AppState, user_id: i64) -> StampedTimes {
+    use sea_orm::ConnectionTrait;
+    let db = state.writer_db();
+    let backend = db.get_database_backend();
+    let tokens = db
+        .query_all_raw(sea_orm::Statement::from_string(
+            backend,
+            "SELECT issued_at, expires_at FROM aster_forge_auth_verification_tokens",
+        ))
+        .await
+        .unwrap();
+    let [token] = tokens.as_slice() else {
+        panic!("one link is stored, found {}", tokens.len());
+    };
+    let cooldowns = db
+        .query_all_raw(sea_orm::Statement::from_string(
+            backend,
+            "SELECT available_at FROM aster_forge_auth_verification_cooldowns",
+        ))
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.try_get("", "available_at").unwrap())
+        .collect();
+    StampedTimes {
+        link_issued_at: token.try_get("", "issued_at").unwrap(),
+        link_expires_at: token.try_get("", "expires_at").unwrap(),
+        cooldowns_end_at: cooldowns,
+        account_updated_at: user_repo::find_by_id(db, user_id).await.unwrap().updated_at,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct StampedTimes {
+    link_issued_at: DateTime<Utc>,
+    link_expires_at: DateTime<Utc>,
+    cooldowns_end_at: Vec<DateTime<Utc>>,
+    account_updated_at: DateTime<Utc>,
+}
+
+/// An email change that waited for the account lock stamps everything with the time it got the
+/// lock: the link's issue and expiry, both cooldowns (account and address) and the account's
+/// `updated_at`. Another transaction holds the account row while the clock moves on by an hour.
+/// `PostgreSQL` and `MySQL` only: `SQLite` write transactions take the database lock before
+/// their first read, so the order is structural there.
+#[actix_web::test]
+async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
+    let base = common::setup().await;
+    if base.writer_db().get_database_backend() == sea_orm::DatabaseBackend::Sqlite {
+        return;
+    }
+    let (state, clock) = common::auth::with_manual_clock(&base).await;
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    let policy = RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config());
+
+    let holder = aster_forge_db::transaction::begin(state.writer_db())
+        .await
+        .unwrap();
+    user_repo::lock_by_id(&holder, alice)
+        .await
+        .unwrap()
+        .expect("alice exists");
+    let held_for = TimeDelta::hours(1);
+    let acquired = clock.now() + held_for;
+    let (outcome, ()) = tokio::join!(
+        local::request_email_change(&state, alice, "new@example.test"),
+        async {
+            common::auth::wait_for_row_lock_waiter(&state).await;
+            clock.advance(held_for);
+            aster_forge_db::transaction::commit(holder).await.unwrap();
+        },
+    );
+    assert!(matches!(outcome.unwrap(), EmailChangeOutcome::Requested(_)));
+
+    let cooldown_end =
+        acquired + TimeDelta::seconds(i64::try_from(policy.resend_cooldown_secs).unwrap());
+    assert_eq!(
+        stamped_times(&state, alice).await,
+        StampedTimes {
+            link_issued_at: acquired,
+            link_expires_at: acquired
+                + TimeDelta::seconds(i64::try_from(policy.contact_change_ttl_secs).unwrap()),
+            cooldowns_end_at: vec![cooldown_end, cooldown_end],
+            account_updated_at: acquired,
+        }
+    );
 }

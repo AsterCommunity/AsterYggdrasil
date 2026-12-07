@@ -106,7 +106,7 @@ pub fn login_backoff(
     }
     LoginBackoff::with_clock(
         cache,
-        LOGIN_BACKOFF_NAMESPACE,
+        LOGIN_BACKOFF_NAMESPACE.as_str(),
         LoginBackoffPolicy::default(),
         clock,
     )

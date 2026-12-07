@@ -2485,15 +2485,12 @@ async fn yggdrasil_join_ignores_forwarded_ip_from_untrusted_peer() {
 async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
     let state = common::setup_with_memory_cache().await;
     configure_yggdrasil_public_site_url(&state).await;
-    let private_key =
-        aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
-            .expect("test signature key should generate");
     let saved = state
         .forge_stores
         .system_config
         .upsert(aster_forge_config::SystemConfigUpsert {
             key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-            value: &common::seal_signature_key(&state, &private_key),
+            value: &common::auth::seal_new_signature_key(&state),
             visibility: None,
             sensitivity: None,
             updated_by: None,
@@ -2832,15 +2829,12 @@ async fn yggdrasil_startup_generates_persistent_signature_key_once() {
 #[actix_web::test]
 async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
     let state = setup_yggdrasil().await;
-    let private_key =
-        aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
-            .expect("test signature key should generate");
     let saved = state
         .forge_stores
         .system_config
         .upsert(aster_forge_config::SystemConfigUpsert {
             key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-            value: &common::seal_signature_key(&state, &private_key),
+            value: &common::auth::seal_new_signature_key(&state),
             visibility: None,
             sensitivity: None,
             updated_by: None,
@@ -2918,15 +2912,12 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
 #[actix_web::test]
 async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
     let state = setup_yggdrasil().await;
-    let private_key =
-        aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
-            .expect("test signature key should generate");
     let saved = state
         .forge_stores
         .system_config
         .upsert(aster_forge_config::SystemConfigUpsert {
             key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-            value: &common::seal_signature_key(&state, &private_key),
+            value: &common::auth::seal_new_signature_key(&state),
             visibility: None,
             sensitivity: None,
             updated_by: None,
@@ -7664,7 +7655,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(resp.status(), 200);
     let publisher = user_repo::find_by_login_identifier(
         state.reader_db(),
-        &common::login_identifier("texture-publisher@example.com"),
+        &common::auth::login_identifier("texture-publisher@example.com"),
     )
     .await
     .unwrap()
@@ -8368,7 +8359,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     );
     let owner = user_repo::find_by_login_identifier(
         state.reader_db(),
-        &common::login_identifier("library-edge-user@example.com"),
+        &common::auth::login_identifier("library-edge-user@example.com"),
     )
     .await
     .unwrap()

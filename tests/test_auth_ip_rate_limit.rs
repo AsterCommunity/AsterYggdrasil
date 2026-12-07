@@ -45,7 +45,7 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
     .await;
     let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
     // The login failure backoff lives in the auth runtimes, on this cache.
-    let runtime_config = common::install_runtime_config(
+    let runtime_config = common::auth::install_runtime_config(
         &base.forge_stores,
         &config,
         cache.clone(),

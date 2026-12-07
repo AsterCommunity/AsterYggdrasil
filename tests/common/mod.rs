@@ -8,12 +8,13 @@
 use aster_forge_db::ExecuteSql;
 use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
-use secrecy::ExposeSecret;
 use std::{
     cell::RefCell,
     collections::HashMap,
     sync::{Mutex, OnceLock},
 };
+
+pub mod auth;
 
 thread_local! {
     static LAST_CSRF_TOKENS_BY_SESSION: RefCell<HashMap<String, String>> =
@@ -27,14 +28,11 @@ const SHARED_TEST_CONTAINER_STATE_DIR: &str = "/tmp/asteryggdrasil-testcontainer
 fn init_test_process_state() {}
 
 /// The Forge stores over `writer`, for a database whose schema was cloned or migrated by
-/// another instance: the preflight checks every Forge table instead of migrating.
-fn test_verification_key() -> aster_forge_crypto::MasterKey {
-    aster_forge_crypto::MasterKey::new(aster_yggdrasil::config::TEST_VERIFICATION_SECRET_KEY)
-        .expect("the test verification master key should be valid")
-}
-
+/// another instance: the preflight checks every Forge table instead of migrating. The stores
+/// read `clock`.
 async fn preflight_forge_stores(
     writer: &sea_orm::DatabaseConnection,
+    clock: std::sync::Arc<dyn Clock>,
 ) -> aster_yggdrasil::db::ForgeStores {
     let ready = aster_forge_db::schema::SchemaPreflight::new(writer)
         .require::<aster_forge_config::SystemConfigStore>()
@@ -46,11 +44,12 @@ async fn preflight_forge_stores(
         .require::<aster_forge_auth::verification::CooldownStore>()
         .run()
         .await
-        .expect("the Forge schema should be present");
+        .expect("the Forge schema should be present")
+        .with_clock(clock);
     aster_yggdrasil::db::ForgeStores::connect(
         &ready,
         aster_forge_utils::id::RuntimeId::generate(),
-        &test_verification_key(),
+        &auth::test_verification_key(),
     )
     .expect("Forge stores should build")
 }
@@ -693,7 +692,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
 
     let stores = if should_use_mysql_schema_template(database_url) {
         clone_mysql_schema_from_template(&writer).await;
-        preflight_forge_stores(&writer).await
+        preflight_forge_stores(&writer, std::sync::Arc::new(SystemClock)).await
     } else {
         let ready = aster_yggdrasil_migration::Migrator::run(&writer)
             .await
@@ -701,7 +700,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         aster_yggdrasil::db::ForgeStores::connect(
             &ready,
             aster_forge_utils::id::RuntimeId::generate(),
-            &test_verification_key(),
+            &auth::test_verification_key(),
         )
         .expect("Forge stores should build")
     };
@@ -749,7 +748,7 @@ pub async fn connect_peer_instance(database_url: &str) -> AppState {
         aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
             .await
             .expect("peer instance database should connect");
-    let stores = preflight_forge_stores(handles.writer()).await;
+    let stores = preflight_forge_stores(handles.writer(), std::sync::Arc::new(SystemClock)).await;
     handles
         .attach_reader()
         .await
@@ -828,7 +827,7 @@ async fn build_state_for_handles(
     let cache =
         aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
             .await;
-    let runtime_config = install_runtime_config(
+    let runtime_config = auth::install_runtime_config(
         &forge_stores,
         &config,
         cache.clone(),
@@ -881,103 +880,6 @@ pub async fn memory_rate_limiter(
 }
 
 /// A state like `base` with some parts replaced; every other part is shared with `base`.
-/// Rate limiting on (the login failure backoff follows the static switch)
-/// with token buckets wide enough that only the backoff can reject, a memory
-/// cache, and auth runtimes whose backoff uses that cache and the returned
-/// manual clock: backoff windows pass only when a test advances it, however
-/// slow the password hashes run.
-pub async fn setup_with_login_backoff() -> (AppState, aster_forge_utils::time::ManualClock) {
-    let base = setup().await;
-    let mut config = (*base.config).clone();
-    let wide = aster_yggdrasil::config::RateLimitTier {
-        seconds_per_request: std::num::NonZeroU64::new(1).unwrap(),
-        burst_size: std::num::NonZeroU32::new(1_000).unwrap(),
-    };
-    config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
-        enabled: true,
-        auth: wide.clone(),
-        public: wide.clone(),
-        api: wide.clone(),
-        write: wide,
-        ..Default::default()
-    };
-    let cache = aster_forge_cache::create_cache(
-        &aster_forge_cache::CacheConfig {
-            backend: "memory".to_string(),
-            default_ttl: 60,
-            ..Default::default()
-        },
-        aster_forge_cache::CacheMetrics::disabled(),
-    )
-    .await;
-    let rate_limiter = memory_rate_limiter(cache.clone()).await;
-    let clock = aster_forge_utils::time::ManualClock::new(aster_forge_utils::time::Clock::now(
-        &aster_forge_utils::time::SystemClock,
-    ));
-    let runtime_config = install_runtime_config(
-        &base.forge_stores,
-        &config,
-        cache.clone(),
-        std::sync::Arc::new(clock.clone()),
-    )
-    .await;
-    let state = rebuild_state(&base, |parts| {
-        parts.config = std::sync::Arc::new(config);
-        parts.runtime_config = runtime_config;
-        parts.cache = cache;
-        parts.rate_limiter = rate_limiter;
-        parts.mail_sender = aster_forge_mail::memory_sender();
-        parts.metrics = aster_forge_metrics::NoopMetrics::arc();
-    });
-    let saved = state
-        .forge_stores
-        .system_config
-        .upsert(aster_forge_config::SystemConfigUpsert {
-            key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
-            value: r#"["http://localhost"]"#,
-            visibility: None,
-            sensitivity: None,
-            updated_by: None,
-        })
-        .await
-        .expect("public_site_url config should update");
-    state.runtime_config().apply(saved);
-    (state, clock)
-}
-
-/// A runtime config reloaded from `stores` with the auth runtimes of `config`
-/// installed: its signature master key and a login failure backoff on
-/// `cache` that follows `config.rate_limit.enabled`.
-pub async fn install_runtime_config(
-    stores: &aster_yggdrasil::db::ForgeStores,
-    config: &aster_yggdrasil::config::Config,
-    cache: std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
-    backoff_clock: std::sync::Arc<dyn aster_forge_utils::time::Clock>,
-) -> std::sync::Arc<aster_yggdrasil::config::RuntimeConfig> {
-    let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
-    runtime_config
-        .reload(&stores.system_config)
-        .await
-        .expect("runtime config should reload");
-    runtime_config
-        .install_auth_runtimes(
-            config.auth.jwt_secret.expose_secret(),
-            config.auth.password_hash_max_concurrency,
-            aster_yggdrasil::services::auth::credentials::login_backoff(
-                &config.rate_limit,
-                cache,
-                backoff_clock,
-            ),
-            config
-                .auth
-                .signature_key_master_key()
-                .expect("test config should carry a valid signature master key"),
-        )
-        .await
-        .expect("auth runtimes should install");
-    runtime_config
-}
-
 pub fn rebuild_state(base: &AppState, change: impl FnOnce(&mut AppStateParts)) -> AppState {
     let mut parts = AppStateParts {
         db_handles: base.db_handles.clone(),
@@ -996,51 +898,6 @@ pub fn rebuild_state(base: &AppState, change: impl FnOnce(&mut AppStateParts)) -
     };
     change(&mut parts);
     AppState::from_parts(parts).expect("rebuilt test AppState should build")
-}
-
-/// Seals a plaintext signature private key PEM with `state`'s signature
-/// master key, in the form the `yggdrasil_signature_private_key` row stores.
-pub fn seal_signature_key(state: &AppState, private_key_pem: &str) -> String {
-    let runtimes = state
-        .runtime_config()
-        .auth_runtimes()
-        .expect("test auth runtimes should be installed");
-    aster_yggdrasil::services::yggdrasil::signature::seal_private_key_pem(
-        runtimes.signature_key_sealer(),
-        private_key_pem,
-    )
-    .expect("the test signature key should seal")
-}
-
-/// Expires every outstanding verification link (activation, password
-/// reset, email change), as if its lifetime had passed.
-pub async fn expire_verification_links(state: &AppState) {
-    use aster_forge_db::ExecuteSql;
-    state
-        .writer_db()
-        .execute_sql("UPDATE aster_forge_auth_verification_tokens SET expires_at = issued_at")
-        .await
-        .expect("verification links should expire");
-}
-
-/// Ends every running verification send cooldown, as if its period had
-/// passed.
-pub async fn clear_verification_cooldowns(state: &AppState) {
-    use aster_forge_db::ExecuteSql;
-    state
-        .writer_db()
-        .execute_sql("DELETE FROM aster_forge_auth_verification_cooldowns")
-        .await
-        .expect("verification cooldowns should clear");
-}
-
-/// Parses a login identifier under the product's username policy.
-pub fn login_identifier(input: &str) -> aster_forge_validation::login::LoginIdentifier {
-    aster_forge_validation::login::LoginIdentifier::parse(
-        input,
-        &aster_yggdrasil::config::auth_runtime::USERNAME_POLICY,
-    )
-    .expect("test identifiers should parse")
 }
 
 pub fn bearer_header(access_token: impl AsRef<str>) -> (&'static str, String) {

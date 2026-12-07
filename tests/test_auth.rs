@@ -972,7 +972,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
     )
     .expect("activation mail should contain token");
 
-    common::expire_verification_links(&state).await;
+    common::auth::expire_verification_links(&state).await;
 
     let req = test::TestRequest::get()
         .uri(&format!(
@@ -3267,7 +3267,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
     assert_eq!(body["code"], "auth.contact_verification_invalid");
 
     // Cooldowns run from each send, so a new request waits out the first.
-    common::clear_verification_cooldowns(&state).await;
+    common::auth::clear_verification_cooldowns(&state).await;
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/password/reset/request")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -3281,7 +3281,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
             .last_message()
             .expect("password reset email should be sent"),
     );
-    common::expire_verification_links(&state).await;
+    common::auth::expire_verification_links(&state).await;
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/password/reset/confirm")
@@ -3333,7 +3333,7 @@ async fn email_change_confirms_resends_and_sends_notice() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 429);
     assert!(resp.headers().contains_key("Retry-After"));
-    common::clear_verification_cooldowns(&state).await;
+    common::auth::clear_verification_cooldowns(&state).await;
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/email/change/resend")

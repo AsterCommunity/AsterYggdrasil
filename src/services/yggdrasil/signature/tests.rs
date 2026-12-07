@@ -4,6 +4,24 @@ use crate::config::definitions::{
 };
 use aster_forge_crypto::MasterKey;
 
+/// A fresh RSA private key as PKCS#8 PEM with LF line endings.
+fn generate_private_key_pem(bits: usize) -> Result<String> {
+    generate_rsa_key(bits)?
+        .to_pkcs8_pem(LineEnding::LF)
+        .map(|pem| pem.to_string())
+        .map_err(|_| AsterError::internal_error("failed to encode the test signature key"))
+}
+
+/// Seals a private key PEM (PKCS#8 or PKCS#1) in the form the signature key row stores.
+fn seal_private_key_pem(sealer: &SecretSealer, private_key_pem: &str) -> Result<String> {
+    seal_private_key(sealer, &parse_private_key_pem(private_key_pem.trim())?)
+}
+
+/// The public key PEM matching a private key PEM (PKCS#8 or PKCS#1).
+fn public_key_pem_from_private_key_pem(private_key_pem: &str) -> Result<String> {
+    public_key_pem(&parse_private_key_pem(private_key_pem.trim())?)
+}
+
 fn policy_with_keys(public_key: &str, private_key: &str) -> RuntimeYggdrasilPolicy {
     RuntimeYggdrasilPolicy {
         server_name: "AsterYggdrasil".to_string(),
