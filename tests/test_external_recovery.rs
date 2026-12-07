@@ -10,8 +10,7 @@ use actix_web::test;
 use aster_forge_utils::time::ManualClock;
 use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::db::repository::{
-    external_auth_email_verification_flow_repo, external_auth_identity_repo,
-    external_auth_provider_repo, user_repo,
+    external_auth_email_verification_flow_repo, external_auth_identity_repo, user_repo,
 };
 use aster_yggdrasil::entities::{
     auth_session, external_auth_email_verification_flow, external_auth_identity,
@@ -627,22 +626,16 @@ async fn bound_flow(
     (flow, browser)
 }
 
-// The two races below need row-level write concurrency (PostgreSQL, MySQL). SQLite ordering
-// is structural: write transactions take the writer lock at BEGIN IMMEDIATE, so nothing else
-// writes between the completion's reads and its commit.
-
-/// A rival transaction holds the provider row while the completion waits for it, and the flow
-/// expires during that wait; the completion must read the clock after the lock and refuse.
-///
-/// This uses the lock-wait pattern (the server's lock view shows the request waiting) rather than
-/// a pause point: `aster_forge_db::interleave::Scenario::spawn` needs a `Send` future, and the
-/// password-link handler holds an `HttpRequest`.
+/// The completion has locked the account and the flow and waits for the provider row (a pause
+/// point stands in for the wait); the flow expires meanwhile. The completion must read the clock
+/// after that lock and refuse. Driven by `Scenario::spawn_local`, since the service holds an
+/// `HttpRequest`, which is not `Send`; deterministic on every backend.
 #[actix_web::test]
 async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed() {
-    let (base, peer, _guard) = common::setup_instance_pair().await;
-    if base.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
-        return;
-    }
+    use aster_forge_db::interleave::Scenario;
+    use aster_yggdrasil::services::auth::external;
+
+    let base = common::setup().await;
     let clock = ManualClock::new(SystemClock.now());
     let state = common::rebuild_state(&base, |parts| {
         parts.clock = std::sync::Arc::new(clock.clone());
@@ -674,27 +667,47 @@ async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed
     )
     .await;
 
-    // A rival holds the provider row, so the completion waits after locking the account and
-    // the flow. The flow expires during that wait.
-    let rival = aster_forge_db::transaction::begin(peer.writer_db())
-        .await
-        .expect("rival should begin");
-    external_auth_provider_repo::lock_by_id(&rival, provider.id)
-        .await
-        .expect("rival should lock the provider")
-        .expect("provider should exist");
-    let request = link_oidc_with_password(&app, &browser, "owner", "password123");
-    let release = async {
-        common::lock_wait::wait_for_lock_waiter(&peer).await;
-        clock.advance(TimeDelta::minutes(10));
-        aster_forge_db::transaction::commit(rival)
+    let scenario = Scenario::new();
+    let before_provider_lock = scenario
+        .arm("external_auth.pending_link.before_provider_lock")
+        .expect("pause point should arm");
+    let completion = {
+        let state = state.clone();
+        scenario.spawn_local("password link", async move {
+            let req = test::TestRequest::default()
+                .peer_addr("127.0.0.1:12345".parse().unwrap())
+                .to_http_request();
+            let proof = external::RecoveryBrowserProof::from_cookie_value(&browser.cookie_value);
+            external::link_with_password(
+                &state,
+                external::ExternalAuthPasswordLinkRequest {
+                    flow_token: browser.flow_token.clone(),
+                    identifier: "owner".to_string(),
+                    password: "password123".to_string(),
+                },
+                Some(&proof),
+                &req,
+            )
             .await
-            .expect("rival should commit");
+            .err()
+        })
     };
-    let (resp, ()) = futures::join!(request, release);
+    let waiting = before_provider_lock
+        .reached()
+        .await
+        .expect("the completion should reach the provider lock");
+    clock.advance(TimeDelta::minutes(10));
+    waiting.release();
+    let error = completion
+        .join()
+        .await
+        .expect("the completion should finish")
+        .expect("a flow that expired during the wait must be refused");
 
-    assert_eq!(resp.status(), 400);
-    assert!(common::extract_cookie(&resp, "aster_access").is_none());
+    assert_eq!(
+        error.api_error_code(),
+        aster_yggdrasil::api::error_code::AsterErrorCode::ContactVerificationInvalid
+    );
     assert!(identities(&state).await.is_empty());
     assert_eq!(sessions_of(&state, owner_id).await, 0);
     let flow = external_auth_email_verification_flow::Entity::find_by_id(flow.id)
@@ -708,6 +721,10 @@ async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed
     );
 }
 
+/// Needs row-level write concurrency (PostgreSQL, MySQL): a rival transaction holds the account
+/// row while it replaces the flow token. SQLite ordering is structural: write transactions take
+/// the writer lock at BEGIN IMMEDIATE, so nothing else writes between the completion's reads and
+/// its commit.
 #[actix_web::test]
 async fn password_link_under_a_replaced_flow_token_is_refused() {
     let (state, peer, _guard) = common::setup_instance_pair().await;

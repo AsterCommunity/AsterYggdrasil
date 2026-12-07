@@ -158,6 +158,8 @@ async fn complete_pending_link<C: InTransaction>(
     let flow = external_auth_email_verification_flow_repo::lock_by_id(txn, pending.flow_id)
         .await?
         .ok_or_else(flow_already_used)?;
+    // Where a completion waits while another transaction holds the provider row.
+    aster_forge_db::pause_point!("external_auth.pending_link.before_provider_lock");
     let provider = external_auth_provider_repo::lock_by_id(txn, flow.provider_id).await?;
     // Read the clock after the last lock: a flow that expired while this
     // transaction waited, or that a completion committed meanwhile, is seen as such.
