@@ -54,11 +54,24 @@ pub fn recovery_set_cookies<B>(resp: &ServiceResponse<B>) -> Vec<(String, String
         .collect()
 }
 
-/// Names of the recovery binding cookies the response clears.
+/// Names of the recovery binding cookies the response clears: an empty value that expires at
+/// once (`Max-Age=0` exactly) on the recovery path.
 pub fn cleared_recovery_cookies<B>(resp: &ServiceResponse<B>) -> Vec<String> {
     recovery_set_cookies(resp)
         .into_iter()
-        .filter(|(_, value, _)| value.is_empty())
+        .filter(|(_, value, raw)| {
+            let attributes: Vec<(String, String)> = raw
+                .split(';')
+                .skip(1)
+                .map(|attribute| {
+                    let (key, value) = attribute.split_once('=').unwrap_or((attribute, ""));
+                    (key.trim().to_ascii_lowercase(), value.trim().to_string())
+                })
+                .collect();
+            value.is_empty()
+                && attributes.contains(&("max-age".to_string(), "0".to_string()))
+                && attributes.contains(&("path".to_string(), RECOVERY_COOKIE_PATH.to_string()))
+        })
         .map(|(name, _, _)| name)
         .collect()
 }

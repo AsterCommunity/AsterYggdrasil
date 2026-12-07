@@ -7,11 +7,17 @@ mod common;
 mod external_auth;
 
 use actix_web::test;
+use aster_forge_utils::time::ManualClock;
 use aster_forge_utils::time::{Clock, SystemClock};
-use aster_yggdrasil::db::repository::external_auth_identity_repo;
-use aster_yggdrasil::entities::{
-    auth_session, external_auth_email_verification_flow, external_auth_identity, user,
+use aster_yggdrasil::db::repository::{
+    external_auth_email_verification_flow_repo, external_auth_identity_repo,
+    external_auth_provider_repo, user_repo,
 };
+use aster_yggdrasil::entities::{
+    auth_session, external_auth_email_verification_flow, external_auth_identity,
+    external_auth_provider, user,
+};
+use chrono::{DateTime, TimeDelta, Utc};
 use external_auth::oidc::*;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
@@ -124,15 +130,14 @@ async fn confirm_from_another_browser_fails_and_creates_no_identity() {
         assert_eq!(location(&resp), INVALID_REDIRECT);
         assert!(common::extract_cookie(&resp, "aster_access").is_none());
     }
-    // A cookie of another flow is not a proof for this one, and a guessed value under this
-    // flow's cookie name is not either.
-    let foreign = RecoveryBrowser {
-        cookie_name: format!("{RECOVERY_COOKIE_PREFIX}{}", "0".repeat(64)),
-        ..browser.clone()
-    };
+    // A guessed value is no proof, under this flow's cookie name or another one.
     let forged = RecoveryBrowser {
         cookie_value: "forged-proof".to_string(),
         ..browser.clone()
+    };
+    let foreign = RecoveryBrowser {
+        cookie_name: format!("{RECOVERY_COOKIE_PREFIX}{}", "0".repeat(64)),
+        ..forged.clone()
     };
     for other in [&foreign, &forged] {
         let resp = confirm_oidc_email_verification(&app, &token, Some(other)).await;
@@ -504,4 +509,263 @@ async fn verification_mail_cooldowns_per_address_and_per_identity() {
     assert_eq!(sent_mail_count(&state).await, mails_before + 1);
 
     server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn confirm_link_still_works_after_a_lost_response() {
+    let (mock_provider, server, state, app, _admin, owner_id, provider_key) =
+        recovery_site!("lost-response-subject");
+
+    let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
+    let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
+    let browser = oidc_email_required_flow(&resp);
+    assert_start_oidc_email_verification_ok(&app, &browser, "owner@example.com").await;
+    let token = latest_oidc_email_verification_token(&state).await;
+    let first = oidc_link_pending_flow(
+        &confirm_oidc_email_verification(&app, &token, Some(&browser)).await,
+    );
+
+    // The browser never received that response: it still holds only the first cookie.
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&browser)).await;
+    let second = oidc_link_pending_flow(&resp);
+    assert_eq!(
+        cleared_recovery_cookies(&resp),
+        vec![browser.cookie_name.clone()]
+    );
+    assert_ne!(second.flow_token, first.flow_token);
+    assert_eq!(second.cookie_value, browser.cookie_value);
+
+    // Only the newest link continues.
+    let resp = link_oidc_with_password(&app, &first, "owner", "password123").await;
+    assert_eq!(resp.status(), 400);
+    let resp = link_oidc_with_password(&app, &second, "owner", "password123").await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(identities(&state).await[0].user_id, owner_id);
+
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn confirm_refuses_an_address_the_domain_policy_no_longer_allows() {
+    let (mock_provider, server, state, app, _admin, owner_id, provider_key) =
+        recovery_site!("domain-change-subject");
+
+    let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
+    let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
+    let browser = oidc_email_required_flow(&resp);
+    assert_start_oidc_email_verification_ok(&app, &browser, "owner@example.com").await;
+    let token = latest_oidc_email_verification_token(&state).await;
+    let before = only_flow(&state).await;
+
+    let mut provider = external_auth_provider::Entity::find_by_id(before.provider_id)
+        .one(state.writer_db())
+        .await
+        .expect("provider should query")
+        .expect("provider should exist")
+        .into_active_model();
+    provider.allowed_domains = Set(Some("[\"elsewhere.example\"]".to_string()));
+    provider
+        .update(state.writer_db())
+        .await
+        .expect("provider should update");
+
+    let resp = confirm_oidc_email_verification(&app, &token, Some(&browser)).await;
+    assert_oidc_error_redirect(&resp);
+    assert!(recovery_set_cookies(&resp).is_empty());
+    let after = only_flow(&state).await;
+    assert_eq!(
+        after.flow_token_hash, before.flow_token_hash,
+        "nothing moved on"
+    );
+    assert!(after.consumed_at.is_none());
+    assert!(identities(&state).await.is_empty());
+    assert_eq!(sessions_of(&state, owner_id).await, 0);
+
+    server.stop(true).await;
+}
+
+/// Inserts a recovery flow for `subject` bound to a fresh browser proof, and returns that
+/// browser. Mirrors what the provider callback stores.
+async fn bound_flow(
+    state: &aster_yggdrasil::runtime::AppState,
+    provider_id: i64,
+    subject: &str,
+    expires_at: DateTime<Utc>,
+) -> (
+    external_auth_email_verification_flow::Model,
+    RecoveryBrowser,
+) {
+    use aster_forge_external_auth::normalize::token_hash;
+
+    let flow_token = format!("oev_{subject}");
+    let proof = format!("{subject}-browser-proof");
+    let flow = external_auth_email_verification_flow::ActiveModel {
+        provider_id: Set(provider_id),
+        identity_namespace: Set("https://issuer.example.test".to_string()),
+        subject: Set(subject.to_string()),
+        target_email: Set(None),
+        display_name_snapshot: Set(None),
+        preferred_username_snapshot: Set(None),
+        return_path: Set(None),
+        flow_token_hash: Set(token_hash(&flow_token)),
+        browser_binding_hash: Set(Some(token_hash(&proof))),
+        verification_token_hash: Set(None),
+        email_requested_at: Set(None),
+        created_at: Set(state.clock().now()),
+        expires_at: Set(expires_at),
+        consumed_at: Set(None),
+        ..Default::default()
+    }
+    .insert(state.writer_db())
+    .await
+    .expect("flow should insert");
+    let browser = RecoveryBrowser {
+        cookie_name: format!("{RECOVERY_COOKIE_PREFIX}{}", token_hash(&flow_token)),
+        flow_token,
+        cookie_value: proof,
+    };
+    (flow, browser)
+}
+
+// The two races below need row-level write concurrency (PostgreSQL, MySQL). SQLite takes the
+// writer lock at BEGIN, so nothing else writes between the completion's reads and its commit.
+
+#[actix_web::test]
+async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed() {
+    let (base, peer, _guard) = common::setup_instance_pair().await;
+    if base.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return;
+    }
+    let clock = ManualClock::new(SystemClock.now());
+    let state = common::rebuild_state(&base, |parts| {
+        parts.clock = std::sync::Arc::new(clock.clone());
+    });
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin_token, _) = register_and_login!(app);
+    let owner_id = admin_create_user!(
+        app,
+        admin_token,
+        "owner",
+        "owner@example.com",
+        "password123"
+    );
+    let provider = oidc_external_auth_provider_model(
+        "expiry-race",
+        "https://issuer.example.test",
+        true,
+        "openid email profile",
+    )
+    .insert(state.writer_db())
+    .await
+    .expect("provider should insert");
+    let (flow, browser) = bound_flow(
+        &state,
+        provider.id,
+        "expiry-race-subject",
+        clock.now() + TimeDelta::minutes(5),
+    )
+    .await;
+
+    // A rival holds the provider row, so the completion waits after locking the account and
+    // the flow. The flow expires during that wait.
+    let rival = aster_forge_db::transaction::begin(peer.writer_db())
+        .await
+        .expect("rival should begin");
+    external_auth_provider_repo::lock_by_id(&rival, provider.id)
+        .await
+        .expect("rival should lock the provider")
+        .expect("provider should exist");
+    let request = link_oidc_with_password(&app, &browser, "owner", "password123");
+    let release = async {
+        common::lock_wait::wait_for_lock_waiter(&peer).await;
+        clock.advance(TimeDelta::minutes(10));
+        aster_forge_db::transaction::commit(rival)
+            .await
+            .expect("rival should commit");
+    };
+    let (resp, ()) = futures::join!(request, release);
+
+    assert_eq!(resp.status(), 400);
+    assert!(common::extract_cookie(&resp, "aster_access").is_none());
+    assert!(identities(&state).await.is_empty());
+    assert_eq!(sessions_of(&state, owner_id).await, 0);
+    let flow = external_auth_email_verification_flow::Entity::find_by_id(flow.id)
+        .one(state.writer_db())
+        .await
+        .expect("flow should query")
+        .expect("flow should exist");
+    assert!(
+        flow.consumed_at.is_none(),
+        "an expired flow is never consumed"
+    );
+}
+
+#[actix_web::test]
+async fn password_link_under_a_replaced_flow_token_is_refused() {
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return;
+    }
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin_token, _) = register_and_login!(app);
+    let owner_id = admin_create_user!(
+        app,
+        admin_token,
+        "owner",
+        "owner@example.com",
+        "password123"
+    );
+    let provider = oidc_external_auth_provider_model(
+        "token-race",
+        "https://issuer.example.test",
+        true,
+        "openid email profile",
+    )
+    .insert(state.writer_db())
+    .await
+    .expect("provider should insert");
+    let (flow, browser) = bound_flow(
+        &state,
+        provider.id,
+        "token-race-subject",
+        SystemClock.now() + TimeDelta::minutes(5),
+    )
+    .await;
+
+    // A confirm replaces the flow token while the request, which looked the flow up by the old
+    // token, waits for the account row.
+    let rival = aster_forge_db::transaction::begin(peer.writer_db())
+        .await
+        .expect("rival should begin");
+    user_repo::lock_by_id(&rival, owner_id)
+        .await
+        .expect("rival should lock the account")
+        .expect("account should exist");
+    assert!(
+        external_auth_email_verification_flow_repo::replace_flow_token(
+            &rival,
+            flow.id,
+            &flow.flow_token_hash,
+            &aster_forge_external_auth::normalize::token_hash("oev_replacement"),
+            SystemClock.now(),
+        )
+        .await
+        .expect("token should be replaced")
+    );
+    let request = link_oidc_with_password(&app, &browser, "owner", "password123");
+    let release = async {
+        common::lock_wait::wait_for_lock_waiter(&peer).await;
+        aster_forge_db::transaction::commit(rival)
+            .await
+            .expect("rival should commit");
+    };
+    let (resp, ()) = futures::join!(request, release);
+
+    assert_eq!(resp.status(), 400);
+    assert!(common::extract_cookie(&resp, "aster_access").is_none());
+    assert!(identities(&state).await.is_empty());
+    assert_eq!(sessions_of(&state, owner_id).await, 0);
+    assert!(only_flow(&state).await.consumed_at.is_none());
 }

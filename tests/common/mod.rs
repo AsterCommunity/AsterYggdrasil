@@ -5,6 +5,8 @@
     reason = "shared integration-test support exposes helpers used by different test binaries"
 )]
 
+pub mod lock_wait;
+
 use aster_forge_db::ExecuteSql;
 use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
