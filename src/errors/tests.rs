@@ -196,3 +196,26 @@ fn display_error_uses_display_representation() {
     assert_eq!(display_error("plain"), "plain");
     assert_eq!(display_error(42), "42");
 }
+
+#[test]
+fn system_config_store_errors_map_by_variant_with_the_key_as_data() {
+    use aster_forge_config::SystemConfigStoreError;
+
+    for key in ["plain_key", "quoted\"key", "ключ_配置"] {
+        let error = AsterError::from(SystemConfigStoreError::KeyNotFound {
+            key: key.to_string(),
+        });
+        assert_eq!(error.status_code(), StatusCode::NOT_FOUND);
+        assert!(error.message().contains(key), "{}", error.message());
+    }
+
+    let forbidden = AsterError::from(SystemConfigStoreError::SystemKeyDeletionForbidden {
+        key: "public_site_url".to_string(),
+    });
+    assert_eq!(forbidden.status_code(), StatusCode::FORBIDDEN);
+
+    let database = AsterError::from(SystemConfigStoreError::Database(
+        aster_forge_db::DbError::ReaderAlreadyAttached,
+    ));
+    assert_eq!(database.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+}

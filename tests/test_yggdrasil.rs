@@ -761,7 +761,7 @@ async fn yggdrasil_refresh_rolls_back_old_token_revoke_when_replacement_issue_fa
         resp,
         500,
         "InternalServerError",
-        "yggdrasil token ttl days exceeds i64 range",
+        "invalid yggdrasil token ttl days: exceeds the i64 range",
     )
     .await;
 

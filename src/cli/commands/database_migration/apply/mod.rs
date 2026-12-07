@@ -7,7 +7,7 @@ mod convert;
 mod copy;
 
 use aster_yggdrasil_migration::Migrator;
-use sea_orm::DatabaseConnection;
+use sea_orm::{DatabaseConnection, DbBackend};
 
 use crate::errors::{AsterError, Result};
 use aster_forge_utils::numbers::usize_to_i64;
@@ -20,24 +20,43 @@ use super::checkpoint::{
 use super::helpers::now_ms;
 use super::model::{ApplyExecution, ApplyModeContext, MigrationCheckpoint};
 use super::verify::{verification_message, verification_ready, verify_target};
-use crate::cli::common::database::pending_migrations;
+use crate::cli::common::database::{DatabaseAccess, connect_database, pending_migrations};
+
+/// Creates the Forge tables and runs the product migrations on the target.
+///
+/// The Forge tables come only from the Forge migration sets, which run under Forge's migration
+/// lock (keyed by the product migration namespace, not the copy lock). On PostgreSQL and MySQL
+/// that lock opens its own session from the connection's pool options, and the held
+/// TargetLock pool refuses any second connection by design, so the schema is prepared through
+/// a separate short-lived connection that closes before the copy starts. Every data write
+/// still goes through the held session. Servers must be stopped for this offline command.
+async fn prepare_target_schema(ctx: &ApplyModeContext<'_>) -> Result<()> {
+    let prepared = match ctx.target_db.get_database_backend() {
+        DbBackend::Sqlite => Migrator::run(ctx.target_db).await.map(drop),
+        _ => {
+            let schema_db =
+                connect_database(&ctx.args.target_database_url, DatabaseAccess::ReadWrite).await?;
+            let prepared = Migrator::run(&schema_db).await.map(drop);
+            schema_db.close().await.map_err(|_| {
+                AsterError::database_operation("failed to close the target schema connection")
+            })?;
+            prepared
+        }
+    };
+    prepared.map_err(|error| {
+        AsterError::database_operation(format!(
+            "preparing the target schema failed: {}",
+            error.operator_detail()
+        ))
+    })
+}
 
 /// Applies migrations, copies data with resume support, then verifies the target.
 pub(super) async fn execute_apply_mode(ctx: ApplyModeContext<'_>) -> Result<ApplyExecution> {
     super::checkpoint::preflight_target(ctx.target_db, ctx.source_plans, ctx.migration_key).await?;
     ctx.progress
         .stage("structure_prepare", "preparing target schema");
-    // The Forge tables come only from the Forge migration sets, which run under Forge's
-    // migration lock: on PostgreSQL and MySQL that is a dedicated session next to the held
-    // TargetLock session, keyed by the product migration namespace (not the copy lock), and it
-    // ends with the run. Every data write still goes through the held session. Servers must
-    // be stopped for this offline command.
-    if let Err(error) = Migrator::run(ctx.target_db).await {
-        return Err(AsterError::database_operation(format!(
-            "preparing the target schema failed: {}",
-            error.operator_detail()
-        )));
-    }
+    prepare_target_schema(&ctx).await?;
     let target_backend = ctx.target_db.get_database_backend();
     let target_pending_after = pending_migrations(ctx.target_db).await?;
     if !target_pending_after.is_empty() {

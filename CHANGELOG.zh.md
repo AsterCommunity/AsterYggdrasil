@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **升级后所有用户需要重新登录一次** — 站点会话 token 改用账号的 public UUID 而不是数字 id 标识账号(AsterForge `0.1.0-beta.1`)。迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session,每个网页会话都会失效一次,用户需要重新登录;Yggdrasil 启动器 token 不受影响。迁移在修改任何数据前会检查每个 `users.public_uuid` 是否为规范的小写 UUID v4;否则升级会停止,并列出最多 20 个需要修复的用户 id(不会自动重新生成)。
+
+- **Forge 自有表;升级前停止所有实例** — 运行时配置、邮件 outbox、审计日志、定时任务和运行时租约迁到 AsterForge 自己的表(`aster_forge_system_config`、`aster_forge_mail_outbox`、`aster_forge_audit_logs`、`aster_forge_scheduled_tasks`、`aster_forge_runtime_leases`),这些表由 Forge 的迁移在产品迁移之前创建(记录在 `aster_forge_migrations`)。迁移 `m20261208_000001`–`000005` 复制数据并删除旧表,不可回滚;升级前请先备份数据库,回滚只能恢复备份。这是硬切换:新实例迁移前必须停止所有运行中的实例,否则旧实例会继续使用已删除的表。定时任务改用 `com.astercosm.yggdrasil` 命名空间。离线 `database-migrate` 会复制这些新表。
+
+- **`[logging]` 配置结构变化** — `level` 取 `off`、`error`、`warn`、`info`、`debug`、`trace` 之一;按模块的级别写在 `targets`;输出改为 `[[logging.outputs]]` 列表,支持 `kind = "console"`(`format`)和 `kind = "file"`(`path`、`format`、`rotation`、`retention`)。旧的 `format`、`file`、`enable_rotation`、`max_backups` 会在启动时被拒绝;日志文件打不开或 `RUST_LOG` 无效也会阻止启动;有效的 `RUST_LOG` 会替换 `level` 和 `targets`。Forge 输出的日志改用其统一字段词表(例如 `task.name` 改为 `task`),依赖这些字段的日志查询需要更新。详见配置文档。
+
+- **启动时拒绝无效的网络和限流配置** — `network_trust.trusted_proxies` 中格式错误的条目现在会阻止启动。使用 Redis cache 时限流桶由所有实例共享;`rate_limit.redis_eviction`(默认 `require_no_eviction`)在 Redis 可能淘汰 key 时拒绝启动,设为 `accept_eviction_risk` 可照常启动。Redis 不可达期间,`auth` 层和 Yggdrasil `authenticate`/`signout` 会拒绝请求,其他层退回到进程内限流。
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。

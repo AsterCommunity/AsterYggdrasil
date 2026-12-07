@@ -19,10 +19,11 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
     // Configs built in memory bypass the loader pipeline, so the loader's
     // exact sequence — section validation, then the root cross-section pass —
     // runs again at the runtime entry.
+    // A startup failure: the operator reads the full reason, section errors included.
     aster_forge_config::ConfigSections::validate_sections(config.as_ref())
-        .map_err(|error| AsterError::config_error(error.to_string()))?;
+        .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
     aster_forge_config::ValidatableConfig::validate(config.as_ref())
-        .map_err(|error| AsterError::config_error(error.to_string()))?;
+        .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
 
     // One runtime id per process: the config sync instance, the runtime lease owner, the
     // scheduled task claimant and the mail outbox claimant.

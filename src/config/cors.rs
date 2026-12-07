@@ -322,7 +322,11 @@ mod tests {
     #[test]
     fn normalize_origin_rejects_non_http_scheme() {
         let err = normalize_origin("ftp://app.example.com", false).unwrap_err();
-        assert!(err.message().contains("scheme is not supported"));
+        assert!(
+            err.message().contains("unsupported scheme"),
+            "{}",
+            err.message()
+        );
     }
 
     #[test]
