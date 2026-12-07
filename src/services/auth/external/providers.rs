@@ -1,4 +1,3 @@
-use chrono::Utc;
 use sea_orm::{ActiveValue::Set, IntoActiveModel};
 
 use crate::db::repository::external_auth_provider_repo;
@@ -598,7 +597,7 @@ pub async fn create_provider(
         descriptor.protocol.into(),
     )?;
     let allowed_domains = normalize_allowed_domains(input.allowed_domains)?;
-    let now = Utc::now();
+    let now = state.clock().now();
     let model = external_auth_provider::ActiveModel {
         key: Set(key),
         display_name: Set(display_name),
@@ -769,7 +768,7 @@ pub async fn update_provider(
     if let Some(value) = input.allowed_domains.and_then(nullable_patch_to_update) {
         active.allowed_domains = Set(normalize_allowed_domains(value)?);
     }
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(state.clock().now());
 
     let provider = external_auth_provider_repo::update(state.writer_db(), active).await?;
     provider_to_admin(provider)
@@ -801,7 +800,8 @@ pub async fn test_provider(
         .test_provider(&external_auth_provider_config(&provider))
         .await
         .map_err(AsterError::from)?;
-    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, Utc::now()).await?;
+    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, state.clock().now())
+        .await?;
     Ok(map_driver_test_result(result))
 }
 

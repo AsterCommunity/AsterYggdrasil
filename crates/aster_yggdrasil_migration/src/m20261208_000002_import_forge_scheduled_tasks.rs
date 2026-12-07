@@ -5,13 +5,15 @@
 //! migrations create an empty legacy table and this drops it. Idempotent: a rerun finds no
 //! legacy table. Irreversible: Forge owns the table from here on.
 
-use sea_orm_migration::prelude::*;
 use aster_forge_tasks::legacy::NamespaceRename;
 use aster_forge_utils::reverse_dns::ReverseDns;
+use sea_orm_migration::prelude::*;
 
 /// The legacy scheduled-task namespace and its reverse-DNS replacement.
-const SCHEDULED_TASK_NAMESPACE: NamespaceRename =
-    NamespaceRename::new("aster_yggdrasil", ReverseDns::new("com.astercosm.yggdrasil"));
+const SCHEDULED_TASK_NAMESPACE: NamespaceRename = NamespaceRename::new(
+    "aster_yggdrasil",
+    ReverseDns::new("com.astercosm.yggdrasil"),
+);
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -19,7 +21,9 @@ pub struct Migration;
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        aster_forge_tasks::legacy::import(&[SCHEDULED_TASK_NAMESPACE]).run(manager).await?;
+        aster_forge_tasks::legacy::import(&[SCHEDULED_TASK_NAMESPACE])
+            .run(manager)
+            .await?;
         Ok(())
     }
 

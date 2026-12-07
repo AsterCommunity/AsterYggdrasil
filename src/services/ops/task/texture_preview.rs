@@ -99,6 +99,7 @@ where
         state.writer_db(),
         TypedTaskCreate::<super::spec::TexturePreviewGenerateTask>::new(
             display_name,
+            state.clock().now(),
             payload.clone(),
         ),
     )

@@ -1,17 +1,18 @@
 //! Contact verification flows: email change, password reset, register activation.
 
-use aster_forge_db::transaction::InTransaction;
 use super::shared::{
     AuthUserInfo, auth_user_info, email_already_exists_error, ensure_email_available,
     hash_password_with_runtime, is_email_verified, store_password_hash_in_connection,
     validate_password,
 };
+use aster_forge_db::transaction::InTransaction;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{contact_verification_token_repo, user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
-    DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
+    ClockRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState,
+    RuntimeConfigRuntimeState,
 };
 use crate::services::mail;
 use crate::services::mail::outbox::enqueue;
@@ -21,7 +22,7 @@ use aster_forge_utils::numbers::u64_to_i64;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::{contact_verification_token, user};
 use aster_yggdrasil_model::types::{auth::VerificationChannel, auth::VerificationPurpose};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use sea_orm::{ActiveValue::Set, ConnectionTrait};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
@@ -43,7 +44,7 @@ pub struct ContactVerificationConfirmResult {
 
 async fn password_reset_request_allowed<S, C>(state: &S, db: &C, user_id: i64) -> Result<bool>
 where
-    S: RuntimeConfigRuntimeState,
+    S: ClockRuntimeState + RuntimeConfigRuntimeState,
     C: ConnectionTrait,
 {
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
@@ -51,6 +52,7 @@ where
     );
     let Some(latest) = contact_verification_token_repo::find_latest_active_for_user(
         db,
+        state.clock().now(),
         user_id,
         VerificationChannel::Email,
         VerificationPurpose::PasswordReset,
@@ -63,7 +65,7 @@ where
         policy.password_reset_request_cooldown_secs,
         "password reset request cooldown",
     )?);
-    Ok(latest.created_at + cooldown <= Utc::now())
+    Ok(latest.created_at + cooldown <= state.clock().now())
 }
 
 #[derive(Debug, Clone)]
@@ -137,7 +139,7 @@ where
             )
             .col_expr(
                 user::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(Some(Utc::now())),
+                sea_orm::sea_query::Expr::value(Some(state.clock().now())),
             )
             .filter(user::Column::Id.eq(existing.id))
             .exec(txn)
@@ -147,6 +149,7 @@ where
         let updated = user_repo::find_by_id(txn, existing.id).await?;
         let token = issue_contact_verification_token(
             txn,
+            state.clock().now(),
             updated.id,
             VerificationPurpose::ContactChange,
             &normalized_email,
@@ -208,6 +211,7 @@ where
         }
         let token = issue_contact_verification_token(
             txn,
+            state.clock().now(),
             user.id,
             VerificationPurpose::ContactChange,
             &pending_email,
@@ -265,6 +269,7 @@ where
         }
         let token = issue_contact_verification_token(
             txn,
+            state.clock().now(),
             user.id,
             VerificationPurpose::PasswordReset,
             &user.email,
@@ -318,7 +323,7 @@ where
             "password reset link has already been used",
         ));
     }
-    if record.expires_at <= Utc::now() {
+    if record.expires_at <= state.clock().now() {
         return Err(AsterError::contact_verification_expired(
             "password reset link has expired",
         ));
@@ -349,17 +354,24 @@ where
         // Re-check the expiry after the user-row lock: the wait for the
         // lock can outlive the token, and the consume CAS only guards
         // consumption, not validity.
-        if record.expires_at <= Utc::now() {
+        if record.expires_at <= state.clock().now() {
             return Err(AsterError::contact_verification_expired(
                 "password reset link has expired",
             ));
         }
-        if !contact_verification_token_repo::mark_consumed_if_unused(txn, record.id).await? {
+        if !contact_verification_token_repo::mark_consumed_if_unused(
+            txn,
+            state.clock().now(),
+            record.id,
+        )
+        .await?
+        {
             return Err(AsterError::contact_verification_invalid(
                 "password reset link has already been used",
             ));
         }
-        store_password_hash_in_connection(txn, existing_user.id, new_hash).await?;
+        store_password_hash_in_connection(txn, state.clock().now(), existing_user.id, new_hash)
+            .await?;
         // Re-read so the response carries the post-write
         // must_change_password=false.
         let updated = user_repo::find_by_id(txn, existing_user.id).await?;
@@ -441,6 +453,7 @@ where
         }
         let token = issue_contact_verification_token(
             txn,
+            state.clock().now(),
             user.id,
             VerificationPurpose::RegisterActivation,
             &user.email,
@@ -483,7 +496,7 @@ where
             "contact verification link has already been used",
         ));
     }
-    if record.expires_at <= Utc::now() {
+    if record.expires_at <= state.clock().now() {
         return Err(AsterError::contact_verification_expired(
             "contact verification link has expired",
         ));
@@ -513,17 +526,23 @@ where
         // Re-check the expiry after the user-row lock: the wait for the
         // lock can outlive the token, and the consume CAS only guards
         // double-consumption, not validity.
-        if record.expires_at <= Utc::now() {
+        if record.expires_at <= state.clock().now() {
             return Err(AsterError::contact_verification_expired(
                 "contact verification link has expired",
             ));
         }
-        if !contact_verification_token_repo::mark_consumed_if_unused(txn, record.id).await? {
+        if !contact_verification_token_repo::mark_consumed_if_unused(
+            txn,
+            state.clock().now(),
+            record.id,
+        )
+        .await?
+        {
             return Err(AsterError::contact_verification_invalid(
                 "contact verification link has already been used",
             ));
         }
-        let now = Utc::now();
+        let now = state.clock().now();
         match purpose {
             VerificationPurpose::RegisterActivation => {
                 if user.email != target {
@@ -634,7 +653,7 @@ where
 pub async fn cleanup_expired_contact_verification_tokens<S: DatabaseRuntimeState>(
     state: &S,
 ) -> Result<u64> {
-    contact_verification_token_repo::delete_expired(state.writer_db()).await
+    contact_verification_token_repo::delete_expired(state.writer_db(), state.clock().now()).await
 }
 
 /// Cooldown gate for re-issuing a contact verification token. The purpose
@@ -649,7 +668,7 @@ async fn resend_cooldown_allowed<S, C>(
     purpose: VerificationPurpose,
 ) -> Result<bool>
 where
-    S: RuntimeConfigRuntimeState,
+    S: ClockRuntimeState + RuntimeConfigRuntimeState,
     C: ConnectionTrait,
 {
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
@@ -657,6 +676,7 @@ where
     );
     let Some(latest) = contact_verification_token_repo::find_latest_active_for_user(
         db,
+        state.clock().now(),
         user_id,
         VerificationChannel::Email,
         purpose,
@@ -669,7 +689,7 @@ where
         policy.resend_cooldown_secs,
         "contact verification resend cooldown",
     )?);
-    Ok(latest.created_at + cooldown <= Utc::now())
+    Ok(latest.created_at + cooldown <= state.clock().now())
 }
 
 /// Locks the user row inside the caller's transaction and requires an active
@@ -700,6 +720,7 @@ async fn lock_active_user<C: InTransaction>(txn: &C, user_id: i64) -> Result<use
 
 pub(super) async fn issue_contact_verification_token<C: InTransaction>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     purpose: VerificationPurpose,
     target: &str,
@@ -713,7 +734,6 @@ pub(super) async fn issue_contact_verification_token<C: InTransaction>(
     // Timestamps are taken after the lock: the wait can be long, and a
     // pre-lock `now` would backdate `created_at` (shortening the cooldown)
     // and `expires_at`.
-    let now = Utc::now();
     let token = mail::sender::build_verification_token();
     let token_hash = sha256_hex(token.as_bytes());
     contact_verification_token_repo::delete_active_for_user(
@@ -750,10 +770,11 @@ mod tests {
     use crate::db::repository::user_repo;
     use crate::runtime::test_support::memory_database;
     use actix_web::http::StatusCode;
+    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::entities::{contact_verification_token, user};
     use aster_yggdrasil_model::types::auth::{VerificationChannel, VerificationPurpose};
     use aster_yggdrasil_model::types::user::UserRole;
-    use chrono::{Duration, Utc};
+    use chrono::Duration;
     use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
 
     async fn claim_pending_email(
@@ -774,12 +795,26 @@ mod tests {
     #[tokio::test]
     async fn pending_email_unique_violation_maps_to_email_exists() {
         let db = memory_database().await.db;
-        let first = user_repo::create(&db, "claim-a", "a@example.test", "hash", UserRole::User)
-            .await
-            .unwrap();
-        let second = user_repo::create(&db, "claim-b", "b@example.test", "hash", UserRole::User)
-            .await
-            .unwrap();
+        let first = user_repo::create(
+            &db,
+            SystemClock.now(),
+            "claim-a",
+            "a@example.test",
+            "hash",
+            UserRole::User,
+        )
+        .await
+        .unwrap();
+        let second = user_repo::create(
+            &db,
+            SystemClock.now(),
+            "claim-b",
+            "b@example.test",
+            "hash",
+            UserRole::User,
+        )
+        .await
+        .unwrap();
         claim_pending_email(&db, first.id, "taken@example.test")
             .await
             .expect("first claim should succeed");
@@ -801,7 +836,7 @@ mod tests {
     #[tokio::test]
     async fn non_unique_constraint_failures_are_not_reported_as_email_exists() {
         let db = memory_database().await.db;
-        let now = Utc::now();
+        let now = SystemClock.now();
         let db_error = contact_verification_token::ActiveModel {
             user_id: Set(i64::MAX),
             channel: Set(VerificationChannel::Email),

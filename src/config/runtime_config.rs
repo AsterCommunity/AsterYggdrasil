@@ -272,9 +272,8 @@ fn build_audit_log_settings(
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::task::Poll;
-
-    use chrono::Utc;
 
     use super::{AuthRuntimes, RuntimeConfig};
     use crate::config::audit;
@@ -283,8 +282,8 @@ mod tests {
         CONFIG_CATEGORY_SITE_BRANDING,
     };
     use crate::runtime::test_support::TestDatabase;
-    use aster_forge_config::{ConfigSource, ConfigValueType};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType};
     use aster_yggdrasil_model::types::audit::AuditAction;
     async fn setup_db() -> TestDatabase {
         let test_db = crate::runtime::test_support::memory_database().await;
@@ -310,7 +309,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_SITE_BRANDING.to_string(),
             description: "test".to_string(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }
@@ -320,7 +319,10 @@ mod tests {
         let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
 
-        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
+        runtime_config
+            .reload(&test_db.stores.system_config)
+            .await
+            .unwrap();
         assert_eq!(runtime_config.get_bool(AUTH_COOKIE_SECURE_KEY), Some(true));
         assert_eq!(
             runtime_config.get_i64(AUTH_ACCESS_TOKEN_TTL_SECS_KEY),
@@ -335,9 +337,15 @@ mod tests {
     async fn apply_updates_existing_runtime_values() {
         let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
-        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
+        runtime_config
+            .reload(&test_db.stores.system_config)
+            .await
+            .unwrap();
 
-        let mut updated = test_db.stores.system_config.find(BRANDING_TITLE_KEY)
+        let mut updated = test_db
+            .stores
+            .system_config
+            .find(BRANDING_TITLE_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -355,7 +363,10 @@ mod tests {
     async fn reload_and_apply_keep_precompiled_audit_scope_current() {
         let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
-        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
+        runtime_config
+            .reload(&test_db.stores.system_config)
+            .await
+            .unwrap();
 
         assert!(runtime_config.should_record_audit_action(AuditAction::ConfigUpdate));
 

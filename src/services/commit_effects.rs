@@ -22,8 +22,10 @@
 //! A transaction that is known to have rolled back skips both: nothing was
 //! changed, and some invalidations (profile touch) are themselves writes.
 
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::db::ForgeStores;
+use crate::runtime::{
+    CacheRuntimeState, ClockRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState,
+};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
@@ -65,6 +67,12 @@ impl CacheRuntimeState for EffectHandles {
     }
 }
 
+impl ClockRuntimeState for EffectHandles {
+    fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
+    }
+}
+
 impl DatabaseRuntimeState for EffectHandles {
     fn writer_db(&self) -> &DatabaseConnection {
         &self.writer
@@ -76,10 +84,6 @@ impl DatabaseRuntimeState for EffectHandles {
 
     fn forge_stores(&self) -> &ForgeStores {
         &self.forge_stores
-    }
-
-    fn clock(&self) -> &Arc<dyn Clock> {
-        &self.clock
     }
 }
 

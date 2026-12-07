@@ -315,8 +315,13 @@ pub async fn mark_succeeded<C: ConnectionTrait>(
 /// Clears the lease, records `last_error`, and optionally replaces the step list. Returns
 /// `false` when the task is not `Processing` under `processing_token`; nothing is modified in
 /// that case.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the conditional retry update carries the lease identity, the write time and the retry decision"
+)]
 pub async fn mark_retry<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     id: i64,
     processing_token: i64,
     attempt_count: i32,
@@ -354,7 +359,7 @@ pub async fn mark_retry<C: ConnectionTrait>(
             background_task::Column::LastError,
             Expr::value(Some(last_error.to_string())),
         )
-        .col_expr(background_task::Column::UpdatedAt, Expr::value(Utc::now()))
+        .col_expr(background_task::Column::UpdatedAt, Expr::value(now))
         .filter(background_task::Column::Id.eq(id))
         .filter(background_task::Column::Status.eq(BackgroundTaskStatus::Processing))
         .filter(background_task::Column::ProcessingToken.eq(processing_token));

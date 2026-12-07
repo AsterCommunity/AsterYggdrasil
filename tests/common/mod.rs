@@ -5,6 +5,8 @@
     reason = "shared integration-test support exposes helpers used by different test binaries"
 )]
 
+use aster_forge_db::ExecuteSql;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
 use secrecy::ExposeSecret;
 use std::{
@@ -46,8 +48,6 @@ pub async fn set_foreign_key_checks(
     db: &sea_orm::DatabaseConnection,
     enabled: bool,
 ) -> Result<(), sea_orm::DbErr> {
-    use sea_orm::ConnectionTrait;
-
     let sql = match (db.get_database_backend(), enabled) {
         (sea_orm::DbBackend::Sqlite, true) => "PRAGMA foreign_keys=ON;",
         (sea_orm::DbBackend::Sqlite, false) => "PRAGMA foreign_keys=OFF;",
@@ -58,7 +58,7 @@ pub async fn set_foreign_key_checks(
         _ => return Ok(()),
     };
 
-    db.execute_unprepared(sql).await.map(|_| ())
+    db.execute_sql(sql).await.map(|_| ())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -121,21 +121,17 @@ async fn drop_stale_test_databases(
         return;
     }
 
-    use sea_orm::ConnectionTrait;
-
     let admin_cfg = aster_forge_db::DatabaseConfig {
         url: admin_database_url.into(),
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .expect("stale test database cleanup should connect")
-        .writer()
-        .clone();
+    let admin_db =
+        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("stale test database cleanup should connect")
+            .writer()
+            .clone();
 
     for database_name in database_names {
         let drop_sql = format!(
@@ -143,39 +139,35 @@ async fn drop_stale_test_databases(
             quote_database_identifier(backend, database_name)
         );
         admin_db
-            .execute_unprepared(&drop_sql)
+            .execute_sql(&drop_sql)
             .await
             .expect("stale test database should drop");
     }
 }
 
 async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str) {
-    use sea_orm::ConnectionTrait;
-
     let admin_cfg = aster_forge_db::DatabaseConfig {
         url: admin_database_url.into(),
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .expect("mysql test admin connection should succeed")
-        .writer()
-        .clone();
+    let admin_db =
+        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("mysql test admin connection should succeed")
+            .writer()
+            .clone();
 
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
     admin_db
-        .execute_unprepared(&format!(
+        .execute_sql(&format!(
             "CREATE USER IF NOT EXISTS {username}@'%' IDENTIFIED BY {password}"
         ))
         .await
         .expect("mysql test user should exist");
     admin_db
-        .execute_unprepared(&format!(
+        .execute_sql(&format!(
             "ALTER USER {username}@'%' IDENTIFIED BY {password}"
         ))
         .await
@@ -183,7 +175,7 @@ async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str)
 
     let grant_sql = format!("GRANT ALL PRIVILEGES ON *.* TO {username}@'%'");
     admin_db
-        .execute_unprepared(&grant_sql)
+        .execute_sql(&grant_sql)
         .await
         .expect("mysql test user grant should succeed");
     admin_db
@@ -374,8 +366,6 @@ async fn provision_isolated_test_database_url_with_template(
             postgres_test_session_url(database.url())
         }
         sea_orm::DbBackend::MySql => {
-            use sea_orm::ConnectionTrait;
-
             let container = MYSQL_TEST_CONTAINER
                 .get_or_init(start_mysql_test_container)
                 .await;
@@ -387,15 +377,15 @@ async fn provision_isolated_test_database_url_with_template(
                 retry_count: 0,
             };
             let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
+                &admin_cfg,
+                &aster_forge_metrics::NoopMetrics::arc(),
+            )
             .await
             .expect("MySQL test admin connection should succeed")
-        .writer()
-        .clone();
+            .writer()
+            .clone();
             admin_db
-                .execute_unprepared(&format!(
+                .execute_sql(&format!(
                     "CREATE DATABASE {}",
                     quote_database_identifier(backend, &isolated_name)
                 ))
@@ -430,13 +420,9 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
         pool_size: 1,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &db_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("postgres template database connection should succeed")
+    let db = aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("postgres template database connection should succeed")
         .writer()
         .clone();
 
@@ -545,7 +531,9 @@ pub async fn setup_with_memory_cache() -> AppState {
         default_ttl: 60,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled()).await;
+    let cache =
+        aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled())
+            .await;
 
     rebuild_state(&base, |parts| {
         parts.cache = cache;
@@ -618,13 +606,9 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
         pool_size: 1,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &db_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("mysql schema template connection should succeed")
+    let db = aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("mysql schema template connection should succeed")
         .writer()
         .clone();
 
@@ -641,8 +625,6 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
 }
 
 async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
-    use sea_orm::ConnectionTrait;
-
     let template = MYSQL_SCHEMA_TEMPLATE
         .get_or_init(build_mysql_schema_template)
         .await;
@@ -653,25 +635,25 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
 
     // FULLTEXT indexes take the session's stopword setting when created;
     // match the search migration, which creates them with stopwords off.
-    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = OFF")
+    db.execute_sql("SET SESSION innodb_ft_enable_stopword = OFF")
         .await
         .expect("mysql schema clone should disable full-text stopwords");
     for ddl in &template.create_table_sql {
-        db.execute_unprepared(ddl)
+        db.execute_sql(ddl)
             .await
             .expect("mysql schema clone should create table");
     }
-    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = ON")
+    db.execute_sql("SET SESSION innodb_ft_enable_stopword = ON")
         .await
         .expect("mysql schema clone should restore full-text stopwords");
 
-    db.execute_unprepared(&format!(
+    db.execute_sql(&format!(
         "INSERT INTO seaql_migrations SELECT * FROM {}.seaql_migrations",
         quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name)
     ))
     .await
     .expect("mysql schema clone should copy seaql_migrations rows");
-    db.execute_unprepared(&format!(
+    db.execute_sql(&format!(
         "INSERT INTO {forge} SELECT * FROM {}.{forge}",
         quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name),
         forge = aster_forge_db_migration::FORGE_MIGRATION_TABLE,
@@ -715,9 +697,12 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
     aster_yggdrasil::services::ops::config::ensure_defaults(&stores.system_config)
         .await
         .expect("system config defaults should seed");
-    aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(&writer)
-        .await
-        .expect("yggdrasil session forward defaults should seed");
+    aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(
+        &writer,
+        SystemClock.now(),
+    )
+    .await
+    .expect("yggdrasil session forward defaults should seed");
     aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
         &writer,
         &stores.system_config,
@@ -821,11 +806,9 @@ async fn build_state_for_handles(
         .await
         .expect("auth runtimes should install");
 
-    let cache = aster_forge_cache::create_cache(
-        &config.cache,
-        aster_forge_cache::CacheMetrics::disabled(),
-    )
-    .await;
+    let cache =
+        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
+            .await;
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
@@ -1043,7 +1026,7 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_config::System
         namespace: String::new(),
         category: aster_yggdrasil::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
         description: "test".to_string(),
-        updated_at: chrono::Utc::now(),
+        updated_at: SystemClock.now(),
         updated_by: None,
     }
 }

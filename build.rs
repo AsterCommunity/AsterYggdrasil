@@ -272,6 +272,10 @@ fn git_output(directory: &Path, args: &[&str]) -> Option<Vec<u8>> {
     output.status.success().then_some(output.stdout)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script stamps the wall-clock build time when BUILD_TIME is unset; it has no runtime Clock to inject"
+)]
 fn configure_build_time() -> io::Result<()> {
     let value = match env::var(BUILD_TIME_ENV) {
         Ok(value) => value,

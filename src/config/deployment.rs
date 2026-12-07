@@ -73,7 +73,10 @@ pub fn static_issues(config: &Config) -> Vec<String> {
         .database
         .url
         .as_ref()
-        .map_or(crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL, database_base_url)
+        .map_or(
+            crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL,
+            database_base_url,
+        )
         .split_once(':')
         .map(|(scheme, _)| scheme.trim().to_ascii_lowercase());
     if !matches!(

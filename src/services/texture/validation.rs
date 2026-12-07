@@ -3,6 +3,7 @@
 
 use crate::db::repository::wardrobe_item_repo;
 use aster_forge_utils::text::char_count;
+use chrono::{DateTime, Utc};
 
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo, user_repo,
@@ -96,6 +97,7 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
     C: sea_orm::ConnectionTrait,
 >(
     db: &C,
+    now: DateTime<Utc>,
     texture_id: i64,
     tag_ids: &[i64],
 ) -> Result<()> {
@@ -107,7 +109,7 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
             "one or more texture library tags were not found",
         ));
     }
-    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids).await
+    minecraft_texture_tag_repo::replace_texture_tags(db, now, texture_id, &unique_tag_ids).await
 }
 
 pub(in crate::services::texture) async fn texture_report_info<S>(

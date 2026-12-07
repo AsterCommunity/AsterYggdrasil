@@ -1,5 +1,3 @@
-use chrono::Utc;
-
 use crate::db::repository::background_task_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AppConfigRuntimeState, DatabaseRuntimeState};
@@ -17,7 +15,7 @@ async fn cleanup_expired_in_root(
     state: &impl DatabaseRuntimeState,
     temp_root: &str,
 ) -> Result<u64> {
-    let now = Utc::now();
+    let now = state.clock().now();
     let tasks_root = aster_forge_utils::paths::join_path(temp_root, "tasks");
     tracing::debug!("cleaning expired background task temp dirs");
     let mut entries = match tokio::fs::read_dir(&tasks_root).await {
@@ -114,6 +112,7 @@ async fn cleanup_expired_in_root(
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     use chrono::{Duration, Utc};
@@ -147,7 +146,7 @@ mod tests {
         status: BackgroundTaskStatus,
         expires_at: chrono::DateTime<Utc>,
     ) -> i64 {
-        let now = Utc::now();
+        let now = SystemClock.now();
         let task = background_task::ActiveModel {
             kind: Set(BackgroundTaskKind::SystemRuntime),
             status: Set(status),
@@ -188,7 +187,7 @@ mod tests {
     async fn cleanup_expired_removes_only_expired_terminal_and_orphan_task_dirs() {
         let temp_root = format!("/tmp/asteryggdrasil-maintenance-{}", uuid::Uuid::new_v4());
         let state = test_state(temp_root.clone()).await;
-        let now = Utc::now();
+        let now = SystemClock.now();
         let expired_terminal = insert_task(
             &state,
             BackgroundTaskStatus::Succeeded,
@@ -246,19 +245,14 @@ mod tests {
             .unwrap()
         );
         assert!(
-            tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(
-                &temp_root,
-                active_expired
-            ))
-            .await
-            .unwrap()
+            tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(&temp_root, active_expired))
+                .await
+                .unwrap()
         );
         assert!(
-            !tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(
-                &temp_root, orphan_id
-            ))
-            .await
-            .unwrap()
+            !tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(&temp_root, orphan_id))
+                .await
+                .unwrap()
         );
     }
 

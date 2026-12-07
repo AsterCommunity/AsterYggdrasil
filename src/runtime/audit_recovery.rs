@@ -28,20 +28,23 @@ pub(super) async fn finish_audit(
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::io;
 
     use super::{finish_audit, recovery_directory};
     use crate::services::ops::audit::AuditEntityType;
-    use aster_forge_audit::AuditWriter;
     use aster_forge_audit::AuditLogCreate;
+    use aster_forge_audit::AuditWriter;
 
     async fn failed_writer() -> AuditWriter {
         let writer = AuditWriter::new(crate::runtime::test_support::broken_audit_store().await);
         writer.start().await.unwrap();
         writer
             .record(AuditLogCreate {
-                idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse("test:recovery")
-                    .unwrap(),
+                idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(
+                    "test:recovery",
+                )
+                .unwrap(),
                 user_id: 0,
                 action: "server_shutdown".into(),
                 entity_type: AuditEntityType::SystemConfig.as_str().into(),
@@ -50,7 +53,7 @@ mod tests {
                 details: Some(r#"{"safe":true}"#.into()),
                 ip_address: None,
                 user_agent: None,
-                created_at: chrono::Utc::now(),
+                created_at: SystemClock.now(),
             })
             .await
             .unwrap();
@@ -66,8 +69,12 @@ mod tests {
     #[tokio::test]
     async fn clean_writer_preserves_a_successful_runtime() {
         let directory = aster_forge_test::temp::TestTempDir::new("audit-recovery-clean");
-        let writer =
-            AuditWriter::new(crate::runtime::test_support::memory_database().await.stores.audit_logs);
+        let writer = AuditWriter::new(
+            crate::runtime::test_support::memory_database()
+                .await
+                .stores
+                .audit_logs,
+        );
         writer.start().await.unwrap();
 
         finish_audit(Ok(()), &writer, directory.path())
@@ -79,8 +86,12 @@ mod tests {
     #[tokio::test]
     async fn clean_writer_preserves_the_original_runtime_error() {
         let directory = aster_forge_test::temp::TestTempDir::new("audit-recovery-error");
-        let writer =
-            AuditWriter::new(crate::runtime::test_support::memory_database().await.stores.audit_logs);
+        let writer = AuditWriter::new(
+            crate::runtime::test_support::memory_database()
+                .await
+                .stores
+                .audit_logs,
+        );
         writer.start().await.unwrap();
 
         let error = finish_audit(

@@ -133,7 +133,7 @@ pub(crate) use texture_preview::TexturePreviewGenerateTask;
 #[cfg(test)]
 mod tests {
     use aster_forge_tasks::{BackgroundTaskSpec, ErasedBackgroundTaskSpec};
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::{TaskSpecAdapter, serialize_payload, serialize_result};
     use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
@@ -151,7 +151,7 @@ mod tests {
         payload_json: StoredTaskPayload,
         result_json: Option<StoredTaskResult>,
     ) -> background_task::Model {
-        let now = Utc::now();
+        let now = SystemClock.now();
         background_task::Model {
             id: 7,
             kind,

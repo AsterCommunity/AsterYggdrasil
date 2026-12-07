@@ -8,7 +8,7 @@ use aster_yggdrasil_protocol::{
     TexturesPropertyValue, TexturesPropertyValueItem, TexturesPropertyValueMetadata,
     YggdrasilProfile, YggdrasilProfileProperty, encode_textures_property_value,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use std::collections::BTreeMap;
 
 pub(super) async fn profile_with_properties<S>(
@@ -46,7 +46,7 @@ where
         "building yggdrasil profile properties"
     );
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let value = texture_property_value(&policy, profile, &textures)?;
+    let value = texture_property_value(&policy, state.clock().now(), profile, &textures)?;
     let signature = if signed {
         signature::sign_texture_property(&policy, &value).map_err(YggdrasilError::from)?
     } else {
@@ -106,6 +106,7 @@ where
 
 fn texture_property_value(
     policy: &RuntimeYggdrasilPolicy,
+    now: DateTime<Utc>,
     profile: &minecraft_profile::Model,
     textures: &[minecraft_profile_texture_repo::ProfileTexture],
 ) -> std::result::Result<String, YggdrasilError> {
@@ -164,7 +165,7 @@ fn texture_property_value(
     );
 
     encode_textures_property_value(&TexturesPropertyValue {
-        timestamp: Utc::now().timestamp_millis(),
+        timestamp: now.timestamp_millis(),
         profile_id: &profile.uuid,
         profile_name: &profile.name,
         textures: entries,

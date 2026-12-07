@@ -95,6 +95,7 @@ where
         async move |txn, effects| -> Result<Option<minecraft_texture_repo::TextureAsset>> {
             let updated = minecraft_texture_repo::update_wardrobe_metadata_for_user(
                 txn,
+                state.clock().now(),
                 texture,
                 user_id,
                 minecraft_texture_repo::UpdateWardrobeTextureMetadata {
@@ -208,6 +209,7 @@ where
     }
     minecraft_texture_tag_repo::replace_texture_tags(
         state.writer_db(),
+        state.clock().now(),
         texture.id,
         &unique_tag_ids,
     )
@@ -389,6 +391,7 @@ where
     .map_err(TextureError::from)?;
     let texture = minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
+        state.clock().now(),
         minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
             profile_id: profile.id,
             texture_id: wardrobe_texture.id,

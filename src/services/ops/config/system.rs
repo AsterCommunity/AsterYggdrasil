@@ -468,16 +468,17 @@ fn config_warnings_for_key(
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     use super::{
         ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, ensure_defaults,
         get_by_key, list_cursor, set_with_audit, set_with_visibility,
     };
+    use crate::config::Config;
     use crate::config::definitions::{
         ALL_CONFIGS, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY, PUBLIC_SITE_URL_KEY,
     };
-    use crate::config::Config;
     use crate::runtime::AppState;
     use crate::services::ops::audit::AuditContext;
     use crate::services::ops::config::SystemConfig;
@@ -582,7 +583,7 @@ mod tests {
             namespace: String::new(),
             category: String::new(),
             description: String::new(),
-            updated_at: chrono::Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }
@@ -658,7 +659,10 @@ mod tests {
             .await
             .unwrap();
 
-        let config = test_db.stores.system_config.find(AUTH_COOKIE_SECURE_KEY)
+        let config = test_db
+            .stores
+            .system_config
+            .find(AUTH_COOKIE_SECURE_KEY)
             .await
             .unwrap()
             .unwrap();

@@ -10,7 +10,6 @@ use crate::runtime::SharedRuntimeState;
 use crate::services::ops::audit;
 use actix_web::HttpRequest;
 use aster_yggdrasil_model::types::auth::TokenType;
-use chrono::Utc;
 
 /// Password login with a username or email identifier. Unknown identifiers
 /// burn a dummy Argon2 verification so timing does not reveal account
@@ -146,7 +145,7 @@ where
         );
         return Err(AsterError::auth_token_invalid("invalid refresh token"));
     };
-    if session.refresh_expires_at <= Utc::now() {
+    if session.refresh_expires_at <= state.clock().now() {
         tracing::debug!(
             subject = %claims.subject,
             session_id = %session.id,
@@ -248,7 +247,12 @@ where
     };
 
     let session = auth_session_repo::find_by_refresh_jti(state.writer_db(), refresh_jti).await?;
-    let revoked = auth_session_repo::revoke_by_refresh_jti(state.writer_db(), refresh_jti).await?;
+    let revoked = auth_session_repo::revoke_by_refresh_jti(
+        state.writer_db(),
+        state.clock().now(),
+        refresh_jti,
+    )
+    .await?;
     tracing::debug!(
         subject = %claims.subject,
         revoked,

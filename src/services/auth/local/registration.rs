@@ -6,7 +6,7 @@ use super::shared::{AuthUserInfo, validate_identity_input};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY;
 use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};
-use crate::db::repository::{user_repo};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::mail::outbox::enqueue;
@@ -268,6 +268,7 @@ where
                 .await?;
                 let token = issue_contact_verification_token(
                     txn,
+                    state.clock().now(),
                     user.id,
                     VerificationPurpose::RegisterActivation,
                     &user.email,

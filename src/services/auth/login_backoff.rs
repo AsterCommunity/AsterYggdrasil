@@ -35,6 +35,7 @@
 //! memory or Redis cache; with the noop cache it never engages.
 
 use aster_forge_cache::CacheExt;
+use chrono::{DateTime, Utc};
 
 use crate::runtime::{AppConfigRuntimeState, CacheRuntimeState};
 
@@ -64,7 +65,7 @@ where
     let Some(blocked_until) = state.cache().get::<u64>(&key).await else {
         return Ok(());
     };
-    let now = unix_timestamp();
+    let now = unix_timestamp(state.clock().now());
     if blocked_until > now {
         return Err(LoginBackoffActive {
             retry_after_seconds: blocked_until - now,
@@ -124,7 +125,7 @@ where
         .cache()
         .set(
             &backoff_key(identifier),
-            &unix_timestamp().saturating_add(backoff_secs),
+            &unix_timestamp(state.clock().now()).saturating_add(backoff_secs),
             Some(backoff_secs),
         )
         .await;
@@ -175,18 +176,27 @@ fn backoff_key(identifier: &str) -> String {
     format!("{CACHE_PREFIX}{}:backoff", identifier_component(identifier))
 }
 
-fn unix_timestamp() -> u64 {
-    u64::try_from(chrono::Utc::now().timestamp()).unwrap_or(0)
+fn unix_timestamp(now: DateTime<Utc>) -> u64 {
+    u64::try_from(now.timestamp()).unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::ClockRuntimeState;
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     struct BackoffState {
         config: Arc<crate::config::Config>,
         cache: Arc<dyn aster_forge_cache::CacheBackend>,
+        clock: Arc<dyn Clock>,
+    }
+
+    impl ClockRuntimeState for BackoffState {
+        fn clock(&self) -> &Arc<dyn Clock> {
+            &self.clock
+        }
     }
 
     impl AppConfigRuntimeState for BackoffState {
@@ -206,11 +216,15 @@ mod tests {
         config.rate_limit.enabled = enabled;
         BackoffState {
             config: Arc::new(config),
-            cache: aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-                backend: "memory".to_string(),
-                ..Default::default()
-            }, aster_forge_cache::CacheMetrics::disabled())
+            cache: aster_forge_cache::create_cache(
+                &aster_forge_cache::CacheConfig {
+                    backend: "memory".to_string(),
+                    ..Default::default()
+                },
+                aster_forge_cache::CacheMetrics::disabled(),
+            )
             .await,
+            clock: Arc::new(SystemClock),
         }
     }
 

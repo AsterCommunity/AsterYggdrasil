@@ -1,8 +1,8 @@
 //! Instance resolution for operator commands that must never bootstrap a deployment.
 
 use crate::config::{Config, loader::ConfigLocation};
-use aster_forge_db::DatabaseConfig;
 use crate::errors::Result;
+use aster_forge_db::DatabaseConfig;
 
 pub(in crate::cli) struct CliContext {
     pub config: Config,
@@ -55,7 +55,10 @@ mod tests {
                 .and_then(aster_forge_db::DatabaseUrl::as_url),
             Some(expected.as_str())
         );
-        assert_eq!(Some(&context.database.url), context.config.database.url.as_ref());
+        assert_eq!(
+            Some(&context.database.url),
+            context.config.database.url.as_ref()
+        );
         assert_eq!(
             (
                 context.config.database.pool_size,

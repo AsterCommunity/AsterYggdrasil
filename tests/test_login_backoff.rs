@@ -5,6 +5,7 @@
 #[macro_use]
 mod common;
 
+use aster_forge_utils::time::{Clock, SystemClock};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
@@ -31,11 +32,14 @@ async fn setup_with_backoff() -> AppState {
         write: wide,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
-    }, aster_forge_cache::CacheMetrics::disabled())
+    let cache = aster_forge_cache::create_cache(
+        &aster_forge_cache::CacheConfig {
+            backend: "memory".to_string(),
+            default_ttl: 60,
+            ..Default::default()
+        },
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
     .await;
     let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
     let state = common::rebuild_state(&base, |parts| {
@@ -45,9 +49,18 @@ async fn setup_with_backoff() -> AppState {
         parts.mail_sender = aster_forge_mail::memory_sender();
         parts.metrics = aster_forge_metrics::NoopMetrics::arc();
     });
-    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY, value: r#"["http://localhost"]"#, visibility: None, sensitivity: None, updated_by: None })
-    .await
-    .expect("public_site_url config should update");
+    let saved = state
+        .forge_stores
+        .system_config
+        .upsert(aster_forge_config::SystemConfigUpsert {
+            key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+            value: r#"["http://localhost"]"#,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        })
+        .await
+        .expect("public_site_url config should update");
     state.runtime_config().apply(saved);
     state
 }
@@ -303,6 +316,7 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
             .unwrap();
     aster_yggdrasil::db::repository::user_repo::create_with_options(
         state.writer_db(),
+        SystemClock.now(),
         "disabled-player",
         "disabled-player@example.com",
         &password_hash,
@@ -336,6 +350,7 @@ async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
             .unwrap();
     aster_yggdrasil::db::repository::user_repo::create_with_options(
         state.writer_db(),
+        SystemClock.now(),
         "disabled-launcher",
         "disabled-launcher@example.com",
         &password_hash,

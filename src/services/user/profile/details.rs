@@ -1,6 +1,5 @@
 //! User profile metadata service.
 
-use chrono::Utc;
 use sea_orm::Set;
 
 use crate::db::repository::{user_profile_repo, user_repo};
@@ -83,7 +82,7 @@ where
     };
 
     let normalized = normalize_display_name(&display_name)?;
-    let now = Utc::now();
+    let now = state.clock().now();
     tracing::debug!(
         user_id,
         existing_profile = existing.is_some(),

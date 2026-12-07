@@ -3,6 +3,7 @@
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_model::entities::user_operator_scope::{self, Entity as UserOperatorScope};
 use aster_yggdrasil_model::types::permission::PermissionId;
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
 };
@@ -53,6 +54,7 @@ pub async fn list_for_user_ids<C: ConnectionTrait>(
 /// each insert commits independently otherwise.
 pub async fn replace_for_user<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     scopes: &[PermissionId],
 ) -> Result<()> {
@@ -61,8 +63,6 @@ pub async fn replace_for_user<C: ConnectionTrait>(
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-
-    let now = chrono::Utc::now();
     let unique_scopes = scopes.iter().cloned().collect::<BTreeSet<_>>();
     for scope in unique_scopes {
         user_operator_scope::ActiveModel {

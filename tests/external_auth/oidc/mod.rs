@@ -8,6 +8,7 @@ pub use dex::{
 pub use mock::start_mock_external_auth_provider;
 
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::entities::{external_auth_provider, user};
 use aster_yggdrasil::runtime::SharedRuntimeState;
 use chrono::Utc;
@@ -182,7 +183,7 @@ pub fn oidc_external_auth_provider_model(
     enabled: bool,
     scopes: &str,
 ) -> external_auth_provider::ActiveModel {
-    let now = Utc::now();
+    let now = SystemClock.now();
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),

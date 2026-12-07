@@ -506,11 +506,11 @@ fn normalize_f32(value: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::*;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     #[test]
     fn normalizes_background_aliases_and_hex() {
         assert_eq!(
@@ -631,7 +631,7 @@ mod tests {
             namespace: String::new(),
             category: crate::config::definitions::CONFIG_CATEGORY_TEXTURE_PREVIEW.to_string(),
             description: "test".to_string(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

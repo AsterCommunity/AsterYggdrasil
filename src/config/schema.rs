@@ -433,9 +433,7 @@ impl ValidatableConfig for RateLimitConfig {
             tier.gcra_limit().map_err(|error| {
                 ConfigCoreError::invalid_section(
                     "rate_limit",
-                    crate::errors::AsterError::config_error(format!(
-                        "rate_limit.{name}: {error}"
-                    )),
+                    crate::errors::AsterError::config_error(format!("rate_limit.{name}: {error}")),
                 )
             })?;
         }

@@ -5,7 +5,7 @@ mod common;
 
 use actix_web::test;
 use aster_yggdrasil::config::definitions::GRAVATAR_BASE_URL_KEY;
-use aster_yggdrasil::db::repository::{user_repo};
+use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::user;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::user::profile::{self, AvatarAudience};
@@ -194,9 +194,18 @@ async fn gravatar_config_runtime_blank_value_falls_back_to_default() {
     let app = create_test_app!(state);
     let _token = setup_admin!(app);
 
-    let config = state_for_assert.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: GRAVATAR_BASE_URL_KEY, value: "   ", visibility: None, sensitivity: None, updated_by: Some(1) })
-    .await
-    .expect("blank gravatar config should save for legacy-data simulation");
+    let config = state_for_assert
+        .forge_stores
+        .system_config
+        .upsert(aster_forge_config::SystemConfigUpsert {
+            key: GRAVATAR_BASE_URL_KEY,
+            value: "   ",
+            visibility: None,
+            sensitivity: None,
+            updated_by: Some(1),
+        })
+        .await
+        .expect("blank gravatar config should save for legacy-data simulation");
     state_for_assert.runtime_config().apply(config);
 
     let url = set_gravatar_and_load_url(&state_for_assert).await;

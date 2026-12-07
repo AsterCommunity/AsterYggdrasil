@@ -153,7 +153,8 @@ mod tests {
     use crate::config::Config;
     use crate::db::ForgeStores;
     use crate::runtime::{
-        AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
+        AppConfigRuntimeState, CacheRuntimeState, ClockRuntimeState, DatabaseRuntimeState,
+        MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
     use aster_forge_runtime::RuntimeComponentBundle;
@@ -170,6 +171,12 @@ mod tests {
         metrics: aster_forge_metrics::SharedMetricsRecorder,
     }
 
+    impl ClockRuntimeState for HealthState {
+        fn clock(&self) -> &Arc<dyn Clock> {
+            &self.clock
+        }
+    }
+
     impl DatabaseRuntimeState for HealthState {
         fn writer_db(&self) -> &DatabaseConnection {
             &self.db
@@ -181,10 +188,6 @@ mod tests {
 
         fn forge_stores(&self) -> &ForgeStores {
             &self.stores
-        }
-
-        fn clock(&self) -> &Arc<dyn Clock> {
-            &self.clock
         }
     }
 

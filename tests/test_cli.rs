@@ -20,18 +20,8 @@ fn temp_cli_dir(label: &'static str) -> aster_forge_utils::raii::TempDirGuard {
 }
 
 fn uuid_for_tests() -> String {
-    // getrandom-backed uuid v4 through the workspace dependency; a plain unique
-    // suffix is enough for temp-dir collisions, so format it directly.
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock should advance")
-        .as_nanos();
-    let pid = std::process::id();
-    format!(
-        "{nanos}-{}-{pid}",
-        std::thread::current().name().unwrap_or("t")
-    )
+    // A random suffix keeps parallel tests from sharing a temp dir.
+    uuid::Uuid::new_v4().simple().to_string()
 }
 
 fn cli_command() -> Command {

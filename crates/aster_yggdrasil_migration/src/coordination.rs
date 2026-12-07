@@ -5,8 +5,7 @@
 
 use aster_forge_db::{DriverError, DriverStage};
 use aster_forge_db_migration::{
-    ForgeMigrations, ForgeMigrationsError, ForgeReady, MigrationLockOptions,
-    run_product_migrations,
+    ForgeMigrations, ForgeMigrationsError, ForgeReady, MigrationLockOptions, run_product_migrations,
 };
 use aster_forge_utils::error::OperatorDetail;
 use sea_orm_migration::sea_orm::{
@@ -23,7 +22,6 @@ pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations"
 
 /// The Forge domains this product uses, one migration set each. Dropping one whose entries
 /// already ran is refused at startup as an unknown history.
-#[must_use]
 pub fn forge_migrations() -> ForgeMigrations {
     ForgeMigrations::new()
         .extend(aster_forge_runtime::migrations())
@@ -145,6 +143,10 @@ impl MigratorTrait for StartupMigrator {
         Migrator::migrations()
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "run_product_migrations calls this under its migration lock; it delegates to the product migrator's default up"
+    )]
     async fn up<'c, C>(db: C, steps: Option<u32>) -> Result<(), DbErr>
     where
         C: IntoSchemaManagerConnection<'c>,
@@ -152,9 +154,7 @@ impl MigratorTrait for StartupMigrator {
         let connection = db.into_database_executor();
         // Inspect under the migration lock, not before it: a competing process may have
         // completed the upgrade while this instance was waiting.
-        let has_pending = !Self::get_pending_migrations(&connection)
-            .await?
-            .is_empty();
+        let has_pending = !Self::get_pending_migrations(&connection).await?.is_empty();
         <Migrator as MigratorTrait>::up(reborrow(&connection), steps).await?;
         if has_pending && connection.get_database_backend() == DbBackend::Sqlite {
             let violations = connection
@@ -199,9 +199,7 @@ async fn sqlite_foreign_keys_enabled(
                 "PRAGMA foreign_keys returned no row".to_owned(),
             ))
         })?;
-    let enabled = row
-        .try_get_by_index::<i64>(0)
-        .map_err(|error| foreign_keys_error(error.into()))?;
+    let enabled = row.try_get_by_index::<i64>(0).map_err(foreign_keys_error)?;
     Ok(enabled != 0)
 }
 
@@ -234,6 +232,7 @@ fn foreign_keys_error(error: DbErr) -> MigrationRunError {
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_db::ExecuteSql;
     use sea_orm_migration::SchemaManager;
     use sea_orm_migration::sea_orm::{ConnectOptions, Database};
 
@@ -279,8 +278,8 @@ mod tests {
         for enabled in [false, true] {
             let database = database().await;
             set_sqlite_foreign_keys(&database, enabled).await.unwrap();
-            Migrator::up(&database, None).await.unwrap();
-            Migrator::up(&database, None).await.unwrap();
+            Migrator::run(&database).await.unwrap();
+            Migrator::run(&database).await.unwrap();
             assert_eq!(
                 sqlite_foreign_keys_enabled(&database).await.unwrap(),
                 enabled
@@ -299,8 +298,12 @@ mod tests {
         options.max_connections(2).min_connections(1);
         let database = Database::connect(options).await.unwrap();
         let original = sqlite_foreign_keys_enabled(&database).await.unwrap();
-        let error = Migrator::up(&database, None).await.unwrap_err();
-        assert!(error.to_string().contains("single-connection writer pool"));
+        let error = Migrator::run(&database)
+            .await
+            .unwrap_err()
+            .operator_detail()
+            .to_string();
+        assert!(error.contains("single-connection writer pool"));
         assert_eq!(
             sqlite_foreign_keys_enabled(&database).await.unwrap(),
             original
@@ -313,6 +316,10 @@ mod tests {
         );
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "steps the product migrator through a historical prefix to seed a pre-upgrade schema; Migrator::run only migrates to the head"
+    )]
     #[tokio::test]
     async fn foreign_key_failure_rolls_back_schema_and_ledger_then_allows_retry() {
         for enabled in [false, true] {
@@ -321,20 +328,22 @@ mod tests {
             Migrator::up(&database, Some(prefix)).await.unwrap();
             set_sqlite_foreign_keys(&database, false).await.unwrap();
             database
-                .execute_unprepared(
-                    "CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))",
-                )
+                .execute_sql("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
                 .await
                 .unwrap();
             database
-                .execute_unprepared("INSERT INTO broken_child VALUES (999)")
+                .execute_sql("INSERT INTO broken_child VALUES (999)")
                 .await
                 .unwrap();
             set_sqlite_foreign_keys(&database, enabled).await.unwrap();
 
-            let error = Migrator::up(&database, None).await.unwrap_err();
+            let error = Migrator::run(&database)
+                .await
+                .unwrap_err()
+                .operator_detail()
+                .to_string();
             assert!(
-                error.to_string().contains("foreign keys"),
+                error.contains("foreign keys"),
                 "unexpected migration error: {error}"
             );
             assert_eq!(
@@ -361,10 +370,10 @@ mod tests {
             }
 
             database
-                .execute_unprepared("DELETE FROM broken_child")
+                .execute_sql("DELETE FROM broken_child")
                 .await
                 .unwrap();
-            Migrator::up(&database, None).await.unwrap();
+            Migrator::run(&database).await.unwrap();
             assert_eq!(
                 sqlite_foreign_keys_enabled(&database).await.unwrap(),
                 enabled
@@ -375,19 +384,19 @@ mod tests {
     #[tokio::test]
     async fn no_pending_migrations_does_not_run_unrelated_integrity_audit() {
         let database = database().await;
-        Migrator::up(&database, None).await.unwrap();
+        Migrator::run(&database).await.unwrap();
         set_sqlite_foreign_keys(&database, false).await.unwrap();
         database
-            .execute_unprepared("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
+            .execute_sql("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
             .await
             .unwrap();
         database
-            .execute_unprepared("INSERT INTO broken_child VALUES (999)")
+            .execute_sql("INSERT INTO broken_child VALUES (999)")
             .await
             .unwrap();
         set_sqlite_foreign_keys(&database, true).await.unwrap();
 
-        Migrator::up(&database, None).await.unwrap();
+        Migrator::run(&database).await.unwrap();
         assert!(sqlite_foreign_keys_enabled(&database).await.unwrap());
         assert_eq!(
             scalar(&database, "SELECT COUNT(*) FROM broken_child").await,
@@ -398,18 +407,18 @@ mod tests {
     #[tokio::test]
     async fn pending_idempotent_upgrade_validates_before_recording_completion() {
         let database = database().await;
-        Migrator::up(&database, None).await.unwrap();
+        Migrator::run(&database).await.unwrap();
         set_sqlite_foreign_keys(&database, false).await.unwrap();
         database
-            .execute_unprepared("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
+            .execute_sql("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
             .await
             .unwrap();
         database
-            .execute_unprepared("INSERT INTO broken_child VALUES (999)")
+            .execute_sql("INSERT INTO broken_child VALUES (999)")
             .await
             .unwrap();
         database
-            .execute_unprepared(
+            .execute_sql(
                 "DELETE FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'",
             )
             .await
@@ -418,9 +427,13 @@ mod tests {
 
         // The data migration is now idempotent, so the product coordinator
         // itself must reject the pre-existing violation before commit.
-        let error = Migrator::up(&database, None).await.unwrap_err();
+        let error = Migrator::run(&database)
+            .await
+            .unwrap_err()
+            .operator_detail()
+            .to_string();
         assert!(
-            error.to_string().contains("foreign-key validation"),
+            error.contains("foreign-key validation"),
             "unexpected migration error: {error}"
         );
         assert!(sqlite_foreign_keys_enabled(&database).await.unwrap());
@@ -433,29 +446,31 @@ mod tests {
             0
         );
         database
-            .execute_unprepared("DELETE FROM broken_child")
+            .execute_sql("DELETE FROM broken_child")
             .await
             .unwrap();
-        Migrator::up(&database, None).await.unwrap();
+        Migrator::run(&database).await.unwrap();
     }
 
     #[tokio::test]
     async fn unknown_history_restores_foreign_keys_and_releases_transaction() {
         let database = database().await;
-        Migrator::up(&database, None).await.unwrap();
+        Migrator::run(&database).await.unwrap();
         database
-            .execute_unprepared(
-                "INSERT INTO seaql_migrations (version, applied_at) VALUES ('unknown', 1)",
-            )
+            .execute_sql("INSERT INTO seaql_migrations (version, applied_at) VALUES ('unknown', 1)")
             .await
             .unwrap();
-        let error = Migrator::up(&database, None).await.unwrap_err();
-        assert!(error.to_string().contains("unknown"));
+        let error = Migrator::run(&database)
+            .await
+            .unwrap_err()
+            .operator_detail()
+            .to_string();
+        assert!(error.contains("unknown"));
         assert!(sqlite_foreign_keys_enabled(&database).await.unwrap());
         database
-            .execute_unprepared("DELETE FROM seaql_migrations WHERE version='unknown'")
+            .execute_sql("DELETE FROM seaql_migrations WHERE version='unknown'")
             .await
             .unwrap();
-        Migrator::up(&database, None).await.unwrap();
+        Migrator::run(&database).await.unwrap();
     }
 }

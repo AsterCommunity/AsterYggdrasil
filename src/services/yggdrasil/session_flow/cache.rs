@@ -264,10 +264,18 @@ mod tests {
     use aster_forge_cache::CacheBackend;
     use aster_forge_cache::CacheConfig;
     use aster_forge_cache::create_cache;
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     struct CacheState {
         cache: Arc<dyn CacheBackend>,
+        clock: Arc<dyn Clock>,
+    }
+
+    impl crate::runtime::ClockRuntimeState for CacheState {
+        fn clock(&self) -> &Arc<dyn Clock> {
+            &self.clock
+        }
     }
 
     impl crate::runtime::CacheRuntimeState for CacheState {
@@ -278,7 +286,12 @@ mod tests {
 
     async fn cache_state() -> CacheState {
         CacheState {
-            cache: create_cache(&CacheConfig::default(), aster_forge_cache::CacheMetrics::disabled()).await,
+            cache: create_cache(
+                &CacheConfig::default(),
+                aster_forge_cache::CacheMetrics::disabled(),
+            )
+            .await,
+            clock: Arc::new(SystemClock),
         }
     }
 
@@ -325,8 +338,8 @@ mod tests {
             access_token_hash: "hash-1".to_string(),
             client_token: "client".to_string(),
             selected_profile_id: None,
-            issued_at: chrono::Utc::now(),
-            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            issued_at: SystemClock.now(),
+            expires_at: SystemClock.now() + chrono::Duration::hours(1),
             revoked_at: None,
             temporarily_invalidated_at: None,
             user_agent: None,

@@ -1115,6 +1115,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aster_forge_db::ExecuteSql;
 
     #[tokio::test]
     async fn sqlite_primary_key_uses_its_index_collation_once() {
@@ -1124,7 +1125,7 @@ mod tests {
             "INSERT INTO users VALUES ('A'),('a')",
             "CREATE TABLE user_profiles (id INTEGER PRIMARY KEY)",
         ] {
-            db.execute_unprepared(sql).await.unwrap();
+            db.execute_sql(sql).await.unwrap();
         }
         let plans = ["users", "user_profiles"].map(|name| TablePlan {
             name: name.into(),
@@ -1221,7 +1222,7 @@ mod tests {
             "INSERT INTO users VALUES ('A',1)",
             "INSERT INTO user_profiles VALUES ('A',1),('a',1),('B',NULL)",
         ] {
-            db.execute_unprepared(sql).await.unwrap();
+            db.execute_sql(sql).await.unwrap();
         }
         let plans = [TablePlan {
             name: "user_profiles".into(),
@@ -1241,14 +1242,10 @@ mod tests {
                 .unwrap(),
             1
         );
-        db.execute_unprepared("DROP TABLE user_profiles")
+        db.execute_sql("DROP TABLE user_profiles").await.unwrap();
+        db.execute_sql("CREATE TABLE user_profiles (a TEXT, FOREIGN KEY(a) REFERENCES users)")
             .await
             .unwrap();
-        db.execute_unprepared(
-            "CREATE TABLE user_profiles (a TEXT, FOREIGN KEY(a) REFERENCES users)",
-        )
-        .await
-        .unwrap();
         assert!(
             load_foreign_keys(&db, DbBackend::Sqlite, &plans)
                 .await
@@ -1278,17 +1275,15 @@ mod tests {
     #[tokio::test]
     async fn composite_foreign_keys_match_one_parent_and_skip_any_null_component() {
         let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        db.execute_unprepared("PRAGMA foreign_keys=OFF")
+        db.execute_sql("PRAGMA foreign_keys=OFF").await.unwrap();
+        db.execute_sql("CREATE TABLE users (a BIGINT, b BIGINT, PRIMARY KEY(a,b))")
             .await
             .unwrap();
-        db.execute_unprepared("CREATE TABLE users (a BIGINT, b BIGINT, PRIMARY KEY(a,b))")
+        db.execute_sql("CREATE TABLE user_profiles (a BIGINT,b BIGINT, FOREIGN KEY(a,b) REFERENCES users(a,b))").await.unwrap();
+        db.execute_sql("INSERT INTO users VALUES (1,10),(2,20)")
             .await
             .unwrap();
-        db.execute_unprepared("CREATE TABLE user_profiles (a BIGINT,b BIGINT, FOREIGN KEY(a,b) REFERENCES users(a,b))").await.unwrap();
-        db.execute_unprepared("INSERT INTO users VALUES (1,10),(2,20)")
-            .await
-            .unwrap();
-        db.execute_unprepared("INSERT INTO user_profiles VALUES (1,20),(1,10),(NULL,20),(1,NULL)")
+        db.execute_sql("INSERT INTO user_profiles VALUES (1,20),(1,10),(NULL,20),(1,NULL)")
             .await
             .unwrap();
         let plans = vec![TablePlan {

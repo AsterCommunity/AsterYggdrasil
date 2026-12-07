@@ -107,6 +107,7 @@ mod tests {
         prepare_database_handles,
     };
     use aster_forge_db::DatabaseConfig;
+    use aster_forge_db::ExecuteSql;
 
     async fn prepare(config: &DatabaseConfig) -> crate::errors::Result<PreparedDatabase> {
         prepare_database_handles(
@@ -205,8 +206,6 @@ mod tests {
 
     #[tokio::test]
     async fn startup_refuses_a_schema_missing_a_texture_search_trigger() {
-        use sea_orm::ConnectionTrait;
-
         let path = std::env::temp_dir().join(format!(
             "asteryggdrasil-search-readiness-{}.db",
             uuid::Uuid::new_v4()
@@ -222,7 +221,7 @@ mod tests {
             .handles;
         handles
             .writer()
-            .execute_unprepared("DROP TRIGGER trg_wardrobe_items_search_fts_au")
+            .execute_sql("DROP TRIGGER trg_wardrobe_items_search_fts_au")
             .await
             .unwrap();
         handles.writer().clone().close().await.unwrap();
@@ -293,7 +292,10 @@ mod tests {
             .iter()
             .map(|component| component.name)
             .collect::<Vec<_>>();
-        assert_eq!(component_names, vec![aster_forge_runtime::DATABASE_COMPONENT]);
+        assert_eq!(
+            component_names,
+            vec![aster_forge_runtime::DATABASE_COMPONENT]
+        );
         assert_eq!(report.status(), HealthStatus::Healthy);
     }
 }

@@ -5,7 +5,7 @@ use aster_yggdrasil_model::entities::contact_verification_token::{
     self, Entity as ContactVerificationToken,
 };
 use aster_yggdrasil_model::types::auth::{VerificationChannel, VerificationPurpose};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
     sea_query::Expr,
@@ -43,6 +43,7 @@ pub async fn find_by_token_hash<C: ConnectionTrait>(
 /// `created_at` descending. Returns `None` when no such token exists.
 pub async fn find_latest_active_for_user<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     channel: VerificationChannel,
     purpose: VerificationPurpose,
@@ -52,7 +53,7 @@ pub async fn find_latest_active_for_user<C: ConnectionTrait>(
         .filter(contact_verification_token::Column::Channel.eq(channel))
         .filter(contact_verification_token::Column::Purpose.eq(purpose))
         .filter(contact_verification_token::Column::ConsumedAt.is_null())
-        .filter(contact_verification_token::Column::ExpiresAt.gt(Utc::now()))
+        .filter(contact_verification_token::Column::ExpiresAt.gt(now))
         .order_by_desc(contact_verification_token::Column::CreatedAt)
         .one(db)
         .await
@@ -84,11 +85,15 @@ pub async fn delete_active_for_user<C: ConnectionTrait>(
 ///
 /// Returns `true` only when the token was still unconsumed; returns `false` when it was
 /// already consumed, so concurrent verifications yield exactly one winner.
-pub async fn mark_consumed_if_unused<C: ConnectionTrait>(db: &C, token_id: i64) -> Result<bool> {
+pub async fn mark_consumed_if_unused<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    token_id: i64,
+) -> Result<bool> {
     let result = ContactVerificationToken::update_many()
         .col_expr(
             contact_verification_token::Column::ConsumedAt,
-            Expr::value(Some(Utc::now())),
+            Expr::value(Some(now)),
         )
         .filter(contact_verification_token::Column::Id.eq(token_id))
         .filter(contact_verification_token::Column::ConsumedAt.is_null())
@@ -99,9 +104,9 @@ pub async fn mark_consumed_if_unused<C: ConnectionTrait>(db: &C, token_id: i64) 
 }
 
 /// Deletes tokens whose `expires_at` is in the past, returning the number of rows removed.
-pub async fn delete_expired<C: ConnectionTrait>(db: &C) -> Result<u64> {
+pub async fn delete_expired<C: ConnectionTrait>(db: &C, now: DateTime<Utc>) -> Result<u64> {
     let result = ContactVerificationToken::delete_many()
-        .filter(contact_verification_token::Column::ExpiresAt.lt(Utc::now()))
+        .filter(contact_verification_token::Column::ExpiresAt.lt(now))
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

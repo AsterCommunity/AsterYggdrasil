@@ -11,6 +11,8 @@ mod common;
 
 use actix_web::http::StatusCode;
 use actix_web::test;
+use aster_forge_db::ExecuteSql;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::db::repository::{
     minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
     texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
@@ -53,7 +55,7 @@ impl Fixture {
         Self {
             state: common::setup().await,
             next_hash: 0,
-            base_time: Utc::now() - Duration::days(1),
+            base_time: SystemClock.now() - Duration::days(1),
         }
     }
 
@@ -64,6 +66,7 @@ impl Fixture {
     async fn user(&self, username: &str) -> i64 {
         user_repo::create(
             self.state.writer_db(),
+            SystemClock.now(),
             username,
             &format!("{username}@example.test"),
             "hash",
@@ -75,7 +78,7 @@ impl Fixture {
     }
 
     async fn set_profile_display_name(&self, user_id: i64, display_name: &str) {
-        let now = Utc::now();
+        let now = SystemClock.now();
         match user_profile_repo::find_by_user_id(self.state.writer_db(), user_id)
             .await
             .unwrap()
@@ -110,6 +113,7 @@ impl Fixture {
     async fn tag(&self, name: &str) -> i64 {
         minecraft_texture_tag_repo::create(
             self.state.writer_db(),
+            SystemClock.now(),
             minecraft_texture_tag_repo::CreateMinecraftTextureTag {
                 name,
                 normalized_name: &name.to_lowercase(),
@@ -151,6 +155,7 @@ impl Fixture {
             .unwrap();
         let blob = texture_blob_repo::create(
             &txn,
+            SystemClock.now(),
             texture_blob_repo::CreateTextureBlob {
                 hash: &hash,
                 storage_key: &format!("{}/{hash}.png", &hash[..2]),
@@ -162,6 +167,7 @@ impl Fixture {
         .unwrap();
         let asset = minecraft_texture_repo::create(
             &txn,
+            SystemClock.now(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 user_id: owner,
                 texture_type: MinecraftTextureType::Skin,
@@ -174,13 +180,18 @@ impl Fixture {
         )
         .await
         .unwrap();
-        wardrobe_item_repo::create(&txn, &asset, display_name)
+        wardrobe_item_repo::create(&txn, SystemClock.now(), &asset, display_name)
             .await
             .unwrap();
         if !tag_ids.is_empty() {
-            minecraft_texture_tag_repo::replace_texture_tags(&txn, asset.id, tag_ids)
-                .await
-                .unwrap();
+            minecraft_texture_tag_repo::replace_texture_tags(
+                &txn,
+                SystemClock.now(),
+                asset.id,
+                tag_ids,
+            )
+            .await
+            .unwrap();
         }
         if let Some(status) = round {
             texture_library_round_repo::create_round(
@@ -188,7 +199,7 @@ impl Fixture {
                 asset.id,
                 MinecraftTextureLibraryRoundOrigin::UserSubmission,
                 status,
-                Utc::now(),
+                SystemClock.now(),
                 None,
             )
             .await
@@ -550,7 +561,7 @@ async fn search_cursor_without_rank_is_rejected_below_the_api() {
         &fx.state,
         10,
         Some(TextureListPosition {
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             id,
             rank: None,
         }),
@@ -634,7 +645,7 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
     // "Volcano" and add an entry for a wardrobe row that does not exist.
     fx.state
         .writer_db()
-        .execute_unprepared(&format!(
+        .execute_sql(&format!(
             "UPDATE wardrobe_items_search_fts SET display_name = 'Volcano' WHERE rowid = {}",
             wardrobe.id
         ))
@@ -642,7 +653,7 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
         .unwrap();
     fx.state
         .writer_db()
-        .execute_unprepared(
+        .execute_sql(
             "INSERT INTO wardrobe_items_search_fts(rowid, display_name) VALUES (999999, 'Volcano')",
         )
         .await
@@ -681,6 +692,7 @@ async fn indexes_follow_inserts_updates_and_deletes() {
         .unwrap();
     minecraft_texture_tag_repo::update(
         fx.state.writer_db(),
+        SystemClock.now(),
         tag_row,
         minecraft_texture_tag_repo::UpdateMinecraftTextureTag {
             name: Some("Frostbite".to_string()),
@@ -799,9 +811,25 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
         .await
         .unwrap();
 
-    <aster_yggdrasil_migration::Migrator as MigratorTrait>::down(fx.state.writer_db(), Some(1))
+    // Revert only the search migration: the irreversible Forge imports
+    // applied after it keep `Migrator::down` from stepping back to it.
+    let search_migration = "m20261201_000001_texture_search_indexes";
+    aster_yggdrasil_migration::Migrator::migrations()
+        .into_iter()
+        .find(|migration| migration.name() == search_migration)
+        .expect("the search migration is registered")
+        .down(&aster_yggdrasil_migration::SchemaManager::new(
+            fx.state.writer_db(),
+        ))
         .await
         .expect("the search migration must be reversible");
+    fx.state
+        .writer_db()
+        .execute_sql(&format!(
+            "DELETE FROM seaql_migrations WHERE version = '{search_migration}'"
+        ))
+        .await
+        .expect("the search migration leaves the ledger");
     let error =
         aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
             .await
@@ -816,7 +844,7 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
     let later = fx
         .texture(owner, Some("Rebuilt Later"), Listing::Published, &[], 1)
         .await;
-    aster_yggdrasil_migration::Migrator::up(fx.state.writer_db(), None)
+    aster_yggdrasil_migration::Migrator::run(fx.state.writer_db())
         .await
         .expect("the search migration must re-apply");
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())

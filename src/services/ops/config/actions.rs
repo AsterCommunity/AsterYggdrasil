@@ -5,7 +5,7 @@ use crate::config::yggdrasil::{
     YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
 };
 use crate::config::{auth_runtime, mail, system_config as runtime_system_config};
-use crate::db::repository::{user_repo};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -308,7 +308,10 @@ async fn execute_yggdrasil_action(
             let (private_saved, public_saved) =
                 aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
                     let private_saved = store
-                        .upsert_in(txn, upsert(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, &private_key))
+                        .upsert_in(
+                            txn,
+                            upsert(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, &private_key),
+                        )
                         .await?;
                     let public_saved = store
                         .upsert_in(txn, upsert(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY, &public_key))

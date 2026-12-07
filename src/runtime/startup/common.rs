@@ -72,8 +72,11 @@ async fn prepare_state(
     let runtime_config =
         crate::config::runtime::prepare_runtime_config(&forge_stores.system_config, &config.auth)
             .await?;
-    crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
-        .await?;
+    crate::services::yggdrasil::session_forward::ensure_builtin_servers(
+        db_handles.writer(),
+        clock.now(),
+    )
+    .await?;
     crate::services::yggdrasil::signature::ensure_signature_key(
         db_handles.writer(),
         &forge_stores.system_config,
@@ -127,21 +130,18 @@ async fn create_runtime_cache(
         aster_forge_cache::CacheMetrics::disabled(),
     )
     .await
-        .map_err(|error| {
-            AsterError::config_error(format!(
-                "configured cache backend could not be created: {error}"
-            ))
-        })
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "configured cache backend could not be created: {error}"
+        ))
+    })
 }
 
 #[cfg(test)]
 mod observability_startup_tests {
     use super::prepare_common_state;
     use crate::config::Config;
-    use std::{
-        path::PathBuf,
-        sync::Arc,
-    };
+    use std::{path::PathBuf, sync::Arc};
 
     struct TestRuntimeRoot(PathBuf);
 
