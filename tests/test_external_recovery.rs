@@ -627,9 +627,16 @@ async fn bound_flow(
     (flow, browser)
 }
 
-// The two races below need row-level write concurrency (PostgreSQL, MySQL). SQLite takes the
-// writer lock at BEGIN, so nothing else writes between the completion's reads and its commit.
+// The two races below need row-level write concurrency (PostgreSQL, MySQL). SQLite ordering
+// is structural: write transactions take the writer lock at BEGIN IMMEDIATE, so nothing else
+// writes between the completion's reads and its commit.
 
+/// A rival transaction holds the provider row while the completion waits for it, and the flow
+/// expires during that wait; the completion must read the clock after the lock and refuse.
+///
+/// This uses the lock-wait pattern (the server's lock view shows the request waiting) rather than
+/// a pause point: `aster_forge_db::interleave::Scenario::spawn` needs a `Send` future, and the
+/// password-link handler holds an `HttpRequest`.
 #[actix_web::test]
 async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed() {
     let (base, peer, _guard) = common::setup_instance_pair().await;
