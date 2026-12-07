@@ -684,8 +684,11 @@ impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
             | ExternalAuthError::DriverDescriptorMismatch { .. }
             | ExternalAuthError::ProtocolMismatch { .. } => Self::config_error(message),
             ExternalAuthError::Provider(failure) => match (failure.step(), failure.problem()) {
-                (ProviderStep::Discovery | ProviderStep::Jwks, _) => Self::config_error(message),
+                // An unreachable provider is a provider outage at any step, including a
+                // discovery the admin is testing; a bad discovery or JWKS reply is a
+                // provider configuration problem.
                 (_, ProviderProblem::Request) => Self::external_auth_error(message),
+                (ProviderStep::Discovery | ProviderStep::Jwks, _) => Self::config_error(message),
                 _ => Self::auth_invalid_credentials(message),
             },
             ExternalAuthError::InvalidStored { .. }

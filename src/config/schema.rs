@@ -497,9 +497,11 @@ mod tests {
             .unwrap_err();
         assert!(
             error
+                .operator_detail()
                 .to_string()
                 .contains("password_hash_max_concurrency must be positive"),
-            "{error}"
+            "{}",
+            error.operator_detail()
         );
     }
 }

@@ -62,8 +62,9 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
         "external_auth_providers",
         "external_auth_identities",
         "external_auth_login_flows",
-        "system_config",
-        "audit_logs",
+        "aster_forge_system_config",
+        "aster_forge_audit_logs",
+        "aster_forge_migrations",
         "background_tasks",
         "seaql_migrations",
     ] {
@@ -382,9 +383,13 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
         .iter()
         .position(|migration| migration.name() == "m20261208_000001_import_forge_runtime_leases")
         .expect("the first Forge import migration is registered");
+    let applied = aster_yggdrasil_migration::Migrator::get_applied_migrations(&db)
+        .await
+        .expect("the migration ledger should read")
+        .len();
     aster_yggdrasil_migration::Migrator::up(
         &db,
-        Some(u32::try_from(before_forge_imports).expect("migration count fits u32")),
+        Some(u32::try_from(before_forge_imports - applied).expect("migration count fits u32")),
     )
     .await
     .expect("remaining historical migrations should apply");

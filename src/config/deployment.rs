@@ -221,8 +221,12 @@ mod tests {
         config.deployment.profile = DeploymentProfile::Cluster;
         let error = config.validate().unwrap_err();
         assert!(
-            error.to_string().contains("invalid deployment profile"),
-            "{error}"
+            error
+                .operator_detail()
+                .to_string()
+                .contains("invalid deployment profile"),
+            "{}",
+            error.operator_detail()
         );
     }
 
@@ -239,7 +243,11 @@ mod tests {
         };
         let error = aster_forge_config::load_config(|| Ok::<_, std::convert::Infallible>(config))
             .unwrap_err();
-        assert!(error.to_string().contains("24 hours"), "{error}");
+        assert!(
+            error.operator_detail().to_string().contains("24 hours"),
+            "{}",
+            error.operator_detail()
+        );
     }
 
     #[test]
@@ -254,7 +262,7 @@ url = { base_url = "postgres://db:5432/asteryggdrasil", username = "aster", pass
 
         assert_eq!(
             format!("{:?}", config.database.url),
-            "DatabaseUrl::Credentials(<redacted>)"
+            "Some(DatabaseUrl::Credentials(<redacted>))"
         );
     }
 }

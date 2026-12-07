@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **升级后所有用户需要重新登录一次** — 站点会话 token 改用账号的 public UUID 而不是数字 id 标识账号(AsterForge `0.1.0-beta.1`)。迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session,每个网页会话都会失效一次,用户需要重新登录;Yggdrasil 启动器 token 不受影响。迁移在修改任何数据前会检查每个 `users.public_uuid` 是否为规范的小写 UUID v4;否则升级会停止,并列出最多 20 个需要修复的用户 id(不会自动重新生成)。
+
+- **Forge 自有表;升级前停止所有实例** — 运行时配置、邮件 outbox、审计日志、定时任务和运行时租约迁到 AsterForge 自己的表(`aster_forge_system_config`、`aster_forge_mail_outbox`、`aster_forge_audit_logs`、`aster_forge_scheduled_tasks`、`aster_forge_runtime_leases`),这些表由 Forge 的迁移在产品迁移之前创建(记录在 `aster_forge_migrations`)。迁移 `m20261208_000001`–`000005` 复制数据并删除旧表,不可回滚;升级前请先备份数据库,回滚只能恢复备份。这是硬切换:新实例迁移前必须停止所有运行中的实例,否则旧实例会继续使用已删除的表。定时任务改用 `com.astercosm.yggdrasil` 命名空间。离线 `database-migrate` 会复制这些新表。
+
+- **`[logging]` 配置结构变化** — `level` 取 `off`、`error`、`warn`、`info`、`debug`、`trace` 之一;按模块的级别写在 `targets`;输出改为 `[[logging.outputs]]` 列表,支持 `kind = "console"`(`format`)和 `kind = "file"`(`path`、`format`、`rotation`、`retention`)。旧的 `format`、`file`、`enable_rotation`、`max_backups` 会在启动时被拒绝;日志文件打不开或 `RUST_LOG` 无效也会阻止启动;有效的 `RUST_LOG` 会替换 `level` 和 `targets`。Forge 输出的日志改用其统一字段词表(例如 `task.name` 改为 `task`),依赖这些字段的日志查询需要更新。详见配置文档。
+
+- **启动时拒绝无效的网络和限流配置** — `network_trust.trusted_proxies` 中格式错误的条目现在会阻止启动。使用 Redis cache 时限流桶由所有实例共享;`rate_limit.redis_eviction`(默认 `require_no_eviction`)在 Redis 可能淘汰 key 时拒绝启动,设为 `accept_eviction_risk` 可照常启动。Redis 不可达期间,`auth` 层和 Yggdrasil `authenticate`/`signout` 会拒绝请求,其他层退回到进程内限流。
+
 - **运行时标识改用反向域名;升级需停掉全部实例** — 定时维护任务的 lease 改为 `com.astercosm.yggdrasil.background-tasks`(原 `aster_yggdrasil.background_tasks`),`config_sync.topic` 默认值改为 `com.astercosm.yggdrasil.config-reload`(原 `aster_yggdrasil.config_reload`),配置 reload 消息与定时任务去重键改用 `com.astercosm.yggdrasil` 命名空间。新旧实例持有不同的 lease,也互相忽略 reload 通知,因此多实例部署升级时要先停掉全部实例,再启动新版本;本版本不支持滚动升级。显式设置了 `config_sync.topic` 的部署保留原主题,但消息命名空间已变,同样需要停掉全部实例。lease 无需数据迁移;已存储的定时任务在定时任务导入迁移中移到新命名空间。(#140)
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
@@ -35,8 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **按 IP 的 `public` 与 `api` 档已生效** — `rate_limit.public`(默认突发 30 次,之后每秒一次)现在保护站点的匿名读取:材质库浏览(`texture-library/tags`、`/textures`、`/textures/{id}`)、`public/frontend-config`、`auth/check`、验证码策略与签发,以及外部认证 provider 列表。`rate_limit.api`(默认突发 120 次,之后每秒一次)现在保护 `/admin` 之外需要会话认证的站点 API:账号、权限、Minecraft 档案、衣柜、材质库复制与举报、`auth/me`、`auth/refresh`、`auth/logout`、个人资料与头像、会话、Passkey 管理和外部认证绑定;Yggdrasil 材质上传/删除 API(`PUT`/`DELETE /api/user/profile/{uuid}/{type}`)使用相同阈值、独立的桶,并返回 `TooManyRequestsException`。此前这两档没有接到任何路由。每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响;每条路由最多属于一档,限流先于认证执行。超限时返回 `429` 并带 `Retry-After`。启动器与游戏服务器流量(metadata、`join`/`hasJoined`、档案与名称查询、`minecraftservices`、token 的 refresh/validate/invalidate、材质字节)以及生成的材质预览不受任何档限制,游戏服务器从同一地址解析大量玩家时不会被限流。大量用户共享出口地址的站点应调大这两档的 `burst_size`。(#122)
 
 ### Changed
-
-- **Redis 部署下的全局限流** — 使用 Redis 缓存时,每个限流档位(按 IP 的 `auth`、`public`、`api`、`write` 档,以及 Yggdrasil 按用户名的 `authenticate`、`signout` 桶)现在在所有实例间共享一个限额,不再按进程各算一份;使用内存缓存时行为不变。Redis 可能淘汰键时启动会被拒绝,除非设置 `rate_limit.redis_eviction = "accept_eviction_risk"`。Redis 不可用期间,凭据类档位(`auth`、Yggdrasil `authenticate` 与 `signout`)返回 `429`,其余档位退回按实例限流。每个受限请求多一次 Redis 往返。(#161)
 
 - **材质 blob 反查命中自校验** — 共享的 hash → blob 反查缓存命中后,先用一条走索引的查询回 DB 确认再返回;陈旧条目会被删除并重新回填。失效丢失或与写入竞争时只多一次读:删除提交之后才开始的反查,在共享缓存的任何节点上都不会再解析到已删除材质或已退役的 blob 代次(提交前已完成校验的在途请求仍可能完成)。内容寻址的字节 LRU 不变。已评估 AsterDrive 的事件总线失效方案并决定不采纳:`CommitEffects` 已按事务结果集中失效(见 `developer-docs/zh-CN/architecture/caching.md`)。(#89)
 
