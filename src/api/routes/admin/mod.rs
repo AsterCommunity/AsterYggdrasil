@@ -18,7 +18,7 @@ pub mod user_bans;
 pub mod users;
 pub mod yggdrasil;
 
-pub use audit_logs::list_audit_logs;
+pub use audit_logs::{export_audit_logs, list_audit_logs};
 pub use avatars::get_user_avatar;
 pub use config::{
     config_schema, config_template_variables, delete_config, execute_config_action, get_config,
@@ -91,7 +91,8 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
             .service(
                 web::scope("/audit-logs")
                     .wrap(RequireAdminOrScope::new(permission::admin::AUDIT))
-                    .route("", web::get().to(list_audit_logs)),
+                    .route("", web::get().to(list_audit_logs))
+                    .route("/export", web::get().to(export_audit_logs)),
             )
             .service(
                 web::scope("/tasks")

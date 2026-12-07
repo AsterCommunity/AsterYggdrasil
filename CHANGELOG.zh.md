@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **审计日志 CSV 导出** — `GET /api/v1/admin/audit-logs/export` 按列表的同一组筛选条件(`user_id`、`action`、`entity_type`、`entity_id`、`after`、`before`)以带 BOM 的 UTF-8 CSV 附件流式导出审计记录,按时间倒序,每次只读取一页 500 行,不会把整张表载入内存。权限与列表相同(管理员及拥有审计范围的运营者)。列包括:id、创建时间、操作者 id 与用户名、操作、实体类型、id 与名称、存储的 details、IP 地址和 User-Agent;会被表格软件当作公式的单元格会被中和。`X-Audit-Export-Rows` 给出匹配行数;匹配超过 100000 行时在发送任何内容前以 `400` 拒绝。管理面板暂未提供导出按钮。(#93)
+
 - **材质搜索** — 公开材质库、衣柜和管理端材质库列表支持 `q`:作为一个不区分大小写的子串,匹配展示名、标签名以及上传者的用户名和展示名(从不匹配邮箱)。结果按展示名、标签、上传者的相关度排序,同档按最新排序;游标新增 `rank`,翻页时以 `after_rank` 传回(带 `q` 翻页时必填,不带 `q` 时拒绝)。空白的 `q` 保持原有列表;`keyword` 作为过滤条件保留。迁移 `m20261201_000001_texture_search_indexes` 新增由数据库维护的索引(SQLite FTS5 trigram 表及触发器、PostgreSQL `pg_trgm` GIN 索引——会安装 `pg_trgm` 扩展、MySQL 关闭停用词创建的 ngram `FULLTEXT` 索引),可回滚。可见性与审核过滤留在查询层,公开材质库的搜索永远不会显示私有、未发布、被拒或已撤回的材质(拥有者仍能搜到自己的材质,管理端列表可搜到全部)。缺少搜索索引或触发器、或 SQLite 不支持 FTS5 trigram 时拒绝启动。中文在所有后端都可搜索;SQLite 与 PostgreSQL 区分重音,MySQL 取决于列排序规则。材质库页面的搜索框改用 `q`。(#115)
 
 - **可配置的前端目录** — 新增静态配置段 `[frontend]`，取代写死的 `./frontend-override`：`app_dir` 替换内置 app，`landing_mode = "builtin" | "dir" | "disabled" | "redirect"` 配合 `landing_dir` / `landing_redirect_url` 控制首页，`landing_csp` 设置首页的 CSP。配置的目录整体替换对应一侧，不再逐文件回退到内置资源；文件查找限制在规范化后的根目录内（允许根目录本身是符号链接，拒绝越界符号链接和点文件）。详见新增的「自定义前端」文档。本版本仍兼容 `./frontend-override` 并输出弃用警告，下个版本移除；放在其中的构建需要按 `/app/` 公共路径重新构建。

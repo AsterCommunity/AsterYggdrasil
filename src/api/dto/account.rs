@@ -59,8 +59,6 @@ impl AccountAuditLogFilterQuery {
                 entity_id: self.entity_id,
                 after: self.after,
                 before: self.before,
-                after_created_at: self.after_created_at,
-                after_id: self.after_id,
             },
         )
     }

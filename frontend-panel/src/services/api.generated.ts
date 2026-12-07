@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Streams the audit log entries matching the listing's filters as a CSV
+         *     attachment, newest first, one page at a time.
+         */
+        get: operations["export_audit_logs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/avatars/users/{id}/{size}": {
         parameters: {
             query?: never;
@@ -3398,23 +3418,12 @@ export interface components {
              */
             user_id: number;
         };
-        /** @description Query-string filters for the admin audit log listing endpoint. */
+        /** @description Query-string filters for the admin audit log listing and export endpoints. */
         AuditLogFilterQuery: {
             /** @description Only records of this audit action (wire string). */
             action?: string | null;
             /** @description Inclusive lower time bound, RFC 3339. */
             after?: string | null;
-            /**
-             * Format: date-time
-             * @description Cursor pagination anchor: creation timestamp of the last seen record.
-             */
-            after_created_at?: string | null;
-            /**
-             * Format: int64
-             * @description Cursor pagination anchor: ID of the last seen record, breaking
-             *     creation-timestamp ties.
-             */
-            after_id?: number | null;
             /** @description Inclusive upper time bound, RFC 3339. */
             before?: string | null;
             /**
@@ -3429,7 +3438,7 @@ export interface components {
              */
             user_id?: number | null;
         };
-        /** @description Persisted audit trail entry for security-relevant actions. */
+        /** @description One persisted audit trail entry for a security-relevant action. */
         AuditLogModel: {
             /** @description What happened, from the fixed product audit action set. */
             action: components["schemas"]["AuditAction"];
@@ -3448,7 +3457,7 @@ export interface components {
             entity_type: components["schemas"]["AuditEntityType"];
             /**
              * Format: int64
-             * @description Auto-incrementing primary key.
+             * @description Stable row id.
              */
             id: number;
             /** @description Client IP (truncated to 45 bytes) when one could be resolved. */
@@ -5681,15 +5690,35 @@ export interface components {
          */
         MailOutboxStatus: "pending" | "processing" | "retry" | "sent" | "failed";
         /**
-         * @description Built-in Aster mail template code.
+         * @description A product's mail template code: what an outbox row stores in `template_code`, what a
+         *     [`crate::MailTemplateDefinition`] registers, and what dispatch passes to logs and hooks.
          *
-         *     These are the shared account/auth mail templates used by current Aster
-         *     services. Products may still maintain their own template payload enum and
-         *     renderer; this type only standardizes the persisted template code for the
-         *     common catalog.
-         * @enum {string}
+         *     Products own their codes (an enum or constants converted to this type); Forge only checks
+         *     that a code can be stored and read back unchanged on every backend:
+         *
+         *     - 1 to [`Self::MAX_BYTES`] (64) bytes, the width of the `template_code` column;
+         *     - a lowercase ASCII letter, then lowercase ASCII letters, digits and `_` (snake case, like
+         *       `password_reset`).
+         *
+         *     ASCII makes the byte limit exact on `PostgreSQL` and `MySQL`, whose `varchar(64)` counts
+         *     characters. Lowercase only means no two codes compare equal under `MySQL`'s case-insensitive
+         *     default collation. No whitespace, punctuation or control characters, so the stored value stays
+         *     readable and is safe as a log field or metric label.
+         *
+         *     Codes are static product constants: [`Self::new`] validates a literal at compile time, and
+         *     [`Self::parse`] validates runtime input (configuration, a stored row). Don't build codes from
+         *     user input or other unbounded values; they are a metric label.
+         *
+         *     An invalid literal in a `const` item does not compile:
+         *
+         *     ```compile_fail,E0080
+         *     use aster_forge_mail::MailTemplateCode;
+         *
+         *     const BAD: MailTemplateCode = MailTemplateCode::new("Password-Reset");
+         *     ```
+         * @example password_reset
          */
-        MailTemplateCode: "register_activation" | "contact_change_confirmation" | "password_reset" | "password_reset_notice" | "contact_change_notice" | "external_auth_email_verification" | "login_email_code" | "user_invitation";
+        MailTemplateCode: string;
         /** @description Microsoft-specific settings for a Microsoft provider. */
         MicrosoftExternalAuthProviderOptions: {
             /** @description Microsoft authority tenant: `common`, an organization id, or a domain. */
@@ -6176,40 +6205,77 @@ export interface components {
              */
             width: number;
         };
-        /** @description Outgoing email queued for delivery by the mail sender loop. */
+        /** @description Administrator-defined external authentication provider (OIDC or OAuth2). */
         Model: {
             /**
-             * Format: int32
-             * @description Delivery attempts made so far.
+             * @description Email domains allowed to sign in through this provider, stored as a JSON array
+             *     string; `None` or empty allows all domains.
              */
-            attempt_count: number;
-            /** @description When the email was queued. */
+            allowed_domains?: string | null;
+            /** @description Explicit authorization endpoint override; `None` to rely on discovery or provider defaults. */
+            authorization_url?: string | null;
+            /**
+             * @description Whether a first-time sign-in with an email matching a verified local account
+             *     links to that account automatically.
+             */
+            auto_link_verified_email_enabled: boolean;
+            /** @description Whether a first-time sign-in creates a local account automatically. */
+            auto_provision_enabled: boolean;
+            /** @description Claim name holding the avatar URL; `None` skips avatar extraction. */
+            avatar_url_claim?: string | null;
+            /** @description OAuth client id registered at the provider. */
+            client_id: string;
+            /** @description When the provider configuration was created. */
             created_at: string;
+            /** @description Name shown on the sign-in button. */
+            display_name: string;
+            /** @description Claim name mapped to the display name; `None` uses the default. */
+            display_name_claim?: string | null;
+            /** @description Claim name mapped to the email; `None` uses the default. */
+            email_claim?: string | null;
+            /** @description Claim name reporting email verification; `None` uses the default. */
+            email_verified_claim?: string | null;
+            /** @description Whether the provider is offered on sign-in pages. */
+            enabled: boolean;
+            /** @description Claim name holding group memberships; `None` skips group extraction. */
+            groups_claim?: string | null;
+            /** @description Logo shown next to the provider name on sign-in pages. */
+            icon_url?: string | null;
             /**
              * Format: int64
              * @description Auto-incrementing primary key.
              */
             id: number;
-            /** @description Message from the most recent delivery failure. */
-            last_error?: string | null;
-            /** @description When the next delivery attempt is due. */
-            next_attempt_at: string;
-            /** @description Template variables and email metadata stored as JSON text. */
-            payload_json: string;
-            /** @description When the current delivery attempt was claimed by a sender. */
-            processing_started_at?: string | null;
-            /** @description When the email was delivered successfully. */
-            sent_at?: string | null;
-            /** @description Delivery state (`pending`, `processing`, `retry`, `sent`, `failed`). */
-            status: components["schemas"]["MailOutboxStatus"];
-            /** @description Forge mail template the email is rendered from. */
-            template_code: components["schemas"]["MailTemplateCode"];
-            /** @description Recipient email address. */
-            to_address: string;
-            /** @description Recipient display name used in the email header. */
-            to_name?: string | null;
-            /** @description When the record was last modified. */
+            /** @description OIDC issuer used for discovery; `None` for providers configured by explicit endpoints. */
+            issuer_url?: string | null;
+            /** @description URL-safe identifier used in routes and references; unique per provider kind. */
+            key: string;
+            /**
+             * @description Provider-kind specific options (for example the Microsoft tenant) stored as JSON text;
+             *     redacted from debug output.
+             */
+            options: string;
+            /** @description Protocol dialect used to talk to the provider (`oidc` or `oauth2`). */
+            protocol: components["schemas"]["ExternalAuthProtocol"];
+            /**
+             * @description Provider family with built-in driver support (`oidc`, `generic_oauth2`, `github`,
+             *     `google`, `microsoft`, `qq`).
+             */
+            provider_kind: components["schemas"]["ExternalAuthProviderKind"];
+            /** @description Whether sign-in is refused when the provider does not report the email as verified. */
+            require_email_verified: boolean;
+            /** @description Space-separated scope list requested during authorization. */
+            scopes: string;
+            /** @description Claim name holding the stable subject id; `None` uses the protocol default. */
+            subject_claim?: string | null;
+            /** @description Explicit token endpoint override; `None` to rely on discovery or provider defaults. */
+            token_url?: string | null;
+            /** @description When the provider configuration was last modified. */
             updated_at: string;
+            /** @description Explicit userinfo endpoint override; `None` to rely on discovery or provider defaults. */
+            userinfo_url?: string | null;
+            /** @description Claim name mapped to the local username suggestion; `None` uses the default. */
+            username_claim?: string | null;
         };
         /** @description Registered passkey as shown in the account security settings. */
         PasskeyInfo: {
@@ -7900,12 +7966,9 @@ export interface operations {
                 after?: string | null;
                 /** @description Inclusive upper time bound, RFC 3339. */
                 before?: string | null;
-                /** @description Cursor pagination anchor: creation timestamp of the last seen record. */
+                /** @description Cursor creation timestamp. */
                 after_created_at?: string | null;
-                /**
-                 * @description Cursor pagination anchor: ID of the last seen record, breaking
-                 *     creation-timestamp ties.
-                 */
+                /** @description Cursor numeric id used as a stable tie breaker. */
                 after_id?: number | null;
             };
             header?: never;
@@ -7942,6 +8005,60 @@ export interface operations {
                         msg: string;
                     };
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_audit_logs: {
+        parameters: {
+            query?: {
+                /** @description Only records authored by this user ID. */
+                user_id?: number | null;
+                /** @description Only records of this audit action (wire string). */
+                action?: string | null;
+                /** @description Only records targeting this entity class. */
+                entity_type?: components["schemas"]["AuditEntityType"] | null;
+                /** @description Only records targeting this entity row ID. */
+                entity_id?: number | null;
+                /** @description Inclusive lower time bound, RFC 3339. */
+                after?: string | null;
+                /** @description Inclusive upper time bound, RFC 3339. */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV (with a byte order mark) of the matching audit log entries, newest first, at most 100000 rows; `X-Audit-Export-Rows` carries the matched row count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description More than 100000 entries match the filters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

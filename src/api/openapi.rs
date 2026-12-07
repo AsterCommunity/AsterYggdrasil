@@ -117,6 +117,7 @@ use utoipa::{Modify, OpenApi};
         crate::api::routes::admin::config::delete_config,
         crate::api::routes::admin::config::execute_config_action,
         crate::api::routes::admin::audit_logs::list_audit_logs,
+        crate::api::routes::admin::audit_logs::export_audit_logs,
         crate::api::routes::admin::tasks::list_tasks,
         crate::api::routes::admin::tasks::retry_task,
         crate::api::routes::admin::tasks::cleanup_tasks,

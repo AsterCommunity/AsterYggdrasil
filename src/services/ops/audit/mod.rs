@@ -2,6 +2,7 @@
 
 mod context;
 mod details;
+mod export;
 mod filters;
 mod manager;
 mod models;
@@ -21,6 +22,7 @@ pub use details::{
     YggdrasilSessionForwardCheckAuditDetails, YggdrasilSessionForwardServerAuditDetails,
     YggdrasilTokenAuditDetails, details,
 };
+pub use export::{AuditCsvDownload, prepare_csv_export};
 pub use filters::{AuditLogFilterQuery, AuditLogFilters};
 pub use manager::{
     AuditLogInput, log, log_with_details, log_with_writer_and_config, should_record,
