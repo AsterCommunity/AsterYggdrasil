@@ -24,7 +24,7 @@ backend = "memory"
 [config_sync]
 backend = "disabled"
 endpoint = ""
-topic = "aster_yggdrasil.config_reload"
+topic = "com.astercosm.yggdrasil.config-reload"
 
 [object_storage]
 backend = "local"

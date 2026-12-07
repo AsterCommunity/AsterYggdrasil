@@ -18,8 +18,8 @@ use tokio_util::sync::CancellationToken;
 
 mod common;
 
-const NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
-const LEASE_ID: ReverseDns = ReverseDns::new("aster_yggdrasil.background_tasks");
+const NAMESPACE: ReverseDns = aster_yggdrasil::components::PRODUCT_NAMESPACE;
+const LEASE_ID: ReverseDns = aster_yggdrasil::components::BACKGROUND_TASKS_LEASE_ID;
 const LEASE_TTL: Duration = Duration::from_secs(2);
 const RENEW_INTERVAL: Duration = Duration::from_millis(500);
 const STANDBY_RETRY: Duration = Duration::from_millis(250);

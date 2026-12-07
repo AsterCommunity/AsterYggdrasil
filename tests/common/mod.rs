@@ -843,7 +843,9 @@ async fn build_state_for_handles(
         cache,
         texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
+            aster_yggdrasil::components::PRODUCT_NAMESPACE.as_str(),
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer,
         rate_limiter,

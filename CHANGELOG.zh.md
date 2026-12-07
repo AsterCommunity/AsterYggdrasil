@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **运行时标识改用反向域名;升级需停掉全部实例** — 定时维护任务的 lease 改为 `com.astercosm.yggdrasil.background-tasks`(原 `aster_yggdrasil.background_tasks`),`config_sync.topic` 默认值改为 `com.astercosm.yggdrasil.config-reload`(原 `aster_yggdrasil.config_reload`),配置 reload 消息与定时任务去重键改用 `com.astercosm.yggdrasil` 命名空间。新旧实例持有不同的 lease,也互相忽略 reload 通知,因此多实例部署升级时要先停掉全部实例,再启动新版本;本版本不支持滚动升级。显式设置了 `config_sync.topic` 的部署保留原主题,但消息命名空间已变,同样需要停掉全部实例。lease 无需数据迁移;已存储的定时任务在定时任务导入迁移中移到新命名空间。(#140)
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
