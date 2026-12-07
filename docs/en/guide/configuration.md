@@ -3,7 +3,7 @@
 AsterYggdrasil separates static config from runtime config.
 
 - Static config lives in `data/config.toml` and controls database, bind address, cache, object storage, and startup-time settings.
-- Runtime config lives in the `system_config` table and controls Yggdrasil policy, public URLs, upload switches, token policy, and signing keys.
+- Runtime config lives in the `aster_forge_system_config` table and controls Yggdrasil policy, public URLs, upload switches, token policy, and signing keys.
 
 ## Static Config
 
@@ -47,6 +47,32 @@ not configure it.
 When the metrics feature is enabled, config writes, deletes, signing-key rotation, and remote reload
 handling emit low-cardinality metrics. Labels include source, operation or decision, status, and
 changed-key count; concrete config key names are not used as labels.
+
+### Logging
+
+`[logging]` sets one `level` (`off`, `error`, `warn`, `info`, `debug`, `trace`; default `info`), optional per-module `targets`, and the `[[logging.outputs]]` list. Each output is one of:
+
+- `kind = "console"` with `format = "text"` or `"json"`.
+- `kind = "file"` with `path`, `format`, `rotation` (`never`, `hourly`, `daily`; default `daily`) and `retention` (rotated files kept, default `5`, or `"all"`). With rotation, the date goes between the stem and the extension: `logs/aster.log` becomes `logs/aster.2026-12-08.log`.
+
+At most one output of each kind is allowed. Unknown keys are refused, so a section still using the earlier `format`, `file`, `enable_rotation` or `max_backups` keys stops startup with an error naming the key. A log file that cannot be opened and an invalid `RUST_LOG` also stop startup. A valid `RUST_LOG` (`target=level` directives) replaces `level` and `targets`.
+
+```toml
+[logging]
+level = "info"
+targets = { aster_forge_db = "debug" }
+
+[[logging.outputs]]
+kind = "console"
+format = "text"
+
+[[logging.outputs]]
+kind = "file"
+path = "logs/aster.log"
+format = "json"
+rotation = "daily"
+retention = 7
+```
 
 ## Yggdrasil Runtime Config
 
@@ -115,7 +141,7 @@ DELETE /api/v1/admin/config/{key}
 POST   /api/v1/admin/config/yggdrasil/action
 ```
 
-Config writes go through typed normalizers and validators. Do not bypass the service layer and write `system_config` directly.
+Config writes go through typed normalizers and validators. Do not bypass the service layer and write `aster_forge_system_config` directly.
 
 ## Public Texture Library Config
 
