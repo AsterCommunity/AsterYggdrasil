@@ -401,13 +401,17 @@ pub async fn cleanup_expired_auth_sessions<S: DatabaseRuntimeState>(state: &S) -
     auth_session_repo::delete_expired(state.writer_db(), state.clock().now()).await
 }
 
-pub(super) async fn issue_tokens<S>(
+/// Creates a token pair for `user` and persists its session row through `db`, which may be the
+/// writer connection or a transaction that must commit the session together with other writes.
+pub(super) async fn issue_tokens<S, C>(
     state: &S,
+    db: &C,
     user: user::Model,
     req: &HttpRequest,
 ) -> Result<AuthTokenBundle>
 where
     S: SharedRuntimeState,
+    C: ConnectionTrait,
 {
     let password_change_required = user.must_change_password;
     let tokens = create_token_pair(
@@ -417,14 +421,7 @@ where
         None,
         password_change_required,
     )?;
-    persist_auth_session(
-        state.writer_db(),
-        state.clock().now(),
-        user.id,
-        &tokens,
-        req,
-    )
-    .await?;
+    persist_auth_session(db, state.clock().now(), user.id, &tokens, req).await?;
     tracing::debug!(
         user_id = user.id,
         session_id = %tokens.session_id,
@@ -455,20 +452,24 @@ pub async fn issue_tokens_for_authenticated_user<S>(
 where
     S: SharedRuntimeState,
 {
-    issue_tokens(state, user, req).await
+    issue_tokens(state, state.writer_db(), user, req).await
 }
 
 /// Issues a fresh session (token pair) for an already-authenticated user;
-/// entry point for flows such as external auth login completion.
-pub async fn issue_tokens_for_user<S>(
+/// entry point for flows such as external auth login completion. Pass a
+/// transaction as `db` when the session must commit together with the
+/// writes that authenticated the user (an identity link, a consumed flow).
+pub async fn issue_tokens_for_user<S, C>(
     state: &S,
+    db: &C,
     user: user::Model,
     req: &HttpRequest,
 ) -> Result<AuthTokenBundle>
 where
     S: SharedRuntimeState,
+    C: ConnectionTrait,
 {
-    issue_tokens(state, user, req).await
+    issue_tokens(state, db, user, req).await
 }
 
 /// Loads the user by id and issues a fresh session (token pair); entry point
@@ -482,7 +483,7 @@ where
     S: SharedRuntimeState,
 {
     let user = user_repo::find_by_id(state.reader_db(), user_id).await?;
-    issue_tokens(state, user, req).await
+    issue_tokens(state, state.writer_db(), user, req).await
 }
 
 pub(super) async fn rotate_tokens<S>(

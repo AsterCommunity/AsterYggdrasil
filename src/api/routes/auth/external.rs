@@ -6,12 +6,17 @@ use crate::api::middleware::auth::JwtAuth;
 use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
+use crate::config::auth_runtime::RuntimeAuthPolicy;
 use crate::config::frontend::app_path;
 use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::auth::local::AuthUserInfo;
 use crate::services::{auth::external, auth::local};
+use super::cookies::{
+    RECOVERY_BINDING_COOKIE_PREFIX, build_recovery_binding_cookie, clear_recovery_binding_cookie,
+    recovery_binding_cookie_name,
+};
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_api::{
@@ -20,10 +25,16 @@ use aster_forge_api::{
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor, StringIdCursor};
 use aster_forge_middleware::actix::csrf::RequestSourceMode;
+use aster_forge_utils::numbers::u64_to_i64;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::{Deserialize, Serialize};
 
 const AUTH_REDIRECT_PARAM: &str = "auth_redirect";
+/// Recovery redirect status: the provider gave no usable email; verify one or link by password.
+const RECOVERY_STATUS_EMAIL_REQUIRED: &str = "email_required";
+/// Recovery redirect status: the confirmed email belongs to an existing account; sign in to
+/// that account through password link to finish.
+const RECOVERY_STATUS_LINK_PENDING: &str = "link_pending";
 const AUTH_REDIRECT_LOGIN_SUCCESS: &str = "login_success";
 
 /// Configures the external identity endpoints under `/auth/external-auth`:
@@ -284,9 +295,13 @@ pub async fn finish_login(
         };
     match outcome {
         external::ExternalAuthCallbackOutcome::Login(result) => {
-            let session =
-                local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req)
-                    .await?;
+            let session = local::issue_tokens_for_user(
+                state.get_ref(),
+                state.get_ref().writer_db(),
+                result.primary_login.user,
+                &req,
+            )
+            .await?;
             let redirect_path = if matches!(
                 session.status,
                 local::AuthTokenStatus::PasswordChangeRequired
@@ -306,11 +321,12 @@ pub async fn finish_login(
             )?)
         }
         external::ExternalAuthCallbackOutcome::EmailVerificationRequired(pending) => {
-            Ok(external_auth_email_required_redirect_response(
+            external_auth_recovery_redirect_response(
                 state.get_ref(),
-                &pending.flow_token,
-                &pending.return_path,
-            ))
+                RECOVERY_STATUS_EMAIL_REQUIRED,
+                &pending,
+                None,
+            )
         }
     }
 }
@@ -340,7 +356,10 @@ pub async fn start_email_verification(
         state.get_ref().runtime_config(),
         RequestSourceMode::Required,
     )?;
-    let response = external::start_email_verification(state.get_ref(), body.into_inner()).await?;
+    let proof = recovery_browser_proof(&req, &body.flow_token);
+    let response =
+        external::start_email_verification(state.get_ref(), body.into_inner(), proof.as_ref())
+            .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(response)))
 }
 
@@ -374,9 +393,10 @@ pub async fn confirm_email_verification(
         ));
     };
 
-    let result =
-        match external::confirm_email_verification(state.get_ref(), token, None, None).await {
-            Ok(result) => result,
+    let proofs = recovery_browser_proofs(&req);
+    let confirmed =
+        match external::confirm_email_verification(state.get_ref(), token, &proofs).await {
+            Ok(confirmed) => confirmed,
             Err(error) if error.api_error_code() == AsterErrorCode::ContactVerificationExpired => {
                 return Ok(external_auth_status_redirect_response(
                     state.get_ref(),
@@ -396,8 +416,24 @@ pub async fn confirm_email_verification(
                 ));
             }
         };
-    let session =
-        local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req).await?;
+    let result = match confirmed.outcome {
+        external::ExternalAuthEmailVerificationConfirmOutcome::Login(result) => result,
+        external::ExternalAuthEmailVerificationConfirmOutcome::SignInRequired(pending) => {
+            return external_auth_recovery_redirect_response(
+                state.get_ref(),
+                RECOVERY_STATUS_LINK_PENDING,
+                &pending,
+                Some(&confirmed.spent_binding_key),
+            );
+        }
+    };
+    let session = local::issue_tokens_for_user(
+        state.get_ref(),
+        state.get_ref().writer_db(),
+        result.primary_login.user,
+        &req,
+    )
+    .await?;
     let redirect_path = if matches!(
         session.status,
         local::AuthTokenStatus::PasswordChangeRequired
@@ -410,7 +446,10 @@ pub async fn confirm_email_verification(
         site_url::public_app_url_or_path(state.get_ref().runtime_config(), redirect_path),
         AUTH_REDIRECT_LOGIN_SUCCESS,
     );
-    super::authenticated_redirect_response(state.get_ref(), session, redirect_url)
+    let mut response =
+        super::authenticated_redirect_response(state.get_ref(), session, redirect_url)?;
+    clear_recovery_binding(state.get_ref(), &mut response, &confirmed.spent_binding_key)?;
+    Ok(response)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -438,10 +477,12 @@ pub async fn link_with_password(
         state.get_ref().runtime_config(),
         RequestSourceMode::Required,
     )?;
+    let spent_binding_key = external::binding_key(body.flow_token.trim());
+    let proof = recovery_browser_proof(&req, &body.flow_token);
     let result =
-        external::link_with_password(state.get_ref(), body.into_inner(), None, None).await?;
-    let session =
-        local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req).await?;
+        external::link_with_password(state.get_ref(), body.into_inner(), proof.as_ref(), &req)
+            .await?;
+    let session = result.session;
     let expires_in = session.expires_in;
     let status = if matches!(
         session.status,
@@ -451,16 +492,18 @@ pub async fn link_with_password(
     } else {
         "authenticated"
     };
-    super::authenticated_response_with_body(
+    let mut response = super::authenticated_response_with_body(
         state.get_ref(),
         session,
         ExternalAuthFinishLoginResponse {
             status,
             expires_in: Some(expires_in),
             flow_token: None,
-            return_path: Some(result.primary_login.return_path),
+            return_path: Some(result.return_path),
         },
-    )
+    )?;
+    clear_recovery_binding(state.get_ref(), &mut response, &spent_binding_key)?;
+    Ok(response)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -541,21 +584,79 @@ fn external_auth_error_redirect_response(state: &AppState, error: &AsterError) -
         .finish()
 }
 
-fn external_auth_email_required_redirect_response(
+/// Redirects the browser to the login page to continue a recovery flow and
+/// stores the flow's browser proof in its per-flow binding cookie. When the
+/// flow moved to a new token (`spent_binding_key`), the cookie named after the
+/// old one is cleared.
+fn external_auth_recovery_redirect_response(
     state: &AppState,
-    flow_token: &str,
-    return_path: &str,
-) -> HttpResponse {
+    status: &str,
+    pending: &external::PendingExternalAuthEmailVerification,
+    spent_binding_key: Option<&str>,
+) -> Result<HttpResponse> {
     let path = format!(
-        "{}?external_auth=email_required&flow={}&return_path={}",
+        "{}?external_auth={status}&flow={}&return_path={}",
         app_path("/login"),
-        urlencoding::encode(flow_token),
-        urlencoding::encode(return_path)
+        urlencoding::encode(&pending.flow_token),
+        urlencoding::encode(&pending.return_path)
     );
     let redirect_url = site_url::public_app_url_or_path(state.runtime_config(), &path);
-    HttpResponse::Found()
-        .append_header((header::LOCATION, redirect_url))
-        .finish()
+    let secure = RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).cookie_secure;
+    let max_age = u64_to_i64(
+        external::EMAIL_VERIFICATION_FLOW_TTL_SECS,
+        "external auth recovery binding cookie max age",
+    )?;
+    let mut response = HttpResponse::Found();
+    response.append_header((header::LOCATION, redirect_url));
+    response.cookie_0_18(build_recovery_binding_cookie(
+        &external::binding_key(&pending.flow_token),
+        pending.browser_proof.cookie_value(),
+        max_age,
+        secure,
+    ));
+    if let Some(spent) = spent_binding_key {
+        response.cookie_0_18(clear_recovery_binding_cookie(spent, secure));
+    }
+    Ok(response.finish())
+}
+
+/// The binding proof the request carries for the flow named by `flow_token`.
+fn recovery_browser_proof(
+    req: &HttpRequest,
+    flow_token: &str,
+) -> Option<external::RecoveryBrowserProof> {
+    req.cookie_0_18(&recovery_binding_cookie_name(&external::binding_key(
+        flow_token.trim(),
+    )))
+    .map(|cookie| external::RecoveryBrowserProof::from_cookie_value(cookie.value()))
+}
+
+/// Every recovery binding proof the request carries. A malformed cookie header
+/// yields none, which every recovery step refuses.
+fn recovery_browser_proofs(req: &HttpRequest) -> external::RecoveryBrowserProofs {
+    let cookies = req.cookies_0_18().unwrap_or_default();
+    external::RecoveryBrowserProofs::from_pairs(cookies.iter().filter_map(|cookie| {
+        cookie
+            .name()
+            .strip_prefix(RECOVERY_BINDING_COOKIE_PREFIX)
+            .map(|key| (key, cookie.value()))
+    }))
+}
+
+/// Clears the binding cookie of a recovery flow the request just finished.
+fn clear_recovery_binding(
+    state: &AppState,
+    response: &mut HttpResponse,
+    binding_key: &str,
+) -> Result<()> {
+    let secure = RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).cookie_secure;
+    response
+        .add_cookie_0_18(&clear_recovery_binding_cookie(binding_key, secure))
+        .map_err(|error| {
+            AsterError::internal_error(format!(
+                "failed to clear the external auth recovery binding cookie: {error}"
+            ))
+        })
 }
 
 fn external_auth_status_redirect_response(state: &AppState, status: &str) -> HttpResponse {

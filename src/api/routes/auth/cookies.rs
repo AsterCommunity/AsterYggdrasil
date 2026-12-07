@@ -88,3 +88,41 @@ pub(super) fn clear_csrf_cookie(secure: bool) -> Cookie<'static> {
         .max_age(CookieDuration::ZERO)
         .build()
 }
+
+/// Per-flow external-recovery binding cookies: `<prefix><binding key>`, where the binding key
+/// is the flow token hash. One cookie per flow, so two recoveries in the same browser do not
+/// overwrite each other's proof.
+pub(super) const RECOVERY_BINDING_COOKIE_PREFIX: &str = "aster_external_recovery_";
+/// Every recovery step (start, confirm, password link) is under this path, and nothing else
+/// needs the proof.
+const RECOVERY_BINDING_COOKIE_PATH: &str = "/api/v1/auth/external-auth";
+
+pub(super) fn recovery_binding_cookie_name(binding_key: &str) -> String {
+    format!("{RECOVERY_BINDING_COOKIE_PREFIX}{binding_key}")
+}
+
+/// HttpOnly, `SameSite=Lax` (the confirm link is a top-level navigation from a mail client,
+/// which `Strict` would strip the cookie from), Secure per the runtime cookie policy, and no
+/// longer-lived than the recovery flow itself.
+pub(super) fn build_recovery_binding_cookie(
+    binding_key: &str,
+    proof: &str,
+    max_age_secs: i64,
+    secure: bool,
+) -> Cookie<'static> {
+    build_cookie(
+        &recovery_binding_cookie_name(binding_key),
+        RECOVERY_BINDING_COOKIE_PATH,
+        proof,
+        max_age_secs,
+        secure,
+    )
+}
+
+pub(super) fn clear_recovery_binding_cookie(binding_key: &str, secure: bool) -> Cookie<'static> {
+    clear_cookie(
+        &recovery_binding_cookie_name(binding_key),
+        RECOVERY_BINDING_COOKIE_PATH,
+        secure,
+    )
+}

@@ -6,8 +6,10 @@ use sea_orm::{
     QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
-use crate::errors::{AsterError, Result};
+use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
+use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::external_auth_provider::{
     self, Entity as ExternalAuthProvider,
 };
@@ -171,6 +173,22 @@ pub async fn find_by_id(db: &DatabaseConnection, id: i64) -> Result<external_aut
         .await
         .map_err(AsterError::from)?
         .ok_or_else(|| AsterError::record_not_found(format!("external auth provider #{id}")))
+}
+
+/// Locks the provider row for the rest of the caller's transaction, so a policy check made
+/// under it (enabled, allowed domains) stays true until an identity linked under that check
+/// commits; an admin edit or delete of the provider waits on the same row. Returns `None`
+/// when the provider no longer exists.
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<external_auth_provider::Model>> {
+    ExternalAuthProvider::find()
+        .filter(external_auth_provider::Column::Id.eq(id))
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+        .map(super::locked_row)
 }
 
 /// Loads a provider by its kind and stable key.

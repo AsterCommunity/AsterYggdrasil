@@ -3,10 +3,12 @@
 use chrono::Utc;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
-    sea_query::Expr,
+    QuerySelect, sea_query::Expr,
 };
 
-use crate::errors::{AsterError, Result};
+use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::external_auth_email_verification_flow::{
     self, Entity as ExternalAuthEmailVerificationFlow,
 };
@@ -53,6 +55,93 @@ pub async fn find_active_by_verification_token_hash(
         .filter(external_auth_email_verification_flow::Column::ExpiresAt.gt(now))
         .one(db)
         .await
+        .map_err(AsterError::from)
+}
+
+/// Locks the flow row for the rest of the caller's transaction (`SELECT ... FOR UPDATE` on
+/// PostgreSQL/MySQL; SQLite write transactions already hold the writer lock), so a concurrent
+/// completion of the same flow waits here and then sees it consumed. Returns `None` when the
+/// flow is gone; the caller checks consumption and expiry on the locked row.
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<external_auth_email_verification_flow::Model>> {
+    ExternalAuthEmailVerificationFlow::find()
+        .filter(external_auth_email_verification_flow::Column::Id.eq(id))
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+        .map(super::locked_row)
+}
+
+/// Replaces the flow token of a still-active flow, guarded on the current token hash.
+///
+/// Returns `false` when the flow was consumed, expired or already given another token, so
+/// two concurrent replacements leave exactly one valid token.
+pub async fn replace_flow_token<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    current_flow_token_hash: &str,
+    next_flow_token_hash: &str,
+    now: chrono::DateTime<Utc>,
+) -> Result<bool> {
+    let result = ExternalAuthEmailVerificationFlow::update_many()
+        .col_expr(
+            external_auth_email_verification_flow::Column::FlowTokenHash,
+            Expr::value(next_flow_token_hash.to_string()),
+        )
+        .filter(external_auth_email_verification_flow::Column::Id.eq(id))
+        .filter(
+            external_auth_email_verification_flow::Column::FlowTokenHash
+                .eq(current_flow_token_hash),
+        )
+        .filter(external_auth_email_verification_flow::Column::ConsumedAt.is_null())
+        .filter(external_auth_email_verification_flow::Column::ExpiresAt.gt(now))
+        .exec(db)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected == 1)
+}
+
+/// Whether any flow requested a verification mail to `target_email` at or after `since`.
+pub async fn mail_requested_for_target_since<C: ConnectionTrait>(
+    db: &C,
+    target_email: &str,
+    since: chrono::DateTime<Utc>,
+) -> Result<bool> {
+    ExternalAuthEmailVerificationFlow::find()
+        .select_only()
+        .column(external_auth_email_verification_flow::Column::Id)
+        .filter(external_auth_email_verification_flow::Column::TargetEmail.eq(target_email))
+        .filter(external_auth_email_verification_flow::Column::EmailRequestedAt.gte(since))
+        .into_tuple::<i64>()
+        .one(db)
+        .await
+        .map(|found| found.is_some())
+        .map_err(AsterError::from)
+}
+
+/// Whether any flow of the same external identity requested a verification mail at or after
+/// `since`, whatever address it targeted.
+pub async fn mail_requested_for_identity_since<C: ConnectionTrait>(
+    db: &C,
+    flow: &external_auth_email_verification_flow::Model,
+    since: chrono::DateTime<Utc>,
+) -> Result<bool> {
+    ExternalAuthEmailVerificationFlow::find()
+        .select_only()
+        .column(external_auth_email_verification_flow::Column::Id)
+        .filter(external_auth_email_verification_flow::Column::ProviderId.eq(flow.provider_id))
+        .filter(external_auth_email_verification_flow::Column::Subject.eq(flow.subject.as_str()))
+        .filter(
+            external_auth_email_verification_flow::Column::IdentityNamespace
+                .eq(flow.identity_namespace.as_str()),
+        )
+        .filter(external_auth_email_verification_flow::Column::EmailRequestedAt.gte(since))
+        .into_tuple::<i64>()
+        .one(db)
+        .await
+        .map(|found| found.is_some())
         .map_err(AsterError::from)
 }
 

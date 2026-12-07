@@ -2,7 +2,8 @@ use chrono::Duration;
 use sea_orm::ActiveValue::Set;
 
 use crate::api::api_error_code::ApiErrorCode;
-use crate::config::{auth_runtime::RuntimeAuthPolicy, branding};
+use crate::config::auth_runtime::{RuntimeAuthPolicy, RuntimeContactVerificationPolicy};
+use crate::config::branding;
 use crate::db::repository::{
     external_auth_email_verification_flow_repo, external_auth_provider_repo, user_repo,
 };
@@ -14,18 +15,26 @@ use aster_yggdrasil_model::entities::{
     external_auth_email_verification_flow, external_auth_provider,
 };
 
+use super::binding::{
+    RecoveryBrowserProof, RecoveryBrowserProofs, ensure_initiating_browser,
+};
 use super::normalize::{
     email_domain_allowed, normalize_email_for_external_auth, normalize_flow_token, token_hash,
 };
 use super::resolution::{
     ExternalAuthUserClaims, claims_with_verified_local_email,
-    resolve_external_auth_user_with_verified_email,
+    provision_external_auth_user_with_verified_email,
 };
 use super::{
-    EMAIL_VERIFICATION_FLOW_TTL_SECS, ExternalAuthEmailVerificationConfirmResult,
+    EMAIL_VERIFICATION_FLOW_TTL_SECS, ExternalAuthEmailVerificationConfirmOutcome,
+    ExternalAuthEmailVerificationConfirmResult, ExternalAuthEmailVerificationConfirmed,
     ExternalAuthEmailVerificationStartRequest, ExternalAuthEmailVerificationStartResponse,
     ExternalAuthPrimaryLogin, PendingExternalAuthEmailVerification,
 };
+
+fn new_flow_token() -> String {
+    format!("oev_{}", aster_forge_utils::id::new_short_token())
+}
 
 fn format_mail_duration_seconds(total_secs: i64) -> String {
     let total_secs = total_secs.max(1);
@@ -48,7 +57,8 @@ pub(super) async fn create_pending_email_verification_flow(
     claims: &ExternalAuthUserClaims,
     return_path: Option<String>,
 ) -> Result<PendingExternalAuthEmailVerification> {
-    let flow_token = format!("oev_{}", aster_forge_utils::id::new_short_token());
+    let flow_token = new_flow_token();
+    let browser_proof = RecoveryBrowserProof::generate();
     let now = state.clock().now();
     let ttl = u64_to_i64(
         EMAIL_VERIFICATION_FLOW_TTL_SECS,
@@ -65,6 +75,7 @@ pub(super) async fn create_pending_email_verification_flow(
             preferred_username_snapshot: Set(claims.preferred_username.clone()),
             return_path: Set(return_path.clone()),
             flow_token_hash: Set(token_hash(&flow_token)),
+            browser_binding_hash: Set(Some(browser_proof.hash())),
             verification_token_hash: Set(None),
             email_requested_at: Set(None),
             created_at: Set(now),
@@ -77,16 +88,32 @@ pub(super) async fn create_pending_email_verification_flow(
 
     Ok(PendingExternalAuthEmailVerification {
         flow_token,
+        browser_proof,
         return_path: return_path.unwrap_or_else(super::normalize::default_return_path),
     })
 }
 
-/// Attaches an email address to a pending external auth verification flow,
-/// validates provider/domain/registration policy, and enqueues the
-/// verification email. The flow can only request one email; repeat calls fail.
+fn verification_email_sent() -> ExternalAuthEmailVerificationStartResponse {
+    ExternalAuthEmailVerificationStartResponse {
+        message: "external auth email verification email sent".to_string(),
+    }
+}
+
+/// Attaches an email address to a pending external auth verification flow
+/// and enqueues the verification email. The flow can only request one email;
+/// repeat calls fail.
+///
+/// The request must come from the browser that started the flow. The answer
+/// is the same for every well-formed address the provider's domain policy
+/// allows: whether an account exists, is disabled or unverified, and whether
+/// registration is open are decided at confirm, so start reveals nothing about
+/// the address. Mail volume is bounded twice: an identity that requested a
+/// mail within the resend cooldown is refused, and an address that was sent
+/// one within the cooldown is skipped silently (same answer, no mail).
 pub async fn start_email_verification(
     state: &impl SharedRuntimeState,
     input: ExternalAuthEmailVerificationStartRequest,
+    browser_proof: Option<&RecoveryBrowserProof>,
 ) -> Result<ExternalAuthEmailVerificationStartResponse> {
     let flow_token = normalize_flow_token(&input.flow_token)?;
     let email = normalize_email_for_external_auth(&input.email)?;
@@ -100,6 +127,7 @@ pub async fn start_email_verification(
     .ok_or_else(|| {
         AsterError::contact_verification_invalid("external auth email verification flow is invalid")
     })?;
+    ensure_initiating_browser(&flow, browser_proof)?;
     if flow.verification_token_hash.is_some() {
         return Err(AsterError::contact_verification_invalid(
             "external auth email verification request has already been started",
@@ -119,26 +147,37 @@ pub async fn start_email_verification(
         ));
     }
 
-    match user_repo::find_by_email(state.writer_db(), &email).await? {
-        Some(user) => {
-            if !user.status.is_active() {
-                return Err(AsterError::auth_forbidden("account is disabled"));
-            }
-            if user.email_verified_at.is_none() {
-                return Err(AsterError::auth_forbidden(
-                    "local account email is not verified",
-                ));
-            }
-        }
-        None => {
-            let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
-            if !auth_policy.allow_user_registration {
-                return Err(auth_forbidden_with_code(
-                    ApiErrorCode::AuthRegistrationDisabled,
-                    "new user registration is disabled",
-                ));
-            }
-        }
+    let cooldown = Duration::seconds(u64_to_i64(
+        RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config())
+            .resend_cooldown_secs,
+        "external auth verification mail cooldown",
+    )?);
+    let since = now - cooldown;
+    // The identity is the requester's own, so refusing it openly reveals nothing.
+    if external_auth_email_verification_flow_repo::mail_requested_for_identity_since(
+        state.writer_db(),
+        &flow,
+        since,
+    )
+    .await?
+    {
+        return Err(AsterError::rate_limited(
+            "please wait before requesting another verification email",
+        ));
+    }
+    // The address may be someone else's: skip the mail but answer as if it went out.
+    if external_auth_email_verification_flow_repo::mail_requested_for_target_since(
+        state.writer_db(),
+        &email,
+        since,
+    )
+    .await?
+    {
+        tracing::debug!(
+            flow_id = flow.id,
+            "external auth verification mail skipped by the per-address cooldown"
+        );
+        return Ok(verification_email_sent());
     }
 
     let verification_token = sender::build_verification_token();
@@ -183,23 +222,29 @@ pub async fn start_email_verification(
     match result {
         Ok(()) => {
             aster_forge_db::transaction::commit(txn).await?;
-            Ok(ExternalAuthEmailVerificationStartResponse {
-                message: "external auth email verification email sent".to_string(),
-            })
+            Ok(verification_email_sent())
         }
         Err(error) => Err(error),
     }
 }
 
-/// Consumes the emailed verification token, marks the flow used exactly once,
-/// and resolves the login as if the provider email were verified (link,
-/// auto-link by verified email, or auto-provision).
+/// Confirms the emailed verification token from the browser that started the
+/// flow (its proof is looked up among `browser_proofs` by the flow the token
+/// names).
+///
+/// When the address has no account, the flow is consumed exactly once inside
+/// the transaction that provisions the account and links the identity.
+///
+/// When the address belongs to an existing account, nothing is linked: proving
+/// the mailbox is not proving the account. The flow gets a fresh flow token
+/// (the old one is spent with the cookie named after it) and stays pending
+/// until the account owner completes password link with it, which commits the
+/// link together with that sign-in.
 pub async fn confirm_email_verification(
     state: &impl SharedRuntimeState,
     token: &str,
-    _ip_address: Option<&str>,
-    _user_agent: Option<&str>,
-) -> Result<ExternalAuthEmailVerificationConfirmResult> {
+    browser_proofs: &RecoveryBrowserProofs,
+) -> Result<ExternalAuthEmailVerificationConfirmed> {
     let token = token.trim();
     if token.is_empty() {
         return Err(AsterError::contact_verification_invalid(
@@ -216,6 +261,7 @@ pub async fn confirm_email_verification(
     .ok_or_else(|| {
         AsterError::contact_verification_invalid("external auth email verification link is invalid")
     })?;
+    let browser_proof = ensure_initiating_browser(&flow, browser_proofs.for_flow(&flow))?;
     let email = flow.target_email.clone().ok_or_else(|| {
         AsterError::contact_verification_invalid(
             "external auth email verification target is missing",
@@ -228,7 +274,48 @@ pub async fn confirm_email_verification(
             "external auth provider is disabled",
         ));
     }
+    let spent_binding_key = flow.flow_token_hash.clone();
 
+    if let Some(user) = user_repo::find_by_email(state.writer_db(), &email).await? {
+        if !user.status.is_active() || user.email_verified_at.is_none() {
+            return Err(AsterError::auth_forbidden(
+                "the account for this email cannot be linked",
+            ));
+        }
+        let flow_token = new_flow_token();
+        if !external_auth_email_verification_flow_repo::replace_flow_token(
+            state.writer_db(),
+            flow.id,
+            &flow.flow_token_hash,
+            &token_hash(&flow_token),
+            now,
+        )
+        .await?
+        {
+            return Err(AsterError::contact_verification_invalid(
+                "external auth email verification link has already been used",
+            ));
+        }
+        return Ok(ExternalAuthEmailVerificationConfirmed {
+            spent_binding_key,
+            outcome: ExternalAuthEmailVerificationConfirmOutcome::SignInRequired(
+                PendingExternalAuthEmailVerification {
+                    flow_token,
+                    browser_proof: browser_proof.clone(),
+                    return_path: flow
+                        .return_path
+                        .unwrap_or_else(super::normalize::default_return_path),
+                },
+            ),
+        });
+    }
+
+    if !RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).allow_user_registration {
+        return Err(auth_forbidden_with_code(
+            ApiErrorCode::AuthRegistrationDisabled,
+            "new user registration is disabled",
+        ));
+    }
     let claims = claims_with_verified_local_email(&flow, &email);
     let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
     let result = async {
@@ -240,7 +327,8 @@ pub async fn confirm_email_verification(
                 "external auth email verification link has already been used",
             ));
         }
-        resolve_external_auth_user_with_verified_email(&txn, state, &provider, &claims, now).await
+        provision_external_auth_user_with_verified_email(&txn, state, &provider, &claims, now)
+            .await
     }
     .await;
 
@@ -251,17 +339,22 @@ pub async fn confirm_email_verification(
         }
         Err(error) => return Err(error),
     };
-    Ok(ExternalAuthEmailVerificationConfirmResult {
-        primary_login: ExternalAuthPrimaryLogin {
-            user: resolved.user,
-            return_path: flow
-                .return_path
-                .unwrap_or_else(super::normalize::default_return_path),
-            provider_key: provider.key,
-            issuer: claims.identity_namespace,
-            subject: claims.subject,
-            linked: resolved.linked,
-            auto_provisioned: resolved.auto_provisioned,
-        },
+    Ok(ExternalAuthEmailVerificationConfirmed {
+        spent_binding_key,
+        outcome: ExternalAuthEmailVerificationConfirmOutcome::Login(
+            ExternalAuthEmailVerificationConfirmResult {
+                primary_login: ExternalAuthPrimaryLogin {
+                    user: resolved.user,
+                    return_path: flow
+                        .return_path
+                        .unwrap_or_else(super::normalize::default_return_path),
+                    provider_key: provider.key,
+                    issuer: claims.identity_namespace,
+                    subject: claims.subject,
+                    linked: resolved.linked,
+                    auto_provisioned: resolved.auto_provisioned,
+                },
+            },
+        ),
     })
 }

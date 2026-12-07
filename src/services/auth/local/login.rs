@@ -87,7 +87,7 @@ where
             "account email activation is pending",
         ));
     }
-    let response = issue_tokens(state, user.clone(), req).await?;
+    let response = issue_tokens(state, state.writer_db(), user.clone(), req).await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(
         state,

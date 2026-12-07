@@ -1,29 +1,40 @@
+use actix_web::HttpRequest;
+
 use crate::db::repository::{
-    external_auth_email_verification_flow_repo, external_auth_provider_repo,
+    external_auth_email_verification_flow_repo, external_auth_provider_repo, user_repo,
 };
 use crate::errors::{AsterError, Result};
-use crate::runtime::SharedRuntimeState;
+use crate::runtime::{ClockRuntimeState, SharedRuntimeState};
 use crate::services::auth::local;
+use aster_forge_db::transaction::InTransaction;
+use aster_yggdrasil_model::entities::user;
 
-use super::normalize::{normalize_flow_token, token_hash};
+use super::binding::{RecoveryBrowserProof, ensure_initiating_browser};
+use super::normalize::{email_domain_allowed, normalize_flow_token, token_hash};
 use super::resolution::{
-    claims_without_provider_email, link_external_auth_identity_to_authenticated_user,
+    claims_with_verified_local_email, claims_without_provider_email,
+    link_external_auth_identity_to_authenticated_user,
 };
-use super::{
-    ExternalAuthPasswordLinkRequest, ExternalAuthPasswordLinkResult, ExternalAuthPrimaryLogin,
-};
+use super::{ExternalAuthPasswordLinkRequest, ExternalAuthPasswordLinkResult};
 
 const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRmb3JkdW1teQ$uLpdZ2ciOQUUMGrye7Tyvz/vZ/saqtJiqQBvovmG6ms";
 
 /// Links the pending external identity carried by `input.flow_token` to an
-/// existing local account, authenticated by identifier + password. Uses a
-/// dummy Argon2 hash for unknown identifiers so response timing does not
-/// reveal account existence. Consumes the flow and returns the resolved login.
+/// existing local account, authenticated by identifier + password, and signs
+/// the account in.
+///
+/// The request must come from the browser that started the flow. Unknown
+/// identifiers verify against a dummy Argon2 hash so response timing does not
+/// reveal account existence. The password only authenticates the account; the
+/// identity link is created in the same transaction that issues the account's
+/// session, after the account, the flow and the provider are locked and
+/// rechecked, so the link exists exactly when that sign-in succeeds, and the
+/// flow is consumed exactly once.
 pub async fn link_with_password(
     state: &impl SharedRuntimeState,
     input: ExternalAuthPasswordLinkRequest,
-    _ip_address: Option<&str>,
-    _user_agent: Option<&str>,
+    browser_proof: Option<&RecoveryBrowserProof>,
+    req: &HttpRequest,
 ) -> Result<ExternalAuthPasswordLinkResult> {
     let flow_token = normalize_flow_token(&input.flow_token)?;
     let identifier = input.identifier.trim();
@@ -44,6 +55,7 @@ pub async fn link_with_password(
     .ok_or_else(|| {
         AsterError::contact_verification_invalid("external auth email verification flow is invalid")
     })?;
+    let browser_proof = ensure_initiating_browser(&flow, browser_proof)?;
     let provider =
         external_auth_provider_repo::find_by_id(state.writer_db(), flow.provider_id).await?;
     if !provider.enabled {
@@ -74,39 +86,119 @@ pub async fn link_with_password(
         ));
     }
 
-    let claims = claims_without_provider_email(&flow);
-    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
-    let result = async {
-        let consumed =
-            external_auth_email_verification_flow_repo::mark_consumed_if_unused(&txn, flow.id, now)
-                .await?;
-        if !consumed {
-            return Err(AsterError::contact_verification_invalid(
-                "external auth login flow has already been used",
-            ));
-        }
-        link_external_auth_identity_to_authenticated_user(&txn, &provider, &claims, user, now).await
-    }
-    .await;
-
-    let resolved = match result {
-        Ok(resolved) => {
-            aster_forge_db::transaction::commit(txn).await?;
-            resolved
-        }
-        Err(error) => return Err(error),
+    let pending = PendingLink {
+        flow_id: flow.id,
+        browser_proof,
     };
-    Ok(ExternalAuthPasswordLinkResult {
-        primary_login: ExternalAuthPrimaryLogin {
-            user: resolved.user,
-            return_path: flow
-                .return_path
-                .unwrap_or_else(super::normalize::default_return_path),
-            provider_key: provider.key,
-            issuer: claims.identity_namespace,
-            subject: claims.subject,
-            linked: resolved.linked,
-            auto_provisioned: resolved.auto_provisioned,
+    let session = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<local::AuthTokenBundle> {
+            let account = lock_authenticated_account(txn, &user).await?;
+            complete_pending_link(txn, state, &pending, &account).await?;
+            local::issue_tokens_for_user(state, txn, account, req).await
         },
+    )
+    .await?;
+    Ok(ExternalAuthPasswordLinkResult {
+        session,
+        return_path: flow
+            .return_path
+            .unwrap_or_else(super::normalize::default_return_path),
     })
+}
+
+/// A recovery flow whose identity waits for its account's sign-in. Holds the
+/// proof the request presented so the completion rechecks the binding on the
+/// locked row.
+struct PendingLink<'a> {
+    flow_id: i64,
+    browser_proof: &'a RecoveryBrowserProof,
+}
+
+/// Locks the account the password authenticated and refuses if it changed
+/// since: disabled, unverified, or its sessions were revoked (password change,
+/// admin action) between the password check and this transaction.
+async fn lock_authenticated_account<C: InTransaction>(
+    txn: &C,
+    authenticated: &user::Model,
+) -> Result<user::Model> {
+    let account = user_repo::lock_by_id(txn, authenticated.id)
+        .await?
+        .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
+    if account.session_version != authenticated.session_version
+        || !account.status.is_active()
+        || !local::is_email_verified(&account)
+    {
+        return Err(AsterError::auth_forbidden(
+            "account changed during sign-in; sign in again",
+        ));
+    }
+    Ok(account)
+}
+
+/// Commits a pending link inside the transaction that signs `account` in.
+///
+/// Runs under the account lock, then locks the flow and the provider (lock
+/// order: account, flow, provider, identity) and rechecks everything the link
+/// depends on: the flow is still unconsumed and unexpired and bound to the
+/// presented browser; the provider is still enabled and allows the account's
+/// email domain; when the flow carries a verified target address, it is still
+/// this account's address; and the identity is not owned by another account.
+/// The flow is consumed by a guarded update, so a replay or a concurrent
+/// second completion fails and rolls its transaction back.
+async fn complete_pending_link<C: InTransaction>(
+    txn: &C,
+    state: &impl ClockRuntimeState,
+    pending: &PendingLink<'_>,
+    account: &user::Model,
+) -> Result<()> {
+    let flow = external_auth_email_verification_flow_repo::lock_by_id(txn, pending.flow_id).await?;
+    // Read the clock after the lock, so the expiry and consumption times are not older than
+    // a completion that committed while this one waited.
+    let now = state.clock().now();
+    let flow = flow
+        .filter(|flow| flow.consumed_at.is_none() && flow.expires_at > now)
+        .ok_or_else(|| {
+            AsterError::contact_verification_invalid(
+                "external auth login flow has already been used",
+            )
+        })?;
+    ensure_initiating_browser(&flow, Some(pending.browser_proof))?;
+    let provider = external_auth_provider_repo::lock_by_id(txn, flow.provider_id)
+        .await?
+        .filter(|provider| provider.enabled)
+        .ok_or_else(|| AsterError::auth_forbidden("external auth provider is disabled"))?;
+    if !email_domain_allowed(&provider, &account.email)? {
+        return Err(AsterError::auth_forbidden(
+            "external auth email domain is not allowed for this provider",
+        ));
+    }
+    let claims = match flow.target_email.as_deref() {
+        Some(target) => {
+            let owner = user_repo::find_by_email(txn, target).await?;
+            if owner.is_none_or(|owner| owner.id != account.id) {
+                return Err(AsterError::auth_forbidden(
+                    "the verified email does not belong to this account",
+                ));
+            }
+            claims_with_verified_local_email(&flow, target)
+        }
+        None => claims_without_provider_email(&flow),
+    };
+    link_external_auth_identity_to_authenticated_user(
+        txn,
+        &provider,
+        &claims,
+        account.clone(),
+        now,
+    )
+    .await?;
+    if !external_auth_email_verification_flow_repo::mark_consumed_if_unused(txn, flow.id, now)
+        .await?
+    {
+        return Err(AsterError::contact_verification_invalid(
+            "external auth login flow has already been used",
+        ));
+    }
+    Ok(())
 }

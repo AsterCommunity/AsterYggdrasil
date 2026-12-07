@@ -386,7 +386,14 @@ async fn create_external_auth_user_and_identity_in_connection<C: sea_orm::Connec
     ))
 }
 
-pub(super) async fn resolve_external_auth_user_with_verified_email<C: sea_orm::ConnectionTrait>(
+/// Creates the account and identity for a confirmed email that belongs to no account yet.
+///
+/// Existing-account links never go through here: confirm hands those to password link. If an
+/// identity for the subject or an account for the email appeared after confirm checked, the
+/// recovery is refused and must start again; it never turns into an unchecked link.
+pub(super) async fn provision_external_auth_user_with_verified_email<
+    C: sea_orm::ConnectionTrait,
+>(
     db: &C,
     state: &impl SharedRuntimeState,
     provider: &external_auth_provider::Model,
@@ -401,48 +408,18 @@ pub(super) async fn resolve_external_auth_user_with_verified_email<C: sea_orm::C
             "external auth email domain is not allowed for this provider",
         ));
     }
-
-    if let Some(identity) = external_auth_identity_repo::find_by_identity_namespace_subject(
+    if external_auth_identity_repo::find_by_identity_namespace_subject(
         db,
         &claims.identity_namespace,
         &claims.subject,
     )
     .await?
+    .is_some()
+        || user_repo::find_by_email(db, email).await?.is_some()
     {
-        external_auth_identity_repo::touch_login(
-            db,
-            identity.id,
-            claims.email.as_deref(),
-            claims.display_name.as_deref(),
-            now,
-        )
-        .await?;
-        let user = user_repo::find_by_id(db, identity.user_id).await?;
-        if !user.status.is_active() {
-            return Err(AsterError::auth_forbidden("account is disabled"));
-        }
-        return Ok(ResolvedExternalAuthUser {
-            user,
-            linked: false,
-            auto_provisioned: false,
-        });
-    }
-
-    if let Some(user) = user_repo::find_by_email(db, email).await? {
-        if !user.status.is_active() {
-            return Err(AsterError::auth_forbidden("account is disabled"));
-        }
-        if user.email_verified_at.is_none() {
-            return Err(AsterError::auth_forbidden(
-                "local account email is not verified",
-            ));
-        }
-        create_identity_for_claims(db, user.id, provider, claims, now).await?;
-        return Ok(ResolvedExternalAuthUser {
-            user,
-            linked: true,
-            auto_provisioned: false,
-        });
+        return Err(AsterError::contact_verification_invalid(
+            "external auth recovery account state changed; start a fresh sign-in",
+        ));
     }
 
     let user =

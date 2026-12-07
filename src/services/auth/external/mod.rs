@@ -5,6 +5,7 @@
 //! `crate::services::auth::external::*` so route code does not need to know
 //! the internal module split.
 
+mod binding;
 mod links;
 mod login;
 mod normalize;
@@ -23,6 +24,7 @@ use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthProviderOptions,
 };
 
+pub use binding::{RecoveryBrowserProof, RecoveryBrowserProofs, binding_key};
 pub use links::{cleanup_expired_flows, delete_link, list_links, list_links_paginated};
 pub use login::{finish_callback, start_login};
 pub use normalize::callback_redirect_uri;
@@ -37,7 +39,8 @@ pub use verification::{confirm_email_verification, start_email_verification};
 
 const DEFAULT_SCOPES: &str = "openid email profile";
 const FLOW_TTL_SECS: u64 = 300;
-const EMAIL_VERIFICATION_FLOW_TTL_SECS: u64 = 1_800;
+/// Lifetime of an external-auth recovery flow, and of its browser binding cookie.
+pub const EMAIL_VERIFICATION_FLOW_TTL_SECS: u64 = 1_800;
 const REDACTED_SECRET: &str = "***REDACTED***";
 const EXTERNAL_AUTH_USER_PASSWORD_BYTES: usize = 48;
 const EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN: usize = 512;
@@ -623,27 +626,58 @@ pub struct ExternalAuthProviderAuditDetails<'a> {
 }
 
 /// Returned when a callback cannot complete without the user proving a local
-/// email address. The flow token stays valid until the flow expires
-/// (`EMAIL_VERIFICATION_FLOW_TTL_SECS`, 30 minutes).
+/// email address or an account password. The flow token stays valid until the
+/// flow expires (`EMAIL_VERIFICATION_FLOW_TTL_SECS`, 30 minutes), and only
+/// together with `browser_proof`, which the route stores in the browser.
+#[derive(Debug)]
 pub struct PendingExternalAuthEmailVerification {
     /// Opaque `oev_` flow token identifying the pending verification flow;
     /// only its hash is stored server-side.
     pub flow_token: String,
+    /// Proof binding the flow to the browser that receives this response.
+    pub browser_proof: RecoveryBrowserProof,
     /// In-app path to redirect to once verification completes.
     pub return_path: String,
 }
 
-/// Successful outcome of confirming the emailed verification token.
+/// Successful outcome of confirming the emailed verification token for a
+/// new account: the flow is consumed and the account created.
 pub struct ExternalAuthEmailVerificationConfirmResult {
-    /// Login resolved from the verified flow; links or provisions as needed.
+    /// Login resolved from the verified flow; the account was provisioned.
     pub primary_login: ExternalAuthPrimaryLogin,
 }
 
-/// Successful outcome of linking a pending identity via account password.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one-shot service-to-route result; boxing would add a heap allocation without shrinking retained state"
+)]
+/// What a confirmed verification link leads to.
+pub enum ExternalAuthEmailVerificationConfirmOutcome {
+    /// The address had no account: one was provisioned and linked; the route
+    /// issues a session.
+    Login(ExternalAuthEmailVerificationConfirmResult),
+    /// The address belongs to an existing account. Nothing is linked: the flow
+    /// stays pending under a fresh flow token (same browser proof) until the
+    /// account owner signs in with the account password through password link.
+    SignInRequired(PendingExternalAuthEmailVerification),
+}
+
+/// Confirm outcome plus the binding key whose cookie the confirm spent.
+pub struct ExternalAuthEmailVerificationConfirmed {
+    /// Binding key of the flow token the link was confirmed under; the
+    /// route clears that cookie.
+    pub spent_binding_key: String,
+    /// Where the confirmation leads.
+    pub outcome: ExternalAuthEmailVerificationConfirmOutcome,
+}
+
+/// Successful outcome of linking a pending identity via account password: the
+/// identity link, the consumed flow and the session committed together.
 pub struct ExternalAuthPasswordLinkResult {
-    /// Login resolved from the consumed flow; the identity is linked to the
-    /// authenticated account.
-    pub primary_login: ExternalAuthPrimaryLogin,
+    /// Session issued for the authenticated account.
+    pub session: crate::services::auth::local::AuthTokenBundle,
+    /// Normalized in-app path to redirect to.
+    pub return_path: String,
 }
 
 #[expect(

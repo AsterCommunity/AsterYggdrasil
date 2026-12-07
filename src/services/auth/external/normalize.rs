@@ -2,7 +2,6 @@ use crate::api::api_error_code::ApiErrorCode;
 use crate::config::site_url;
 use crate::errors::{Result, validation_error_with_code};
 use crate::runtime::SharedRuntimeState;
-use crate::services::auth::local;
 use aster_forge_api::NullablePatch;
 use aster_forge_external_auth::normalize as forge_normalize;
 use aster_yggdrasil_model::entities::external_auth_provider;
@@ -144,10 +143,11 @@ pub(super) fn normalize_flow_token(value: &str) -> Result<String> {
     forge_normalize::normalize_flow_token(value, 128).map_err(crate::errors::AsterError::from)
 }
 
+/// Canonical form of an address typed into external-auth recovery: the same normalization local
+/// accounts store (trimmed, case-folded, NFC), so account lookups and the per-address mail
+/// cooldown compare one spelling per mailbox.
 pub(super) fn normalize_email_for_external_auth(value: &str) -> Result<String> {
-    let email = value.trim().to_string();
-    local::validate_email(&email)?;
-    Ok(email)
+    Ok(aster_forge_validation::email::NormalizedEmail::parse(value.trim())?.into_string())
 }
 
 fn callback_path(provider_kind: ExternalAuthProviderKind, provider_key: &str) -> String {

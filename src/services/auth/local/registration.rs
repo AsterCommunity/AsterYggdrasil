@@ -175,7 +175,7 @@ where
     if let Some(saved) = saved_site_url {
         state.runtime_config().apply(saved);
     }
-    let response = issue_tokens(state, user.clone(), req).await?;
+    let response = issue_tokens(state, state.writer_db(), user.clone(), req).await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(
         state,
@@ -312,7 +312,7 @@ where
     if user.role == UserRole::User && auth_policy.register_activation_enabled {
         Ok(RegisterOutcome::PendingActivation(AuthUserInfo::from(user)))
     } else {
-        let response = issue_tokens(state, user, req).await?;
+        let response = issue_tokens(state, state.writer_db(), user, req).await?;
         Ok(RegisterOutcome::Authenticated(response))
     }
 }

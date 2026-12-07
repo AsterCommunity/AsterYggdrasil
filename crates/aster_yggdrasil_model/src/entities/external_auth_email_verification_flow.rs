@@ -31,6 +31,11 @@ pub struct Model {
     pub return_path: Option<String>,
     /// Hash of the flow token carried in URLs; unique.
     pub flow_token_hash: String,
+    /// Hash of the browser proof held in the initiating browser's per-flow cookie. Every
+    /// recovery step requires the matching proof; `None` marks a flow created before the
+    /// binding existed, which is refused.
+    #[serde(skip_serializing)]
+    pub browser_binding_hash: Option<String>,
     /// Hash of the token embedded in the verification email once it has been sent.
     pub verification_token_hash: Option<String>,
     /// When the verification email was requested; gates resend cooldowns.
