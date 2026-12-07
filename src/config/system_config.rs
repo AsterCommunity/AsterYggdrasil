@@ -3,8 +3,8 @@
 use crate::config::RuntimeConfig;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::errors::Result;
-use aster_forge_config::{ConfigDefinition, ConfigValueType};
 use aster_forge_config::ConfigValueLookup;
+use aster_forge_config::{ConfigDefinition, ConfigValueType};
 
 impl ConfigValueLookup for RuntimeConfig {
     fn get_config_value(&self, key: &str) -> Option<String> {
