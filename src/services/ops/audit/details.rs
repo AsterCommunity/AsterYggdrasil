@@ -391,7 +391,7 @@ pub fn details<T: Serialize>(value: T) -> Option<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::{
         AdminTaskCleanupAuditDetails, ConfigActionDetails, ConfigUpdateDetails, LoginAuditDetails,
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn details_serializes_task_cleanup_and_retry_shapes() {
-        let finished_before = Utc::now();
+        let finished_before = SystemClock.now();
         assert_eq!(
             details(AdminTaskCleanupAuditDetails {
                 removed: 3,

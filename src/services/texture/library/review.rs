@@ -1,6 +1,5 @@
 //! Texture submission and round-addressed moderation.
 
-use aster_forge_db::transaction::InTransaction;
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
     texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
@@ -16,6 +15,7 @@ use crate::services::texture::validation::{
 };
 use crate::services::user;
 use aster_forge_api::CursorPage;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;
@@ -66,7 +66,7 @@ where
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
 
-    let now = chrono::Utc::now();
+    let now = state.clock().now();
     let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
         state.runtime_config(),
     );
@@ -235,7 +235,7 @@ where
                 MinecraftTextureLibraryRoundStatus::Withdrawn,
                 active.status,
                 active.submitted_at,
-                chrono::Utc::now(),
+                state.clock().now(),
                 None,
                 None,
             )
@@ -314,7 +314,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let reviewed_at = chrono::Utc::now();
+    let reviewed_at = state.clock().now();
     let note = normalize_review_note_optional(review_note)?;
     // The review decision, the tag replacement, and the listing-order touch
     // commit together: a failed tag write rolls the publication back instead
@@ -370,7 +370,7 @@ where
             )
         })?;
         if let Some(tag_ids) = tag_ids {
-            replace_library_texture_tags_on(txn, texture.id, tag_ids).await?;
+            replace_library_texture_tags_on(txn, state.clock().now(), texture.id, tag_ids).await?;
         }
         let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
         let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
@@ -417,7 +417,7 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_required(review_note)?;
-    let reviewed_at = chrono::Utc::now();
+    let reviewed_at = state.clock().now();
     // Same shape as the approve path: texture row locked first, round
     // re-read and verified under the lock, decision conditional on the
     // exact round, all response rows carried out.
@@ -503,7 +503,7 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_optional(review_note)?;
-    let now = chrono::Utc::now();
+    let now = state.clock().now();
     // The takedown and the auto-acceptance of the texture's pending reports
     // commit together — and the report disposition only runs after the
     // conditional review update is confirmed to have landed, so a miss
@@ -557,6 +557,7 @@ where
         // pending decision.
         minecraft_texture_report_repo::handle_pending_for_round(
             txn,
+            state.clock().now(),
             round_id,
             minecraft_texture_report_repo::HandleTextureReport {
                 status: MinecraftTextureReportStatus::Accepted,

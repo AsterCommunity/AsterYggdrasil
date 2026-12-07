@@ -208,9 +208,10 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
     let total_users = user_repo::count_all(state.reader_db()).await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    let active_session_count = auth_session_repo::count_active(state.reader_db()).await?;
+    let active_session_count =
+        auth_session_repo::count_active(state.reader_db(), state.clock().now()).await?;
     let active_yggdrasil_token_count =
-        yggdrasil_token_repo::count_active(state.reader_db()).await?;
+        yggdrasil_token_repo::count_active(state.reader_db(), state.clock().now()).await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -292,7 +293,7 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
 /// Builds the last [`ACTIVITY_TREND_DAYS`] days of per-day activity counts
 /// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
-    let today = chrono::Utc::now().date_naive();
+    let today = state.clock().now().date_naive();
     let mut points = Vec::new();
 
     for day_offset in (0..ACTIVITY_TREND_DAYS).rev() {
@@ -544,6 +545,7 @@ fn unknown_system_health(
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     use aster_forge_runtime::health::{HealthComponentDetail, HealthComponentDetailValue};
@@ -602,6 +604,7 @@ mod tests {
     ) -> aster_yggdrasil_model::entities::user::Model {
         user_repo::create(
             state.writer_db(),
+            SystemClock.now(),
             username,
             &format!("{username}@example.com"),
             "password-hash",
@@ -643,6 +646,7 @@ mod tests {
     ) -> aster_yggdrasil_model::entities::minecraft_profile::Model {
         minecraft_profile_repo::create(
             state.writer_db(),
+            SystemClock.now(),
             user_id,
             &aster_forge_utils::id::new_short_token(),
             name,
@@ -677,6 +681,7 @@ mod tests {
     async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
         let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
+            SystemClock.now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: hash,
@@ -690,6 +695,7 @@ mod tests {
             aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
                 minecraft_texture_repo::create(
                     txn,
+                    SystemClock.now(),
                     minecraft_texture_repo::CreateMinecraftTexture {
                         blob_id: blob.id,
                         user_id,
@@ -704,9 +710,14 @@ mod tests {
             })
             .await
             .expect("admin overview test texture should insert");
-        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
-            .await
-            .expect("admin overview test wardrobe entry should insert");
+        crate::db::repository::wardrobe_item_repo::create(
+            state.writer_db(),
+            SystemClock.now(),
+            &texture,
+            None,
+        )
+        .await
+        .expect("admin overview test wardrobe entry should insert");
     }
 
     async fn insert_texture_at(
@@ -717,6 +728,7 @@ mod tests {
     ) {
         let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
+            SystemClock.now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: hash,
@@ -730,6 +742,7 @@ mod tests {
             aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
                 minecraft_texture_repo::create(
                     txn,
+                    SystemClock.now(),
                     minecraft_texture_repo::CreateMinecraftTexture {
                         blob_id: blob.id,
                         user_id,
@@ -760,7 +773,7 @@ mod tests {
         refresh_expires_at: chrono::DateTime<Utc>,
         revoked_at: Option<chrono::DateTime<Utc>>,
     ) {
-        let now = Utc::now();
+        let now = SystemClock.now();
         auth_session_repo::create(
             state.writer_db(),
             auth_session::ActiveModel {
@@ -787,7 +800,7 @@ mod tests {
         selected_profile_id: Option<i64>,
         expires_at: chrono::DateTime<Utc>,
     ) {
-        let now = Utc::now();
+        let now = SystemClock.now();
         yggdrasil_token_repo::create(
             state.writer_db(),
             yggdrasil_token_repo::CreateYggdrasilToken {
@@ -806,7 +819,7 @@ mod tests {
     }
 
     async fn insert_task(state: &AppState, status: BackgroundTaskStatus, display_name: &str) {
-        let now = Utc::now();
+        let now = SystemClock.now();
         background_task_repo::create(
             state.writer_db(),
             background_task::ActiveModel {
@@ -855,7 +868,7 @@ mod tests {
         status: RuntimeSystemHealthStatus,
         components: Vec<RuntimeSystemHealthComponent>,
     ) -> aster_yggdrasil_model::entities::background_task::Model {
-        let finished_at = Utc::now();
+        let finished_at = SystemClock.now();
         let started_at = finished_at - Duration::milliseconds(250);
         record_runtime_task_run(
             state,
@@ -876,7 +889,7 @@ mod tests {
         state: &AppState,
         outcome: RuntimeTaskRunOutcome,
     ) -> aster_yggdrasil_model::entities::background_task::Model {
-        let finished_at = Utc::now();
+        let finished_at = SystemClock.now();
         let started_at = finished_at - Duration::milliseconds(150);
         record_runtime_task_run(
             state,
@@ -891,7 +904,7 @@ mod tests {
     }
 
     async fn insert_invalid_system_health_task(state: &AppState) {
-        let now = Utc::now();
+        let now = SystemClock.now();
         background_task_repo::create(
             state.writer_db(),
             background_task::ActiveModel {
@@ -1027,7 +1040,7 @@ mod tests {
         let user = insert_user(&state, "overview-user").await;
         let profile = insert_profile(&state, user.id, "OverviewPlayer").await;
         insert_texture(&state, user.id, "overview-texture.png").await;
-        let now = Utc::now();
+        let now = SystemClock.now();
         insert_session(
             &state,
             user.id,
@@ -1102,7 +1115,7 @@ mod tests {
     #[tokio::test]
     async fn overview_returns_seven_day_activity_trend_by_utc_day() {
         let state = test_state().await;
-        let today = Utc::now().date_naive();
+        let today = SystemClock.now().date_naive();
         let today_start = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
         let two_days_ago = today_start - Duration::days(2);
         let outside_window = today_start - Duration::days(8);
@@ -1417,7 +1430,7 @@ mod tests {
         let state = test_state().await;
         let user = insert_user(&state, "auth-boundary-user").await;
         let profile = insert_profile(&state, user.id, "BoundaryPlayer").await;
-        let now = Utc::now();
+        let now = SystemClock.now();
 
         insert_session(
             &state,
@@ -1468,9 +1481,13 @@ mod tests {
             now + Duration::hours(1),
         )
         .await;
-        yggdrasil_token_repo::revoke_by_access_hash(state.writer_db(), "revoked-token")
-            .await
-            .unwrap();
+        yggdrasil_token_repo::revoke_by_access_hash(
+            state.writer_db(),
+            SystemClock.now(),
+            "revoked-token",
+        )
+        .await
+        .unwrap();
         insert_yggdrasil_token(
             &state,
             user.id,
@@ -1481,6 +1498,7 @@ mod tests {
         .await;
         yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
             state.writer_db(),
+            SystemClock.now(),
             profile.id,
         )
         .await
@@ -1528,7 +1546,7 @@ mod tests {
     #[tokio::test]
     async fn overview_limits_recent_activity_to_latest_entries() {
         let state = test_state().await;
-        let base = Utc::now() - Duration::minutes(30);
+        let base = SystemClock.now() - Duration::minutes(30);
         for index in 0..(RECENT_ACTIVITY_LIMIT + 3) {
             insert_audit_log(&state, index as i64, base + Duration::seconds(index as i64)).await;
         }

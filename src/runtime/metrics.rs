@@ -74,12 +74,7 @@ mod tests {
 
         let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(App::new().configure(|cfg| {
-            crate::api::configure(
-                cfg,
-                &config,
-                &test_frontend(),
-                &rate_limits,
-            );
+            crate::api::configure(cfg, &config, &test_frontend(), &rate_limits);
         }))
         .await;
         for (uri, expected) in [
@@ -124,12 +119,7 @@ mod tests {
                 .app_data(web::Data::new(recorder.provider().unwrap()))
                 .app_data(scrape_auth_data(&Default::default()))
                 .configure(|cfg| {
-                    crate::api::configure(
-                        cfg,
-                        &config,
-                        &test_frontend(),
-                        &rate_limits,
-                    )
+                    crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
         )
         .await;
@@ -247,12 +237,7 @@ mod tests {
             let app = app.app_data(scrape_auth_data(&Default::default()));
             let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
             let app = actix_test::init_service(app.configure(|cfg| {
-                crate::api::configure(
-                    cfg,
-                    &config,
-                    &test_frontend(),
-                    &rate_limits,
-                )
+                crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
             }))
             .await;
             let request = actix_test::TestRequest::get()
@@ -311,12 +296,7 @@ mod tests {
                     config.prometheus.basic_auth.as_ref().unwrap(),
                 ))
                 .configure(|cfg| {
-                    crate::api::configure(
-                        cfg,
-                        &config,
-                        &test_frontend(),
-                        &rate_limits,
-                    )
+                    crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
         )
         .await;

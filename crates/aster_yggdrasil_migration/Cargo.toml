@@ -30,6 +30,7 @@ aster_forge_tasks = { workspace = true, features = ["migrations"] }
 aster_forge_utils = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+uuid = { workspace = true }
 # The runtime only: backends come from `aster_forge_db_migration` (#293), TLS from
 # `aster_forge_db` (RFC 0003).
 sea-orm-migration = { workspace = true, features = ["runtime-tokio"] }

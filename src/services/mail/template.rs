@@ -661,7 +661,7 @@ pub fn render(
                 ("expires_in", escape_html(&payload.expires_in)),
                 (
                     "lang",
-                    escape_html(&normalize_mail_template_lang(&payload.lang)),
+                    escape_html(normalize_mail_template_lang(&payload.lang)),
                 ),
             ],
         ),
@@ -789,7 +789,7 @@ mod tests {
     use crate::config::RuntimeConfig;
     use crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE;
     use aster_forge_config::SystemConfigEntry;
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
@@ -804,7 +804,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_MAIL_TEMPLATE.to_string(),
             description: "test".to_string(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

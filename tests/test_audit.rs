@@ -7,6 +7,7 @@ use actix_web::test;
 use aster_forge_mail::{
     MailDeliveryError, MailMessage, MailSendResult, MailSendTimeout, MailSender, StoredMailPayload,
 };
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
 use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::background_task;
@@ -42,7 +43,7 @@ async fn insert_failed_retryable_task(
     display_name: &str,
     attempt_count: i32,
 ) -> i64 {
-    let now = Utc::now();
+    let now = SystemClock.now();
     let task = aster_yggdrasil::db::repository::background_task_repo::create(
         state.writer_db(),
         background_task::ActiveModel {
@@ -101,7 +102,7 @@ impl MailSender for FailingMailSender {
 }
 
 fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_mail::MailOutboxCreate {
-    let now = Utc::now();
+    let now = SystemClock.now();
     aster_forge_mail::MailOutboxCreate {
         idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
             "test:{}",
@@ -178,27 +179,27 @@ async fn insert_account_audit_entry(
 ) -> i64 {
     let store = &state.forge_stores.audit_logs;
     let request = aster_forge_audit::AuditLogCreate {
-            idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
-                "test:{}",
-                uuid::Uuid::new_v4()
-            ))
-            .unwrap(),
-            user_id,
-            action: action.as_str().to_string(),
-            entity_type: entity_type.as_str().to_string(),
-            entity_id: Some(entity_id),
-            entity_name: Some(entity_name.to_string()),
-            details: Some(
-                serde_json::json!({
-                    "entity_name": entity_name,
-                    "source": "account-audit-test",
-                })
-                .to_string(),
-            ),
-            ip_address: Some("127.0.0.1".to_string()),
-            user_agent: Some("account-audit-test".to_string()),
-            created_at,
-        };
+        idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
+            "test:{}",
+            uuid::Uuid::new_v4()
+        ))
+        .unwrap(),
+        user_id,
+        action: action.as_str().to_string(),
+        entity_type: entity_type.as_str().to_string(),
+        entity_id: Some(entity_id),
+        entity_name: Some(entity_name.to_string()),
+        details: Some(
+            serde_json::json!({
+                "entity_name": entity_name,
+                "source": "account-audit-test",
+            })
+            .to_string(),
+        ),
+        ip_address: Some("127.0.0.1".to_string()),
+        user_agent: Some("account-audit-test".to_string()),
+        created_at,
+    };
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         store.create_in(txn, request).await
     })
@@ -822,7 +823,7 @@ async fn admin_task_cleanup_records_audit_log() {
     let state = common::setup().await;
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let finished_before = chrono::Utc::now();
+    let finished_before = SystemClock.now();
 
     let req = test::TestRequest::post()
         .uri("/api/v1/admin/tasks/cleanup")
@@ -939,13 +940,12 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     let failed_row = create_mail_outbox_row_with_attempt_count(&state, 5, payload).await;
     let sender: Arc<dyn MailSender> = Arc::new(FailingMailSender);
 
-    let stats =
-        mail_outbox_service::dispatch_due_with(mail_outbox_service::MailDispatch {
-            mail_sender: &sender,
-            ..mail_outbox_service::MailDispatch::from_state(&state)
-        })
-        .await
-            .expect("mail outbox dispatch should handle final delivery failure");
+    let stats = mail_outbox_service::dispatch_due_with(mail_outbox_service::MailDispatch {
+        mail_sender: &sender,
+        ..mail_outbox_service::MailDispatch::from_state(&state)
+    })
+    .await
+    .expect("mail outbox dispatch should handle final delivery failure");
 
     assert_eq!(stats.claimed, 1);
     assert_eq!(stats.failed, 1);
@@ -961,5 +961,9 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(failed_details["attempt_count"], 6);
     // The failure detail is Forge's fixed description of the delivery error, never the
     // server's own text.
-    assert!(failed_details["error"].as_str().is_some_and(|error| !error.is_empty()));
+    assert!(
+        failed_details["error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty())
+    );
 }

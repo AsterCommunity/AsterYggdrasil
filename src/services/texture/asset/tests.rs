@@ -3,6 +3,7 @@ use crate::db::repository::{
 };
 use crate::runtime::AppState;
 use crate::services::texture::*;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_model::types::user::UserRole;
 use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
@@ -58,6 +59,7 @@ async fn create_profile_texture_asset(
         Some(blob) => blob,
         None => crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
+            SystemClock.now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key,
@@ -71,6 +73,7 @@ async fn create_profile_texture_asset(
     let texture = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         minecraft_texture_repo::create(
             txn,
+            SystemClock.now(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 blob_id: blob.id,
                 user_id,
@@ -86,12 +89,18 @@ async fn create_profile_texture_asset(
     .await
     .unwrap();
     if enters_wardrobe {
-        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
-            .await
-            .unwrap();
+        crate::db::repository::wardrobe_item_repo::create(
+            state.writer_db(),
+            SystemClock.now(),
+            &texture,
+            None,
+        )
+        .await
+        .unwrap();
     }
     minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
+        SystemClock.now(),
         minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
             profile_id,
             texture_id: texture.id,
@@ -134,6 +143,7 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
 
     let user = user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "texture-cleanup-user",
         "texture-cleanup@example.com",
         "password-hash",
@@ -143,6 +153,7 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
     .unwrap();
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         user.id,
         "1234567890abcdef1234567890abcdef",
         "CleanupSkin",
@@ -206,6 +217,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
 
     let user = user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "texture-consistency-user",
         "texture-consistency@example.com",
         "password-hash",
@@ -215,6 +227,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
     .unwrap();
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         user.id,
         "abcdefabcdefabcdefabcdefabcdefab",
         "ConsistencySkin",
@@ -248,6 +261,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
     }
     let second_profile = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         user.id,
         "fedcbafedcbafedcbafedcbafedcbafe",
         "MissingTexture",
@@ -291,6 +305,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     let state = test_state(root.to_string_lossy().to_string()).await;
     let user = user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "wardrobe-register-user",
         "wardrobe-register@example.com",
         "password-hash",
@@ -300,6 +315,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     .unwrap();
     let profile_a = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         user.id,
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "RegisterOne",
@@ -310,6 +326,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     .unwrap();
     let profile_b = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         user.id,
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "RegisterTwo",
@@ -391,6 +408,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
     let state = test_state(root.to_string_lossy().to_string()).await;
     let user = user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "wardrobe-names-user",
         "wardrobe-names@example.com",
         "password-hash",
@@ -407,6 +425,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
         profiles.push(
             minecraft_profile_repo::create(
                 state.writer_db(),
+                SystemClock.now(),
                 user.id,
                 uuid,
                 name,
@@ -525,6 +544,7 @@ async fn registration_skips_an_asset_unbound_after_the_scan() {
     let state = test_state(root.to_string_lossy().to_string()).await;
     let user = user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "wardrobe-unbound-user",
         "wardrobe-unbound@example.com",
         "password-hash",
@@ -534,6 +554,7 @@ async fn registration_skips_an_asset_unbound_after_the_scan() {
     .unwrap();
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         user.id,
         "ffffffffffffffffffffffffffffffff",
         "UnboundOne",

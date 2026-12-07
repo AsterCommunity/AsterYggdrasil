@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
 use sea_orm::DatabaseConnection;
 
 use crate::config::operations;
@@ -185,7 +184,7 @@ async fn retry_task_record(
         state.clock().as_ref(),
     ))?;
     let max_attempts = registry::max_attempts(state.runtime_config().as_ref(), task.kind);
-    let now = Utc::now();
+    let now = state.clock().now();
 
     if !background_task_repo::reset_for_manual_retry(
         state.writer_db(),

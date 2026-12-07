@@ -4,7 +4,7 @@ use crate::errors::{AsterError, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::passkey::{self, Entity as Passkey};
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
     QueryOrder, QuerySelect, sea_query::Expr,
@@ -121,13 +121,14 @@ pub async fn user_handle_exists(db: &DatabaseConnection, user_handle: &str) -> R
 /// Returns `false` when the passkey does not exist or belongs to a different user.
 pub async fn update_name_for_user(
     db: &DatabaseConnection,
+    now: DateTime<Utc>,
     id: i64,
     user_id: i64,
     name: &str,
 ) -> Result<bool> {
     let result = Passkey::update_many()
         .col_expr(passkey::Column::Name, Expr::value(name.to_string()))
-        .col_expr(passkey::Column::UpdatedAt, Expr::value(Utc::now()))
+        .col_expr(passkey::Column::UpdatedAt, Expr::value(now))
         .filter(passkey::Column::Id.eq(id))
         .filter(passkey::Column::UserId.eq(user_id))
         .exec(db)

@@ -107,11 +107,11 @@ pub async fn list_active_hashes_for_selected_profile<C: ConnectionTrait>(
 }
 
 /// Counts fully usable tokens: not revoked, not temporarily invalidated, and unexpired.
-pub async fn count_active<C: ConnectionTrait>(db: &C) -> Result<u64> {
+pub async fn count_active<C: ConnectionTrait>(db: &C, now: DateTime<Utc>) -> Result<u64> {
     YggdrasilToken::find()
         .filter(yggdrasil_token::Column::RevokedAt.is_null())
         .filter(yggdrasil_token::Column::TemporarilyInvalidatedAt.is_null())
-        .filter(yggdrasil_token::Column::ExpiresAt.gt(Utc::now()))
+        .filter(yggdrasil_token::Column::ExpiresAt.gt(now))
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)
@@ -127,14 +127,12 @@ pub async fn count_active<C: ConnectionTrait>(db: &C) -> Result<u64> {
 /// hash is unknown or the token was already revoked (idempotent).
 pub async fn revoke_by_access_hash<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     access_token_hash: &str,
 ) -> Result<bool> {
     use sea_orm::sea_query::Expr;
     let outcome = YggdrasilToken::update_many()
-        .col_expr(
-            yggdrasil_token::Column::RevokedAt,
-            Expr::value(Some(Utc::now())),
-        )
+        .col_expr(yggdrasil_token::Column::RevokedAt, Expr::value(Some(now)))
         .filter(yggdrasil_token::Column::AccessTokenHash.eq(access_token_hash))
         .filter(yggdrasil_token::Column::RevokedAt.is_null())
         .exec(db)
@@ -146,8 +144,12 @@ pub async fn revoke_by_access_hash<C: ConnectionTrait>(
 /// Revokes every unrevoked token of a user, returning how many were revoked.
 ///
 /// See [`revoke_all_for_user_returning_hashes`] for the hash-collecting variant.
-pub async fn revoke_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<u64> {
-    let (rows_affected, _) = revoke_all_for_user_returning_hashes(db, user_id).await?;
+pub async fn revoke_all_for_user<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    user_id: i64,
+) -> Result<u64> {
+    let (rows_affected, _) = revoke_all_for_user_returning_hashes(db, now, user_id).await?;
     Ok(rows_affected)
 }
 
@@ -158,13 +160,14 @@ pub async fn revoke_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Re
 /// concurrent logouts without racing.
 pub async fn revoke_all_for_user_returning_hashes<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
 ) -> Result<(u64, Vec<String>)> {
     let before_hashes = list_active_hashes_for_user(db, user_id).await?;
-    let revoked_since = Utc::now() - chrono::Duration::seconds(10);
+    let revoked_since = now - chrono::Duration::seconds(10);
     let already_revoked_hashes =
         list_recent_revoked_hashes_for_user(db, user_id, revoked_since).await?;
-    let revoked_at = Utc::now();
+    let revoked_at = now;
     let result = YggdrasilToken::update_many()
         .col_expr(
             yggdrasil_token::Column::RevokedAt,
@@ -228,9 +231,9 @@ async fn list_recent_revoked_hashes_for_selected_profile<C: ConnectionTrait>(
 /// Returns the number of tokens revoked.
 pub async fn revoke_all_for_selected_profile<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     selected_profile_id: i64,
 ) -> Result<u64> {
-    let now = Utc::now();
     let result = YggdrasilToken::update_many()
         .col_expr(
             yggdrasil_token::Column::RevokedAt,
@@ -252,11 +255,12 @@ pub async fn revoke_all_for_selected_profile<C: ConnectionTrait>(
 /// for post-commit cache eviction.
 pub async fn revoke_all_for_selected_profile_returning_hashes<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     selected_profile_id: i64,
 ) -> Result<(u64, Vec<String>)> {
     let before_hashes = list_active_hashes_for_selected_profile(db, selected_profile_id).await?;
-    let revoked_since = Utc::now() - chrono::Duration::seconds(10);
-    let revoked_at = Utc::now();
+    let revoked_since = now - chrono::Duration::seconds(10);
+    let revoked_at = now;
     let result = YggdrasilToken::update_many()
         .col_expr(
             yggdrasil_token::Column::RevokedAt,
@@ -288,9 +292,9 @@ pub async fn revoke_all_for_selected_profile_returning_hashes<C: ConnectionTrait
 /// touched.
 pub async fn temporarily_invalidate_all_for_selected_profile<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     selected_profile_id: i64,
 ) -> Result<u64> {
-    let now = Utc::now();
     let result = YggdrasilToken::update_many()
         .col_expr(
             yggdrasil_token::Column::TemporarilyInvalidatedAt,
@@ -340,6 +344,7 @@ pub async fn delete_expired_or_revoked<C: ConnectionTrait>(
 /// hashes returned for cache invalidation. An empty list means nothing needed pruning.
 pub async fn prune_oldest_for_user<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     keep_count: u64,
 ) -> Result<Vec<String>> {
@@ -362,10 +367,7 @@ pub async fn prune_oldest_for_user<C: ConnectionTrait>(
         // invalidation list stays truthful).
         use sea_orm::sea_query::Expr;
         let outcome = YggdrasilToken::update_many()
-            .col_expr(
-                yggdrasil_token::Column::RevokedAt,
-                Expr::value(Some(Utc::now())),
-            )
+            .col_expr(yggdrasil_token::Column::RevokedAt, Expr::value(Some(now)))
             .filter(yggdrasil_token::Column::Id.eq(token.id))
             .filter(yggdrasil_token::Column::RevokedAt.is_null())
             .exec(db)
@@ -386,18 +388,18 @@ mod tests {
         revoke_all_for_user_returning_hashes, revoke_by_access_hash,
     };
     use crate::db::repository::user_repo;
+    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::types::user::UserRole;
     use chrono::{Duration, Utc};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        db
+        crate::runtime::test_support::memory_database().await.db
     }
 
     async fn insert_user(db: &sea_orm::DatabaseConnection) -> i64 {
         user_repo::create(
             db,
+            SystemClock.now(),
             "ygg-token-cleanup-user",
             "ygg-token-cleanup@example.com",
             "password-hash",
@@ -414,7 +416,7 @@ mod tests {
         hash: &str,
         expires_at: chrono::DateTime<Utc>,
     ) {
-        let now = Utc::now();
+        let now = SystemClock.now();
         create(
             db,
             CreateYggdrasilToken {
@@ -436,11 +438,13 @@ mod tests {
     async fn delete_expired_or_revoked_removes_only_unusable_tokens() {
         let db = build_test_db().await;
         let user_id = insert_user(&db).await;
-        let now = Utc::now();
+        let now = SystemClock.now();
         insert_token(&db, user_id, "expired", now - Duration::seconds(1)).await;
         insert_token(&db, user_id, "revoked", now + Duration::hours(1)).await;
         insert_token(&db, user_id, "active", now + Duration::hours(1)).await;
-        revoke_by_access_hash(&db, "revoked").await.unwrap();
+        revoke_by_access_hash(&db, SystemClock.now(), "revoked")
+            .await
+            .unwrap();
 
         let removed = delete_expired_or_revoked(&db, now).await.unwrap();
 
@@ -471,6 +475,7 @@ mod tests {
         let user_id = insert_user(&db).await;
         let other_user_id = user_repo::create(
             &db,
+            SystemClock.now(),
             "other-ygg-token-user",
             "other-ygg-token@example.com",
             "password-hash",
@@ -479,16 +484,19 @@ mod tests {
         .await
         .expect("other user should insert")
         .id;
-        let now = Utc::now();
+        let now = SystemClock.now();
         insert_token(&db, user_id, "active-1", now + Duration::hours(1)).await;
         insert_token(&db, user_id, "active-2", now + Duration::hours(1)).await;
         insert_token(&db, user_id, "already-revoked", now + Duration::hours(1)).await;
         insert_token(&db, other_user_id, "other-active", now + Duration::hours(1)).await;
-        revoke_by_access_hash(&db, "already-revoked").await.unwrap();
-
-        let (revoked, hashes) = revoke_all_for_user_returning_hashes(&db, user_id)
+        revoke_by_access_hash(&db, SystemClock.now(), "already-revoked")
             .await
             .unwrap();
+
+        let (revoked, hashes) =
+            revoke_all_for_user_returning_hashes(&db, SystemClock.now(), user_id)
+                .await
+                .unwrap();
 
         assert_eq!(revoked, 2);
         assert!(hashes.contains(&"active-1".to_string()));
@@ -526,9 +534,10 @@ mod tests {
         let db = build_test_db().await;
         let user_id = insert_user(&db).await;
 
-        let (revoked, hashes) = revoke_all_for_user_returning_hashes(&db, user_id)
-            .await
-            .unwrap();
+        let (revoked, hashes) =
+            revoke_all_for_user_returning_hashes(&db, SystemClock.now(), user_id)
+                .await
+                .unwrap();
 
         assert_eq!(revoked, 0);
         assert!(hashes.is_empty());

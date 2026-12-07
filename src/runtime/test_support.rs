@@ -4,6 +4,7 @@
 //! instead of hand-assembling `AppStateParts`, so a new runtime dependency only needs one
 //! fixture update.
 
+use aster_forge_db::ExecuteSql;
 use std::sync::Arc;
 
 use aster_forge_audit::AuditWriter;
@@ -155,12 +156,10 @@ pub async fn memory_database() -> TestDatabase {
 /// An audit store whose table is gone: every write fails, so a writer over it keeps its
 /// records unconfirmed.
 pub async fn broken_audit_store() -> aster_forge_audit::AuditLogStore {
-    use sea_orm::ConnectionTrait;
-
     let database = memory_database().await;
     database
         .db
-        .execute_unprepared("DROP TABLE aster_forge_audit_logs")
+        .execute_sql("DROP TABLE aster_forge_audit_logs")
         .await
         .expect("dropping the audit table should succeed");
     database.stores.audit_logs

@@ -184,7 +184,13 @@ where
                 "password reset request no longer exists",
             ));
         }
-        store_password_hash_in_connection(token.transaction(), existing_user.id, new_hash).await?;
+        store_password_hash_in_connection(
+            token.transaction(),
+            state.clock().now(),
+            existing_user.id,
+            new_hash,
+        )
+        .await?;
         // Re-read so the response carries the post-write
         // must_change_password=false.
         let updated = user_repo::find_by_id(token.transaction(), existing_user.id).await?;

@@ -16,6 +16,7 @@
 //!
 //! Irreversible: the original letter case is not kept.
 
+use aster_forge_db::ExecuteSql;
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use sea_orm_migration::prelude::*;
 
@@ -30,7 +31,7 @@ impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let db = manager.get_connection();
         refuse_colliding_usernames(db).await?;
-        db.execute_unprepared("UPDATE users SET username = LOWER(username)")
+        db.execute_sql("UPDATE users SET username = LOWER(username)")
             .await?;
         if manager.get_database_backend() == DatabaseBackend::MySql {
             make_mysql_username_byte_exact(manager).await?;

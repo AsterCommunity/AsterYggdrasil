@@ -189,17 +189,17 @@ where
                 let tags = minecraft_texture_tag_repo::list_for_texture(txn, existing.id).await?;
                 return Ok((existing, tags));
             }
-            let copied = minecraft_texture_repo::create(txn, minecraft_texture_repo::CreateMinecraftTexture {
+            let copied = minecraft_texture_repo::create(txn, state.clock().now(), minecraft_texture_repo::CreateMinecraftTexture {
                 user_id, blob_id: source.blob_id, texture_type: source.texture_type,
                 texture_model: source.texture_model, width: source.width, height: source.height,
                 visibility: MinecraftTextureVisibility::Private,
             })
             .await?;
-            wardrobe_item_repo::create(txn, &copied, display_name.as_deref()).await?;
+            wardrobe_item_repo::create(txn, state.clock().now(), &copied, display_name.as_deref()).await?;
             let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
             let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
             if !tag_ids.is_empty() {
-                minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids).await?;
+                minecraft_texture_tag_repo::replace_texture_tags(txn, state.clock().now(), copied.id, &tag_ids).await?;
             }
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).

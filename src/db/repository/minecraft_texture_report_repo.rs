@@ -56,9 +56,9 @@ pub struct HandleTextureReport {
 /// Inserts a new texture report in `Pending` status.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     input: CreateTextureReport,
 ) -> Result<minecraft_texture_report::Model> {
-    let now = Utc::now();
     minecraft_texture_report::ActiveModel {
         texture_id: Set(input.texture_id),
         round_id: Set(Some(input.round_id)),
@@ -157,6 +157,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
 /// concurrently or is no longer pending).
 pub async fn handle<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     report: minecraft_texture_report::Model,
     input: HandleTextureReport,
 ) -> Result<Option<minecraft_texture_report::Model>> {
@@ -180,7 +181,7 @@ pub async fn handle<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_texture_report::Column::UpdatedAt,
-            Expr::value(Some(Utc::now())),
+            Expr::value(Some(now)),
         )
         .filter(minecraft_texture_report::Column::Id.eq(report.id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
@@ -209,11 +210,11 @@ pub async fn handle<C: ConnectionTrait>(
 /// when atomicity matters.
 pub async fn handle_pending_for_round<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     round_id: i64,
     input: HandleTextureReport,
 ) -> Result<u64> {
     use sea_orm::sea_query::Expr;
-    let now = Utc::now();
     let outcome = MinecraftTextureReport::update_many()
         .col_expr(
             minecraft_texture_report::Column::Status,

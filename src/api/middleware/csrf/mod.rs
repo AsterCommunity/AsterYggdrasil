@@ -135,15 +135,15 @@ pub fn ensure_service_request_source_allowed(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use actix_web::cookie_0_18::Cookie;
 
     use crate::api::error_code::AsterErrorCode;
     use crate::config::{RuntimeConfig, site_url};
     use crate::errors::AsterError;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_middleware::actix::csrf::{RequestSourceMode, build_csrf_token};
 
     use super::{ensure_double_submit_token, ensure_request_source_allowed, token_names};
@@ -167,7 +167,7 @@ mod tests {
             namespace: String::new(),
             category: String::new(),
             description: "test".to_string(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

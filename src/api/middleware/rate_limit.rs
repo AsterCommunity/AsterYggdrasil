@@ -16,8 +16,8 @@ use actix_web::{HttpResponse, HttpResponseBuilder};
 
 use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::actix::rate_limit::{
-    RateLimit, RateLimitTier as ForgeRateLimitTier, RateLimiterConfig,
-    TrustedProxyIpKeyExtractor, build_ip_rate_limit_config_with_rejection_response,
+    RateLimit, RateLimitTier as ForgeRateLimitTier, RateLimiterConfig, TrustedProxyIpKeyExtractor,
+    build_ip_rate_limit_config_with_rejection_response,
 };
 use aster_forge_middleware::shared::rate_limit::RateLimitMetrics;
 use aster_forge_utils::net::TrustedProxies;
@@ -218,17 +218,17 @@ fn rate_limited_body(wait_time: u64) -> ApiResponse<()> {
 #[cfg(test)]
 mod tests {
     use super::{IpRateLimits, forge_tier, rate_limit_response};
+    use crate::api::error_code::AsterErrorCode;
+    use crate::config::{RateLimitConfig, RateLimitTier};
+    use actix_web::{App, HttpResponse, test as actix_test, web};
     use aster_forge_cache::GcraFallback;
+    use aster_forge_middleware::actix::rate_limit::RateLimit;
     use aster_forge_middleware::actix::rate_limit::{
         RateLimiterConfig, TrustedProxyIpKeyExtractor,
         build_ip_rate_limit_config_with_rejection_response,
     };
     use aster_forge_utils::net::TrustedProxies;
     use aster_forge_utils::reverse_dns::ReverseDns;
-    use crate::api::error_code::AsterErrorCode;
-    use crate::config::{RateLimitConfig, RateLimitTier};
-    use actix_web::{App, HttpResponse, test as actix_test, web};
-    use aster_forge_middleware::actix::rate_limit::RateLimit;
     use std::num::{NonZeroU32, NonZeroU64};
 
     /// One tier on a fresh in-process limiter, as `IpRateLimits` builds it.

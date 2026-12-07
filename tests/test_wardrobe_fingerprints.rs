@@ -3,6 +3,7 @@
 
 mod common;
 
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::db::repository::{
     minecraft_texture_repo, texture_blob_repo, user_repo, wardrobe_item_repo,
@@ -21,6 +22,7 @@ const HASH: &str = "f00df00df00df00df00df00df00df00df00df00df00df00df00df00df00d
 async fn owner(state: &AppState) -> i64 {
     user_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         "fingerprint-owner",
         "fingerprint-owner@example.test",
         "hash",
@@ -44,6 +46,7 @@ async fn asset(
         Some(blob) => blob,
         None => texture_blob_repo::create(
             state.writer_db(),
+            SystemClock.now(),
             texture_blob_repo::CreateTextureBlob {
                 hash: HASH,
                 storage_key: "f0/fingerprint.png",
@@ -57,6 +60,7 @@ async fn asset(
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         minecraft_texture_repo::create(
             txn,
+            SystemClock.now(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 user_id,
                 texture_type: MinecraftTextureType::Skin,
@@ -112,7 +116,8 @@ async fn collect(
     display_name: Option<&str>,
 ) -> wardrobe_item_repo::CollectOutcome {
     aster_forge_db::transaction::with_transaction(db, async |txn| {
-        wardrobe_item_repo::collect_or_find_duplicate(txn, texture, display_name).await
+        wardrobe_item_repo::collect_or_find_duplicate(txn, SystemClock.now(), texture, display_name)
+            .await
     })
     .await
     .unwrap()
@@ -129,11 +134,12 @@ async fn concurrent_collection_of_one_fingerprint_yields_exactly_one_entry() {
     let connections = writer_connections(&state, assets.len()).await;
 
     // No owner lock: the unique constraint alone must arbitrate.
-    let outcomes = futures::future::join_all(assets.iter().zip(&connections).map(
-        |(texture, db)| async move {
-            collect(db, texture, None).await
-        },
-    ))
+    let outcomes = futures::future::join_all(
+        assets
+            .iter()
+            .zip(&connections)
+            .map(|(texture, db)| async move { collect(db, texture, None).await }),
+    )
     .await;
 
     let winners = outcomes
@@ -169,12 +175,16 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
     let state = common::setup().await;
     let user_id = owner(&state).await;
     let texture = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    wardrobe_item_repo::create(state.writer_db(), &texture, Some("Original"))
-        .await
-        .unwrap();
+    wardrobe_item_repo::create(
+        state.writer_db(),
+        SystemClock.now(),
+        &texture,
+        Some("Original"),
+    )
+    .await
+    .unwrap();
 
-    let outcome =
-        collect(state.writer_db(), &texture, Some("New")).await;
+    let outcome = collect(state.writer_db(), &texture, Some("New")).await;
     match outcome {
         wardrobe_item_repo::CollectOutcome::Collected {
             entry,
@@ -185,8 +195,7 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
 
     // A second asset with the same fingerprint resolves to the named entry.
     let duplicate = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    match collect(state.writer_db(), &duplicate, None).await
-    {
+    match collect(state.writer_db(), &duplicate, None).await {
         wardrobe_item_repo::CollectOutcome::Duplicate(entry) => {
             assert_eq!(entry.texture_id, texture.id);
             assert_eq!(entry.display_name.as_deref(), Some("Original"));
@@ -197,7 +206,7 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
 
     // A strict insert for a duplicate fingerprint is a classified unique
     // violation, which publication retry loops key on.
-    let error = wardrobe_item_repo::create(state.writer_db(), &duplicate, None)
+    let error = wardrobe_item_repo::create(state.writer_db(), SystemClock.now(), &duplicate, None)
         .await
         .unwrap_err();
     assert_eq!(
@@ -213,10 +222,10 @@ async fn model_change_onto_an_existing_fingerprint_is_rejected() {
     let user_id = owner(&state).await;
     let wide = asset(&state, user_id, MinecraftTextureModel::Default).await;
     let slim = asset(&state, user_id, MinecraftTextureModel::Slim).await;
-    wardrobe_item_repo::create(state.writer_db(), &wide, Some("Wide"))
+    wardrobe_item_repo::create(state.writer_db(), SystemClock.now(), &wide, Some("Wide"))
         .await
         .unwrap();
-    wardrobe_item_repo::create(state.writer_db(), &slim, Some("Slim"))
+    wardrobe_item_repo::create(state.writer_db(), SystemClock.now(), &slim, Some("Slim"))
         .await
         .unwrap();
 
@@ -265,7 +274,7 @@ async fn model_change_moves_the_entry_fingerprint() {
     let state = common::setup().await;
     let user_id = owner(&state).await;
     let texture = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    wardrobe_item_repo::create(state.writer_db(), &texture, None)
+    wardrobe_item_repo::create(state.writer_db(), SystemClock.now(), &texture, None)
         .await
         .unwrap();
     texture::update_wardrobe_texture_metadata(

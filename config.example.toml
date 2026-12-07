@@ -71,12 +71,25 @@ access_key_id = ""
 secret_access_key = ""
 force_path_style = false
 
+# Unknown keys are refused: the earlier keys (format, file,
+# enable_rotation, max_backups) fail at startup. A valid RUST_LOG replaces
+# level and targets.
 [logging]
 level = "info"
+# Per-module levels; the longest matching module path wins.
+# targets = { aster_forge_db = "debug", "sea_orm_migration::migrator" = "warn" }
+
+[[logging.outputs]]
+kind = "console"
 format = "text"
-file = ""
-enable_rotation = true
-max_backups = 5
+
+# A rotating file output: logs/aster.log becomes logs/aster.2026-12-08.log.
+# [[logging.outputs]]
+# kind = "file"
+# path = "logs/aster.log"
+# format = "json"
+# rotation = "daily"   # never | hourly | daily
+# retention = 5        # rotated files kept, or "all"
 
 # Exporters are off by default, including when upgrading a metrics-enabled build.
 # Changes take effect at restart. Environment overrides use ASTER__OBSERVABILITY__*.
@@ -111,6 +124,9 @@ trusted_proxies = []
 
 [rate_limit]
 enabled = true
+# With the Redis cache the limits are shared by every instance. A Redis that
+# may evict keys refuses startup unless this is "accept_eviction_risk".
+redis_eviction = "require_no_eviction"
 
 # Per client IP on login, registration, password/email flows, passkey login,
 # external-auth flows and Yggdrasil authenticate/signout. Launcher token

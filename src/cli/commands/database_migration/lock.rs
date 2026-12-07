@@ -167,6 +167,7 @@ impl TargetLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aster_forge_db::ExecuteSql;
     use sea_orm::{ConnectionTrait, Database, Statement};
 
     async fn wait_for_mysql_lock_release(db: &DatabaseConnection) {
@@ -200,7 +201,7 @@ mod tests {
             .unwrap();
         let writer = lock.database.as_ref().unwrap();
         writer
-            .execute_unprepared("SET SESSION wait_timeout=30")
+            .execute_sql("SET SESSION wait_timeout=30")
             .await
             .unwrap();
         let row = writer
@@ -217,7 +218,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        db.execute_unprepared(&format!("KILL CONNECTION {connection_id}"))
+        db.execute_sql(&format!("KILL CONNECTION {connection_id}"))
             .await
             .unwrap();
         wait_for_mysql_lock_release(&db).await;
@@ -226,7 +227,7 @@ mod tests {
             .unwrap();
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(4),
-            writer.execute_unprepared("CREATE TEMPORARY TABLE stale_writer (id INT)"),
+            writer.execute_sql("CREATE TEMPORARY TABLE stale_writer (id INT)"),
         )
         .await
         .expect("a dead lock session must fail within acquire_timeout");
@@ -238,7 +239,7 @@ mod tests {
         wait_for_mysql_lock_release(&db).await;
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(4),
-            writer.execute_unprepared("CREATE TEMPORARY TABLE stale_uncontended_writer (id INT)"),
+            writer.execute_sql("CREATE TEMPORARY TABLE stale_uncontended_writer (id INT)"),
         )
         .await
         .expect("a dead lock session must fail even when the target lock is free");

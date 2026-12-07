@@ -73,7 +73,7 @@ pub(crate) async fn delete_upload_objects<S: TextureStorageRuntimeState>(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::*;
 
@@ -84,8 +84,8 @@ mod tests {
             avatar_source: AvatarSource::Upload,
             avatar_key: Some(avatar_key.to_string()),
             avatar_version: version,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: SystemClock.now(),
+            updated_at: SystemClock.now(),
         }
     }
 

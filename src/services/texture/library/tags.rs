@@ -72,6 +72,7 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
     }
     let tag = minecraft_texture_tag_repo::create(
         state.writer_db(),
+        state.clock().now(),
         minecraft_texture_tag_repo::CreateMinecraftTextureTag {
             name: &name,
             normalized_name: &normalized_name,
@@ -122,6 +123,7 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
     let color = color.map(normalize_texture_tag_color).transpose()?;
     let tag = minecraft_texture_tag_repo::update(
         state.writer_db(),
+        state.clock().now(),
         tag,
         minecraft_texture_tag_repo::UpdateMinecraftTextureTag {
             name,

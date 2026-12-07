@@ -2,7 +2,7 @@
 //!
 //! 这里集中放置时间戳、布尔值和数据库迁移子模块间复用的小工具。
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use aster_forge_utils::time::{Clock, SystemClock};
 
 use sea_orm::{ConnectionTrait, DbBackend};
 
@@ -22,10 +22,7 @@ where
 }
 
 pub(super) fn now_ms() -> i64 {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis());
-    i64::try_from(millis).unwrap_or(i64::MAX)
+    SystemClock.now().timestamp_millis()
 }
 
 pub(super) fn parse_bool(value: &str) -> Option<bool> {

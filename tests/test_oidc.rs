@@ -6,17 +6,18 @@ mod common;
 mod external_auth;
 
 use actix_web::test;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;
 use aster_yggdrasil::db::repository::{
     external_auth_identity_repo, external_auth_login_flow_repo, external_auth_provider_repo,
 };
 use aster_yggdrasil::entities::{
-    external_auth_email_verification_flow, external_auth_identity,
-    external_auth_login_flow, external_auth_provider, user,
+    external_auth_email_verification_flow, external_auth_identity, external_auth_login_flow,
+    external_auth_provider, user,
 };
 use aster_yggdrasil::services::auth::external;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use external_auth::oidc::*;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
@@ -616,8 +617,10 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit_entry = common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider).await
-        .expect("draft test should write an audit log");
+    let audit_entry =
+        common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider)
+            .await
+            .expect("draft test should write an audit log");
     assert_eq!(audit_entry.user_id, 1);
     assert_eq!(
         audit_entry.entity_type,
@@ -653,8 +656,10 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit_entry = common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider).await
-        .expect("failed draft test should write an audit log");
+    let audit_entry =
+        common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider)
+            .await
+            .expect("failed draft test should write an audit log");
     let details: Value = serde_json::from_str(
         audit_entry
             .details
@@ -722,12 +727,10 @@ async fn admin_external_auth_provider_test_reports_discovery_failures_as_bad_req
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    // An unreachable issuer is a provider outage, reported as an external-auth error.
+    assert_eq!(body["code"], "external_auth.error");
     assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("OIDC discovery failed"),
+        body["msg"].as_str().unwrap().contains("discovery failed"),
         "unexpected error message: {}",
         body["msg"]
     );
@@ -827,7 +830,7 @@ async fn start_login_persists_pkce_flow_and_rejects_replayed_state() {
     let consumed = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
         &aster_forge_crypto::sha256_hex(authorize_request.state.as_bytes()),
-        Utc::now(),
+        SystemClock.now(),
     )
     .await
     .expect("flow consume should succeed");
@@ -835,7 +838,7 @@ async fn start_login_persists_pkce_flow_and_rejects_replayed_state() {
     let replay = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
         &aster_forge_crypto::sha256_hex(authorize_request.state.as_bytes()),
-        Utc::now(),
+        SystemClock.now(),
     )
     .await
     .expect("flow replay should query");
@@ -1191,7 +1194,7 @@ async fn finish_callback_rejects_disabled_user_with_existing_identity() {
             subject: "disabled-subject",
             email_snapshot: Some("disabled@example.com"),
             display_name_snapshot: Some("Disabled User"),
-            now: Utc::now(),
+            now: SystemClock.now(),
         },
     )
     .await
@@ -1237,7 +1240,7 @@ async fn finish_callback_allows_existing_identity_without_email_claim() {
             subject: "linked-no-email-subject",
             email_snapshot: None,
             display_name_snapshot: Some("Linked No Email"),
-            now: Utc::now(),
+            now: SystemClock.now(),
         },
     )
     .await
@@ -1957,7 +1960,7 @@ async fn oidc_email_verification_rejects_expired_pending_flow() {
         .expect("flow should query")
         .expect("flow should exist")
         .into_active_model();
-    flow.expires_at = Set(Utc::now() - Duration::minutes(1));
+    flow.expires_at = Set(SystemClock.now() - Duration::minutes(1));
     flow.update(state.writer_db())
         .await
         .expect("flow should update");
@@ -2316,7 +2319,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
             subject: "shared-subject",
             email_snapshot: Some("a@example.com"),
             display_name_snapshot: Some("Provider A"),
-            now: Utc::now(),
+            now: SystemClock.now(),
         },
     )
     .await
@@ -2347,7 +2350,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
             subject: "shared-subject",
             email_snapshot: Some("b@example.com"),
             display_name_snapshot: Some("Provider B"),
-            now: Utc::now(),
+            now: SystemClock.now(),
         },
     )
     .await;
@@ -2363,7 +2366,7 @@ async fn cleanup_expired_flows_removes_only_expired_rows() {
     )
     .await
     .expect("provider should create");
-    let now = Utc::now();
+    let now = SystemClock.now();
     for (state_hash, expires_at) in [
         ("expired", now - Duration::minutes(1)),
         ("active", now + Duration::minutes(5)),

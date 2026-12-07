@@ -439,7 +439,7 @@ pub(super) async fn resolve_external_auth_user(
     provider: &external_auth_provider::Model,
     claims: &ExternalAuthUserClaims,
 ) -> Result<Option<ResolvedExternalAuthUser>> {
-    let now = Utc::now();
+    let now = state.clock().now();
     tracing::debug!(
         provider_id = provider.id,
         auto_link_verified_email_enabled = provider.auto_link_verified_email_enabled,

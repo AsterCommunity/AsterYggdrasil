@@ -4,7 +4,7 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_yggdrasil_model::entities::user_invitation::{self, Entity as UserInvitation};
 use aster_yggdrasil_model::types::user::UserInvitationStatus;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
@@ -115,8 +115,11 @@ pub async fn list_cursor_after<C: ConnectionTrait>(
 ///
 /// Returns `true` on transition, `false` when the invitation is no longer pending (already
 /// accepted, revoked, or expired).
-pub async fn mark_revoked_if_pending<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
-    let now = Utc::now();
+pub async fn mark_revoked_if_pending<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    id: i64,
+) -> Result<bool> {
     let result = UserInvitation::update_many()
         .col_expr(
             user_invitation::Column::Status,
@@ -135,13 +138,17 @@ pub async fn mark_revoked_if_pending<C: ConnectionTrait>(db: &C, id: i64) -> Res
 /// Marks an invitation as expired with a guarded update that only applies while still `Pending`.
 ///
 /// Returns `true` on transition, `false` when the invitation is no longer pending.
-pub async fn mark_expired_if_pending<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
+pub async fn mark_expired_if_pending<C: ConnectionTrait>(
+    db: &C,
+    now: DateTime<Utc>,
+    id: i64,
+) -> Result<bool> {
     let result = UserInvitation::update_many()
         .col_expr(
             user_invitation::Column::Status,
             Expr::value(UserInvitationStatus::Expired),
         )
-        .col_expr(user_invitation::Column::UpdatedAt, Expr::value(Utc::now()))
+        .col_expr(user_invitation::Column::UpdatedAt, Expr::value(now))
         .filter(user_invitation::Column::Id.eq(id))
         .filter(user_invitation::Column::Status.eq(UserInvitationStatus::Pending))
         .exec(db)
@@ -157,10 +164,10 @@ pub async fn mark_expired_if_pending<C: ConnectionTrait>(db: &C, id: i64) -> Res
 /// Returns `true` on transition, `false` otherwise.
 pub async fn mark_accepted_if_pending<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     id: i64,
     accepted_user_id: i64,
 ) -> Result<bool> {
-    let now = Utc::now();
     let result = UserInvitation::update_many()
         .col_expr(
             user_invitation::Column::Status,

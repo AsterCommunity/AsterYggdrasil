@@ -14,10 +14,18 @@ use sea_orm::DatabaseConnection;
 
 use super::state::AppState;
 
+/// Exposes the wall clock. Every state that reaches a store (database or
+/// cache) carries it, so expiry, TTL and timestamp decisions read the same
+/// clock that stamped the stored values; tests swap in a `ManualClock`.
+pub trait ClockRuntimeState {
+    /// The wall clock every time-sensitive read goes through.
+    fn clock(&self) -> &Arc<dyn Clock>;
+}
+
 /// Exposes the database connections carried by runtime state. Implemented by
 /// [`AppState`]; services and repositories accept this trait instead of the
 /// concrete state so tests can supply minimal stand-ins.
-pub trait DatabaseRuntimeState {
+pub trait DatabaseRuntimeState: ClockRuntimeState {
     /// Primary database connection used for writes.
     fn writer_db(&self) -> &DatabaseConnection;
     /// Connection for reads outside a write transaction. On PostgreSQL,
@@ -28,8 +36,6 @@ pub trait DatabaseRuntimeState {
     fn reader_db(&self) -> &DatabaseConnection;
     /// The Forge-owned stores over the writer.
     fn forge_stores(&self) -> &ForgeStores;
-    /// The wall clock every time-sensitive read goes through.
-    fn clock(&self) -> &Arc<dyn Clock>;
 }
 
 /// Exposes the static, file/CLI-loaded configuration.
@@ -51,7 +57,7 @@ pub trait ConfigSyncRuntimeState {
 }
 
 /// Exposes the selected cache backend.
-pub trait CacheRuntimeState {
+pub trait CacheRuntimeState: ClockRuntimeState {
     /// Cache backend (memory, noop, or Redis per static config).
     fn cache(&self) -> &Arc<dyn CacheBackend>;
 }
@@ -140,7 +146,9 @@ impl DatabaseRuntimeState for AppState {
     fn forge_stores(&self) -> &ForgeStores {
         self.forge_stores()
     }
+}
 
+impl ClockRuntimeState for AppState {
     fn clock(&self) -> &Arc<dyn Clock> {
         self.clock()
     }

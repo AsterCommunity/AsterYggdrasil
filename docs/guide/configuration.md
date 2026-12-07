@@ -3,7 +3,7 @@
 AsterYggdrasil 的配置分成静态配置和运行时配置。
 
 - 静态配置在 `data/config.toml`，用于数据库、监听地址、cache、object storage 等启动期配置。
-- 运行时配置在 `system_config` 表，适合 Yggdrasil 策略、公开 URL、上传开关、token 策略和签名 key。
+- 运行时配置在 `aster_forge_system_config` 表，适合 Yggdrasil 策略、公开 URL、上传开关、token 策略和签名 key。
 
 ## 静态配置
 
@@ -46,6 +46,32 @@ local_root = "storage"
 通知只携带“哪些 key 变了”的 reload hint，不携带配置值；其他进程收到后会从数据库重新加载 runtime config。
 进程级 runtime ID 由 Forge 自动生成，用于忽略本进程发出的 reload 回声，不需要在业务配置里指定。
 启用 metrics feature 时，配置写入、删除、签名 key 轮换和远端 reload 处理都会记录低基数指标；指标只记录来源、操作、结果和 key 数量，不把具体 key 名称放进 label。
+
+### 日志
+
+`[logging]` 设置一个全局 `level`（`off`、`error`、`warn`、`info`、`debug`、`trace`，默认 `info`）、可选的按模块 `targets`，以及 `[[logging.outputs]]` 输出列表。每个输出是以下之一：
+
+- `kind = "console"`，`format = "text"` 或 `"json"`。
+- `kind = "file"`，带 `path`、`format`、`rotation`（`never`、`hourly`、`daily`，默认 `daily`）和 `retention`（保留的轮转文件数，默认 `5`，或 `"all"`）。启用轮转时日期插在文件名和扩展名之间：`logs/aster.log` 会写成 `logs/aster.2026-12-08.log`。
+
+每种输出最多配置一个。未知 key 会被拒绝，所以仍在使用旧的 `format`、`file`、`enable_rotation`、`max_backups` 的配置会在启动时报错并指出对应 key。日志文件打不开、`RUST_LOG` 无效也会阻止启动。有效的 `RUST_LOG`（`target=level` 指令）会替换 `level` 和 `targets`。
+
+```toml
+[logging]
+level = "info"
+targets = { aster_forge_db = "debug" }
+
+[[logging.outputs]]
+kind = "console"
+format = "text"
+
+[[logging.outputs]]
+kind = "file"
+path = "logs/aster.log"
+format = "json"
+rotation = "daily"
+retention = 7
+```
 
 ## Yggdrasil 运行时配置
 
@@ -110,7 +136,7 @@ DELETE /api/v1/admin/config/{key}
 POST   /api/v1/admin/config/yggdrasil/action
 ```
 
-配置写入会经过类型化 normalizer/validator。不要绕过服务层直接写 `system_config`。
+配置写入会经过类型化 normalizer/validator。不要绕过服务层直接写 `aster_forge_system_config`。
 
 ## 公共材质库配置
 

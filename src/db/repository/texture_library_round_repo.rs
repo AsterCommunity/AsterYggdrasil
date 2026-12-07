@@ -233,7 +233,12 @@ pub async fn update_review<C: ConnectionTrait>(
     }
     let updated = find_by_id(db, round_id).await?;
     if let Some(round) = updated.as_ref() {
-        crate::db::repository::minecraft_texture_repo::touch_by_id(db, round.texture_id).await?;
+        crate::db::repository::minecraft_texture_repo::touch_by_id(
+            db,
+            reviewed_at,
+            round.texture_id,
+        )
+        .await?;
     }
     Ok(updated)
 }

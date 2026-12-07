@@ -55,7 +55,7 @@ where
         if minecraft_texture_report_repo::find_pending_for_reporter_and_texture(txn, reporter_user_id, texture_id).await?.is_some() {
             return Err(AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportPendingExists, "a pending report already exists for this texture"));
         }
-        minecraft_texture_report_repo::create(txn, minecraft_texture_report_repo::CreateTextureReport {
+        minecraft_texture_report_repo::create(txn, state.clock().now(), minecraft_texture_report_repo::CreateTextureReport {
             texture_id, round_id: round.id, reporter_user_id, reason, message,
         }).await
     }).await?;
@@ -118,7 +118,7 @@ where
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
-    let now = chrono::Utc::now();
+    let now = state.clock().now();
     // The takedown and the report disposition commit together. The asset
     // row is locked first (shared lock order with the submission path), then
     // the report's own round is read under lock. When that round is still
@@ -162,6 +162,7 @@ where
                 }
                 minecraft_texture_report_repo::handle(
                     txn,
+                    state.clock().now(),
                     report,
                     minecraft_texture_report_repo::HandleTextureReport {
                         status: MinecraftTextureReportStatus::Accepted,
@@ -201,12 +202,13 @@ where
     // a concurrent resolution surfaces as a friendly not-pending error.
     let report = minecraft_texture_report_repo::handle(
         state.writer_db(),
+        state.clock().now(),
         report,
         minecraft_texture_report_repo::HandleTextureReport {
             status: MinecraftTextureReportStatus::Rejected,
             admin_note: normalize_admin_report_note(admin_note)?,
             handled_by_user_id: handler_user_id,
-            handled_at: chrono::Utc::now(),
+            handled_at: state.clock().now(),
         },
     )
     .await?

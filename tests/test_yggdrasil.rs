@@ -5,6 +5,7 @@ mod common;
 
 use actix_web::{App, HttpResponse, HttpServer, Responder, http::header, test, web};
 use aster_forge_crypto::sha256_hex;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY;
 use aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY;
@@ -760,7 +761,7 @@ async fn yggdrasil_refresh_rolls_back_old_token_revoke_when_replacement_issue_fa
         resp,
         500,
         "InternalServerError",
-        "yggdrasil token ttl days exceeds i64 range",
+        "invalid yggdrasil token ttl days: exceeds the i64 range",
     )
     .await;
 
@@ -1006,7 +1007,7 @@ async fn yggdrasil_metadata_capability_flags_follow_runtime_config() {
             .forge_stores
             .system_config
             .upsert(aster_forge_config::SystemConfigUpsert {
-                key: key,
+                key,
                 value: "false",
                 visibility: None,
                 sensitivity: None,
@@ -3389,6 +3390,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         .expect("admin should exist");
     let steve_profile = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         admin.id,
         "00000000000000000000000000000000",
         "DefaultSteve",
@@ -3399,6 +3401,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
     .expect("fixed Steve profile should create");
     let alex_profile = minecraft_profile_repo::create(
         state.writer_db(),
+        SystemClock.now(),
         admin.id,
         "00000000000000000000000000000001",
         "DefaultAlex",
@@ -6593,7 +6596,7 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
         ]
     }));
 
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
     let miss = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("miss upstream".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -6805,7 +6808,7 @@ async fn yggdrasil_has_joined_allows_remote_priority_before_local_ay() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
     let remote = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("remote before AY".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -6874,7 +6877,7 @@ async fn yggdrasil_has_joined_uses_mojang_session_endpoint_path() {
     )
     .await;
 
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
     yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("mojang endpoint mock".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -7072,7 +7075,7 @@ async fn yggdrasil_has_joined_falls_back_to_local_ay_after_remote_no_match() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let now = chrono::Utc::now();
+    let now = SystemClock.now();
     let remote = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("remote miss before AY".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),

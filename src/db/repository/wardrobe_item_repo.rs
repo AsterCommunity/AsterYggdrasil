@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use crate::db::repository::minecraft_texture_repo::TextureAsset;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_db::lock::LockingSelect;
+use chrono::{DateTime, Utc};
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
@@ -25,13 +26,17 @@ pub(crate) fn wardrobe_fingerprint(texture: &TextureAsset) -> String {
     )
 }
 
-fn new_entry(texture: &TextureAsset, display_name: Option<&str>) -> wardrobe_item::ActiveModel {
+fn new_entry(
+    texture: &TextureAsset,
+    now: DateTime<Utc>,
+    display_name: Option<&str>,
+) -> wardrobe_item::ActiveModel {
     wardrobe_item::ActiveModel {
         user_id: Set(texture.user_id),
         texture_id: Set(texture.id),
         display_name: Set(display_name.map(str::to_string)),
         fingerprint: Set(Some(wardrobe_fingerprint(texture))),
-        created_at: Set(chrono::Utc::now()),
+        created_at: Set(now),
         ..Default::default()
     }
 }
@@ -43,10 +48,11 @@ fn new_entry(texture: &TextureAsset, display_name: Option<&str>) -> wardrobe_ite
 /// as "another writer collected this fingerprint first" and start over.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     texture: &TextureAsset,
     display_name: Option<&str>,
 ) -> Result<wardrobe_item::Model> {
-    new_entry(texture, display_name)
+    new_entry(texture, now, display_name)
         .insert(db)
         .await
         .map_err(AsterError::from)
@@ -84,6 +90,7 @@ pub enum CollectOutcome {
 /// holds the asset row lock; correctness never depends on it.
 pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
+    now: DateTime<Utc>,
     texture: &TextureAsset,
     display_name: Option<&str>,
 ) -> Result<CollectOutcome> {
@@ -93,7 +100,7 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
             inserted: false,
         });
     }
-    wardrobe_item::Entity::insert(new_entry(texture, display_name))
+    wardrobe_item::Entity::insert(new_entry(texture, now, display_name))
         .on_conflict(
             OnConflict::new()
                 .do_nothing_on([wardrobe_item::Column::Id])

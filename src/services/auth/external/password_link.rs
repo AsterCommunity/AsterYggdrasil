@@ -1,7 +1,6 @@
 use std::net::IpAddr;
 
 use aster_forge_auth::CredentialOutcome;
-use chrono::Utc;
 
 use crate::db::repository::{
     external_auth_email_verification_flow_repo, external_auth_provider_repo,
@@ -38,7 +37,7 @@ pub async fn link_with_password(
         return Err(AsterError::validation_error("password is required"));
     }
 
-    let now = Utc::now();
+    let now = state.clock().now();
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
         &token_hash(&flow_token),

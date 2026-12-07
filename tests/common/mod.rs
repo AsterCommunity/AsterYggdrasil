@@ -5,6 +5,8 @@
     reason = "shared integration-test support exposes helpers used by different test binaries"
 )]
 
+use aster_forge_db::ExecuteSql;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
 use secrecy::ExposeSecret;
 use std::{
@@ -57,8 +59,6 @@ pub async fn set_foreign_key_checks(
     db: &sea_orm::DatabaseConnection,
     enabled: bool,
 ) -> Result<(), sea_orm::DbErr> {
-    use sea_orm::ConnectionTrait;
-
     let sql = match (db.get_database_backend(), enabled) {
         (sea_orm::DbBackend::Sqlite, true) => "PRAGMA foreign_keys=ON;",
         (sea_orm::DbBackend::Sqlite, false) => "PRAGMA foreign_keys=OFF;",
@@ -69,7 +69,7 @@ pub async fn set_foreign_key_checks(
         _ => return Ok(()),
     };
 
-    db.execute_unprepared(sql).await.map(|_| ())
+    db.execute_sql(sql).await.map(|_| ())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -132,8 +132,6 @@ async fn drop_stale_test_databases(
         return;
     }
 
-    use sea_orm::ConnectionTrait;
-
     let admin_cfg = aster_forge_db::DatabaseConfig {
         url: admin_database_url.into(),
         pool_size: 1,
@@ -152,15 +150,13 @@ async fn drop_stale_test_databases(
             quote_database_identifier(backend, database_name)
         );
         admin_db
-            .execute_unprepared(&drop_sql)
+            .execute_sql(&drop_sql)
             .await
             .expect("stale test database should drop");
     }
 }
 
 async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str) {
-    use sea_orm::ConnectionTrait;
-
     let admin_cfg = aster_forge_db::DatabaseConfig {
         url: admin_database_url.into(),
         pool_size: 1,
@@ -176,13 +172,13 @@ async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str)
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
     admin_db
-        .execute_unprepared(&format!(
+        .execute_sql(&format!(
             "CREATE USER IF NOT EXISTS {username}@'%' IDENTIFIED BY {password}"
         ))
         .await
         .expect("mysql test user should exist");
     admin_db
-        .execute_unprepared(&format!(
+        .execute_sql(&format!(
             "ALTER USER {username}@'%' IDENTIFIED BY {password}"
         ))
         .await
@@ -190,7 +186,7 @@ async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str)
 
     let grant_sql = format!("GRANT ALL PRIVILEGES ON *.* TO {username}@'%'");
     admin_db
-        .execute_unprepared(&grant_sql)
+        .execute_sql(&grant_sql)
         .await
         .expect("mysql test user grant should succeed");
     admin_db
@@ -381,8 +377,6 @@ async fn provision_isolated_test_database_url_with_template(
             postgres_test_session_url(database.url())
         }
         sea_orm::DbBackend::MySql => {
-            use sea_orm::ConnectionTrait;
-
             let container = MYSQL_TEST_CONTAINER
                 .get_or_init(start_mysql_test_container)
                 .await;
@@ -402,7 +396,7 @@ async fn provision_isolated_test_database_url_with_template(
             .writer()
             .clone();
             admin_db
-                .execute_unprepared(&format!(
+                .execute_sql(&format!(
                     "CREATE DATABASE {}",
                     quote_database_identifier(backend, &isolated_name)
                 ))
@@ -642,8 +636,6 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
 }
 
 async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
-    use sea_orm::ConnectionTrait;
-
     let template = MYSQL_SCHEMA_TEMPLATE
         .get_or_init(build_mysql_schema_template)
         .await;
@@ -654,25 +646,25 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
 
     // FULLTEXT indexes take the session's stopword setting when created;
     // match the search migration, which creates them with stopwords off.
-    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = OFF")
+    db.execute_sql("SET SESSION innodb_ft_enable_stopword = OFF")
         .await
         .expect("mysql schema clone should disable full-text stopwords");
     for ddl in &template.create_table_sql {
-        db.execute_unprepared(ddl)
+        db.execute_sql(ddl)
             .await
             .expect("mysql schema clone should create table");
     }
-    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = ON")
+    db.execute_sql("SET SESSION innodb_ft_enable_stopword = ON")
         .await
         .expect("mysql schema clone should restore full-text stopwords");
 
-    db.execute_unprepared(&format!(
+    db.execute_sql(&format!(
         "INSERT INTO seaql_migrations SELECT * FROM {}.seaql_migrations",
         quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name)
     ))
     .await
     .expect("mysql schema clone should copy seaql_migrations rows");
-    db.execute_unprepared(&format!(
+    db.execute_sql(&format!(
         "INSERT INTO {forge} SELECT * FROM {}.{forge}",
         quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name),
         forge = aster_forge_db_migration::FORGE_MIGRATION_TABLE,
@@ -717,9 +709,12 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
     aster_yggdrasil::services::ops::config::ensure_defaults(&stores.system_config)
         .await
         .expect("system config defaults should seed");
-    aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(&writer)
-        .await
-        .expect("yggdrasil session forward defaults should seed");
+    aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(
+        &writer,
+        SystemClock.now(),
+    )
+    .await
+    .expect("yggdrasil session forward defaults should seed");
     aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
         &writer,
         &stores.system_config,
@@ -994,12 +989,10 @@ pub fn seal_signature_key(state: &AppState, private_key_pem: &str) -> String {
 /// Expires every outstanding verification link (activation, password
 /// reset, email change), as if its lifetime had passed.
 pub async fn expire_verification_links(state: &AppState) {
-    use sea_orm::ConnectionTrait;
+    use aster_forge_db::ExecuteSql;
     state
         .writer_db()
-        .execute_unprepared(
-            "UPDATE aster_forge_auth_verification_tokens SET expires_at = issued_at",
-        )
+        .execute_sql("UPDATE aster_forge_auth_verification_tokens SET expires_at = issued_at")
         .await
         .expect("verification links should expire");
 }
@@ -1007,10 +1000,10 @@ pub async fn expire_verification_links(state: &AppState) {
 /// Ends every running verification send cooldown, as if its period had
 /// passed.
 pub async fn clear_verification_cooldowns(state: &AppState) {
-    use sea_orm::ConnectionTrait;
+    use aster_forge_db::ExecuteSql;
     state
         .writer_db()
-        .execute_unprepared("DELETE FROM aster_forge_auth_verification_cooldowns")
+        .execute_sql("DELETE FROM aster_forge_auth_verification_cooldowns")
         .await
         .expect("verification cooldowns should clear");
 }
@@ -1174,7 +1167,7 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_config::System
         namespace: String::new(),
         category: aster_yggdrasil::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
         description: "test".to_string(),
-        updated_at: chrono::Utc::now(),
+        updated_at: SystemClock.now(),
         updated_by: None,
     }
 }

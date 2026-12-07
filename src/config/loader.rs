@@ -241,7 +241,9 @@ fn validate_config(mut cfg: Config, base_dir: &Path, config_path: &Path) -> Resu
         resolve_loaded_paths(base_dir, config_path, &mut cfg)?;
         Ok::<_, AsterError>(cfg)
     })
-    .map_aster_err(AsterError::config_error)
+    // Static config loads only at startup and in the operator CLI, so the operator reads the
+    // loader's full reason; the error's own text hides it.
+    .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))
 }
 
 fn ensure_default_config_exists(config_path: &Path, default: &Config) -> Result<()> {
@@ -253,7 +255,13 @@ fn ensure_default_config_exists(config_path: &Path, default: &Config) -> Result<
 }
 
 fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
-    let toml_str = toml::to_string_pretty(default).map_aster_err(AsterError::config_error)?;
+    // Spell the default database out so the generated file shows where the data lives.
+    let mut default = default.clone();
+    default
+        .database
+        .url
+        .get_or_insert_with(|| crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL.into());
+    let toml_str = toml::to_string_pretty(&default).map_aster_err(AsterError::config_error)?;
 
     let content = format!(
         "# AsterYggdrasil configuration file\n\
@@ -336,17 +344,30 @@ fn resolve_loaded_paths(base_dir: &Path, config_path: &Path, cfg: &mut Config) -
 
     cfg.server.temp_dir = absolutize_against_instance_root(
         base_dir,
-        resolve_config_relative_path(base_dir, config_dir, &cfg.server.temp_dir)?,
+        resolve_config_relative_path(
+            "server.temp_dir",
+            base_dir,
+            config_dir,
+            &cfg.server.temp_dir,
+        )?,
     );
     cfg.texture_storage.local_root = absolutize_against_instance_root(
         base_dir,
-        resolve_config_relative_path(base_dir, config_dir, &cfg.texture_storage.local_root)?,
+        resolve_config_relative_path(
+            "object_storage.local_root",
+            base_dir,
+            config_dir,
+            &cfg.texture_storage.local_root,
+        )?,
     );
-    for dir in [&mut cfg.frontend.app_dir, &mut cfg.frontend.landing_dir] {
+    for (setting, dir) in [
+        ("frontend.app_dir", &mut cfg.frontend.app_dir),
+        ("frontend.landing_dir", &mut cfg.frontend.landing_dir),
+    ] {
         if !dir.trim().is_empty() {
             *dir = absolutize_against_instance_root(
                 base_dir,
-                resolve_config_relative_path(base_dir, config_dir, dir)?,
+                resolve_config_relative_path(setting, base_dir, config_dir, dir)?,
             );
         }
     }

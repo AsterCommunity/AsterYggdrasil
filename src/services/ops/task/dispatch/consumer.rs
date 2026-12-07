@@ -147,7 +147,7 @@ impl TaskConsumer for FallbackTaskConsumer {
             self.state.writer_db(),
             lease.task_id,
             lease.processing_token,
-            chrono::Utc::now(),
+            self.state.clock().now(),
             aster_yggdrasil_model::types::task::BackgroundTaskStatus::Retry,
         )
         .await?;

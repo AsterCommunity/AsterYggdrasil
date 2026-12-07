@@ -4,11 +4,12 @@
 //! unaffected by design (they never touch the runtime lease); the queued-task
 //! claim at the end pins that boundary.
 
+use aster_forge_utils::time::{Clock, SystemClock};
 use std::time::Duration;
 
 use actix_web::web;
-use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_tasks::TaskRuntimeStatus;
+use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
 use chrono::Utc;
@@ -24,15 +25,19 @@ const LEASE_TTL: Duration = Duration::from_secs(2);
 const RENEW_INTERVAL: Duration = Duration::from_millis(500);
 const STANDBY_RETRY: Duration = Duration::from_millis(250);
 
+/// Runs one instance's scheduled group. `runtime_id` is the instance's
+/// identity: two groups over one state stand for two processes only with
+/// distinct ids.
 fn spawn_group(
     state: web::Data<AppState>,
+    runtime_id: aster_forge_utils::id::RuntimeId,
     status: TaskRuntimeStatus,
     stop: CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
         NAMESPACE,
         LEASE_ID,
-        state.runtime_id.clone(),
+        runtime_id,
         state.forge_stores.runtime_leases.clone(),
         state.forge_stores.scheduled_tasks.clone(),
         state.clock.clone(),
@@ -141,7 +146,9 @@ async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
         .writer_db()
         .query_one_raw(sea_orm::Statement::from_sql_and_values(
             backend,
-            format!("SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"),
+            format!(
+                "SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
+            ),
             [LEASE_ID.as_str().into()],
         ))
         .await
@@ -214,7 +221,12 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
 
     // Start the holder first and wait for it to own the lease, so the
     // takeover observed later is really a failover, not a startup race.
-    let holder = spawn_group(state_data.clone(), holder_status, holder_stop);
+    let holder = spawn_group(
+        state_data.clone(),
+        aster_forge_utils::id::RuntimeId::generate(),
+        holder_status,
+        holder_stop,
+    );
     let (first_owner, _) = wait_for!("the holder to acquire the runtime lease", {
         lease_owner_and_expiry(&state).await
     });
@@ -223,7 +235,12 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         .await
         .expect("the holder must own the lease row");
 
-    let standby = spawn_group(state_data.clone(), standby_status, standby_stop.clone());
+    let standby = spawn_group(
+        state_data.clone(),
+        aster_forge_utils::id::RuntimeId::generate(),
+        standby_status,
+        standby_stop.clone(),
+    );
 
     // The holder crashes: its runner future is aborted, so it can neither
     // renew nor release — exactly what a kill -9 leaves behind.
@@ -237,8 +254,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         }
     });
     assert_ne!(second_owner, first_owner, "a new owner must hold the lease");
-    // Control for the graceful-handover test: taking over an expired lease
-    // keeps the row (and its `created_at`); only a release replaces it.
+    // Taking over an expired lease keeps the row (and its `created_at`).
     assert_eq!(
         lease_created_at(&state).await,
         Some(held_row_created_at),
@@ -257,7 +273,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         "the standby must keep holding the lease"
     );
     assert!(
-        renewed_expires_at > Utc::now(),
+        renewed_expires_at > SystemClock.now(),
         "the taken-over lease must be renewed past now, expires at {renewed_expires_at}"
     );
 
@@ -297,7 +313,7 @@ async fn insert_due_queue_task(state: &AppState) -> i64 {
     use aster_yggdrasil_model::types::task::{BackgroundTaskKind, StoredTaskPayload};
     use sea_orm::{ActiveModelTrait, Set};
 
-    let now = Utc::now();
+    let now = SystemClock.now();
     background_task::ActiveModel {
         kind: Set(BackgroundTaskKind::SystemRuntime),
         status: Set(aster_yggdrasil_model::types::task::BackgroundTaskStatus::Pending),
@@ -433,10 +449,7 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         0,
         "the standby must never have acquired the lease"
     );
-    let (lease_owner, _) = lease_owner_and_expiry(&instances[standby])
-        .await
-        .expect("the primary must hold the lease row");
-    let held_row_created_at = lease_created_at(&instances[standby])
+    let (lease_owner, held_expires_at) = lease_owner_and_expiry(&instances[standby])
         .await
         .expect("the primary must hold the lease row");
 
@@ -448,17 +461,25 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         .expect("the primary should stop within the drain budget")
         .expect("the primary group should not panic");
     let leader_final = runs[leader].load(Ordering::SeqCst);
-    // Forge's release deletes the row, so the standby's next claim inserts a
-    // fresh one; taking over an *expired* lease updates the existing row in
-    // place and keeps its `created_at`. Comparing the row identity therefore
-    // proves an explicit release however long the stop took, without
-    // depending on when the old TTL ran out.
-    let after_stop = lease_created_at(&instances[standby]).await;
-    assert_ne!(
-        after_stop,
-        Some(held_row_created_at),
-        "a graceful stop must delete the lease row, not leave it to expire"
-    );
+    // Forge's release marks the row expired at the Unix epoch (keeping its
+    // generation) instead of leaving it to run out. Right after the stop the
+    // row is either still released or already claimed by the standby, and a
+    // claim before the old expiry is only possible after a release.
+    let (owner_after_stop, expires_after_stop) = lease_owner_and_expiry(&instances[standby])
+        .await
+        .expect("the lease row survives a release");
+    if owner_after_stop == lease_owner {
+        assert_eq!(
+            expires_after_stop,
+            chrono::DateTime::UNIX_EPOCH,
+            "a graceful stop must release the lease, not leave it to expire"
+        );
+    } else {
+        assert!(
+            SystemClock.now() < held_expires_at,
+            "the standby claimed the lease before the old expiry, so it was released"
+        );
+    }
 
     wait_for!("the standby to take over scheduled work", {
         (runs[standby].load(Ordering::SeqCst) > 0).then_some(())

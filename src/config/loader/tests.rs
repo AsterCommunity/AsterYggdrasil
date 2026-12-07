@@ -398,7 +398,11 @@ temp_dir = "../../outside/.tmp"
     );
 
     let err = load_from_dir(&dir, None, false).unwrap_err();
-    assert!(err.to_string().contains("outside data base_dir"));
+    assert!(
+        err.to_string()
+            .contains("a configured relative path resolves outside the data base directory"),
+        "{err}"
+    );
 
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -414,7 +418,11 @@ url = "sqlite://../../outside/asteryggdrasil.db?mode=rwc"
     );
 
     let err = load_from_dir(&dir, None, false).unwrap_err();
-    assert!(err.to_string().contains("outside data base_dir"));
+    assert!(
+        err.to_string()
+            .contains("a configured relative path resolves outside the data base directory"),
+        "{err}"
+    );
 
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -636,4 +644,52 @@ fn an_existing_signature_master_key_is_never_replaced() {
     assert_eq!(cfg.auth.signature_key_secret_key.expose_secret(), key);
 
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn shipped_example_config_loads() {
+    use super::ConfigLocation;
+
+    let instance = make_temp_dir("shipped-example-config");
+    write(
+        &instance.join("config.toml"),
+        include_bytes!("../../../config.example.toml"),
+    );
+    let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
+    let config = super::load_at(&location).unwrap();
+    assert_eq!(
+        config.logging,
+        aster_forge_logging::LoggingConfig::default()
+    );
+
+    let _ = std::fs::remove_dir_all(instance);
+}
+
+#[test]
+fn earlier_logging_keys_are_refused_at_load() {
+    use super::ConfigLocation;
+
+    let instance = make_temp_dir("earlier-logging-keys");
+    write(
+        &instance.join("config.toml"),
+        br#"[logging]
+level = "info"
+format = "text"
+file = ""
+enable_rotation = true
+max_backups = 5
+"#,
+    );
+    let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
+    let error = super::load_at(&location).unwrap_err();
+    assert!(
+        error.message().contains("unknown field")
+            && error
+                .message()
+                .contains("expected one of `level`, `targets`, `outputs`"),
+        "the error names the refused key: {}",
+        error.message()
+    );
+
+    let _ = std::fs::remove_dir_all(instance);
 }

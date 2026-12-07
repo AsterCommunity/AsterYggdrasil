@@ -110,6 +110,7 @@ async fn accounts_are_found_by_canonical_username_or_confirmed_email() {
     let db = crate::runtime::test_support::memory_database().await.db;
     let user = user_repo::create(
         &db,
+        aster_forge_utils::time::Clock::now(&aster_forge_utils::time::SystemClock),
         "alice-01",
         "alice@example.test",
         "hash",

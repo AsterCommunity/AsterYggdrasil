@@ -4,17 +4,18 @@
 mod common;
 
 use actix_web::test;
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::entities::{external_auth_login_flow, external_auth_provider};
 use aster_yggdrasil::types::{
     external_auth::ExternalAuthProtocol, external_auth::ExternalAuthProviderKind,
     external_auth::StoredExternalAuthProviderOptions,
 };
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 use serde_json::Value;
 
 fn oidc_provider_model(key: &str, enabled: bool) -> external_auth_provider::ActiveModel {
-    let now = Utc::now();
+    let now = SystemClock.now();
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set("Example".to_string()),
@@ -185,7 +186,7 @@ async fn external_auth_start_returns_authorization_url() {
 #[actix_web::test]
 async fn cleanup_expired_external_auth_flows_removes_only_expired_flows() {
     let state = common::setup().await;
-    let now = Utc::now();
+    let now = SystemClock.now();
     let provider = oidc_provider_model("cleanup-provider", true)
         .insert(state.writer_db())
         .await

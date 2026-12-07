@@ -44,6 +44,7 @@ async fn a_unique_violation_on_the_confirmed_address_means_another_owner() {
     let db = crate::runtime::test_support::memory_database().await.db;
     let first = crate::db::repository::user_repo::create(
         &db,
+        aster_forge_utils::time::Clock::now(&aster_forge_utils::time::SystemClock),
         "owner-a",
         "a@example.test",
         "hash",
@@ -53,6 +54,7 @@ async fn a_unique_violation_on_the_confirmed_address_means_another_owner() {
     .unwrap();
     crate::db::repository::user_repo::create(
         &db,
+        aster_forge_utils::time::Clock::now(&aster_forge_utils::time::SystemClock),
         "owner-b",
         "b@example.test",
         "hash",

@@ -204,6 +204,7 @@ where
 
     let texture = minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
+        state.clock().now(),
         minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
             profile_id: profile.id,
             texture_id: wardrobe_texture.id,
@@ -458,7 +459,14 @@ where
             if minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await? == 0 {
                 return Ok(None);
             }
-            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None).await? {
+            match wardrobe_item_repo::collect_or_find_duplicate(
+                txn,
+                state.clock().now(),
+                &texture,
+                None,
+            )
+            .await?
+            {
                 wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
                     effects.invalidate_profile_textures(profile_id);
                     Ok(Some(BoundTextureCollection::Converted))
@@ -471,6 +479,7 @@ where
                     // duplicate; a newer choice by the player is left alone.
                     if !minecraft_profile_texture_repo::rebind_if_current(
                         txn,
+                        state.clock().now(),
                         profile_id,
                         texture_type,
                         texture.id,
@@ -565,6 +574,7 @@ where
         let storage_key = object_storage_key(&processing.hash);
         let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
             state.writer_db(),
+            state.clock().now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash: &processing.hash,
                 storage_key: &storage_key,
@@ -630,6 +640,7 @@ where
                     None => {
                         if !crate::db::repository::texture_blob_repo::activate_upload(
                             txn,
+                            state.clock().now(),
                             reserved.id,
                             &processing.hash,
                         )
@@ -642,6 +653,7 @@ where
                 };
                 let texture = minecraft_texture_repo::create(
                     txn,
+                    state.clock().now(),
                     minecraft_texture_repo::CreateMinecraftTexture {
                         user_id,
                         texture_type,
@@ -653,7 +665,8 @@ where
                     },
                 )
                 .await?;
-                wardrobe_item_repo::create(txn, &texture, input.display_name).await?;
+                wardrobe_item_repo::create(txn, state.clock().now(), &texture, input.display_name)
+                    .await?;
                 Ok(texture)
             },
         )

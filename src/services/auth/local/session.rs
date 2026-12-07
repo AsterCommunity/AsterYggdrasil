@@ -14,7 +14,7 @@ use crate::runtime::{
 use crate::services::ops::audit;
 use actix_web::HttpRequest;
 use aster_yggdrasil_model::entities::{auth_session, user};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sea_orm::{ActiveValue::Set, ConnectionTrait};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -155,7 +155,7 @@ where
             let revoked_current = current_refresh_jti
                 .as_deref()
                 .is_some_and(|refresh_jti| refresh_jti == session.current_refresh_jti);
-            auth_session_repo::revoke_by_id_for_user(txn, user_id, session_id, Utc::now())
+            auth_session_repo::revoke_by_id_for_user(txn, user_id, session_id, state.clock().now())
                 .await
                 .map(|_| revoked_current)
         })
@@ -219,7 +219,7 @@ where
             txn,
             user_id,
             &current_session.id,
-            Utc::now(),
+            state.clock().now(),
         )
         .await
     })
@@ -398,7 +398,7 @@ where
 /// Deletes sessions whose refresh tokens have expired. Returns the number of
 /// rows removed; intended for the cleanup task.
 pub async fn cleanup_expired_auth_sessions<S: DatabaseRuntimeState>(state: &S) -> Result<u64> {
-    auth_session_repo::delete_expired(state.writer_db(), Utc::now()).await
+    auth_session_repo::delete_expired(state.writer_db(), state.clock().now()).await
 }
 
 pub(super) async fn issue_tokens<S>(
@@ -417,7 +417,14 @@ where
         None,
         password_change_required,
     )?;
-    persist_auth_session(state.writer_db(), user.id, &tokens, req).await?;
+    persist_auth_session(
+        state.writer_db(),
+        state.clock().now(),
+        user.id,
+        &tokens,
+        req,
+    )
+    .await?;
     tracing::debug!(
         user_id = user.id,
         session_id = %tokens.session_id,
@@ -503,7 +510,7 @@ where
         tokens.refresh_expires_at,
         next_ip.as_deref(),
         next_user_agent.as_deref(),
-        Utc::now(),
+        state.clock().now(),
     )
     .await?
     {
@@ -591,11 +598,11 @@ where
 
 pub(super) async fn persist_auth_session<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     user_id: i64,
     tokens: &IssuedTokens,
     req: &HttpRequest,
 ) -> Result<auth_session::Model> {
-    let now = Utc::now();
     auth_session_repo::create(
         db,
         auth_session::ActiveModel {

@@ -6,7 +6,8 @@
 mod common;
 
 use aster_yggdrasil_migration::Migrator;
-use chrono::Utc;
+use aster_forge_db::ExecuteSql;
+use aster_forge_utils::time::{Clock, SystemClock};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
 const MIGRATION: &str = "m20261209_000001_canonical_usernames";
@@ -36,13 +37,13 @@ async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
 /// applies it to the rows a test inserts.
 async fn migrate_to_before(db: &DatabaseConnection, backend: DbBackend) {
     Migrator::run(db).await.expect("migrations should apply");
-    db.execute_unprepared(&format!(
+    db.execute_sql(&format!(
         "DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"
     ))
     .await
     .unwrap();
     if backend == DbBackend::MySql {
-        db.execute_unprepared(
+        db.execute_sql(
             "ALTER TABLE users MODIFY username varchar(128) \
              CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
         )
@@ -64,7 +65,7 @@ async fn insert_user(db: &DatabaseConnection, backend: DbBackend, index: u32, us
              VALUES (?, ?, ?, 'hash', 'user', 'active', 1, ?, ?)"
         }
     };
-    let now = Utc::now();
+    let now = SystemClock.now();
     db.execute_raw(Statement::from_sql_and_values(
         backend,
         sql,
@@ -164,7 +165,7 @@ async fn exercise_collision_refusal(database_url: &str, backend: DbBackend) {
     assert!(!applied(&db, backend).await);
 
     // Once the operator renames one of them, the upgrade goes through.
-    db.execute_unprepared("UPDATE users SET username = 'alice2' WHERE username = 'alice'")
+    db.execute_sql("UPDATE users SET username = 'alice2' WHERE username = 'alice'")
         .await
         .unwrap();
     Migrator::run(&db)

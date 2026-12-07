@@ -133,7 +133,7 @@ pub(crate) use texture_preview::TexturePreviewGenerateTask;
 #[cfg(test)]
 mod tests {
     use aster_forge_tasks::{BackgroundTaskSpec, ErasedBackgroundTaskSpec};
-    use chrono::Utc;
+    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::{TaskSpecAdapter, serialize_payload, serialize_result};
     use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
@@ -151,7 +151,7 @@ mod tests {
         payload_json: StoredTaskPayload,
         result_json: Option<StoredTaskResult>,
     ) -> background_task::Model {
-        let now = Utc::now();
+        let now = SystemClock.now();
         background_task::Model {
             id: 7,
             kind,
@@ -225,7 +225,12 @@ mod tests {
         );
         let adapter = TaskSpecAdapter::<SystemRuntimeTask>::new();
         let error = adapter.decode_payload(&bad_payload).unwrap_err();
-        assert!(error.to_string().contains("parse payload for task #7"));
+        assert!(
+            error
+                .to_string()
+                .contains("parsing the stored payload of a system_runtime task failed"),
+            "{error}"
+        );
 
         let bad_result = task_model(
             BackgroundTaskKind::SystemRuntime,
@@ -236,7 +241,12 @@ mod tests {
             Some(StoredTaskResult("not json".to_string())),
         );
         let error = adapter.decode_result(&bad_result).unwrap_err();
-        assert!(error.to_string().contains("parse result for task #7"));
+        assert!(
+            error
+                .to_string()
+                .contains("parsing the stored result of a system_runtime task failed"),
+            "{error}"
+        );
     }
 
     #[test]

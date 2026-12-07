@@ -7,6 +7,7 @@ use aster_yggdrasil_model::entities::{
     minecraft_texture_tag::{self, Entity as MinecraftTextureTag},
     minecraft_texture_tag_binding::{self, Entity as MinecraftTextureTagBinding},
 };
+use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, JoinType,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait, Select, Set,
@@ -49,9 +50,9 @@ pub struct MinecraftTextureTagListFilter {
 /// Inserts a new texture tag row.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     input: CreateMinecraftTextureTag<'_>,
 ) -> Result<minecraft_texture_tag::Model> {
-    let now = chrono::Utc::now();
     minecraft_texture_tag::ActiveModel {
         name: Set(input.name.to_string()),
         normalized_name: Set(input.normalized_name.to_string()),
@@ -203,6 +204,7 @@ pub async fn find_by_ids<C: ConnectionTrait>(
 /// Applies the set fields of the update to a tag row, stamping `updated_at`.
 pub async fn update<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     tag: minecraft_texture_tag::Model,
     input: UpdateMinecraftTextureTag,
 ) -> Result<minecraft_texture_tag::Model> {
@@ -219,7 +221,7 @@ pub async fn update<C: ConnectionTrait>(
     if let Some(sort_order) = input.sort_order {
         active.sort_order = Set(sort_order);
     }
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     active
         .update(db)
         .await
@@ -245,6 +247,7 @@ pub async fn delete<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
 /// insert commits independently otherwise.
 pub async fn replace_texture_tags<C: ConnectionTrait>(
     db: &C,
+    now: DateTime<Utc>,
     texture_id: i64,
     tag_ids: &[i64],
 ) -> Result<()> {
@@ -253,8 +256,6 @@ pub async fn replace_texture_tags<C: ConnectionTrait>(
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-
-    let now = chrono::Utc::now();
     for tag_id in tag_ids {
         minecraft_texture_tag_binding::ActiveModel {
             texture_id: Set(texture_id),

@@ -17,7 +17,14 @@ async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
     let hash = local::hash_password_with_runtime(state, "password1234")
         .await
         .unwrap();
-    user_repo::create(state.writer_db(), username, email, &hash, UserRole::User)
+    user_repo::create(
+        state.writer_db(),
+        state.clock().now(),
+        username,
+        email,
+        &hash,
+        UserRole::User,
+    )
         .await
         .unwrap()
         .id

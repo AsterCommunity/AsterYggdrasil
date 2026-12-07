@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use chrono::Utc;
-
 use crate::config::RuntimeConfig;
 use crate::config::{mail, site_url};
 use crate::errors::{AsterError, Result};
@@ -50,7 +48,7 @@ pub async fn send_test_email(
     email: &str,
     triggered_by: Option<&str>,
 ) -> Result<()> {
-    let timestamp = Utc::now().to_rfc3339();
+    let timestamp = state.clock().now().to_rfc3339();
     let site_url = site_url::public_site_url(state.runtime_config())
         .unwrap_or_else(|| "(not configured)".to_string());
     let triggered_by = triggered_by.unwrap_or("admin");

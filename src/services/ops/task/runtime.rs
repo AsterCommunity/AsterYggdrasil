@@ -396,19 +396,23 @@ async fn record_runtime_task_run_with_dedupe_key(
     } else {
         1
     };
-    let mut create = TypedTaskCreate::<SystemRuntimeTask>::new(task_name.display_name(), payload)
-        .status(outcome.status())
-        .without_steps()
-        .progress(progress_current, 1)
-        .started_at(started_at)
-        .finished_at(finished_at)
-        .last_error(last_error)
-        .failure_can_retry(if matches!(outcome, RuntimeTaskRunOutcome::Failed { .. }) {
-            Some(false)
-        } else {
-            None
-        })
-        .result(&result)?;
+    let mut create = TypedTaskCreate::<SystemRuntimeTask>::new(
+        task_name.display_name(),
+        state.clock().now(),
+        payload,
+    )
+    .status(outcome.status())
+    .without_steps()
+    .progress(progress_current, 1)
+    .started_at(started_at)
+    .finished_at(finished_at)
+    .last_error(last_error)
+    .failure_can_retry(if matches!(outcome, RuntimeTaskRunOutcome::Failed { .. }) {
+        Some(false)
+    } else {
+        None
+    })
+    .result(&result)?;
     if let Some(dedupe_key) = dedupe_key {
         create = create.dedupe_key(dedupe_key);
     }
@@ -446,8 +450,9 @@ mod tests {
     use crate::services::ops::task::types::{
         RuntimeSystemHealthComponent, RuntimeSystemHealthResult, RuntimeSystemHealthStatus,
     };
+    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
-    use chrono::{Duration, Utc};
+    use chrono::Duration;
 
     async fn test_state() -> crate::runtime::AppState {
         let test_db = crate::runtime::test_support::memory_database().await;
@@ -539,7 +544,7 @@ mod tests {
     #[tokio::test]
     async fn quiet_runtime_task_outcome_does_not_create_record() {
         let state = test_state().await;
-        let now = Utc::now();
+        let now = SystemClock.now();
 
         let task = record_runtime_task_run(
             &state,
@@ -563,8 +568,8 @@ mod tests {
     #[tokio::test]
     async fn succeeded_and_failed_runtime_task_runs_create_terminal_records() {
         let state = test_state().await;
-        let started_at = Utc::now() - Duration::seconds(3);
-        let finished_at = Utc::now();
+        let started_at = SystemClock.now() - Duration::seconds(3);
+        let finished_at = SystemClock.now();
 
         let succeeded = record_runtime_task_run(
             &state,
@@ -603,7 +608,7 @@ mod tests {
     #[tokio::test]
     async fn scheduled_runtime_task_run_is_idempotent_for_same_due_time() {
         let state = test_state().await;
-        let scheduled_at = Utc::now() - Duration::minutes(5);
+        let scheduled_at = SystemClock.now() - Duration::minutes(5);
         let first_start = scheduled_at + Duration::seconds(1);
         let first_finish = first_start + Duration::seconds(1);
 
@@ -650,8 +655,8 @@ mod tests {
     #[tokio::test]
     async fn healthy_system_health_success_refreshes_latest_success_record() {
         let state = test_state().await;
-        let first_start = Utc::now() - Duration::seconds(10);
-        let first_finish = Utc::now() - Duration::seconds(9);
+        let first_start = SystemClock.now() - Duration::seconds(10);
+        let first_finish = SystemClock.now() - Duration::seconds(9);
 
         let first = record_runtime_task_run(
             &state,
@@ -667,8 +672,8 @@ mod tests {
         .unwrap()
         .expect("first health check should record");
 
-        let second_start = Utc::now() - Duration::seconds(2);
-        let second_finish = Utc::now();
+        let second_start = SystemClock.now() - Duration::seconds(2);
+        let second_finish = SystemClock.now();
         let second = record_runtime_task_run(
             &state,
             SystemRuntimeTaskKind::SystemHealthCheck,
@@ -701,8 +706,8 @@ mod tests {
     #[tokio::test]
     async fn unhealthy_system_health_result_creates_new_failed_record() {
         let state = test_state().await;
-        let started_at = Utc::now() - Duration::seconds(5);
-        let finished_at = Utc::now();
+        let started_at = SystemClock.now() - Duration::seconds(5);
+        let finished_at = SystemClock.now();
 
         let failed = record_runtime_task_run(
             &state,

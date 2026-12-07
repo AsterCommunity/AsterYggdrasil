@@ -4,6 +4,7 @@
 mod common;
 
 use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
+use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{auth_session_repo, passkey_repo, user_repo};
@@ -12,7 +13,7 @@ use aster_yggdrasil::types::{
     auth::TokenType, passkey::StoredPasskeyCredential, user::UserRole, user::UserStatus,
 };
 use base64::Engine as _;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
 use serde_json::Value;
 use std::io::Cursor;
@@ -1165,7 +1166,8 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
         body["msg"]
             .as_str()
             .unwrap_or_default()
-            .contains("invalid public_site_url origin")
+            .contains("public_site_url"),
+        "{body}"
     );
     assert_eq!(user_repo::count_all(state.writer_db()).await.unwrap(), 0);
 }
@@ -1794,7 +1796,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     let _ = setup_admin!(app);
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
     let user_id = admin_user_id(state.writer_db()).await;
-    let now = Utc::now();
+    let now = SystemClock.now();
     for index in 0..3 {
         passkey::ActiveModel {
             user_id: Set(user_id),
@@ -3041,7 +3043,7 @@ async fn cleanup_expired_auth_sessions_removes_only_expired_sessions() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
-    let now = Utc::now();
+    let now = SystemClock.now();
 
     let expired = auth_session::ActiveModel {
         id: Set("expired-session".to_string()),

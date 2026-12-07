@@ -45,16 +45,15 @@ pub fn apply_definition(config: SystemConfigEntry) -> SystemConfigEntry {
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_utils::time::{Clock, SystemClock};
     use std::collections::HashMap;
-
-    use chrono::Utc;
 
     use super::{apply_definition, normalize_system_value, validate_value_type};
     use crate::config::definitions::{CONFIG_CATEGORY_SITE_PUBLIC, PUBLIC_SITE_URL_KEY};
     use crate::config::yggdrasil::{YGGDRASIL_MAX_ACTIVE_TOKENS_KEY, YGGDRASIL_TOKEN_TTL_DAYS_KEY};
     use crate::config::{audit, cors, operations};
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     fn model(key: &str, value: &str, source: ConfigSource) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,
@@ -68,7 +67,7 @@ mod tests {
             namespace: String::new(),
             category: String::new(),
             description: String::new(),
-            updated_at: Utc::now(),
+            updated_at: SystemClock.now(),
             updated_by: None,
         }
     }

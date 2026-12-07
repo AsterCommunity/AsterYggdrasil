@@ -98,7 +98,7 @@ where
         answer_hash: answer_hash(&captcha.answer),
         attempts: 0,
         max_attempts: policy.max_attempts,
-        expires_at: Utc::now()
+        expires_at: state.clock().now()
             + Duration::seconds(
                 i64::try_from(policy.ttl_secs)
                     .map_aster_err_ctx("captcha ttl is too large", AsterError::internal_error)?,
@@ -190,7 +190,7 @@ where
     let Some(mut challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
-    if challenge.expires_at <= Utc::now() {
+    if challenge.expires_at <= state.clock().now() {
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
@@ -208,7 +208,7 @@ where
             state,
             challenge_id,
             &challenge,
-            remaining_ttl_secs(&challenge)?,
+            remaining_ttl_secs(&challenge, state.clock().now())?,
         )
         .await;
     }
@@ -219,9 +219,9 @@ where
     ))
 }
 
-fn remaining_ttl_secs(challenge: &CaptchaChallengeState) -> Result<u64> {
+fn remaining_ttl_secs(challenge: &CaptchaChallengeState, now: DateTime<Utc>) -> Result<u64> {
     Ok(i64_to_u64(
-        (challenge.expires_at - Utc::now()).num_seconds().max(1),
+        (challenge.expires_at - now).num_seconds().max(1),
         "captcha remaining ttl seconds",
     )?)
 }

@@ -22,7 +22,6 @@ use aster_forge_auth::{AccountId, with_auth_transaction};
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::auth::VerificationPurpose;
-use chrono::Utc;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -151,7 +150,7 @@ where
             CooldownDecision::Started
         );
         let token = cooling.advance::<Token>();
-        let now = Utc::now();
+        let now = state.clock().now();
         // Targeted update: only the displayed pending address changes; a
         // full-row write-back would revert concurrent admin changes.
         user::Entity::update_many()
@@ -288,7 +287,7 @@ where
             .target()
             .map(|target| target.value().to_owned())
             .ok_or_else(invalid)?;
-        let now = Utc::now();
+        let now = state.clock().now();
         match purpose {
             VerificationPurpose::RegisterActivation => {
                 if user.email != target {
@@ -347,7 +346,7 @@ where
     if user.email == target {
         return Ok(());
     }
-    let now = Utc::now();
+    let now = state.clock().now();
     // Targeted update: only the contact fields change.
     user::Entity::update_many()
         .col_expr(
