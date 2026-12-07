@@ -732,7 +732,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         .attach_reader()
         .await
         .expect("test reader should attach");
-    build_state_for_handles(handles, stores).await
+    build_state_for_handles(handles, stores, database_url).await
 }
 
 /// Builds another application instance against an already migrated and
@@ -754,7 +754,7 @@ pub async fn connect_peer_instance(database_url: &str) -> AppState {
         .attach_reader()
         .await
         .expect("peer reader should attach");
-    build_state_for_handles(handles, stores).await
+    build_state_for_handles(handles, stores, database_url).await
 }
 
 /// Two instances sharing one database. SQLite uses a file so both pools see
@@ -779,9 +779,12 @@ pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::ra
     (first, second, guard)
 }
 
+/// `database_url` is the database the handles were opened on, kept in the
+/// static config so tests that open extra connections reach the same one.
 async fn build_state_for_handles(
     db_handles: aster_forge_db::DbHandles,
     forge_stores: aster_yggdrasil::db::ForgeStores,
+    database_url: &str,
 ) -> AppState {
     let test_dir = format!("/tmp/asteryggdrasil-test-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
@@ -811,6 +814,11 @@ async fn build_state_for_handles(
         rate_limit: aster_yggdrasil::config::RateLimitConfig {
             enabled: false,
             ..Default::default()
+        },
+        database: aster_forge_db::DatabaseConfigInput {
+            url: Some(database_url.into()),
+            pool_size: 1,
+            retry_count: 0,
         },
         ..Default::default()
     });

@@ -18,6 +18,7 @@ use crate::services::{
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_crypto as hash;
 use aster_forge_utils::numbers::u64_to_i64;
+use aster_forge_utils::time::Clock;
 use aster_yggdrasil_model::entities::{user, user_invitation};
 use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole, UserStatus};
 
@@ -217,7 +218,7 @@ where
     S: DatabaseRuntimeState,
 {
     let invitation =
-        find_valid_invitation_by_token(state.writer_db(), state.clock().now(), token).await?;
+        find_valid_invitation_by_token(state.writer_db(), state.clock().as_ref(), token).await?;
     Ok(PublicUserInvitationInfo {
         email: invitation.email,
         expires_at: invitation.expires_at,
@@ -280,15 +281,18 @@ where
     .await
 }
 
+/// Reads the clock after the row, so a token that expires while the lookup
+/// waits is refused.
 async fn find_valid_invitation_by_token<C: ConnectionTrait>(
     db: &C,
-    now: DateTime<Utc>,
+    clock: &dyn Clock,
     token: &str,
 ) -> Result<user_invitation::Model> {
     let token_hash = invitation_token_hash(token)?;
     let Some(invitation) = user_invitation_repo::find_by_token_hash(db, &token_hash).await? else {
         return Err(invitation_invalid_error());
     };
+    let now = clock.now();
     let invitation = refresh_expired_status(db, now, invitation).await?;
     ensure_invitation_pending(&invitation)?;
     ensure_invitation_not_expired(db, now, &invitation).await?;
