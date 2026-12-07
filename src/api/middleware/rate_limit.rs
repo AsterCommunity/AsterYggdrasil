@@ -28,17 +28,6 @@ use crate::api::response::ApiResponse;
 use crate::config::{RateLimitConfig, RateLimitTier};
 use crate::errors::{AsterError, Result};
 
-/// Tier ids of the per-IP limiters, one bucket family each. On a shared cache
-/// the id prefixes the Redis key, so it is part of the deployment's state.
-const AUTH_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.auth");
-const YGGDRASIL_AUTH_TIER: ReverseDns =
-    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-auth");
-const PUBLIC_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.public");
-const API_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api");
-const YGGDRASIL_API_TIER: ReverseDns =
-    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api");
-const WRITE_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write");
-
 /// The per-request middleware an [`IpRateLimits`] tier installs; a no-op
 /// when `rate_limit.enabled` is off.
 pub type IpRateLimitMiddleware = Condition<RateLimit<TrustedProxyIpKeyExtractor>>;
@@ -108,37 +97,37 @@ impl IpRateLimits {
         Ok(Self {
             enabled: rate_limit.enabled,
             auth: ip_tier(
-                AUTH_TIER,
+                crate::components::RATE_LIMIT_AUTH_TIER,
                 &rate_limit.auth,
                 GcraFallback::Refuse,
                 rate_limit_response,
             )?,
             yggdrasil_auth: ip_tier(
-                YGGDRASIL_AUTH_TIER,
+                crate::components::RATE_LIMIT_YGGDRASIL_AUTH_TIER,
                 &rate_limit.auth,
                 GcraFallback::Refuse,
                 ygg_response,
             )?,
             public: ip_tier(
-                PUBLIC_TIER,
+                crate::components::RATE_LIMIT_PUBLIC_TIER,
                 &rate_limit.public,
                 GcraFallback::Local,
                 rate_limit_response,
             )?,
             api: ip_tier(
-                API_TIER,
+                crate::components::RATE_LIMIT_API_TIER,
                 &rate_limit.api,
                 GcraFallback::Local,
                 rate_limit_response,
             )?,
             yggdrasil_api: ip_tier(
-                YGGDRASIL_API_TIER,
+                crate::components::RATE_LIMIT_YGGDRASIL_API_TIER,
                 &rate_limit.api,
                 GcraFallback::Local,
                 ygg_response,
             )?,
             write: ip_tier(
-                WRITE_TIER,
+                crate::components::RATE_LIMIT_WRITE_TIER,
                 &rate_limit.write,
                 GcraFallback::Local,
                 rate_limit_response,

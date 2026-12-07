@@ -258,7 +258,7 @@ aster_forge_metrics = { workspace = true, features = ["db"] }
 aster_forge_panic = { workspace = true }
 # The Redis TLS backend for every Forge crate that talks to Redis (cache, config sync): without
 # it a `rediss://` endpoint is refused as needing TLS.
-# TODO(AF): drop once cache/events/config default to rustls for redis
+# TODO(AF #386): drop once Forge's redis rustls default lands
 aster_forge_redis = { workspace = true, features = ["rustls-aws-lc-rs"] }
 aster_forge_runtime = { workspace = true, features = ["db", "store"] }
 aster_forge_mail = { workspace = true, features = ["runtime-component", "store"] }

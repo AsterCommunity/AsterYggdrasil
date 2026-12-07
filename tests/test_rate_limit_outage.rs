@@ -79,6 +79,8 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
         .expect("the Redis container passes the GCRA startup checks");
     let limits = IpRateLimits::from_config(&config, &TrustedProxies::default(), &limiter)
         .expect("the default tiers build");
+    let usernames = YggdrasilRateLimiter::from_config(&config, &limiter)
+        .expect("the per-username limiters build");
     let ok = || async { HttpResponse::Ok().finish() };
     let app = actix_test::init_service(
         App::new()
@@ -117,6 +119,8 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
     for path in paths {
         assert_eq!(status(path).await, 200, "{path} admits while Redis decides");
     }
+    assert!(usernames.check_authenticate("Steve").await.is_none());
+    assert!(usernames.check_signout("Steve").await.is_none());
 
     container
         .stop_with_timeout(Some(0))
@@ -130,6 +134,15 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
             "{path} guards credentials and must refuse without a shared decision"
         );
     }
+    // The per-username authenticate and signout limits guard credentials too.
+    assert!(
+        usernames.check_authenticate("Alex").await.is_some(),
+        "authenticate must refuse without a shared decision"
+    );
+    assert!(
+        usernames.check_signout("Alex").await.is_some(),
+        "signout must refuse without a shared decision"
+    );
     for path in ["/public", "/api", "/yggdrasil-api", "/write"] {
         assert_eq!(
             status(path).await,
@@ -223,34 +236,4 @@ async fn authenticate_is_one_limit_per_username_across_instances() {
     let other = format!("Alex{}", uuid::Uuid::new_v4().simple());
     assert!(second.check_authenticate(&other).await.is_none());
     assert!(first.check_signout(&username).await.is_none());
-}
-
-/// Both per-username tiers guard credentials, so they refuse while the shared
-/// store gives no decision instead of falling back to per-instance buckets
-/// that would multiply the limit by the instance count.
-#[tokio::test]
-async fn per_username_tiers_refuse_while_redis_is_down() {
-    let (container, endpoint) = start_redis(&[]).await;
-    let config = RateLimitConfig {
-        enabled: true,
-        ..Default::default()
-    };
-    let limiter = YggdrasilRateLimiter::from_config(&config, &instance(&endpoint, &config).await)
-        .expect("instance limiter");
-    let username = format!("Steve{}", uuid::Uuid::new_v4().simple());
-    assert!(limiter.check_authenticate(&username).await.is_none());
-
-    container
-        .stop_with_timeout(Some(0))
-        .await
-        .expect("the Redis container should stop");
-    let fresh = format!("Alex{}", uuid::Uuid::new_v4().simple());
-    assert!(
-        limiter.check_authenticate(&fresh).await.is_some(),
-        "authenticate must refuse without a shared decision"
-    );
-    assert!(
-        limiter.check_signout(&fresh).await.is_some(),
-        "signout must refuse without a shared decision"
-    );
 }

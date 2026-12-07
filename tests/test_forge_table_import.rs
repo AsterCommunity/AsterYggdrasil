@@ -184,9 +184,11 @@ async fn exercise_import(url: &str) {
 
 #[tokio::test]
 async fn sqlite_upgrade_imports_legacy_rows_into_forge_tables() {
-    let path = format!("/tmp/ygg-forge-import-{}.sqlite", uuid::Uuid::new_v4());
-    exercise_import(&format!("sqlite://{path}?mode=rwc")).await;
-    tokio::fs::remove_file(path).await.unwrap();
+    let root = std::env::temp_dir().join(format!("ygg-forge-import-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let guard = aster_forge_utils::raii::TempDirGuard::new(root, "Forge table import test");
+    let path = guard.path().join("upgrade.sqlite");
+    exercise_import(&format!("sqlite://{}?mode=rwc", path.display())).await;
 }
 
 #[tokio::test]

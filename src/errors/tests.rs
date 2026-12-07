@@ -81,7 +81,7 @@ fn error_variants_map_to_public_codes_statuses_and_retryability() {
             AsterError::external_auth_error("external"),
             "E020",
             AsterErrorCode::ExternalAuthError,
-            StatusCode::BAD_REQUEST,
+            StatusCode::SERVICE_UNAVAILABLE,
             None,
         ),
     ];
@@ -338,6 +338,22 @@ fn task_control_outcomes_become_interruptions_and_others_internal_errors() {
     ];
     for (error, interruption) in cases {
         assert_eq!(AsterError::from(error).task_interruption(), interruption);
+    }
+
+    for error in [
+        TaskCoreError::UnknownStep {
+            key: "missing".to_owned(),
+        },
+        TaskCoreError::ShutdownBudgetTooLong { max_hours: 24 },
+        TaskCoreError::Io {
+            operation: "creating the task temp dir",
+            source: std::io::Error::other("disk full"),
+        },
+    ] {
+        let error = AsterError::from(error);
+        assert_eq!(error.task_interruption(), None);
+        assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(error.api_error_code(), AsterErrorCode::InternalServerError);
     }
 }
 

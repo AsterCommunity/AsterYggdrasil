@@ -5,15 +5,8 @@ use crate::config::RateLimitConfig;
 use crate::errors::Result;
 use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::actix::rate_limit::{NormalizedStringRateLimiter, RateLimitRejection};
-use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
 use std::sync::Arc;
-
-/// Tier ids of the per-username limiters. On a shared cache the id prefixes the
-/// Redis key, so it is part of the deployment's state.
-const AUTHENTICATE_TIER: ReverseDns =
-    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.authenticate");
-const SIGNOUT_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.signout");
 
 /// Per-username rate limiter for Yggdrasil protocol endpoints that accept a
 /// plain-text account identifier.
@@ -44,8 +37,8 @@ impl YggdrasilRateLimiter {
             )))
         };
         Ok(Self {
-            authenticate: keyed(AUTHENTICATE_TIER)?,
-            signout: keyed(SIGNOUT_TIER)?,
+            authenticate: keyed(crate::components::RATE_LIMIT_AUTHENTICATE_TIER)?,
+            signout: keyed(crate::components::RATE_LIMIT_SIGNOUT_TIER)?,
         })
     }
 
