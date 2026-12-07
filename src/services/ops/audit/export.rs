@@ -136,8 +136,10 @@ impl AuditCsvDownload {
 
 /// Prepares a CSV export of the entries matching `filters`, newest first.
 ///
-/// Flushes the buffered audit writer first, so just-admitted records are
-/// included, then reads the export snapshot.
+/// Flushes the buffered audit writer first, then reads the export snapshot.
+/// The flush is best effort, as for the admin listing: when it fails it is
+/// logged and the export proceeds, so records still queued in the writer may be
+/// missing from the file.
 ///
 /// # Errors
 ///
