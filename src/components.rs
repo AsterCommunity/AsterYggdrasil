@@ -44,13 +44,51 @@ pub const BACKGROUND_TASKS_LEASE_ID: ReverseDns =
 pub const CONFIG_RELOAD_TOPIC: ReverseDns =
     ReverseDns::new("com.astercosm.yggdrasil.config-reload");
 
+/// Rate limit tier ids, one bucket family each. On a shared cache the id prefixes the Redis
+/// key, so it is part of the deployment's state.
+/// The per-IP credential and auth-flow endpoints tier.
+pub const RATE_LIMIT_AUTH_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.auth");
+/// The per-IP Yggdrasil credential endpoints tier.
+pub const RATE_LIMIT_YGGDRASIL_AUTH_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-auth");
+/// The per-IP anonymous site reads tier.
+pub const RATE_LIMIT_PUBLIC_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.public");
+/// The per-IP session-authenticated site API tier.
+pub const RATE_LIMIT_API_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api");
+/// The per-IP Yggdrasil texture API tier.
+pub const RATE_LIMIT_YGGDRASIL_API_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api");
+/// The per-IP admin writes tier.
+pub const RATE_LIMIT_WRITE_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write");
+/// The per-username Yggdrasil authenticate tier.
+pub const RATE_LIMIT_AUTHENTICATE_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.authenticate");
+/// The per-username Yggdrasil signout tier.
+pub const RATE_LIMIT_SIGNOUT_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.signout");
+
 #[cfg(test)]
 mod tests {
-    use super::{BACKGROUND_TASKS_LEASE_ID, CONFIG_RELOAD_TOPIC, PRODUCT_NAMESPACE};
+    use super::*;
 
     #[test]
     fn product_identifiers_lie_within_the_product_namespace() {
-        for id in [&BACKGROUND_TASKS_LEASE_ID, &CONFIG_RELOAD_TOPIC] {
+        for id in [
+            &BACKGROUND_TASKS_LEASE_ID,
+            &CONFIG_RELOAD_TOPIC,
+            &RATE_LIMIT_AUTH_TIER,
+            &RATE_LIMIT_YGGDRASIL_AUTH_TIER,
+            &RATE_LIMIT_PUBLIC_TIER,
+            &RATE_LIMIT_API_TIER,
+            &RATE_LIMIT_YGGDRASIL_API_TIER,
+            &RATE_LIMIT_WRITE_TIER,
+            &RATE_LIMIT_AUTHENTICATE_TIER,
+            &RATE_LIMIT_SIGNOUT_TIER,
+        ] {
             assert!(id.is_within(&PRODUCT_NAMESPACE), "{id}");
             assert_ne!(
                 id, &PRODUCT_NAMESPACE,

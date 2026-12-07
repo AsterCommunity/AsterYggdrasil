@@ -97,37 +97,37 @@ impl IpRateLimits {
         Ok(Self {
             enabled: rate_limit.enabled,
             auth: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.auth"),
+                crate::components::RATE_LIMIT_AUTH_TIER,
                 &rate_limit.auth,
                 GcraFallback::Refuse,
                 rate_limit_response,
             )?,
             yggdrasil_auth: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-auth"),
+                crate::components::RATE_LIMIT_YGGDRASIL_AUTH_TIER,
                 &rate_limit.auth,
                 GcraFallback::Refuse,
                 ygg_response,
             )?,
             public: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.public"),
+                crate::components::RATE_LIMIT_PUBLIC_TIER,
                 &rate_limit.public,
                 GcraFallback::Local,
                 rate_limit_response,
             )?,
             api: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api"),
+                crate::components::RATE_LIMIT_API_TIER,
                 &rate_limit.api,
                 GcraFallback::Local,
                 rate_limit_response,
             )?,
             yggdrasil_api: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api"),
+                crate::components::RATE_LIMIT_YGGDRASIL_API_TIER,
                 &rate_limit.api,
                 GcraFallback::Local,
                 ygg_response,
             )?,
             write: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write"),
+                crate::components::RATE_LIMIT_WRITE_TIER,
                 &rate_limit.write,
                 GcraFallback::Local,
                 rate_limit_response,
