@@ -7,6 +7,7 @@ use aster_forge_auth::{
 };
 use aster_forge_config::{SyncConfigSnapshot, SyncRuntimeConfig};
 use aster_forge_crypto::{MasterKey, SecretSealer};
+use aster_forge_validation::username::UsernamePolicy;
 use parking_lot::RwLock;
 
 use crate::config::audit::{self, AuditLogRuntimeSettings};
@@ -27,7 +28,7 @@ pub struct AuthRuntimes {
     jwt_signer: JwtSigner,
     jwt_verifier: JwtVerifier,
     password_hash_runtime: PasswordHashRuntime,
-    credential_verifier: CredentialVerifier,
+    credential_verifier: CredentialVerifier<UsernamePolicy>,
     signature_key_sealer: SecretSealer,
 }
 
@@ -88,7 +89,7 @@ impl AuthRuntimes {
     }
 
     /// The one entry point for checking a local password.
-    pub fn credential_verifier(&self) -> &CredentialVerifier {
+    pub fn credential_verifier(&self) -> &CredentialVerifier<UsernamePolicy> {
         &self.credential_verifier
     }
 

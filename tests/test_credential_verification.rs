@@ -205,6 +205,43 @@ async fn identifier_variants_share_one_bucket_and_never_reach_another_account() 
     assert_eq!(code, AsterErrorCode::AuthCredentialsFailed.as_str());
 }
 
+/// An identifier carrying an invisible format character (Unicode Cf: zero-width space, BOM, soft
+/// hyphen, bidi override) is refused with the right password, on the web login and on Yggdrasil
+/// `authenticate`: it is never stripped into the account's username or address. A refused
+/// identifier feeds no bucket, so the owner signs in right after from the same source.
+#[actix_web::test]
+async fn identifiers_with_format_characters_are_refused_and_feed_no_bucket() {
+    let (state, _clock) = common::auth::setup_with_login_backoff().await;
+    let app = create_test_app!(state);
+    let _ = setup_admin!(app);
+    let peer = "198.51.100.40:4000";
+
+    for identifier in [
+        "ad\u{200B}min",
+        "admin\u{200B}",
+        "\u{FEFF}admin",
+        "\u{202E}admin",
+        "admin\u{200B}@example.com",
+        "admin@exa\u{00AD}mple.com",
+    ] {
+        let (status, code) = web_login(&app, peer, None, identifier, "password1234").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{identifier:?}: {code}");
+        assert_eq!(code, AsterErrorCode::AuthCredentialsFailed.as_str());
+        assert_eq!(
+            ygg_call(&app, "authenticate", peer, identifier, "password1234").await,
+            StatusCode::FORBIDDEN,
+            "{identifier:?}"
+        );
+    }
+
+    let (status, code) = web_login(&app, peer, None, "admin", "password1234").await;
+    assert_eq!(status, StatusCode::OK, "{code}");
+    assert_eq!(
+        ygg_call(&app, "authenticate", peer, "admin", "password1234").await,
+        StatusCode::OK
+    );
+}
+
 /// Yggdrasil `signout` checks the password through the verifier too: an
 /// unknown identifier and a wrong password answer alike and feed the same
 /// bucket as `authenticate`.

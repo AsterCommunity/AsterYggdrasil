@@ -157,7 +157,7 @@ pub async fn verify<S, A, L, F>(
     password: &str,
     source: IpAddr,
     lookup: L,
-) -> Result<CredentialOutcome<A>>
+) -> Result<CredentialOutcome<A, LoginIdentifier>>
 where
     S: RuntimeConfigRuntimeState,
     A: CredentialAccount,
