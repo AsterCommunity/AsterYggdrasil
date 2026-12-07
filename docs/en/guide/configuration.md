@@ -222,6 +222,17 @@ After rotation:
 - Existing tokens do not need to be reissued; signatures are generated when profile properties are built and are not stored in tokens.
 - If launchers or servers cached old metadata, verification may fail briefly until metadata is fetched again.
 
+### Private key encryption at rest and the master key
+
+`yggdrasil_signature_private_key` is stored in the database only sealed (encrypted). The master key is the static setting `[auth].signature_key_secret_key` (or the environment variable `ASTER__AUTH__SIGNATURE_KEY_SECRET_KEY`):
+
+- The first start generates a 64-character hex master key and writes it back to `config.toml` (file mode `0600`). An existing value is never overwritten, and a key supplied through the environment is never written back.
+- The master key must be at least 32 printable ASCII characters, with no surrounding whitespace and at least 8 distinct characters. A missing or weak key refuses startup; the error names the setting and the fix, never the key.
+- When upgrading from an earlier release, the plaintext PEM key in the database is sealed in place at startup. The key pair stays the same, so signatures already issued keep verifying.
+- **Back up the master key together with the database.** If it is lost or replaced, the stored private key cannot be opened: startup refuses and never generates a new key on its own. Restore the original master key, or deliberately clear the row and restart to generate a new key pair (the metadata signature public key then changes, and every launcher and server must fetch the metadata again).
+- Every instance of a multi-instance deployment needs the same master key. Values copied by `database-migrate` open on the target with the same master key.
+- Stop every instance before upgrading: older releases cannot read the sealed key. A downgrade needs the database backup from before the upgrade.
+
 ## Sensitive Config
 
 `yggdrasil_signature_private_key` is sensitive:

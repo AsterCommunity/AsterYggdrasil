@@ -6,10 +6,11 @@ use aster_forge_config::{
     normalize_positive_u64_config_value, parse_string_array_config_value,
     read_positive_u64 as forge_read_positive_u64,
 };
+use aster_forge_crypto::{MasterKey, SecretContext, SecretSealer};
 use aster_forge_utils::url::HttpBaseUrlOptions;
-use rsa::pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey};
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::RsaPublicKey;
+use rsa::pkcs1::DecodeRsaPublicKey;
+use rsa::pkcs8::DecodePublicKey;
 use url::Url;
 
 pub use crate::config::definitions::{
@@ -107,8 +108,10 @@ pub struct RuntimeYggdrasilPolicy {
     /// textures; empty means it is derived from the private key (or signing
     /// is disabled when no key is configured at all).
     pub signature_public_key: String,
-    /// RSA private key (PEM, PKCS#8 or PKCS#1) used to sign textures; empty
-    /// when texture signing is not configured.
+    /// RSA private key used to sign textures, sealed with
+    /// `auth.signature_key_secret_key` (open it through
+    /// `services::yggdrasil::signature`); empty when texture signing is not
+    /// configured.
     pub signature_private_key: String,
 }
 
@@ -192,6 +195,21 @@ impl RuntimeYggdrasilPolicy {
     }
 }
 
+/// HKDF context of the sealed signature private key. A persistence contract:
+/// changing it makes every stored key unreadable (Forge pins it in its frozen
+/// envelope fixtures).
+pub const SIGNATURE_KEY_CONTEXT: SecretContext =
+    SecretContext::new("asteryggdrasil:signature-private-key:v1");
+/// Additional authenticated data of the sealed signature private key: the
+/// config key, never a row id, so `database-migrate` copies stay readable.
+pub const SIGNATURE_KEY_AAD: &[u8] = b"system_config:yggdrasil_signature_private_key";
+/// The sealer of the signature private key under `master`
+/// (`auth.signature_key_secret_key`).
+#[must_use]
+pub fn signature_key_sealer(master: MasterKey) -> SecretSealer {
+    SecretSealer::new(SIGNATURE_KEY_CONTEXT, master)
+}
+
 /// Serialized JSON value seeded into `yggdrasil_skin_domains` on first boot:
 /// the built-in [`DEFAULT_YGGDRASIL_SKIN_DOMAINS`] whitelist.
 pub fn default_skin_domains_config() -> String {
@@ -218,7 +236,7 @@ pub fn normalize_yggdrasil_config_value(key: &str, value: &str) -> Result<String
             normalize_positive_u64_config_value(key, value).map_err(Into::into)
         }
         YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY => {
-            validate_signature_private_key_config_value(value)?;
+            validate_sealed_signature_private_key_config_value(value)?;
             Ok(value.trim().to_string())
         }
         YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY => {
@@ -286,16 +304,25 @@ pub fn normalize_skin_domains_config_value(value: &str) -> Result<String> {
     })
 }
 
-/// Validates a stored `yggdrasil_signature_private_key` value as a non-empty
-/// RSA private key PEM (PKCS#8 or PKCS#1).
-pub fn validate_signature_private_key_config_value(value: &str) -> Result<()> {
-    let pem = value.trim();
-    if pem.is_empty() {
-        return Err(AsterError::validation_error(
-            "yggdrasil signature private key must be a non-empty RSA PEM",
-        ));
+/// Validates a stored `yggdrasil_signature_private_key` value: the key is
+/// kept only sealed at rest (`v1:<nonce>:<ciphertext>`, Forge's secret
+/// envelope), so a plaintext PEM or any other shape is refused. Whether it
+/// opens under the configured master key is checked where it is used.
+pub fn validate_sealed_signature_private_key_config_value(value: &str) -> Result<()> {
+    let sealed = value.trim();
+    let mut parts = sealed.split(':');
+    let well_formed = parts.next() == Some("v1")
+        && parts.next().is_some_and(|nonce| !nonce.is_empty())
+        && parts
+            .next()
+            .is_some_and(|ciphertext| !ciphertext.is_empty())
+        && parts.next().is_none();
+    if well_formed {
+        return Ok(());
     }
-    parse_signature_private_key_pem(pem).map(|_| ())
+    Err(AsterError::validation_error(
+        "yggdrasil signature private key must be stored sealed; rotate it with the config action",
+    ))
 }
 
 /// Validates a stored `yggdrasil_signature_public_key` value as an RSA
@@ -307,17 +334,6 @@ pub fn validate_signature_public_key_config_value(value: &str) -> Result<()> {
         return Ok(());
     }
     parse_signature_public_key_pem(pem).map(|_| ())
-}
-
-/// Parses an RSA private key from a PKCS#8 or PKCS#1 PEM string.
-pub fn parse_signature_private_key_pem(pem: &str) -> Result<RsaPrivateKey> {
-    RsaPrivateKey::from_pkcs8_pem(pem)
-        .or_else(|_| RsaPrivateKey::from_pkcs1_pem(pem))
-        .map_err(|error| {
-            AsterError::validation_error(format!(
-                "invalid yggdrasil signature private key PEM: {error}"
-            ))
-        })
 }
 
 /// Parses an RSA public key from an SPKI or PKCS#1 PEM string.
@@ -540,8 +556,8 @@ fn skin_domain_matches_host(domain: &str, host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,

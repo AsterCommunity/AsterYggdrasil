@@ -128,14 +128,12 @@ async fn drop_stale_test_databases(
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .expect("stale test database cleanup should connect")
-        .writer()
-        .clone();
+    let admin_db =
+        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("stale test database cleanup should connect")
+            .writer()
+            .clone();
 
     for database_name in database_names {
         let drop_sql = format!(
@@ -157,14 +155,12 @@ async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str)
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-    .await
-    .expect("mysql test admin connection should succeed")
-        .writer()
-        .clone();
+    let admin_db =
+        aster_yggdrasil::db::open_database(&admin_cfg, &aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("mysql test admin connection should succeed")
+            .writer()
+            .clone();
 
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
@@ -387,13 +383,13 @@ async fn provision_isolated_test_database_url_with_template(
                 retry_count: 0,
             };
             let admin_db = aster_yggdrasil::db::open_database(
-            &admin_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
+                &admin_cfg,
+                &aster_forge_metrics::NoopMetrics::arc(),
+            )
             .await
             .expect("MySQL test admin connection should succeed")
-        .writer()
-        .clone();
+            .writer()
+            .clone();
             admin_db
                 .execute_unprepared(&format!(
                     "CREATE DATABASE {}",
@@ -430,13 +426,9 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
         pool_size: 1,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &db_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("postgres template database connection should succeed")
+    let db = aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("postgres template database connection should succeed")
         .writer()
         .clone();
 
@@ -545,7 +537,9 @@ pub async fn setup_with_memory_cache() -> AppState {
         default_ttl: 60,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled()).await;
+    let cache =
+        aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled())
+            .await;
 
     rebuild_state(&base, |parts| {
         parts.cache = cache;
@@ -618,13 +612,9 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
         pool_size: 1,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::open_database(
-            &db_cfg,
-            &aster_forge_metrics::NoopMetrics::arc(),
-        )
-            .await
-            .expect("mysql schema template connection should succeed")
+    let db = aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
+        .await
+        .expect("mysql schema template connection should succeed")
         .writer()
         .clone();
 
@@ -721,6 +711,12 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
     aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
         &writer,
         &stores.system_config,
+        &aster_yggdrasil::config::yggdrasil::signature_key_sealer(
+            aster_forge_crypto::MasterKey::new(
+                aster_yggdrasil::config::TEST_SIGNATURE_KEY_SECRET_KEY,
+            )
+            .expect("the test signature master key should be valid"),
+        ),
     )
     .await
     .expect("yggdrasil signature key should initialize");
@@ -793,6 +789,9 @@ async fn build_state_for_handles(
             jwt_secret: secrecy::SecretString::from(
                 "test-secret-key-for-integration-tests".to_string(),
             ),
+            signature_key_secret_key: secrecy::SecretString::from(
+                aster_yggdrasil::config::TEST_SIGNATURE_KEY_SECRET_KEY.to_string(),
+            ),
             bootstrap_insecure_cookies: true,
             ..Default::default()
         },
@@ -817,15 +816,17 @@ async fn build_state_for_handles(
         .install_auth_runtimes(
             config.auth.jwt_secret.expose_secret(),
             config.auth.password_hash_max_concurrency,
+            config
+                .auth
+                .signature_key_master_key()
+                .expect("test config should carry a valid signature master key"),
         )
         .await
         .expect("auth runtimes should install");
 
-    let cache = aster_forge_cache::create_cache(
-        &config.cache,
-        aster_forge_cache::CacheMetrics::disabled(),
-    )
-    .await;
+    let cache =
+        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
+            .await;
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
@@ -889,6 +890,20 @@ pub fn rebuild_state(base: &AppState, change: impl FnOnce(&mut AppStateParts)) -
     };
     change(&mut parts);
     AppState::from_parts(parts).expect("rebuilt test AppState should build")
+}
+
+/// Seals a plaintext signature private key PEM with `state`'s signature
+/// master key, in the form the `yggdrasil_signature_private_key` row stores.
+pub fn seal_signature_key(state: &AppState, private_key_pem: &str) -> String {
+    let runtimes = state
+        .runtime_config()
+        .auth_runtimes()
+        .expect("test auth runtimes should be installed");
+    aster_yggdrasil::services::yggdrasil::signature::seal_private_key_pem(
+        runtimes.signature_key_sealer(),
+        private_key_pem,
+    )
+    .expect("the test signature key should seal")
 }
 
 pub fn bearer_header(access_token: impl AsRef<str>) -> (&'static str, String) {

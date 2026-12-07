@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use aster_forge_auth::{JwtPolicy, JwtSigner, JwtVerifier, PasswordHashRuntime};
 use aster_forge_config::{SyncConfigSnapshot, SyncRuntimeConfig};
+use aster_forge_crypto::{MasterKey, SecretSealer};
 use parking_lot::RwLock;
 
 use crate::config::audit::{self, AuditLogRuntimeSettings};
@@ -15,21 +16,23 @@ pub const JWT_ISSUER: &str = "aster_yggdrasil";
 /// Fixed `aud` claim stamped into every JWT issued by this service.
 pub const JWT_AUDIENCE: &str = "aster_yggdrasil";
 
-/// Forge auth runtimes built from the static JWT secret, the startup runtime
-/// snapshot, and the static password-hash concurrency limit.
+/// Forge auth runtimes built from the static `[auth]` secrets, the startup
+/// runtime snapshot, and the static password-hash concurrency limit.
 ///
-/// The JWT signer/verifier policy and password hash runtime are installed once
-/// during startup.
+/// The JWT signer/verifier policy, the password hash runtime and the
+/// signature key sealer are installed once during startup.
 pub struct AuthRuntimes {
     jwt_signer: JwtSigner,
     jwt_verifier: JwtVerifier,
     password_hash_runtime: PasswordHashRuntime,
     dummy_password_hash: Arc<String>,
+    signature_key_sealer: SecretSealer,
 }
 
 impl AuthRuntimes {
-    /// Builds the auth runtimes for a JWT secret, TTL snapshot, and Argon2
-    /// concurrency limit.
+    /// Builds the auth runtimes for a JWT secret, TTL snapshot, Argon2
+    /// concurrency limit, and the master key sealing the Yggdrasil signature
+    /// private key.
     ///
     /// # Errors
     /// Returns an error when the secret or TTLs are invalid for Forge JWT,
@@ -40,6 +43,7 @@ impl AuthRuntimes {
         access_ttl_secs: u64,
         refresh_ttl_secs: u64,
         password_hash_max_concurrency: usize,
+        signature_key: MasterKey,
     ) -> Result<Arc<Self>> {
         use aster_forge_auth::JwtKey;
 
@@ -67,6 +71,7 @@ impl AuthRuntimes {
             jwt_verifier,
             password_hash_runtime,
             dummy_password_hash,
+            signature_key_sealer: crate::config::yggdrasil::signature_key_sealer(signature_key),
         }))
     }
 
@@ -84,6 +89,12 @@ impl AuthRuntimes {
 
     pub fn dummy_password_hash(&self) -> &str {
         &self.dummy_password_hash
+    }
+
+    /// Seals and opens the Yggdrasil signature private key stored in
+    /// `system_config`.
+    pub fn signature_key_sealer(&self) -> &SecretSealer {
+        &self.signature_key_sealer
     }
 }
 
@@ -120,6 +131,7 @@ impl RuntimeConfig {
         &self,
         jwt_secret: &str,
         password_hash_max_concurrency: usize,
+        signature_key: MasterKey,
     ) -> Result<()> {
         use crate::config::auth_runtime::{
             AUTH_ACCESS_TOKEN_TTL_SECS_KEY, AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
@@ -141,6 +153,7 @@ impl RuntimeConfig {
                 access_ttl_secs,
                 refresh_ttl_secs,
                 password_hash_max_concurrency,
+                signature_key,
             )
             .await?,
         );
@@ -283,8 +296,8 @@ mod tests {
         CONFIG_CATEGORY_SITE_BRANDING,
     };
     use crate::runtime::test_support::TestDatabase;
-    use aster_forge_config::{ConfigSource, ConfigValueType};
     use aster_forge_config::SystemConfigEntry;
+    use aster_forge_config::{ConfigSource, ConfigValueType};
     use aster_yggdrasil_model::types::audit::AuditAction;
     async fn setup_db() -> TestDatabase {
         let test_db = crate::runtime::test_support::memory_database().await;
@@ -320,7 +333,10 @@ mod tests {
         let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
 
-        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
+        runtime_config
+            .reload(&test_db.stores.system_config)
+            .await
+            .unwrap();
         assert_eq!(runtime_config.get_bool(AUTH_COOKIE_SECURE_KEY), Some(true));
         assert_eq!(
             runtime_config.get_i64(AUTH_ACCESS_TOKEN_TTL_SECS_KEY),
@@ -335,9 +351,15 @@ mod tests {
     async fn apply_updates_existing_runtime_values() {
         let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
-        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
+        runtime_config
+            .reload(&test_db.stores.system_config)
+            .await
+            .unwrap();
 
-        let mut updated = test_db.stores.system_config.find(BRANDING_TITLE_KEY)
+        let mut updated = test_db
+            .stores
+            .system_config
+            .find(BRANDING_TITLE_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -355,7 +377,10 @@ mod tests {
     async fn reload_and_apply_keep_precompiled_audit_scope_current() {
         let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
-        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
+        runtime_config
+            .reload(&test_db.stores.system_config)
+            .await
+            .unwrap();
 
         assert!(runtime_config.should_record_audit_action(AuditAction::ConfigUpdate));
 
@@ -385,9 +410,15 @@ mod tests {
 
     #[tokio::test]
     async fn third_password_job_waits_for_a_permit() {
-        let runtimes = AuthRuntimes::new(crate::config::TEST_JWT_SECRET, 900, 604_800, 2)
-            .await
-            .unwrap();
+        let runtimes = AuthRuntimes::new(
+            crate::config::TEST_JWT_SECRET,
+            900,
+            604_800,
+            2,
+            aster_forge_crypto::MasterKey::generate(),
+        )
+        .await
+        .unwrap();
 
         let runtime = runtimes.password_hash_runtime();
         let hash = runtimes.dummy_password_hash();
@@ -455,9 +486,15 @@ mod tests {
     #[tokio::test]
     async fn auth_runtimes_rejects_zero_password_hash_concurrency() {
         assert!(
-            AuthRuntimes::new(crate::config::TEST_JWT_SECRET, 900, 604_800, 0)
-                .await
-                .is_err()
+            AuthRuntimes::new(
+                crate::config::TEST_JWT_SECRET,
+                900,
+                604_800,
+                0,
+                aster_forge_crypto::MasterKey::generate(),
+            )
+            .await
+            .is_err()
         );
     }
 }

@@ -47,8 +47,13 @@ where
     );
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
     let value = texture_property_value(&policy, profile, &textures)?;
+    let auth_runtimes = state
+        .runtime_config()
+        .auth_runtimes()
+        .map_err(YggdrasilError::from)?;
+    let sealer = auth_runtimes.signature_key_sealer();
     let signature = if signed {
-        signature::sign_texture_property(&policy, &value).map_err(YggdrasilError::from)?
+        signature::sign_texture_property(&policy, sealer, &value).map_err(YggdrasilError::from)?
     } else {
         None
     };
@@ -64,7 +69,7 @@ where
     );
     if !profile.uploadable_textures.trim().is_empty() {
         let signature = if signed {
-            signature::sign_texture_property(&policy, &profile.uploadable_textures)
+            signature::sign_texture_property(&policy, sealer, &profile.uploadable_textures)
                 .map_err(YggdrasilError::from)?
         } else {
             None

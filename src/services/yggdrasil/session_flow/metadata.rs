@@ -9,7 +9,12 @@ use aster_yggdrasil_protocol::{YggdrasilMeta, YggdrasilMetaLinks, YggdrasilMetaR
 pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
     let runtime_config = state.runtime_config();
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(runtime_config);
-    let signature_publickey = signature::signature_public_key(&policy).unwrap_or_else(|error| {
+    let signature_publickey = runtime_config
+        .auth_runtimes()
+        .and_then(|runtimes| {
+            signature::signature_public_key(&policy, runtimes.signature_key_sealer())
+        })
+        .unwrap_or_else(|error| {
         tracing::warn!(
             error = %error,
             "failed to resolve yggdrasil signature public key; using configured public key fallback"

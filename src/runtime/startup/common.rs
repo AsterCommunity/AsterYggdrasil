@@ -51,6 +51,9 @@ async fn prepare_state(
     config_sync: aster_forge_config::ConfigSyncRuntime,
     runtime_id: aster_forge_utils::id::RuntimeId,
 ) -> Result<AppState> {
+    // A missing or weak master key refuses startup before the database opens.
+    let signature_sealer =
+        crate::config::yggdrasil::signature_key_sealer(config.auth.signature_key_master_key()?);
     let clock: Arc<dyn aster_forge_utils::time::Clock> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let database = config.database_config()?;
@@ -69,16 +72,20 @@ async fn prepare_state(
     )
     .await?;
     crate::services::ops::config::ensure_defaults(&forge_stores.system_config).await?;
+    // Before the first snapshot: a plaintext key from an earlier release is
+    // sealed here, so the runtime config never holds it in the clear.
+    crate::services::yggdrasil::signature::ensure_signature_key(
+        db_handles.writer(),
+        &forge_stores.system_config,
+        &signature_sealer,
+    )
+    .await?;
     let runtime_config =
         crate::config::runtime::prepare_runtime_config(&forge_stores.system_config, &config.auth)
             .await?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
-    crate::services::yggdrasil::signature::ensure_signature_key(
-        db_handles.writer(),
-        &forge_stores.system_config,
-    )
-    .await?;
+
     let cache = create_runtime_cache(config.as_ref()).await?;
     // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
     // start when the deployment-wide limits cannot hold.
@@ -127,21 +134,18 @@ async fn create_runtime_cache(
         aster_forge_cache::CacheMetrics::disabled(),
     )
     .await
-        .map_err(|error| {
-            AsterError::config_error(format!(
-                "configured cache backend could not be created: {error}"
-            ))
-        })
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "configured cache backend could not be created: {error}"
+        ))
+    })
 }
 
 #[cfg(test)]
 mod observability_startup_tests {
     use super::prepare_common_state;
     use crate::config::Config;
-    use std::{
-        path::PathBuf,
-        sync::Arc,
-    };
+    use std::{path::PathBuf, sync::Arc};
 
     struct TestRuntimeRoot(PathBuf);
 
@@ -221,6 +225,31 @@ mod observability_startup_tests {
             Err(error) => error,
         };
         assert!(error.message().contains("24 hours"), "{error}");
+    }
+
+    /// A weak signature master key refuses startup with an actionable error
+    /// naming the setting, never the key, before the database is opened.
+    #[tokio::test]
+    async fn a_weak_signature_master_key_refuses_startup_before_the_database_opens() {
+        let root = TestRuntimeRoot::create();
+        let mut config = isolated_config(root.path());
+        config.auth.signature_key_secret_key =
+            secrecy::SecretString::from("too-short-master-key".to_owned());
+
+        let error = match prepare_common_state(Arc::new(config)).await {
+            Ok(_) => panic!("a weak signature master key must refuse startup"),
+            Err(error) => error,
+        };
+        assert!(
+            error.message().contains("auth.signature_key_secret_key"),
+            "{error}"
+        );
+        assert!(error.message().contains("at least 32"), "{error}");
+        assert!(!error.message().contains("too-short-master-key"), "{error}");
+        assert!(
+            !root.path().join("aster_yggdrasil.db").exists(),
+            "the database must not be created"
+        );
     }
 
     /// The cross-section pass also runs at the entry: a cluster profile over

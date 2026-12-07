@@ -187,6 +187,14 @@ pub struct AuthConfig {
     /// startup and persisted into the config file.
     #[serde(default = "AuthConfig::default_mfa_secret_key")]
     pub mfa_secret_key: secrecy::SecretString,
+    /// Master key sealing the Yggdrasil signature private key stored in
+    /// `system_config`. Generated on first startup and persisted into the
+    /// config file (or supplied through
+    /// `ASTER__AUTH__SIGNATURE_KEY_SECRET_KEY`). Must be a valid Forge master
+    /// key; server startup refuses anything else. Losing or replacing it makes the
+    /// stored signature key unreadable: back it up together with the database.
+    #[serde(default = "AuthConfig::unset_secret")]
+    pub signature_key_secret_key: secrecy::SecretString,
     /// Per-process cap for concurrent Argon2 password hash/verify jobs.
     ///
     /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
@@ -203,6 +211,7 @@ impl Default for AuthConfig {
         Self {
             jwt_secret: Self::default_jwt_secret(),
             mfa_secret_key: Self::default_mfa_secret_key(),
+            signature_key_secret_key: Self::generated_master_key(),
             password_hash_max_concurrency: Self::default_password_hash_max_concurrency(),
             bootstrap_insecure_cookies: Self::default_bootstrap_insecure_cookies(),
         }
@@ -216,9 +225,13 @@ impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 4)?;
+        let mut state = serializer.serialize_struct("AuthConfig", 5)?;
         state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
         state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
+        state.serialize_field(
+            "signature_key_secret_key",
+            self.signature_key_secret_key.expose_secret(),
+        )?;
         state.serialize_field(
             "password_hash_max_concurrency",
             &self.password_hash_max_concurrency,
@@ -245,12 +258,59 @@ impl AuthConfig {
     fn default_mfa_secret_key() -> SecretString {
         Self::random_hex_secret()
     }
+    /// A fresh Forge master key (32 random bytes as hex), the form the
+    /// loader writes back for a missing key.
+    pub(crate) fn generated_master_key() -> SecretString {
+        SecretString::from(
+            aster_forge_crypto::MasterKey::generate()
+                .expose_secret()
+                .to_owned(),
+        )
+    }
+    /// A key absent from both the file and the environment: empty, which the
+    /// master-key check refuses, so it can never seal anything.
+    fn unset_secret() -> SecretString {
+        SecretString::from(String::new())
+    }
+    /// The validated master key sealing the Yggdrasil signature private key.
+    ///
+    /// # Errors
+    /// A configuration error naming the setting and the fix when the key is
+    /// unset or fails the Forge master-key rule; it never contains the key.
+    pub fn signature_key_master_key(&self) -> crate::errors::Result<aster_forge_crypto::MasterKey> {
+        master_key(
+            "auth.signature_key_secret_key",
+            "ASTER__AUTH__SIGNATURE_KEY_SECRET_KEY",
+            &self.signature_key_secret_key,
+        )
+    }
     fn default_password_hash_max_concurrency() -> usize {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
     }
     fn default_bootstrap_insecure_cookies() -> bool {
         false
     }
+}
+
+/// Validates a configured master key with the Forge rule. `name` is the
+/// setting and `env_var` its environment override, both quoted in the error;
+/// the key itself never is.
+fn master_key(
+    name: &str,
+    env_var: &str,
+    value: &SecretString,
+) -> crate::errors::Result<aster_forge_crypto::MasterKey> {
+    use secrecy::ExposeSecret as _;
+    let value = value.expose_secret();
+    if value.is_empty() {
+        return Err(crate::errors::AsterError::config_error(format!(
+            "{name} is not set: it is generated into config.toml on the first start; \
+             when {env_var} supplies it, set it to at least 32 printable ASCII characters, \
+             such as 64 hex characters from 32 random bytes"
+        )));
+    }
+    aster_forge_crypto::MasterKey::new(value)
+        .map_err(|problem| crate::errors::AsterError::config_error(format!("{name}: {problem}")))
 }
 
 impl ValidatableConfig for AuthConfig {
@@ -263,6 +323,9 @@ impl ValidatableConfig for AuthConfig {
                 ),
             ));
         }
+        // The signature master key is checked where startup builds its sealer
+        // (`signature_key_master_key`), with the full actionable message:
+        // commands that never open the key do not need it.
         Ok(())
     }
 }
@@ -433,9 +496,7 @@ impl ValidatableConfig for RateLimitConfig {
             tier.gcra_limit().map_err(|error| {
                 ConfigCoreError::invalid_section(
                     "rate_limit",
-                    crate::errors::AsterError::config_error(format!(
-                        "rate_limit.{name}: {error}"
-                    )),
+                    crate::errors::AsterError::config_error(format!("rate_limit.{name}: {error}")),
                 )
             })?;
         }

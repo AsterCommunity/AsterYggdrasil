@@ -612,8 +612,13 @@ where
     let encoded = serde_json::to_vec(&payload)
         .map(|payload| base64::engine::general_purpose::STANDARD.encode(payload))
         .map_err(|error| format!("failed to serialize rewritten textures property: {error}"))?;
+    let auth_runtimes = state
+        .runtime_config()
+        .auth_runtimes()
+        .map_err(|error| error.to_string())?;
     let signature =
-        signature::sign_texture_property(&policy, &encoded).map_err(|error| error.to_string())?;
+        signature::sign_texture_property(&policy, auth_runtimes.signature_key_sealer(), &encoded)
+            .map_err(|error| error.to_string())?;
     let Some(signature) = signature else {
         return Err(
             "forwarded texture URL rewrite requires a configured Yggdrasil signature private key"

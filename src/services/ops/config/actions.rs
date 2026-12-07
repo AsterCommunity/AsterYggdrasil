@@ -5,7 +5,7 @@ use crate::config::yggdrasil::{
     YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
 };
 use crate::config::{auth_runtime, mail, system_config as runtime_system_config};
-use crate::db::repository::{user_repo};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -294,29 +294,19 @@ async fn execute_yggdrasil_action(
                 actor_user_id = input.actor_user_id,
                 "rotating yggdrasil signature key"
             );
-            let private_key = signature::generate_private_key_pem(4096)?;
-            let public_key = signature::public_key_pem_from_private_key_pem(&private_key)?;
-            // Both halves of the key pair commit together.
+            // Both halves of the key pair commit together; the private key
+            // is stored only sealed.
+            let auth_runtimes = state.runtime_config().auth_runtimes()?;
             let store = &state.forge_stores().system_config;
-            let upsert = |key, value| aster_forge_config::SystemConfigUpsert {
-                key,
-                value,
-                visibility: None,
-                sensitivity: None,
-                updated_by: Some(input.actor_user_id),
-            };
             let (private_saved, public_saved) =
                 aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-                    let private_saved = store
-                        .upsert_in(txn, upsert(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, &private_key))
-                        .await?;
-                    let public_saved = store
-                        .upsert_in(txn, upsert(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY, &public_key))
-                        .await?;
-                    Ok::<_, aster_forge_config::SystemConfigStoreError>((
-                        private_saved,
-                        public_saved,
-                    ))
+                    signature::rotate_signature_key(
+                        store,
+                        txn,
+                        auth_runtimes.signature_key_sealer(),
+                        input.actor_user_id,
+                    )
+                    .await
                 })
                 .await?;
             state.runtime_config().apply(private_saved);

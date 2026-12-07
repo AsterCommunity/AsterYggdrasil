@@ -270,7 +270,8 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
         .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
         .expect("rotated signature key should be in runtime config");
     assert_ne!(before, after);
-    assert!(after.contains("BEGIN PRIVATE KEY"));
+    assert!(after.starts_with("v1:"), "the rotated key is stored sealed");
+    assert!(!after.contains("PRIVATE KEY"));
     let after_public = state_for_assert
         .runtime_config()
         .get(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)

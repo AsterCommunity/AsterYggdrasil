@@ -10,6 +10,12 @@
 /// from the static configuration file instead.
 pub const TEST_JWT_SECRET: &str = "aster-yggdrasil-test-jwt-secret-0123456789abcdef";
 
+/// Fixed signature master key (`auth.signature_key_secret_key`) for test
+/// states that share one database, so every instance opens the same sealed
+/// signature key; production generates it into the configuration file.
+pub const TEST_SIGNATURE_KEY_SECRET_KEY: &str =
+    "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
 /// Runtime-editable audit log settings helpers.
 pub mod audit;
 /// Startup-time authentication budgets and derived runtime auth settings.
@@ -59,8 +65,8 @@ pub use deployment::{DeploymentConfig, DeploymentProfile};
 pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
 pub use schema::{
     AuthConfig, Config, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME,
-    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig,
-    RateLimitTier, ServerConfig,
+    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, RateLimitTier,
+    ServerConfig,
 };
 pub use worker::WorkerConfig;
 

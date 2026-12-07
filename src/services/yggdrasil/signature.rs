@@ -1,13 +1,14 @@
 //! Yggdrasil texture property signing helpers.
 
 use crate::config::yggdrasil::{
-    DEFAULT_YGGDRASIL_API_ROOT, RuntimeYggdrasilPolicy, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-    YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
+    DEFAULT_YGGDRASIL_API_ROOT, RuntimeYggdrasilPolicy, SIGNATURE_KEY_AAD,
+    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
 };
 use crate::errors::{AsterError, Result};
 use aster_forge_config::{
     SystemConfigEntry, SystemConfigStore, SystemConfigStoreError, SystemConfigUpsert,
 };
+use aster_forge_crypto::SecretSealer;
 use aster_forge_db::transaction::InTransaction;
 use base64::Engine;
 use rsa::pkcs1::DecodeRsaPrivateKey;
@@ -117,11 +118,18 @@ fn texture_path(texture_hash: &str) -> String {
     format!("{DEFAULT_YGGDRASIL_API_ROOT}/textures/{texture_hash}")
 }
 
+/// The leading line of a plaintext PEM, which only rows written before the
+/// key was sealed at rest hold.
+const PEM_PREFIX: &str = "-----BEGIN";
+
 /// Effective signature public key (PEM) published in the Yggdrasil metadata:
-/// derived from the configured private key when one is set, otherwise the
+/// derived from the stored private key when one is set, otherwise the
 /// configured public key value.
-pub fn signature_public_key(policy: &RuntimeYggdrasilPolicy) -> Result<String> {
-    if let Some(private_key) = configured_private_key(policy)? {
+pub fn signature_public_key(
+    policy: &RuntimeYggdrasilPolicy,
+    sealer: &SecretSealer,
+) -> Result<String> {
+    if let Some(private_key) = configured_private_key(policy, sealer)? {
         tracing::debug!("deriving yggdrasil signature public key from private key");
         return public_key_pem(&private_key);
     }
@@ -132,12 +140,13 @@ pub fn signature_public_key(policy: &RuntimeYggdrasilPolicy) -> Result<String> {
 /// Signs a `textures` property value with RSA-SHA1 (PKCS#1 v1.5) and returns
 /// the base64 signature, matching the Mojang/authlib-injector signature
 /// scheme clients verify against the published public key. `None` when no
-/// private key is configured, in which case properties stay unsigned.
+/// private key is stored, in which case properties stay unsigned.
 pub fn sign_texture_property(
     policy: &RuntimeYggdrasilPolicy,
+    sealer: &SecretSealer,
     value: &str,
 ) -> Result<Option<String>> {
-    let Some(private_key) = configured_private_key(policy)? else {
+    let Some(private_key) = configured_private_key(policy, sealer)? else {
         tracing::debug!(
             "skipping yggdrasil texture property signature because no private key is configured"
         );
@@ -154,72 +163,108 @@ pub fn sign_texture_property(
     ))
 }
 
-/// Loads the persistent signature private key from system config, deriving
-/// and syncing its public key; when none exists, generates a 4096-bit RSA
-/// key pair and stores the private key PEM. Returns `Some` only for a newly
-/// generated key. Called from startup so a signature key always exists
-/// before the server starts answering protocol requests.
+/// What startup found in the signature private key row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureKeyStartup {
+    /// A sealed key was already stored and opened; only the derived public
+    /// key row may have been written.
+    Kept,
+    /// A plaintext PEM from an earlier release was sealed in place: the same
+    /// key pair, so earlier signatures still verify.
+    Sealed,
+    /// No key was stored; a new key pair was generated and sealed.
+    Generated,
+}
+
+/// Makes sure a sealed signature private key is stored and its public key
+/// row matches it. Runs at startup under the key row's lock, in one
+/// transaction:
 ///
-/// Key generation is serialized on the key's own config row (which startup
-/// config seeding always creates, empty): two concurrent first boots must
-/// not each mint a different RSA key and have the second upsert overwrite
-/// the first — the overwritten key's runtime copy and signed artifacts
-/// would then mismatch the published public key. The row lock requires the
-/// check-and-generate to run inside one transaction.
+/// - empty or missing: generates a 4096-bit RSA key pair and stores it sealed;
+/// - a plaintext PEM (an earlier release): seals the same key in place, never
+///   a new one, so signatures already issued keep verifying;
+/// - a sealed key: opens it with `sealer` and keeps it.
+///
+/// A sealed key `sealer` cannot open (a lost, replaced or mistyped
+/// `auth.signature_key_secret_key`, or a tampered value) refuses startup and
+/// leaves the row untouched: the key pair is never regenerated behind the
+/// operator's back. Errors never contain key material.
+///
+/// The row lock serializes concurrent first boots, so they agree on one key.
 pub async fn ensure_signature_key(
     db: &sea_orm::DatabaseConnection,
     store: &SystemConfigStore,
-) -> Result<Option<String>> {
+    sealer: &SecretSealer,
+) -> Result<SignatureKeyStartup> {
     tracing::debug!("ensuring persistent yggdrasil signature key");
     aster_forge_db::transaction::with_transaction(db, async |txn| {
-        let existing = locked_config(store, txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
-        if let Some(config) = existing
-            .as_ref()
-            .filter(|config| !config.value.trim().is_empty())
-        {
-            sync_public_key_config(store, txn, config.value.trim(), None).await?;
-            tracing::debug!("persistent yggdrasil signature key already exists");
-            return Ok(None);
-        }
-
-        let private_key = generate_private_key_pem(SIGNATURE_KEY_BITS)?;
-        let saved = store
-            .upsert_in(
-                txn,
-                SystemConfigUpsert {
-                    key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-                    value: &private_key,
-                    visibility: None,
-                    sensitivity: None,
-                    updated_by: None,
-                },
-            )
-            .await?;
-        sync_public_key_config(store, txn, &private_key, None).await?;
-        tracing::info!("generated persistent Yggdrasil signature key");
-        Ok(Some(saved.value))
+        let stored = locked_config(store, txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+            .await?
+            .map(|entry| entry.value)
+            .unwrap_or_default();
+        let stored = stored.trim();
+        let (private_key, outcome) = if stored.is_empty() {
+            let private_key = generate_rsa_key(SIGNATURE_KEY_BITS)?;
+            store_sealed_private_key(store, txn, sealer, &private_key, None).await?;
+            tracing::info!("generated persistent Yggdrasil signature key");
+            (private_key, SignatureKeyStartup::Generated)
+        } else if stored.starts_with(PEM_PREFIX) {
+            let private_key = parse_private_key_pem(stored)?;
+            store_sealed_private_key(store, txn, sealer, &private_key, None).await?;
+            tracing::info!("sealed the stored Yggdrasil signature key at rest");
+            (private_key, SignatureKeyStartup::Sealed)
+        } else {
+            (open_private_key(sealer, stored)?, SignatureKeyStartup::Kept)
+        };
+        sync_public_key_config(store, txn, &private_key).await?;
+        Ok(outcome)
     })
     .await
 }
 
+/// Generates a new signature key pair and stores it sealed, with its public
+/// key, in the caller's transaction: the operator's explicit rotation, the
+/// only path that replaces a stored key. Returns the private key row and the
+/// public key row.
+pub async fn rotate_signature_key(
+    store: &SystemConfigStore,
+    txn: &impl InTransaction,
+    sealer: &SecretSealer,
+    updated_by: i64,
+) -> Result<(SystemConfigEntry, SystemConfigEntry)> {
+    let private_key = generate_rsa_key(SIGNATURE_KEY_BITS)?;
+    let private_saved =
+        store_sealed_private_key(store, txn, sealer, &private_key, Some(updated_by)).await?;
+    let public_key = public_key_pem(&private_key)?;
+    let public_saved = store
+        .upsert_in(
+            txn,
+            SystemConfigUpsert {
+                key: YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
+                value: &public_key,
+                visibility: None,
+                sensitivity: None,
+                updated_by: Some(updated_by),
+            },
+        )
+        .await?;
+    Ok((private_saved, public_saved))
+}
+
 /// Generates an RSA private key of the given size and returns it as
-/// PKCS#8 PEM with LF line endings.
+/// PKCS#8 PEM with LF line endings: test and fixture keys. The server stores
+/// keys only sealed ([`seal_private_key_pem`]).
 pub fn generate_private_key_pem(bits: usize) -> Result<String> {
-    tracing::debug!(bits, "generating yggdrasil signature private key");
-    let mut rng = rand::rng();
-    let private_key = RsaPrivateKey::new(&mut rng, bits).map_err(|error| {
-        AsterError::internal_error(format!(
-            "failed to generate yggdrasil signature key: {error}"
-        ))
-    })?;
-    private_key
+    generate_rsa_key(bits)?
         .to_pkcs8_pem(LineEnding::LF)
         .map(|pem| pem.to_string())
-        .map_err(|error| {
-            AsterError::internal_error(format!(
-                "failed to encode yggdrasil signature private key: {error}"
-            ))
-        })
+        .map_err(|_| AsterError::internal_error("failed to encode yggdrasil signature private key"))
+}
+
+/// Seals a private key PEM (PKCS#8 or PKCS#1) in the form the signature key
+/// row stores.
+pub fn seal_private_key_pem(sealer: &SecretSealer, private_key_pem: &str) -> Result<String> {
+    seal_private_key(sealer, &parse_private_key_pem(private_key_pem.trim())?)
 }
 
 /// Derives the matching public key PEM from a private key PEM (PKCS#8 or
@@ -230,24 +275,22 @@ pub fn public_key_pem_from_private_key_pem(private_key_pem: &str) -> Result<Stri
     public_key_pem(&private_key)
 }
 
-/// Keeps the stored signature public key config in sync with a private key:
-/// derives the public key and upserts it when it differs from the stored
-/// value. Returns the public key PEM.
-pub async fn sync_public_key_config(
+/// Keeps the stored signature public key row in sync with the private key:
+/// upserts the derived public key when it differs from the stored value.
+async fn sync_public_key_config(
     store: &SystemConfigStore,
     txn: &impl InTransaction,
-    private_key_pem: &str,
-    updated_by: Option<i64>,
-) -> Result<String> {
-    tracing::debug!(updated_by, "syncing yggdrasil signature public key config");
-    let public_key = public_key_pem_from_private_key_pem(private_key_pem)?;
+    private_key: &RsaPrivateKey,
+) -> Result<()> {
+    tracing::debug!("syncing yggdrasil signature public key config");
+    let public_key = public_key_pem(private_key)?;
     let existing = locked_config(store, txn, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY).await?;
     if existing
         .as_ref()
         .is_some_and(|config| config.value.trim() == public_key.trim())
     {
         tracing::debug!("yggdrasil signature public key config already matches private key");
-        return Ok(public_key);
+        return Ok(());
     }
     store
         .upsert_in(
@@ -257,12 +300,12 @@ pub async fn sync_public_key_config(
                 value: &public_key,
                 visibility: None,
                 sensitivity: None,
-                updated_by,
+                updated_by: None,
             },
         )
         .await?;
     tracing::debug!("yggdrasil signature public key config synced");
-    Ok(public_key)
+    Ok(())
 }
 
 /// The row of `key` locked in `txn`, or `None` when no row has the key.
@@ -278,23 +321,85 @@ async fn locked_config(
     }
 }
 
-fn configured_private_key(policy: &RuntimeYggdrasilPolicy) -> Result<Option<RsaPrivateKey>> {
-    let pem = policy.signature_private_key.trim();
-    if pem.is_empty() {
-        return Ok(None);
-    }
-    tracing::debug!("parsing configured yggdrasil signature private key");
-    parse_private_key_pem(pem).map(Some)
+/// Seals `private_key` and stores it in the signature private key row.
+async fn store_sealed_private_key(
+    store: &SystemConfigStore,
+    txn: &impl InTransaction,
+    sealer: &SecretSealer,
+    private_key: &RsaPrivateKey,
+    updated_by: Option<i64>,
+) -> Result<SystemConfigEntry> {
+    let sealed = seal_private_key(sealer, private_key)?;
+    Ok(store
+        .upsert_in(
+            txn,
+            SystemConfigUpsert {
+                key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+                value: &sealed,
+                visibility: None,
+                sensitivity: None,
+                updated_by,
+            },
+        )
+        .await?)
 }
 
+fn configured_private_key(
+    policy: &RuntimeYggdrasilPolicy,
+    sealer: &SecretSealer,
+) -> Result<Option<RsaPrivateKey>> {
+    let sealed = policy.signature_private_key.trim();
+    if sealed.is_empty() {
+        return Ok(None);
+    }
+    tracing::debug!("opening configured yggdrasil signature private key");
+    open_private_key(sealer, sealed).map(Some)
+}
+
+fn seal_private_key(sealer: &SecretSealer, private_key: &RsaPrivateKey) -> Result<String> {
+    let pem = private_key.to_pkcs8_pem(LineEnding::LF).map_err(|_| {
+        AsterError::internal_error("failed to encode the yggdrasil signature private key")
+    })?;
+    sealer.seal(SIGNATURE_KEY_AAD, pem.as_bytes()).map_err(|_| {
+        AsterError::internal_error("failed to seal the yggdrasil signature private key")
+    })
+}
+
+/// Opens a sealed private key. Every failure (wrong master key, tampered or
+/// malformed value, a plaintext PEM) is one configuration error naming the
+/// fix, never the material.
+fn open_private_key(sealer: &SecretSealer, sealed: &str) -> Result<RsaPrivateKey> {
+    let opened = sealer.open(SIGNATURE_KEY_AAD, sealed).map_err(|_| {
+        AsterError::config_error(
+            "cannot open the stored yggdrasil signature private key with \
+             auth.signature_key_secret_key: restore the key it was sealed with (the value from \
+             the config.toml or environment backed up with this database); replacing the key \
+             pair instead changes the published signature public key, and every launcher and \
+             server must fetch the metadata again",
+        )
+    })?;
+    std::str::from_utf8(opened.plaintext())
+        .ok()
+        .and_then(|pem| parse_private_key_pem(pem).ok())
+        .ok_or_else(|| {
+            AsterError::config_error(
+                "the stored yggdrasil signature private key does not hold an RSA private key",
+            )
+        })
+}
+
+fn generate_rsa_key(bits: usize) -> Result<RsaPrivateKey> {
+    tracing::debug!(bits, "generating yggdrasil signature private key");
+    let mut rng = rand::rng();
+    RsaPrivateKey::new(&mut rng, bits)
+        .map_err(|_| AsterError::internal_error("failed to generate yggdrasil signature key"))
+}
+
+/// Parses a plaintext private key PEM. The error never quotes the input.
 fn parse_private_key_pem(pem: &str) -> Result<RsaPrivateKey> {
     RsaPrivateKey::from_pkcs8_pem(pem)
         .or_else(|_| RsaPrivateKey::from_pkcs1_pem(pem))
-        .map_err(|error| {
-            AsterError::config_error(format!(
-                "invalid yggdrasil signature private key PEM: {error}"
-            ))
-        })
+        .map_err(|_| AsterError::config_error("invalid yggdrasil signature private key PEM"))
 }
 
 fn public_key_pem(private_key: &RsaPrivateKey) -> Result<String> {
@@ -303,222 +408,8 @@ fn public_key_pem(private_key: &RsaPrivateKey) -> Result<String> {
     public_key
         .to_public_key_pem(LineEnding::LF)
         .map(|pem| pem.to_string())
-        .map_err(|error| {
-            AsterError::config_error(format!(
-                "failed to derive yggdrasil signature public key: {error}"
-            ))
-        })
+        .map_err(|_| AsterError::config_error("failed to derive yggdrasil signature public key"))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::definitions::{
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-    };
-
-    fn policy_with_keys(public_key: &str, private_key: &str) -> RuntimeYggdrasilPolicy {
-        RuntimeYggdrasilPolicy {
-            server_name: "AsterYggdrasil".to_string(),
-            allow_profile_name_login: true,
-            allow_skin_upload: true,
-            allow_cape_upload: true,
-            enable_profile_key: true,
-            enable_mojang_anti_features: true,
-            token_ttl_days: 15,
-            max_active_tokens: 10,
-            max_texture_upload_bytes:
-                crate::config::yggdrasil::DEFAULT_YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES,
-            max_texture_pixels: crate::config::yggdrasil::DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS,
-            skin_domains: Vec::new(),
-            public_base_urls: Vec::new(),
-            texture_public_base_url: None,
-            signature_public_key: public_key.to_string(),
-            signature_private_key: private_key.to_string(),
-        }
-    }
-
-    #[test]
-    fn derives_public_key_from_configured_private_key() {
-        let private_key = generate_private_key_pem(2048).unwrap();
-        let policy = policy_with_keys("fallback", &private_key);
-
-        let public_key = signature_public_key(&policy).unwrap();
-
-        assert!(public_key.contains("BEGIN PUBLIC KEY"));
-        assert_ne!(public_key, "fallback");
-    }
-
-    #[test]
-    fn signs_texture_property_when_private_key_exists() {
-        let private_key = generate_private_key_pem(2048).unwrap();
-        let policy = policy_with_keys("", &private_key);
-
-        let signature = sign_texture_property(&policy, "payload")
-            .unwrap()
-            .expect("signature should be present");
-
-        assert!(!signature.is_empty());
-    }
-
-    #[test]
-    fn falls_back_to_configured_public_key_without_private_key() {
-        let policy = policy_with_keys("  public-key  ", "");
-
-        assert_eq!(signature_public_key(&policy).unwrap(), "public-key");
-        assert!(sign_texture_property(&policy, "payload").unwrap().is_none());
-    }
-
-    #[test]
-    fn invalid_private_key_returns_config_error() {
-        let policy = policy_with_keys("", "not a pem");
-
-        let error = sign_texture_property(&policy, "payload").unwrap_err();
-
-        assert!(matches!(error, AsterError::ConfigError(_)));
-        assert!(
-            error
-                .message()
-                .contains("invalid yggdrasil signature private key PEM")
-        );
-    }
-
-    #[test]
-    fn texture_url_uses_first_public_base_url_or_relative_path() {
-        let mut policy = policy_with_keys("", "");
-        assert_eq!(
-            texture_base_url(&policy, "abc"),
-            "/api/yggdrasil/textures/abc"
-        );
-        assert_eq!(
-            texture_object_url(&policy, "abc", "ab/abc.png"),
-            "/api/yggdrasil/textures/abc"
-        );
-        let error = required_texture_public_url(&policy, "abc").unwrap_err();
-        assert!(matches!(error, AsterError::ConfigError(_)));
-        assert!(
-            error
-                .message()
-                .contains("public_site_url or yggdrasil_public_base_url")
-        );
-
-        policy.public_base_urls = vec![
-            "https://skin.example.test/yggdrasil".to_string(),
-            "https://fallback.example.test".to_string(),
-        ];
-
-        assert_eq!(
-            texture_base_url(&policy, "abc"),
-            "https://skin.example.test/yggdrasil/textures/abc"
-        );
-        assert_eq!(
-            texture_object_url(&policy, "abc", "ab/abc.png"),
-            "https://skin.example.test/yggdrasil/textures/abc"
-        );
-        assert_eq!(
-            required_texture_public_url(&policy, "abc").unwrap(),
-            "https://skin.example.test/yggdrasil/textures/abc"
-        );
-    }
-
-    #[test]
-    fn texture_object_url_prefers_public_storage_base_url_when_configured() {
-        let mut policy = policy_with_keys("", "");
-        policy.public_base_urls = vec!["https://skin.example.test/yggdrasil".to_string()];
-        policy.texture_public_base_url = Some("https://cdn.example.test/textures".to_string());
-
-        assert_eq!(
-            texture_object_public_url(&policy, "ab/abc.png").as_deref(),
-            Some("https://cdn.example.test/textures/ab/abc.png")
-        );
-        assert_eq!(
-            texture_object_url(&policy, "abc", "ab/abc.png"),
-            "https://cdn.example.test/textures/ab/abc.png"
-        );
-        assert_eq!(
-            required_texture_object_public_url(&policy, "abc", "ab/abc.png").unwrap(),
-            "https://cdn.example.test/textures/ab/abc.png"
-        );
-        assert_eq!(
-            required_texture_public_url(&policy, "default-skin").unwrap(),
-            "https://skin.example.test/yggdrasil/textures/default-skin"
-        );
-    }
-
-    #[tokio::test]
-    async fn ensure_signature_key_generates_when_missing_and_keeps_existing_value() {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
-            .await
-            .unwrap();
-
-        let generated = ensure_signature_key(&db, &test_db.stores.system_config)
-            .await
-            .unwrap()
-            .expect("missing key should be generated");
-        assert!(generated.contains("BEGIN PRIVATE KEY"));
-        let second = ensure_signature_key(&db, &test_db.stores.system_config).await.unwrap();
-        assert!(second.is_none());
-
-        let stored = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(stored.value, generated);
-        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(public.value.contains("BEGIN PUBLIC KEY"));
-    }
-
-    #[tokio::test]
-    async fn ensure_signature_key_replaces_blank_default_value() {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
-            .await
-            .unwrap();
-        test_db.stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: "   ", visibility: None, sensitivity: None, updated_by: None })
-        .await
-        .unwrap();
-
-        let generated = ensure_signature_key(&db, &test_db.stores.system_config)
-            .await
-            .unwrap()
-            .expect("blank key should be replaced");
-
-        assert!(generated.contains("BEGIN PRIVATE KEY"));
-        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(public.value.contains("BEGIN PUBLIC KEY"));
-    }
-
-    #[tokio::test]
-    async fn ensure_signature_key_repairs_missing_public_key_for_existing_private_key() {
-        let test_db = crate::runtime::test_support::memory_database().await;
-        let db = test_db.db.clone();
-        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
-            .await
-            .unwrap();
-        let private_key = generate_private_key_pem(2048).unwrap();
-        test_db.stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: &private_key, visibility: None, sensitivity: None, updated_by: None })
-        .await
-        .unwrap();
-
-        let generated = ensure_signature_key(&db, &test_db.stores.system_config).await.unwrap();
-
-        assert!(generated.is_none());
-        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            public.value,
-            public_key_pem_from_private_key_pem(&private_key).unwrap()
-        );
-    }
-}
+mod tests;

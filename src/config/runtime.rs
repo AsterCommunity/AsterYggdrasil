@@ -21,6 +21,7 @@ pub async fn prepare_runtime_config(
         .install_auth_runtimes(
             auth_config.jwt_secret.expose_secret(),
             auth_config.password_hash_max_concurrency,
+            auth_config.signature_key_master_key()?,
         )
         .await?;
     Ok(runtime_config)
