@@ -119,21 +119,21 @@ async fn prepare_state(
 async fn create_runtime_cache(
     config: &Config,
 ) -> Result<std::sync::Arc<dyn aster_forge_cache::CacheBackend>> {
-    let failure_policy = if config.deployment.requires_shared_runtime() {
-        aster_forge_cache::CacheBackendFailurePolicy::ReturnError
-    } else {
-        aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
-    };
-
+    // A configured Redis that cannot be reached refuses startup in every deployment profile:
+    // falling back to a private memory cache would split rate limits and config sync per
+    // process without anyone noticing.
     aster_forge_cache::create_cache_with_policy(
         &config.cache,
-        failure_policy,
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
     .await
     .map_err(|error| {
         AsterError::config_error(format!(
-            "configured cache backend could not be created: {error}"
+            "the configured cache backend '{}' could not be created: {error}; check cache.endpoint \
+             and that the server is reachable, or set cache.backend = \"memory\" for a single \
+             instance",
+            config.cache.backend
         ))
     })
 }
@@ -318,12 +318,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_profile_falls_back_to_memory_when_redis_is_unavailable() {
-        let cache = create_runtime_cache(&redis_config(DeploymentProfile::Single))
-            .await
-            .expect("single profile should fall back to memory cache");
+    async fn single_profile_refuses_to_start_when_redis_is_unavailable() {
+        let error = match create_runtime_cache(&redis_config(DeploymentProfile::Single)).await {
+            Ok(cache) => panic!(
+                "a configured Redis must not fall back to {}",
+                cache.backend_name()
+            ),
+            Err(error) => error,
+        };
 
-        assert_eq!(cache.backend_name(), "memory");
+        assert!(
+            error.message().contains("cache.endpoint"),
+            "{}",
+            error.message()
+        );
+    }
+
+    /// The product selects the Redis TLS backend for every Forge crate that talks to Redis
+    /// (cache, config sync): a `rediss://` endpoint builds a client instead of being refused
+    /// as needing TLS this build lacks.
+    #[test]
+    fn rediss_endpoints_build_a_tls_client() {
+        aster_forge_redis::client(&aster_forge_redis::RedisEndpoint::Url(
+            "rediss://127.0.0.1:6380/0".into(),
+        ))
+        .expect("a rediss:// endpoint needs the Redis TLS backend");
     }
 
     #[tokio::test]
