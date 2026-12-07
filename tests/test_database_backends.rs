@@ -381,8 +381,8 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     // rollback below could not reach the permission migration through them.
     let before_forge_imports = aster_yggdrasil_migration::Migrator::migrations()
         .iter()
-        .position(|migration| migration.name() == "m20261208_000001_import_forge_runtime_leases")
-        .expect("the first Forge import migration is registered");
+        .position(|migration| migration.name() == "m20261207_000001_require_canonical_public_ids")
+        .expect("the first Forge adoption migration is registered");
     let applied = aster_yggdrasil_migration::Migrator::get_applied_migrations(&db)
         .await
         .expect("the migration ledger should read")
