@@ -73,6 +73,10 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 - **`rate_limit.write`。** 管理 API(`/api/v1/admin/*`)。
 - **不限流。** Yggdrasil 其余端点(metadata、sessionserver `join`/`hasJoined`/`profile`、批量名称查询、`minecraftservices`、`blockedservers`、材质字节):游戏客户端、启动器和游戏服务器在每次启动、进服和渲染玩家时调用,一个游戏服务器会从同一地址解析每个进服玩家和每个可见皮肤,任何按单人设计的按 IP 配额都会拒绝正常游戏。生成的材质预览(`/api/v1/texture-previews/*`)是内容寻址图片,材质库和衣柜网格会批量请求(一页的数量就超过 `public` 突发值);浏览器按 `ETag` 重新验证,未命中时的渲染开销由去重的预览任务队列约束,而不是请求速率。
 
+## 部署范围
+
+上面的每个档位，以及 Yggdrasil 按用户名的 `authenticate`、`signout` 桶，都是进程内唯一 `GcraLimiter` 上的 Forge `RateLimitTier`，`GcraLimiter` 在启动时按实际构造出的缓存创建。使用 Redis 缓存时每个档位在所有实例间共享一个限额（每个受限请求一次 Redis 往返）；使用内存缓存，或 Redis 配置在启动时回退到内存时，限额只在本进程内生效。Redis 的淘汰策略可能删掉限流键时启动会被拒绝，除非设置 `rate_limit.redis_eviction = "accept_eviction_risk"`；每个档位启动时输出一行 `rate limit tier ready`。档位 id 是反向域名 `const`（`com.astercosm.yggdrasil.rate-limit.<tier>`），也是 Redis 键的前缀。Redis 无法给出判定时，凭据类档位（`auth`、Yggdrasil `authenticate`/`signout` 的 IP 桶以及两个按用户名的桶）直接以 `429` 拒绝，其余档位退回本实例自己的桶。
+
 ## 登录失败退避
 
 `POST /api/v1/auth/login` 与 Yggdrasil `authserver/authenticate` 的密码登录共享按标识符计数的失败退避(`services::auth::login_backoff`,对齐 AsterDrive WebDAV 模式):15 分钟内第 3 次失败起,后续尝试被拒绝 2s,每次失败翻倍,上限 60s。状态存放在共享缓存(标识符规范化后哈希作键;Redis 下全集群生效),跟随静态开关 `rate_limit.enabled`,noop 缓存下不生效。

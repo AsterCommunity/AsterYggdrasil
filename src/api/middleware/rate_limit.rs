@@ -16,8 +16,8 @@ use actix_web::{HttpResponse, HttpResponseBuilder};
 
 use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::actix::rate_limit::{
-    RateLimit, RateLimitTier as ForgeRateLimitTier, RateLimiterConfig,
-    TrustedProxyIpKeyExtractor, build_ip_rate_limit_config_with_rejection_response,
+    RateLimit, RateLimitTier as ForgeRateLimitTier, RateLimiterConfig, TrustedProxyIpKeyExtractor,
+    build_ip_rate_limit_config_with_rejection_response,
 };
 use aster_forge_middleware::shared::rate_limit::RateLimitMetrics;
 use aster_forge_utils::net::TrustedProxies;
@@ -27,6 +27,17 @@ use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
 use crate::config::{RateLimitConfig, RateLimitTier};
 use crate::errors::{AsterError, Result};
+
+/// Tier ids of the per-IP limiters, one bucket family each. On a shared cache
+/// the id prefixes the Redis key, so it is part of the deployment's state.
+const AUTH_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.auth");
+const YGGDRASIL_AUTH_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-auth");
+const PUBLIC_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.public");
+const API_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api");
+const YGGDRASIL_API_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api");
+const WRITE_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write");
 
 /// The per-request middleware an [`IpRateLimits`] tier installs; a no-op
 /// when `rate_limit.enabled` is off.
@@ -97,37 +108,37 @@ impl IpRateLimits {
         Ok(Self {
             enabled: rate_limit.enabled,
             auth: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.auth"),
+                AUTH_TIER,
                 &rate_limit.auth,
                 GcraFallback::Refuse,
                 rate_limit_response,
             )?,
             yggdrasil_auth: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-auth"),
+                YGGDRASIL_AUTH_TIER,
                 &rate_limit.auth,
                 GcraFallback::Refuse,
                 ygg_response,
             )?,
             public: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.public"),
+                PUBLIC_TIER,
                 &rate_limit.public,
                 GcraFallback::Local,
                 rate_limit_response,
             )?,
             api: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api"),
+                API_TIER,
                 &rate_limit.api,
                 GcraFallback::Local,
                 rate_limit_response,
             )?,
             yggdrasil_api: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api"),
+                YGGDRASIL_API_TIER,
                 &rate_limit.api,
                 GcraFallback::Local,
                 ygg_response,
             )?,
             write: ip_tier(
-                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write"),
+                WRITE_TIER,
                 &rate_limit.write,
                 GcraFallback::Local,
                 rate_limit_response,
@@ -218,17 +229,17 @@ fn rate_limited_body(wait_time: u64) -> ApiResponse<()> {
 #[cfg(test)]
 mod tests {
     use super::{IpRateLimits, forge_tier, rate_limit_response};
+    use crate::api::error_code::AsterErrorCode;
+    use crate::config::{RateLimitConfig, RateLimitTier};
+    use actix_web::{App, HttpResponse, test as actix_test, web};
     use aster_forge_cache::GcraFallback;
+    use aster_forge_middleware::actix::rate_limit::RateLimit;
     use aster_forge_middleware::actix::rate_limit::{
         RateLimiterConfig, TrustedProxyIpKeyExtractor,
         build_ip_rate_limit_config_with_rejection_response,
     };
     use aster_forge_utils::net::TrustedProxies;
     use aster_forge_utils::reverse_dns::ReverseDns;
-    use crate::api::error_code::AsterErrorCode;
-    use crate::config::{RateLimitConfig, RateLimitTier};
-    use actix_web::{App, HttpResponse, test as actix_test, web};
-    use aster_forge_middleware::actix::rate_limit::RateLimit;
     use std::num::{NonZeroU32, NonZeroU64};
 
     /// One tier on a fresh in-process limiter, as `IpRateLimits` builds it.

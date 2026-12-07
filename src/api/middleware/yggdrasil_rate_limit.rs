@@ -9,6 +9,12 @@ use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
 use std::sync::Arc;
 
+/// Tier ids of the per-username limiters. On a shared cache the id prefixes the
+/// Redis key, so it is part of the deployment's state.
+const AUTHENTICATE_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.authenticate");
+const SIGNOUT_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.signout");
+
 /// Per-username rate limiter for Yggdrasil protocol endpoints that accept a
 /// plain-text account identifier.
 ///
@@ -38,10 +44,8 @@ impl YggdrasilRateLimiter {
             )))
         };
         Ok(Self {
-            authenticate: keyed(ReverseDns::new(
-                "com.astercosm.yggdrasil.rate-limit.authenticate",
-            ))?,
-            signout: keyed(ReverseDns::new("com.astercosm.yggdrasil.rate-limit.signout"))?,
+            authenticate: keyed(AUTHENTICATE_TIER)?,
+            signout: keyed(SIGNOUT_TIER)?,
         })
     }
 
@@ -138,8 +142,18 @@ mod tests {
         )
         .unwrap();
 
-        assert!(limiter.check_authenticate("admin@example.com").await.is_none());
-        assert!(limiter.check_authenticate("admin@example.com").await.is_none());
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_none()
+        );
         assert!(limiter.check_signout("admin@example.com").await.is_none());
         assert!(limiter.check_signout("admin@example.com").await.is_none());
     }
@@ -152,8 +166,18 @@ mod tests {
         )
         .unwrap();
 
-        assert!(limiter.check_authenticate("admin@example.com").await.is_none());
-        assert!(limiter.check_authenticate("admin@example.com").await.is_some());
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate("admin@example.com")
+                .await
+                .is_some()
+        );
         assert!(limiter.check_signout("admin@example.com").await.is_none());
         assert!(limiter.check_signout("admin@example.com").await.is_some());
     }
@@ -166,9 +190,24 @@ mod tests {
         )
         .unwrap();
 
-        assert!(limiter.check_authenticate("Admin@Example.com").await.is_none());
-        assert!(limiter.check_authenticate("other@example.com").await.is_none());
-        assert!(limiter.check_authenticate(" admin@example.com ").await.is_some());
+        assert!(
+            limiter
+                .check_authenticate("Admin@Example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate("other@example.com")
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_authenticate(" admin@example.com ")
+                .await
+                .is_some()
+        );
     }
 
     #[tokio::test]

@@ -102,6 +102,9 @@ trusted_proxies = []
 
 [rate_limit]
 enabled = true
+# With the Redis cache every tier is one limit across all instances. Startup
+# refuses a Redis that may evict keys unless this is "accept_eviction_risk".
+redis_eviction = "require_no_eviction"
 
 # Per client IP on login, registration, password/email flows, passkey login,
 # external-auth flows and Yggdrasil authenticate/signout. Launcher token
