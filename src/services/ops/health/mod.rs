@@ -19,7 +19,7 @@ where
     tracing::debug!("running readiness check");
     let mut report = run_health_scope(
         HealthCheckScope::Readiness,
-        aster_forge_db::database_health_component(state.reader_db().clone()),
+        aster_forge_runtime::database_health_component(state.reader_db().clone()),
     )
     .await;
     if report.has_issues() {
@@ -88,7 +88,7 @@ pub fn core_health_component<S>(
 where
     S: DatabaseRuntimeState + AppConfigRuntimeState + CacheRuntimeState,
 {
-    let database = aster_forge_db::database_health_component(state.reader_db().clone());
+    let database = aster_forge_runtime::database_health_component(state.reader_db().clone());
     let cache = aster_forge_cache::cache_health_component(
         state.config().cache.clone(),
         state.cache().clone(),
@@ -150,17 +150,21 @@ pub(crate) fn compile_time() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{HealthStatus, core_health_component};
-    use crate::config::{Config, DatabaseConfig};
+    use crate::config::Config;
+    use crate::db::ForgeStores;
     use crate::runtime::{
         AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
     use aster_forge_runtime::RuntimeComponentBundle;
+    use aster_forge_utils::time::Clock;
     use sea_orm::DatabaseConnection;
     use std::sync::Arc;
 
     struct HealthState {
         db: DatabaseConnection,
+        stores: ForgeStores,
+        clock: Arc<dyn Clock>,
         config: Arc<Config>,
         cache: Arc<dyn CacheBackend>,
         metrics: aster_forge_metrics::SharedMetricsRecorder,
@@ -173,6 +177,29 @@ mod tests {
 
         fn reader_db(&self) -> &DatabaseConnection {
             &self.db
+        }
+
+        fn forge_stores(&self) -> &ForgeStores {
+            &self.stores
+        }
+
+        fn clock(&self) -> &Arc<dyn Clock> {
+            &self.clock
+        }
+    }
+
+    async fn health_state(config: Config) -> HealthState {
+        let database = crate::runtime::test_support::memory_database().await;
+        HealthState {
+            db: database.db,
+            stores: database.stores,
+            clock: Arc::new(aster_forge_utils::time::SystemClock),
+            config: Arc::new(config),
+            cache: Arc::new(aster_forge_cache::MemoryCache::new(
+                60,
+                aster_forge_cache::CacheMetrics::disabled(),
+            )),
+            metrics: aster_forge_metrics::NoopMetrics::arc(),
         }
     }
 
@@ -196,24 +223,7 @@ mod tests {
 
     #[tokio::test]
     async fn core_health_component_registers_database_and_cache_components() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
-        let config = Arc::new(Config::default());
-        let cache: Arc<dyn CacheBackend> = Arc::new(aster_forge_cache::MemoryCache::new(60));
-        let state = HealthState {
-            db,
-            config,
-            cache,
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        };
+        let state = health_state(Config::default()).await;
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
 
         core_health_component(&state).register(&mut registry);
@@ -233,25 +243,10 @@ mod tests {
 
     #[tokio::test]
     async fn single_readiness_accepts_degraded_memory_fallback() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
         let mut config = Config::default();
         config.cache.backend = "redis".to_string();
         config.cache.endpoint = "redis://cache:6379/0".into();
-        let state = HealthState {
-            db,
-            config: Arc::new(config),
-            cache: Arc::new(aster_forge_cache::MemoryCache::new(60)),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        };
+        let state = health_state(config).await;
 
         super::check_ready(&state)
             .await
@@ -260,26 +255,11 @@ mod tests {
 
     #[tokio::test]
     async fn cluster_readiness_rejects_degraded_memory_fallback() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
         let mut config = Config::default();
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
         config.cache.backend = "redis".to_string();
         config.cache.endpoint = "redis://cache:6379/0".into();
-        let state = HealthState {
-            db,
-            config: Arc::new(config),
-            cache: Arc::new(aster_forge_cache::MemoryCache::new(60)),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        };
+        let state = health_state(config).await;
 
         let error = super::check_ready(&state)
             .await

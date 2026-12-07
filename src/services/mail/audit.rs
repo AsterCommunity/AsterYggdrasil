@@ -1,4 +1,5 @@
-use sea_orm::DatabaseConnection;
+use aster_forge_audit::AuditWriter;
+use chrono::{DateTime, Utc};
 
 use crate::config::RuntimeConfig;
 use crate::runtime::SharedRuntimeState;
@@ -33,30 +34,43 @@ pub struct MailAuditInput<'a> {
     pub error: Option<&'a str>,
 }
 
-/// Records a mail-send audit entry via the shared runtime state.
-pub async fn log_send(state: &impl SharedRuntimeState, input: MailAuditInput<'_>) {
-    let ctx = AuditContext {
-        user_id: input.actor_user_id,
-        ip_address: input.ip_address.map(str::to_string),
-        user_agent: input.user_agent.map(str::to_string),
-    };
-    audit::log_with_details(
-        state,
-        &ctx,
-        audit::AuditAction::MailSend,
-        audit::AuditEntityType::Mail,
-        input.outbox_id,
-        Some(MAIL_ENTITY_NAME),
-        || mail_details(input),
-    )
-    .await;
+/// Where mail audit entries go: the buffered audit writer, filtered by the runtime config's
+/// recorded actions, dated by `now`. The mail outbox dispatcher holds these without the full
+/// runtime state.
+#[derive(Clone, Copy)]
+pub struct MailAuditTarget<'a> {
+    /// The buffered audit writer.
+    pub writer: &'a AuditWriter,
+    /// The runtime config deciding which actions are recorded.
+    pub runtime_config: &'a RuntimeConfig,
+    /// When the mail was sent or failed.
+    pub now: DateTime<Utc>,
 }
 
-/// Records a mail-send audit entry against an explicit DB connection and
-/// runtime config, for callers inside a transaction or runtime swap.
-pub async fn log_send_with_db(
-    db: &DatabaseConnection,
-    runtime_config: &RuntimeConfig,
+impl<'a> MailAuditTarget<'a> {
+    /// The target of the runtime state, dated by its clock.
+    pub fn from_state(state: &'a impl SharedRuntimeState) -> Self {
+        Self {
+            writer: state.audit_writer(),
+            runtime_config: state.runtime_config(),
+            now: state.clock().now(),
+        }
+    }
+}
+
+/// Records a mail-send audit entry.
+pub async fn log_send(target: MailAuditTarget<'_>, input: MailAuditInput<'_>) {
+    log_mail(target, audit::AuditAction::MailSend, input).await;
+}
+
+/// Records a mail-delivery-failure audit entry; `input.error` carries the cause.
+pub async fn log_delivery_failed(target: MailAuditTarget<'_>, input: MailAuditInput<'_>) {
+    log_mail(target, audit::AuditAction::MailDeliveryFailed, input).await;
+}
+
+async fn log_mail(
+    target: MailAuditTarget<'_>,
+    action: audit::AuditAction,
     input: MailAuditInput<'_>,
 ) {
     let ctx = AuditContext {
@@ -64,39 +78,13 @@ pub async fn log_send_with_db(
         ip_address: input.ip_address.map(str::to_string),
         user_agent: input.user_agent.map(str::to_string),
     };
-    audit::log_with_db_and_config(
-        db,
-        runtime_config,
+    audit::log_with_writer_and_config(
+        target.writer,
+        target.runtime_config,
+        target.now,
         audit::AuditLogInput {
             ctx: &ctx,
-            action: audit::AuditAction::MailSend,
-            entity_type: audit::AuditEntityType::Mail,
-            entity_id: input.outbox_id,
-            entity_name: Some(MAIL_ENTITY_NAME),
-        },
-        || mail_details(input),
-    )
-    .await;
-}
-
-/// Records a mail-delivery-failure audit entry against an explicit DB
-/// connection and runtime config; `input.error` carries the cause.
-pub async fn log_delivery_failed_with_db(
-    db: &DatabaseConnection,
-    runtime_config: &RuntimeConfig,
-    input: MailAuditInput<'_>,
-) {
-    let ctx = AuditContext {
-        user_id: input.actor_user_id,
-        ip_address: input.ip_address.map(str::to_string),
-        user_agent: input.user_agent.map(str::to_string),
-    };
-    audit::log_with_db_and_config(
-        db,
-        runtime_config,
-        audit::AuditLogInput {
-            ctx: &ctx,
-            action: audit::AuditAction::MailDeliveryFailed,
+            action,
             entity_type: audit::AuditEntityType::Mail,
             entity_id: input.outbox_id,
             entity_name: Some(MAIL_ENTITY_NAME),

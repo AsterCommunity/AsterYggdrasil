@@ -23,20 +23,19 @@ openapi = [
 
 [dependencies]
 aster_forge_api = { workspace = true }
-aster_forge_db = { workspace = true, features = ["audit-log"] }
+aster_forge_audit = { workspace = true, features = ["store"] }
 aster_forge_external_auth = { workspace = true, features = ["sea-orm"] }
 aster_forge_mail = { workspace = true }
 aster_forge_tasks = { workspace = true }
+chrono = { workspace = true }
 hex = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+thiserror = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true }
-
-[dev-dependencies]
-chrono = { workspace = true, default-features = false, features = ["clock"] }
 
 [lib]
 name = "aster_yggdrasil_model"

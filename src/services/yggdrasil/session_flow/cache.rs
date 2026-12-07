@@ -278,7 +278,7 @@ mod tests {
 
     async fn cache_state() -> CacheState {
         CacheState {
-            cache: create_cache(&CacheConfig::default()).await,
+            cache: create_cache(&CacheConfig::default(), aster_forge_cache::CacheMetrics::disabled()).await,
         }
     }
 

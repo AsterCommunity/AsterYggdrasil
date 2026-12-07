@@ -33,14 +33,15 @@ mod tests {
     use super::{finish_audit, recovery_directory};
     use crate::services::ops::audit::AuditEntityType;
     use aster_forge_audit::AuditWriter;
-    use aster_forge_db::AuditLogCreate;
+    use aster_forge_audit::AuditLogCreate;
 
     async fn failed_writer() -> AuditWriter {
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
+        let writer = AuditWriter::new(crate::runtime::test_support::broken_audit_store().await);
         writer.start().await.unwrap();
         writer
             .record(AuditLogCreate {
+                idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse("test:recovery")
+                    .unwrap(),
                 user_id: 0,
                 action: "server_shutdown".into(),
                 entity_type: AuditEntityType::SystemConfig.as_str().into(),
@@ -65,8 +66,8 @@ mod tests {
     #[tokio::test]
     async fn clean_writer_preserves_a_successful_runtime() {
         let directory = aster_forge_test::temp::TestTempDir::new("audit-recovery-clean");
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
+        let writer =
+            AuditWriter::new(crate::runtime::test_support::memory_database().await.stores.audit_logs);
         writer.start().await.unwrap();
 
         finish_audit(Ok(()), &writer, directory.path())
@@ -78,8 +79,8 @@ mod tests {
     #[tokio::test]
     async fn clean_writer_preserves_the_original_runtime_error() {
         let directory = aster_forge_test::temp::TestTempDir::new("audit-recovery-error");
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
+        let writer =
+            AuditWriter::new(crate::runtime::test_support::memory_database().await.stores.audit_logs);
         writer.start().await.unwrap();
 
         let error = finish_audit(

@@ -5,7 +5,7 @@ use crate::config::yggdrasil::{
     YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
 };
 use crate::config::{auth_runtime, mail, system_config as runtime_system_config};
-use crate::db::repository::{system_config_repo, user_repo};
+use crate::db::repository::{user_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -174,7 +174,7 @@ async fn execute_mail_action(
             match &result {
                 Ok(()) => {
                     mail_audit::log_send(
-                        state,
+                        mail_audit::MailAuditTarget::from_state(state),
                         mail_audit::MailAuditInput {
                             actor_user_id: input.actor_user_id,
                             ip_address,
@@ -192,9 +192,8 @@ async fn execute_mail_action(
                 }
                 Err(error) => {
                     let error_message = error.to_string();
-                    mail_audit::log_delivery_failed_with_db(
-                        state.writer_db(),
-                        state.runtime_config(),
+                    mail_audit::log_delivery_failed(
+                        mail_audit::MailAuditTarget::from_state(state),
                         mail_audit::MailAuditInput {
                             actor_user_id: input.actor_user_id,
                             ip_address,
@@ -297,22 +296,29 @@ async fn execute_yggdrasil_action(
             );
             let private_key = signature::generate_private_key_pem(4096)?;
             let public_key = signature::public_key_pem_from_private_key_pem(&private_key)?;
-            let private_saved = system_config_repo::upsert_with_options(
-                state.writer_db(),
-                YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-                &private_key,
-                None,
-                Some(input.actor_user_id),
-            )
-            .await?;
-            let public_saved = system_config_repo::upsert_with_options(
-                state.writer_db(),
-                YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-                &public_key,
-                None,
-                Some(input.actor_user_id),
-            )
-            .await?;
+            // Both halves of the key pair commit together.
+            let store = &state.forge_stores().system_config;
+            let upsert = |key, value| aster_forge_config::SystemConfigUpsert {
+                key,
+                value,
+                visibility: None,
+                sensitivity: None,
+                updated_by: Some(input.actor_user_id),
+            };
+            let (private_saved, public_saved) =
+                aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                    let private_saved = store
+                        .upsert_in(txn, upsert(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, &private_key))
+                        .await?;
+                    let public_saved = store
+                        .upsert_in(txn, upsert(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY, &public_key))
+                        .await?;
+                    Ok::<_, aster_forge_config::SystemConfigStoreError>((
+                        private_saved,
+                        public_saved,
+                    ))
+                })
+                .await?;
             state.runtime_config().apply(private_saved);
             state.runtime_config().apply(public_saved);
             super::system::publish_config_reload(

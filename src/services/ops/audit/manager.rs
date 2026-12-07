@@ -1,9 +1,10 @@
-use chrono::Utc;
-use sea_orm::DatabaseConnection;
+use aster_forge_audit::{AuditLogCreate, AuditWriter};
+use aster_forge_utils::idempotency_key::IdempotencyKey;
+use chrono::{DateTime, Utc};
 
 use super::context::AuditContext;
 use crate::config::RuntimeConfig;
-use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState};
+use crate::runtime::{RuntimeConfigRuntimeState, SharedRuntimeState};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 /// Checks the runtime configuration's audit recording allowlist for one
@@ -34,6 +35,8 @@ pub struct AuditLogInput<'a> {
     pub entity_name: Option<&'a str>,
 }
 
+/// One audited event: its idempotency key is minted once, with the event, so a replay of the
+/// writer's recovery queue stores it once.
 fn audit_log_request(
     ctx: &AuditContext,
     action: AuditAction,
@@ -41,8 +44,22 @@ fn audit_log_request(
     entity_id: Option<i64>,
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
-) -> aster_forge_db::AuditLogCreate {
-    aster_forge_db::AuditLogCreate {
+    created_at: DateTime<Utc>,
+) -> Option<AuditLogCreate> {
+    let idempotency_key =
+        match IdempotencyKey::parse(&format!("audit:{}", uuid::Uuid::new_v4().as_hyphenated())) {
+            Ok(key) => key,
+            Err(error) => {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    action = action.as_str(),
+                    "audit idempotency key was refused; dropping the audit record"
+                );
+                return None;
+            }
+        };
+    Some(AuditLogCreate {
+        idempotency_key,
         user_id: ctx.user_id,
         action: action.as_str().to_string(),
         entity_type: entity_type.as_str().to_string(),
@@ -51,47 +68,35 @@ fn audit_log_request(
         details: details.map(|value| value.to_string()),
         ip_address: ctx.ip_address.clone(),
         user_agent: ctx.user_agent.clone(),
-        created_at: Utc::now(),
-    }
+        created_at,
+    })
 }
 
-async fn record_prechecked<S: AuditRuntimeState>(
-    state: &S,
-    ctx: &AuditContext,
-    action: AuditAction,
-    entity_type: AuditEntityType,
-    entity_id: Option<i64>,
-    entity_name: Option<&str>,
+async fn record_prechecked(
+    writer: &AuditWriter,
+    created_at: DateTime<Utc>,
+    input: AuditLogInput<'_>,
     details: Option<serde_json::Value>,
 ) {
-    let request = audit_log_request(ctx, action, entity_type, entity_id, entity_name, details);
+    let Some(request) = audit_log_request(
+        input.ctx,
+        input.action,
+        input.entity_type,
+        input.entity_id,
+        input.entity_name,
+        details,
+        created_at,
+    ) else {
+        return;
+    };
 
     // Admission is best-effort: overflow records fall back to direct writes inside
     // the writer, and the shutdown drain reconciles whatever remains queued.
-    if let Err(error) = state.audit_writer().record(request).await {
+    if let Err(error) = writer.record(request).await {
         tracing::warn!(
-            ?error,
-            action = action.as_str(),
+            error = &error as &dyn std::error::Error,
+            action = input.action.as_str(),
             "audit record admission failed"
-        );
-    }
-}
-
-async fn record_prechecked_with_db(
-    db: &DatabaseConnection,
-    ctx: &AuditContext,
-    action: AuditAction,
-    entity_type: AuditEntityType,
-    entity_id: Option<i64>,
-    entity_name: Option<&str>,
-    details: Option<serde_json::Value>,
-) {
-    let request = audit_log_request(ctx, action, entity_type, entity_id, entity_name, details);
-    if let Err(error) = aster_forge_db::create_audit_log_row(db, request).await {
-        tracing::warn!(
-            ?error,
-            action = action.as_str(),
-            "direct audit write failed"
         );
     }
 }
@@ -114,24 +119,27 @@ pub async fn log<S>(
     }
 
     record_prechecked(
-        state,
-        ctx,
-        action,
-        entity_type,
-        entity_id,
-        entity_name,
+        state.audit_writer(),
+        state.clock().now(),
+        AuditLogInput {
+            ctx,
+            action,
+            entity_type,
+            entity_id,
+            entity_name,
+        },
         details,
     )
     .await;
 }
 
-/// Writes one audit entry directly to the given database connection, skipping
-/// the buffered writer. Intended for in-transaction paths that must not lose
-/// the record when the writer queue is unavailable; details JSON is built
-/// lazily only after the allowlist check passes.
-pub async fn log_with_db_and_config<F>(
-    db: &DatabaseConnection,
+/// Records one audit entry through an explicit writer and runtime config, for components
+/// that hold those instead of the full runtime state (the mail outbox dispatcher). Details
+/// JSON is built lazily only after the allowlist check passes.
+pub async fn log_with_writer_and_config<F>(
+    writer: &AuditWriter,
     runtime_config: &RuntimeConfig,
+    created_at: DateTime<Utc>,
     input: AuditLogInput<'_>,
     details: F,
 ) where
@@ -141,17 +149,7 @@ pub async fn log_with_db_and_config<F>(
         return;
     }
 
-    let details = details();
-    record_prechecked_with_db(
-        db,
-        input.ctx,
-        input.action,
-        input.entity_type,
-        input.entity_id,
-        input.entity_name,
-        details,
-    )
-    .await;
+    record_prechecked(writer, created_at, input, details()).await;
 }
 
 /// [`log`] variant building the details JSON lazily, so serialization cost is
@@ -173,12 +171,15 @@ pub async fn log_with_details<S, F>(
     }
 
     record_prechecked(
-        state,
-        ctx,
-        action,
-        entity_type,
-        entity_id,
-        entity_name,
+        state.audit_writer(),
+        state.clock().now(),
+        AuditLogInput {
+            ctx,
+            action,
+            entity_type,
+            entity_id,
+            entity_name,
+        },
         details(),
     )
     .await;

@@ -16,9 +16,9 @@ pub const AUDIT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Creates the audit runtime component from product state.
 ///
 /// The bundle starts the owned writer first, records the server start event, and on
-/// shutdown records the server shutdown event before draining the writer. With the
-/// `mail-outbox-dependency` feature, mail drain finishes before the shutdown record
-/// is admitted.
+/// shutdown records the server shutdown event before draining the writer. The mail
+/// outbox drain finishes before the shutdown record is admitted, so its send and failure
+/// entries reach the writer before it drains.
 pub fn audit_runtime_component<S>(
     state: &S,
 ) -> RuntimeComponentBundleRegistration<impl aster_forge_runtime::RuntimeComponentBundle + use<S>>
@@ -30,6 +30,7 @@ where
         state.clone(),
         writer,
         AUDIT_DRAIN_TIMEOUT,
+        &[aster_forge_mail::MAIL_OUTBOX_COMPONENT],
         |state| async move {
             record_server_start(&state).await;
             Ok(())

@@ -155,7 +155,7 @@ impl ClientConfig {
     }
 
     /// Builds the client, validating policy before any request is sent.
-    pub fn build(self) -> Result<HttpClient, reqwest::Error> {
+    pub fn build(self) -> Result<HttpClient, aster_forge_http::HttpClientBuildError> {
         let mut builder = HttpClient::builder()
             .user_agent(self.user_agent)
             .connect_timeout(self.connect_timeout)

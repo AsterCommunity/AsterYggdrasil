@@ -92,7 +92,7 @@ async fn fetch_display_name_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Lists all providers of one kind, ordered by display name then id ascending.

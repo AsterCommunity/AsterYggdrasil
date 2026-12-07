@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 async fn state_with_root(root: &Path) -> crate::runtime::AppState {
-    let db = crate::runtime::test_support::connect_in_memory().await;
-    crate::services::ops::config::ensure_defaults(&db)
+    let test_db = crate::runtime::test_support::memory_database().await;
+    crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
         .await
         .expect("upload test defaults should seed");
     let config = Arc::new(crate::config::Config {
@@ -24,7 +24,7 @@ async fn state_with_root(root: &Path) -> crate::runtime::AppState {
         },
         ..Default::default()
     });
-    crate::runtime::test_support::setup_state_with_config(db, config).await
+    crate::runtime::test_support::setup_state_with_config(test_db, config).await
 }
 
 async fn write_source(root: &Path, bytes: &[u8]) -> PathBuf {

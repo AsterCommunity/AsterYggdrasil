@@ -1,12 +1,16 @@
-//! Audit log repository.
+//! Audit log repository: the product's typed view over Forge's audit store.
 
+use aster_forge_api::SortOrder;
+use aster_forge_audit::{
+    AuditLogCursor, AuditLogFilter, AuditLogOrder, AuditLogQueryError, AuditLogSortValue,
+    AuditLogStore,
+};
 use chrono::{DateTime, Utc};
-use sea_orm::ConnectionTrait;
 
 use crate::errors::{AsterError, Result};
 use aster_forge_api::CursorSlice;
-use aster_yggdrasil_model::entities::audit_log;
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
+use aster_yggdrasil_model::types::audit_log::AuditLogRecord;
 
 /// Filters for paginated admin audit log queries; all filters combine with AND.
 pub struct AuditLogQuery<'a> {
@@ -32,97 +36,84 @@ pub struct AuditLogQuery<'a> {
 ///
 /// The returned [`CursorSlice`] carries the filtered total count and a next cursor, which is
 /// absent on the last page.
-pub async fn find_with_filters_cursor<C: ConnectionTrait>(
-    db: &C,
+pub async fn find_with_filters_cursor(
+    store: &AuditLogStore,
     query: AuditLogQuery<'_>,
-) -> Result<CursorSlice<audit_log::Model>> {
+) -> Result<CursorSlice<AuditLogRecord>> {
     let limit = query.limit.clamp(1, 200);
-    let page = aster_forge_db::find_audit_logs_with_filters_cursor(
-        db,
-        aster_forge_db::AuditLogQuery {
-            user_id: query.user_id,
-            action: query.action,
-            entity_type: query.entity_type.map(|entity_type| entity_type.as_str()),
-            entity_id: query.entity_id,
-            after: query.after,
-            before: query.before,
+    // The product lists newest first: the default order, `(created_at, id)` descending.
+    let cursor = query.cursor.map(|(created_at, id)| AuditLogCursor {
+        direction: SortOrder::Desc,
+        value: AuditLogSortValue::CreatedAt(created_at),
+        id,
+    });
+    let page = store
+        .find_with_filters_cursor(aster_forge_audit::AuditLogQuery {
+            filter: AuditLogFilter {
+                user_id: query.user_id,
+                action: query.action,
+                entity_type: query.entity_type.map(|entity_type| entity_type.as_str()),
+                entity_id: query.entity_id,
+                after: query.after,
+                before: query.before,
+            },
+            order: AuditLogOrder::default(),
             limit,
-            cursor: query.cursor,
-        },
-    )
-    .await?;
+            cursor: cursor.as_ref(),
+        })
+        .await
+        .map_err(|error| match error {
+            // The product only builds newest-first cursors, so a mismatch is a product bug.
+            AuditLogQueryError::CursorOrderMismatch { .. } => {
+                AsterError::internal_error(error.to_string())
+            }
+            AuditLogQueryError::Database(error) => AsterError::from(error),
+        })?;
+    let has_more = page.has_more();
 
     Ok(CursorSlice {
         items: page
             .items
             .into_iter()
-            .map(|row| {
-                audit_log::Model::try_from_forge_row(row).map_err(AsterError::database_operation)
+            .map(|entry| {
+                AuditLogRecord::try_from(entry)
+                    .map_err(|error| AsterError::database_operation(error.to_string()))
             })
             .collect::<Result<Vec<_>>>()?,
         total: page.total,
-        has_more: page.has_more,
+        has_more,
     })
-}
-
-/// Counts audit entries created in the `[start, end)` interval.
-pub async fn count_created_between<C: ConnectionTrait>(
-    db: &C,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
-) -> Result<u64> {
-    aster_forge_db::count_audit_logs_created_between(db, start, end)
-        .await
-        .map_err(AsterError::from)
 }
 
 /// Counts audit entries created in `[start, end)` restricted to the given actions.
 ///
 /// Returns 0 when `actions` is empty.
-pub async fn count_created_between_with_actions<C: ConnectionTrait>(
-    db: &C,
+pub async fn count_created_between_with_actions(
+    store: &AuditLogStore,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     actions: &[AuditAction],
 ) -> Result<u64> {
-    if actions.is_empty() {
-        return Ok(0);
-    }
-
     let actions = action_wire_values(actions);
-    aster_forge_db::count_audit_logs_created_between_with_actions(db, start, end, &actions)
-        .await
-        .map_err(AsterError::from)
+    Ok(store
+        .count_created_between_with_actions(start, end, &actions)
+        .await?)
 }
 
 /// Counts distinct acting users behind audit entries created in `[start, end)` for the given
 /// actions.
 ///
 /// Returns 0 when `actions` is empty.
-pub async fn count_distinct_users_created_between_with_actions<C: ConnectionTrait>(
-    db: &C,
+pub async fn count_distinct_users_created_between_with_actions(
+    store: &AuditLogStore,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     actions: &[AuditAction],
 ) -> Result<u64> {
-    if actions.is_empty() {
-        return Ok(0);
-    }
-
     let actions = action_wire_values(actions);
-    aster_forge_db::count_distinct_audit_log_users_created_between_with_actions(
-        db, start, end, &actions,
-    )
-    .await
-    .map_err(AsterError::from)
-}
-
-/// Deletes audit entries created before the cutoff instant, returning the number of rows
-/// removed.
-pub async fn delete_before<C: ConnectionTrait>(db: &C, before: DateTime<Utc>) -> Result<u64> {
-    aster_forge_db::delete_audit_logs_before(db, before)
-        .await
-        .map_err(AsterError::from)
+    Ok(store
+        .count_distinct_users_created_between_with_actions(start, end, &actions)
+        .await?)
 }
 
 fn action_wire_values(actions: &[AuditAction]) -> Vec<&str> {
@@ -131,31 +122,30 @@ fn action_wire_values(actions: &[AuditAction]) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use aster_forge_audit::{AuditLogCreate, AuditLogEntry, AuditLogStore};
+    use aster_forge_utils::idempotency_key::IdempotencyKey;
     use chrono::{Duration, Utc};
-    use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 
     use super::{
-        AuditLogQuery, count_distinct_users_created_between_with_actions, delete_before,
+        AuditLogQuery, count_distinct_users_created_between_with_actions,
         find_with_filters_cursor,
     };
-    use crate::config::DatabaseConfig;
-    use aster_yggdrasil_model::entities::audit_log;
+    use crate::runtime::test_support::{TestDatabase, memory_database};
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
-    async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+
+    async fn build_test_db() -> TestDatabase {
+        memory_database().await
+    }
+
+    /// Records one entry atomically, as an audited write would.
+    async fn create(test_db: &TestDatabase, request: AuditLogCreate) -> AuditLogEntry {
+        let store = &test_db.stores.audit_logs;
+        aster_forge_db::transaction::with_transaction(&test_db.db, async |txn| {
+            store.create_in(txn, request).await
+        })
         .await
-        .expect("audit log repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("audit log repo test migrations should succeed");
-        db
+        .unwrap()
+        .into_entry()
     }
 
     fn audit_request(
@@ -166,8 +156,10 @@ mod tests {
         entity_name: &str,
         ip_address: &str,
         created_at: chrono::DateTime<Utc>,
-    ) -> aster_forge_db::AuditLogCreate {
-        aster_forge_db::AuditLogCreate {
+    ) -> AuditLogCreate {
+        AuditLogCreate {
+            idempotency_key: IdempotencyKey::parse(&format!("test:{}", uuid::Uuid::new_v4()))
+                .unwrap(),
             user_id,
             action: action.as_str().to_string(),
             entity_type: entity_type.as_str().to_string(),
@@ -186,24 +178,33 @@ mod tests {
         }
     }
 
-    async fn all_audit_count(db: &sea_orm::DatabaseConnection) -> u64 {
-        audit_log::Entity::find()
-            .count(db)
-            .await
-            .expect("audit log count should succeed")
+    async fn all_audit_count(store: &AuditLogStore) -> u64 {
+        find_with_filters_cursor(store, everything(1)).await.unwrap().total
+    }
+
+    fn everything(limit: u64) -> AuditLogQuery<'static> {
+        AuditLogQuery {
+            user_id: None,
+            action: None,
+            entity_type: None,
+            entity_id: None,
+            after: None,
+            before: None,
+            limit,
+            cursor: None,
+        }
     }
 
     #[tokio::test]
     async fn forge_create_requests_are_visible_through_product_query_facade() {
-        let db = build_test_db().await;
-        aster_forge_db::create_audit_log_requests(&db, Vec::new())
-            .await
-            .unwrap();
-        assert_eq!(all_audit_count(&db).await, 0);
+        let test_db = build_test_db().await;
+        let store = &test_db.stores.audit_logs;
+        store.create_many(Vec::new()).await.unwrap();
+        assert_eq!(all_audit_count(store).await, 0);
 
         let created_at = Utc::now();
-        let entry = aster_forge_db::create_audit_log_row(
-            &db,
+        let entry = create(
+            &test_db,
             audit_request(
                 42,
                 AuditAction::UserLogin,
@@ -214,8 +215,7 @@ mod tests {
                 created_at,
             ),
         )
-        .await
-        .unwrap();
+        .await;
 
         assert!(entry.id > 0);
         assert_eq!(entry.user_id, 42);
@@ -224,18 +224,18 @@ mod tests {
         assert_eq!(entry.entity_id, Some(7));
         assert_eq!(entry.entity_name.as_deref(), Some("admin"));
         assert_eq!(entry.ip_address.as_deref(), Some("127.0.0.1"));
-        assert_eq!(all_audit_count(&db).await, 1);
+        assert_eq!(all_audit_count(store).await, 1);
 
-        db.close().await.unwrap();
+        test_db.db.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn count_distinct_users_created_between_with_actions_excludes_duplicates_and_system_user()
     {
-        let db = build_test_db().await;
+        let test_db = build_test_db().await;
+        let store = &test_db.stores.audit_logs;
         let base = Utc::now();
-        aster_forge_db::create_audit_log_requests(
-            &db,
+        store.create_many(
             vec![
                 audit_request(
                     10,
@@ -288,7 +288,7 @@ mod tests {
         .unwrap();
 
         let count = count_distinct_users_created_between_with_actions(
-            &db,
+            store,
             base - Duration::seconds(1),
             base + Duration::seconds(10),
             &[
@@ -301,15 +301,16 @@ mod tests {
         .unwrap();
 
         assert_eq!(count, 2);
-        db.close().await.unwrap();
+        test_db.db.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn find_with_filters_applies_all_supported_predicates() {
-        let db = build_test_db().await;
+        let test_db = build_test_db().await;
+        let store = &test_db.stores.audit_logs;
         let base = Utc::now();
-        let ignored_by_action = aster_forge_db::create_audit_log_row(
-            &db,
+        let ignored_by_action = create(
+            &test_db,
             audit_request(
                 10,
                 AuditAction::UserLogin,
@@ -320,10 +321,9 @@ mod tests {
                 base - Duration::seconds(30),
             ),
         )
-        .await
-        .unwrap();
-        let expected = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let expected = create(
+            &test_db,
             audit_request(
                 10,
                 AuditAction::ConfigUpdate,
@@ -334,10 +334,9 @@ mod tests {
                 base - Duration::seconds(20),
             ),
         )
-        .await
-        .unwrap();
-        let ignored_by_user = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let ignored_by_user = create(
+            &test_db,
             audit_request(
                 20,
                 AuditAction::ConfigUpdate,
@@ -348,10 +347,9 @@ mod tests {
                 base - Duration::seconds(20),
             ),
         )
-        .await
-        .unwrap();
-        let ignored_by_time = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let ignored_by_time = create(
+            &test_db,
             audit_request(
                 10,
                 AuditAction::ConfigUpdate,
@@ -362,11 +360,10 @@ mod tests {
                 base - Duration::seconds(5),
             ),
         )
-        .await
-        .unwrap();
+        .await;
 
         let page = find_with_filters_cursor(
-            &db,
+            store,
             AuditLogQuery {
                 user_id: Some(10),
                 action: Some(AuditAction::ConfigUpdate.as_str()),
@@ -388,15 +385,16 @@ mod tests {
         assert_ne!(page.items[0].id, ignored_by_user.id);
         assert_ne!(page.items[0].id, ignored_by_time.id);
 
-        db.close().await.unwrap();
+        test_db.db.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn find_with_filters_pages_by_created_at_cursor() {
-        let db = build_test_db().await;
+        let test_db = build_test_db().await;
+        let store = &test_db.stores.audit_logs;
         let base = Utc::now();
-        let first = aster_forge_db::create_audit_log_row(
-            &db,
+        let first = create(
+            &test_db,
             audit_request(
                 20,
                 AuditAction::UserLogout,
@@ -407,10 +405,9 @@ mod tests {
                 base + Duration::seconds(30),
             ),
         )
-        .await
-        .unwrap();
-        let second = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let second = create(
+            &test_db,
             audit_request(
                 10,
                 AuditAction::ConfigUpdate,
@@ -421,10 +418,9 @@ mod tests {
                 base + Duration::seconds(10),
             ),
         )
-        .await
-        .unwrap();
-        let third = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let third = create(
+            &test_db,
             audit_request(
                 30,
                 AuditAction::AdminCleanupTasks,
@@ -435,11 +431,10 @@ mod tests {
                 base + Duration::seconds(20),
             ),
         )
-        .await
-        .unwrap();
+        .await;
 
         let first_page = find_with_filters_cursor(
-            &db,
+            store,
             AuditLogQuery {
                 user_id: None,
                 action: None,
@@ -466,7 +461,7 @@ mod tests {
 
         let last = first_page.items.last().unwrap();
         let second_page = find_with_filters_cursor(
-            &db,
+            store,
             AuditLogQuery {
                 user_id: None,
                 action: None,
@@ -490,15 +485,16 @@ mod tests {
         );
         assert!(!second_page.has_more);
 
-        db.close().await.unwrap();
+        test_db.db.close().await.unwrap();
     }
 
     #[tokio::test]
     async fn delete_before_keeps_cutoff_and_cursor_list_orders_recent_entries() {
-        let db = build_test_db().await;
+        let test_db = build_test_db().await;
+        let store = &test_db.stores.audit_logs;
         let cutoff = Utc::now();
-        let old = aster_forge_db::create_audit_log_row(
-            &db,
+        let old = create(
+            &test_db,
             audit_request(
                 1,
                 AuditAction::ServerStart,
@@ -509,10 +505,9 @@ mod tests {
                 cutoff - Duration::seconds(1),
             ),
         )
-        .await
-        .unwrap();
-        let at_cutoff = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let at_cutoff = create(
+            &test_db,
             audit_request(
                 1,
                 AuditAction::ServerShutdown,
@@ -523,10 +518,9 @@ mod tests {
                 cutoff,
             ),
         )
-        .await
-        .unwrap();
-        let recent = aster_forge_db::create_audit_log_row(
-            &db,
+        .await;
+        let recent = create(
+            &test_db,
             audit_request(
                 1,
                 AuditAction::ConfigDelete,
@@ -537,11 +531,10 @@ mod tests {
                 cutoff + Duration::seconds(1),
             ),
         )
-        .await
-        .unwrap();
+        .await;
 
         let page = find_with_filters_cursor(
-            &db,
+            store,
             AuditLogQuery {
                 user_id: None,
                 action: None,
@@ -565,17 +558,11 @@ mod tests {
             vec![recent.id, at_cutoff.id]
         );
 
-        assert_eq!(delete_before(&db, cutoff).await.unwrap(), 1);
-        assert!(
-            audit_log::Entity::find()
-                .filter(audit_log::Column::Id.eq(old.id))
-                .one(&db)
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert_eq!(store.delete_before(cutoff).await.unwrap(), 1);
+        let after_delete = find_with_filters_cursor(store, everything(10)).await.unwrap();
+        assert!(after_delete.items.iter().all(|item| item.id != old.id));
         let remaining = find_with_filters_cursor(
-            &db,
+            store,
             AuditLogQuery {
                 user_id: None,
                 action: None,
@@ -599,6 +586,6 @@ mod tests {
             vec![recent.id, at_cutoff.id]
         );
 
-        db.close().await.unwrap();
+        test_db.db.close().await.unwrap();
     }
 }

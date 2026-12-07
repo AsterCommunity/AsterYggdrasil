@@ -1,137 +1,235 @@
-//! Product migration policy. Forge owns backend locking and transaction finalization.
+//! Product migration policy. Forge owns the migration lock, its transaction, its own
+//! tables and the schema check; this layer adds the SQLite table-rebuild policy (foreign-key
+//! enforcement off during the run, a foreign-key check before the commit, the original mode
+//! restored afterwards).
 
-use aster_forge_db_migration::{MigrationLockOptions, with_migration_lock};
+use aster_forge_db::{DriverError, DriverStage};
+use aster_forge_db_migration::{
+    ForgeMigrations, ForgeMigrationsError, ForgeReady, MigrationLockOptions,
+    run_product_migrations,
+};
+use aster_forge_utils::error::OperatorDetail;
 use sea_orm_migration::sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseExecutor, DbBackend, DbErr, Statement,
 };
+use sea_orm_migration::{IntoSchemaManagerConnection, MigrationTrait};
 
 use crate::{Migrator, MigratorTrait};
 
-// Preserve the namespace (and its derived PostgreSQL advisory key) used by
-// previously released startup code so old and new instances still coordinate.
-const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
+/// Migration lock namespace. A persistent deployment contract: it (and its derived PostgreSQL
+/// advisory key) is the one previously released startup code used, so old and new instances
+/// still serialize on the same lock.
+pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
+
+/// The Forge domains this product uses, one migration set each. Dropping one whose entries
+/// already ran is refused at startup as an unknown history.
+#[must_use]
+pub fn forge_migrations() -> ForgeMigrations {
+    ForgeMigrations::new()
+        .extend(aster_forge_runtime::migrations())
+        .extend(aster_forge_tasks::migrations())
+        .extend(aster_forge_config::migrations())
+        .extend(aster_forge_mail::migrations())
+        .extend(aster_forge_audit::migrations())
+}
+
+/// Why [`Migrator::run`] failed.
+#[derive(Debug, thiserror::Error)]
+pub enum MigrationRunError {
+    /// SQLite rebuilds toggle a per-connection pragma, so the writer must be one connection.
+    #[error(
+        "SQLite migrations require a single-connection writer pool; the configured maximum is {maximum}"
+    )]
+    SqliteWriterPool {
+        /// The writer pool's configured maximum.
+        maximum: u32,
+    },
+    /// Reading or switching SQLite foreign-key enforcement failed.
+    #[error("reading or switching SQLite foreign-key enforcement failed")]
+    SqliteForeignKeys(#[source] DriverError),
+    /// SQLite kept its foreign-key mode after a switch was requested.
+    #[error("SQLite foreign-key enforcement remained {actual} after requesting {requested}")]
+    SqliteForeignKeysUnchanged {
+        /// The requested mode.
+        requested: bool,
+        /// The mode SQLite reported afterwards.
+        actual: bool,
+    },
+    /// The Forge or product migrations failed; the variant names the step.
+    #[error("the database migrations failed")]
+    Migrations(#[source] ForgeMigrationsError),
+}
+
+impl MigrationRunError {
+    /// The full diagnostic, with the driver's own messages, for the operator at startup only
+    /// (stderr or the startup log). Never return it to a client: it may quote SQL and values.
+    #[must_use]
+    pub fn operator_detail(&self) -> OperatorDetail<'_> {
+        match self {
+            Self::Migrations(error) => error.operator_detail(),
+            other => OperatorDetail::new(other).revealing(reveal_driver),
+        }
+    }
+}
+
+fn reveal_driver<'e>(
+    link: &'e (dyn std::error::Error + 'static),
+) -> Option<&'e (dyn std::error::Error + 'static)> {
+    let driver = link.downcast_ref::<DriverError>()?;
+    Some(driver.driver())
+}
 
 impl Migrator {
-    /// Applies a bounded schema prefix directly, or the complete product upgrade.
+    /// Runs the pending Forge migrations, then this product's, under the cross-process
+    /// migration lock, and returns the `ForgeReady` the Forge stores are built from. Startup
+    /// and tests call this; `MigratorTrait::up` with explicit steps stays for historical
+    /// schema fixtures only.
     ///
-    /// Like AsterDrive, explicit steps use SeaORM directly for historical fixtures.
-    /// Startup must use `None`: Forge coordinates PostgreSQL/MySQL sessions and
-    /// SQLite transactions, while this product layer handles SQLite table rebuilds.
-    /// Call before exposing the writer to application tasks.
-    pub async fn up(database: &DatabaseConnection, steps: Option<u32>) -> Result<(), DbErr> {
-        if steps.is_some() {
-            return <Self as MigratorTrait>::up(database, steps).await;
-        }
-
+    /// On SQLite the writer must be a single connection: foreign-key enforcement is switched
+    /// off for the table rebuilds, checked before the commit and restored afterwards, even
+    /// when the migrations fail.
+    ///
+    /// # Errors
+    ///
+    /// [`MigrationRunError`] naming the failed step.
+    pub async fn run(database: &DatabaseConnection) -> Result<ForgeReady, MigrationRunError> {
         let original_foreign_keys = if database.get_database_backend() == DbBackend::Sqlite {
             let maximum = database
                 .get_sqlite_connection_pool()
                 .options()
                 .get_max_connections();
             if maximum != 1 {
-                return Err(DbErr::Migration(format!(
-                    "SQLite migrations require a single-connection writer pool; configured maximum is {maximum}"
-                )));
+                return Err(MigrationRunError::SqliteWriterPool { maximum });
             }
             Some(sqlite_foreign_keys_enabled(database).await?)
         } else {
             None
         };
 
-        let operation_result = async {
+        let outcome = async {
             if original_foreign_keys.is_some() {
-                // SQLite ignores this pragma inside a transaction. The
-                // single-connection writer keeps setup, migration, and restore
-                // on the same physical connection.
+                // SQLite ignores this pragma inside a transaction. The single-connection
+                // writer keeps setup, migration and restore on the same physical connection.
                 set_sqlite_foreign_keys(database, false).await?;
             }
-            with_migration_lock(
+            run_product_migrations::<StartupMigrator>(
                 database,
+                forge_migrations(),
                 &MigrationLockOptions::new(MIGRATION_LOCK_NAMESPACE),
-                |connection| Box::pin(apply_pending_migrations(connection)),
             )
             .await
+            .map_err(MigrationRunError::Migrations)
         }
         .await;
 
         let Some(original_foreign_keys) = original_foreign_keys else {
-            return operation_result;
+            return outcome;
         };
-        // Restore even if configuring the pragma or running the migration failed.
-        let restore_result = set_sqlite_foreign_keys(database, original_foreign_keys).await;
-        match (operation_result, restore_result) {
-            (Ok(()), Ok(())) => Ok(()),
-            (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
-            (Err(error), Err(restore_error)) => Err(DbErr::Migration(format!(
-                "{error}; additionally failed to restore SQLite foreign-key state: {restore_error}"
-            ))),
-        }
+        // Restore even if configuring the pragma or running the migrations failed. When both
+        // fail, the migration failure is the one the operator acts on; the pragma is
+        // per-connection and the failed start drops the connection.
+        let restored = set_sqlite_foreign_keys(database, original_foreign_keys).await;
+        let ready = outcome?;
+        restored?;
+        Ok(ready)
     }
 }
 
-async fn apply_pending_migrations(connection: DatabaseExecutor<'_>) -> Result<(), DbErr> {
-    // Inspect under the migration lock, not before it: a competing process may
-    // have completed the upgrade while this instance was waiting.
-    let has_pending = !Migrator::get_pending_migrations(&connection)
-        .await?
-        .is_empty();
-    match &connection {
-        DatabaseExecutor::Connection(database) => {
-            <Migrator as MigratorTrait>::up(*database, None).await?
+/// [`Migrator`]'s migrations, run by `run_product_migrations` with the SQLite foreign-key
+/// check inside the migration lock, before the commit.
+struct StartupMigrator;
+
+#[async_trait::async_trait]
+impl MigratorTrait for StartupMigrator {
+    fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+        Migrator::migrations()
+    }
+
+    async fn up<'c, C>(db: C, steps: Option<u32>) -> Result<(), DbErr>
+    where
+        C: IntoSchemaManagerConnection<'c>,
+    {
+        let connection = db.into_database_executor();
+        // Inspect under the migration lock, not before it: a competing process may have
+        // completed the upgrade while this instance was waiting.
+        let has_pending = !Self::get_pending_migrations(&connection)
+            .await?
+            .is_empty();
+        <Migrator as MigratorTrait>::up(reborrow(&connection), steps).await?;
+        if has_pending && connection.get_database_backend() == DbBackend::Sqlite {
+            let violations = connection
+                .query_all_raw(Statement::from_string(
+                    DbBackend::Sqlite,
+                    "PRAGMA foreign_key_check",
+                ))
+                .await?;
+            if !violations.is_empty() {
+                return Err(DbErr::Migration(format!(
+                    "SQLite schema migrations failed foreign-key validation: {} violation(s)",
+                    violations.len()
+                )));
+            }
         }
-        DatabaseExecutor::Transaction(transaction) => {
-            <Migrator as MigratorTrait>::up(*transaction, None).await?
-        }
+        Ok(())
+    }
+}
+
+fn reborrow<'a>(executor: &'a DatabaseExecutor<'_>) -> DatabaseExecutor<'a> {
+    match executor {
+        DatabaseExecutor::Connection(connection) => DatabaseExecutor::Connection(connection),
+        DatabaseExecutor::Transaction(transaction) => DatabaseExecutor::Transaction(transaction),
         DatabaseExecutor::OwnedTransaction(transaction) => {
-            <Migrator as MigratorTrait>::up(transaction, None).await?
+            DatabaseExecutor::Transaction(transaction)
         }
     }
-    if has_pending && connection.get_database_backend() == DbBackend::Sqlite {
-        let violations = connection
-            .query_all_raw(Statement::from_string(
-                DbBackend::Sqlite,
-                "PRAGMA foreign_key_check",
-            ))
-            .await?;
-        if !violations.is_empty() {
-            return Err(DbErr::Migration(format!(
-                "SQLite schema migrations failed foreign-key validation: {} violation(s)",
-                violations.len()
-            )));
-        }
-    }
-    Ok(())
 }
 
-async fn sqlite_foreign_keys_enabled(database: &DatabaseConnection) -> Result<bool, DbErr> {
+async fn sqlite_foreign_keys_enabled(
+    database: &DatabaseConnection,
+) -> Result<bool, MigrationRunError> {
     let row = database
         .query_one_raw(Statement::from_string(
             DbBackend::Sqlite,
             "PRAGMA foreign_keys",
         ))
-        .await?
-        .ok_or_else(|| DbErr::Migration("SQLite foreign-key status returned no row".into()))?;
-    Ok(row.try_get_by_index::<i64>(0)? != 0)
+        .await
+        .map_err(foreign_keys_error)?
+        .ok_or_else(|| {
+            foreign_keys_error(DbErr::RecordNotFound(
+                "PRAGMA foreign_keys returned no row".to_owned(),
+            ))
+        })?;
+    let enabled = row
+        .try_get_by_index::<i64>(0)
+        .map_err(|error| foreign_keys_error(error.into()))?;
+    Ok(enabled != 0)
 }
 
 async fn set_sqlite_foreign_keys(
     database: &DatabaseConnection,
     enabled: bool,
-) -> Result<(), DbErr> {
+) -> Result<(), MigrationRunError> {
+    let pragma = if enabled {
+        "PRAGMA foreign_keys = ON"
+    } else {
+        "PRAGMA foreign_keys = OFF"
+    };
     database
-        .execute_unprepared(if enabled {
-            "PRAGMA foreign_keys = ON"
-        } else {
-            "PRAGMA foreign_keys = OFF"
-        })
-        .await?;
+        .execute_raw(Statement::from_string(DbBackend::Sqlite, pragma))
+        .await
+        .map_err(foreign_keys_error)?;
     let actual = sqlite_foreign_keys_enabled(database).await?;
     if actual != enabled {
-        return Err(DbErr::Migration(format!(
-            "SQLite foreign-key state remained {actual} after requesting {enabled}"
-        )));
+        return Err(MigrationRunError::SqliteForeignKeysUnchanged {
+            requested: enabled,
+            actual,
+        });
     }
     Ok(())
+}
+
+fn foreign_keys_error(error: DbErr) -> MigrationRunError {
+    MigrationRunError::SqliteForeignKeys(DriverError::new(DriverStage::Operation, error))
 }
 
 #[cfg(test)]

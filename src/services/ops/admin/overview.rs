@@ -306,14 +306,14 @@ async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendP
         points.push(AdminOverviewTrendPoint {
             date: day.format("%Y-%m-%d").to_string(),
             active_users: audit_log_repo::count_distinct_users_created_between_with_actions(
-                state.reader_db(),
+                &state.forge_stores().audit_logs,
                 start,
                 end,
                 USER_ACTIVITY_ACTIONS,
             )
             .await?,
             active_players: audit_log_repo::count_distinct_users_created_between_with_actions(
-                state.reader_db(),
+                &state.forge_stores().audit_logs,
                 start,
                 end,
                 YGGDRASIL_ACTIVITY_ACTIONS,
@@ -326,7 +326,7 @@ async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendP
             )
             .await?,
             yggdrasil_api_calls: audit_log_repo::count_created_between_with_actions(
-                state.reader_db(),
+                &state.forge_stores().audit_logs,
                 start,
                 end,
                 YGGDRASIL_ACTIVITY_ACTIONS,
@@ -558,7 +558,7 @@ mod tests {
         auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
         user_repo, yggdrasil_token_repo,
     };
-    use crate::runtime::{AppState, AppStateParts};
+    use crate::runtime::AppState;
     use crate::services::ops::task::types::{
         RuntimeSystemHealthComponent, RuntimeSystemHealthResult, RuntimeSystemHealthStatus,
     };
@@ -577,28 +577,11 @@ mod tests {
             "asteryggdrasil-admin-overview-{}",
             uuid::Uuid::new_v4()
         ));
-        let db_cfg = crate::config::DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = crate::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
-            .await
-            .expect("admin overview test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("admin overview test migrations should run");
-        crate::services::ops::config::ensure_defaults(&db)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .expect("admin overview test defaults should seed");
-
-        let runtime_config = Arc::new(crate::config::RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("admin overview test runtime config should reload");
         let config = Arc::new(crate::config::Config {
-            database: db_cfg,
             texture_storage: aster_yggdrasil_texture_storage::TextureStorageConfig {
                 backend: "local".to_string(),
                 local_root: texture_root.to_string_lossy().to_string(),
@@ -609,24 +592,8 @@ mod tests {
             },
             ..Default::default()
         });
-        let cache = aster_forge_cache::create_cache(&config.cache).await;
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("admin overview test object storage should initialize");
 
-        AppState::from_parts(AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: aster_forge_db::DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("admin overview test AppState should build")
+        crate::runtime::test_support::setup_state_with_config(test_db, config).await
     }
 
     async fn insert_user(
@@ -977,9 +944,10 @@ mod tests {
         action: AuditAction,
         created_at: chrono::DateTime<Utc>,
     ) {
-        aster_forge_db::create_audit_log_row(
-            state.writer_db(),
-            aster_forge_db::AuditLogCreate {
+        crate::runtime::test_support::insert_audit_row(
+            state,
+            aster_forge_audit::AuditLogCreate {
+                idempotency_key: crate::runtime::test_support::audit_key(),
                 user_id: 1,
                 action: action.as_str().to_string(),
                 entity_type: audit_entity_type_for_action(action).as_str().to_string(),
@@ -991,8 +959,7 @@ mod tests {
                 created_at,
             },
         )
-        .await
-        .expect("admin overview test audit log should insert");
+        .await;
     }
 
     async fn insert_yggdrasil_audit_log(
@@ -1025,9 +992,10 @@ mod tests {
             .to_string()
         });
 
-        aster_forge_db::create_audit_log_row(
-            state.writer_db(),
-            aster_forge_db::AuditLogCreate {
+        crate::runtime::test_support::insert_audit_row(
+            state,
+            aster_forge_audit::AuditLogCreate {
+                idempotency_key: crate::runtime::test_support::audit_key(),
                 user_id,
                 action: action.as_str().to_string(),
                 entity_type: audit_entity_type_for_action(action).as_str().to_string(),
@@ -1039,8 +1007,7 @@ mod tests {
                 created_at,
             },
         )
-        .await
-        .expect("admin overview test yggdrasil audit log should insert");
+        .await;
     }
 
     fn audit_entity_type_for_action(action: AuditAction) -> AuditEntityType {

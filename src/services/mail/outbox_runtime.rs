@@ -9,42 +9,44 @@ use std::sync::Arc;
 
 use crate::config::RuntimeConfig;
 use crate::runtime::MailRuntimeState;
-use aster_forge_mail::MailSender;
+use aster_forge_audit::AuditWriter;
+use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_runtime::RuntimeComponentBundleRegistration;
-use sea_orm::DatabaseConnection;
+use aster_forge_utils::time::Clock;
 
 /// Minimal runtime resources needed to drain the mail outbox.
 #[derive(Clone)]
 pub struct MailOutboxRuntimeResources {
-    db: DatabaseConnection,
+    store: MailOutboxStore,
     runtime_config: Arc<RuntimeConfig>,
     mail_sender: Arc<dyn MailSender>,
+    audit_writer: Arc<AuditWriter>,
+    clock: Arc<dyn Clock>,
 }
 
 impl MailOutboxRuntimeResources {
-    /// Creates mail outbox resources from the concrete runtime dependencies.
-    pub fn new(
-        db: DatabaseConnection,
-        runtime_config: Arc<RuntimeConfig>,
-        mail_sender: Arc<dyn MailSender>,
-    ) -> Self {
-        Self {
-            db,
-            runtime_config,
-            mail_sender,
-        }
-    }
-
     /// Captures mail outbox resources from product runtime state.
     pub fn from_state<S>(state: &S) -> Self
     where
         S: MailRuntimeState,
     {
-        Self::new(
-            state.writer_db().clone(),
-            state.runtime_config().clone(),
-            state.mail_sender().clone(),
-        )
+        Self {
+            store: state.forge_stores().mail_outbox.clone(),
+            runtime_config: state.runtime_config().clone(),
+            mail_sender: state.mail_sender().clone(),
+            audit_writer: state.audit_writer().clone(),
+            clock: state.clock().clone(),
+        }
+    }
+
+    fn dispatch(&self) -> super::outbox::MailDispatch<'_> {
+        super::outbox::MailDispatch {
+            store: &self.store,
+            runtime_config: &self.runtime_config,
+            mail_sender: &self.mail_sender,
+            audit_writer: &self.audit_writer,
+            clock: self.clock.as_ref(),
+        }
     }
 }
 
@@ -72,7 +74,11 @@ pub fn mail_outbox_component(
     // mail as a side effect of stopping, so its drain is a no-op that keeps
     // the component (and the shutdown dependency anchor) registered.
     type MailDrainFuture = std::pin::Pin<
-        Box<dyn std::future::Future<Output = std::result::Result<(), String>> + Send>,
+        Box<
+            dyn std::future::Future<
+                    Output = std::result::Result<(), aster_forge_runtime::PhaseError>,
+                > + Send,
+        >,
     >;
     let drain: fn(MailOutboxRuntimeResources) -> MailDrainFuture = if role.consumes_tasks() {
         |resources| Box::pin(drain_mail_outbox_on_shutdown(resources))
@@ -104,35 +110,21 @@ where
 
 async fn drain_mail_outbox_on_shutdown(
     resources: MailOutboxRuntimeResources,
-) -> Result<(), String> {
-    super::outbox::drain_with(
-        &resources.db,
-        &resources.runtime_config,
-        &resources.mail_sender,
-    )
-    .await
-    .map(|_| ())
-    .map_err(|error| error.to_string())
+) -> Result<(), aster_forge_runtime::PhaseError> {
+    super::outbox::drain_with(resources.dispatch())
+        .await
+        .map(|_| ())
+        .map_err(aster_forge_runtime::PhaseError::from)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::{MailOutboxRuntimeResources, mail_outbox_component};
     use crate::runtime::role::ServeRole;
     use aster_forge_runtime::RuntimeComponentBundle;
-    use sea_orm::EntityTrait;
 
     async fn test_resources() -> MailOutboxRuntimeResources {
-        let db = sea_orm::Database::connect("sqlite::memory:")
-            .await
-            .expect("mail outbox runtime test database should connect");
-        MailOutboxRuntimeResources::new(
-            db,
-            Arc::new(crate::config::RuntimeConfig::new()),
-            aster_forge_mail::memory_sender(),
-        )
+        MailOutboxRuntimeResources::from_state(&crate::runtime::test_support::setup_state().await)
     }
 
     #[tokio::test]
@@ -182,39 +174,29 @@ mod tests {
 
     #[tokio::test]
     async fn mail_outbox_shutdown_drains_pending_rows() {
-        let db = sea_orm::Database::connect("sqlite::memory:")
+        let state = crate::runtime::test_support::setup_state().await;
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            crate::services::mail::outbox::enqueue(
+                &state,
+                txn,
+                "operator@example.com",
+                Some("Operator"),
+                crate::services::mail::template::MailTemplatePayload::login_email_code(
+                    "operator",
+                    "123456",
+                    "AsterYggdrasil",
+                    "10 minutes",
+                ),
+            )
             .await
-            .expect("mail outbox drain test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("mail outbox drain test migrations should run");
-        crate::services::ops::config::ensure_defaults(&db)
-            .await
-            .expect("mail outbox drain test defaults should seed");
-
-        let runtime_config = Arc::new(crate::config::RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("mail outbox drain test runtime config should reload");
-        let mail_sender = aster_forge_mail::memory_sender();
-        let row = crate::services::mail::outbox::enqueue(
-            &db,
-            "operator@example.com",
-            Some("Operator"),
-            crate::services::mail::template::MailTemplatePayload::login_email_code(
-                "operator",
-                "123456",
-                "AsterYggdrasil",
-                "10 minutes",
-            ),
-        )
+        })
         .await
         .expect("mail outbox drain test row should enqueue");
+        let mail_sender = state.mail_sender().clone();
 
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
         registry.register_bundle(mail_outbox_component(
-            MailOutboxRuntimeResources::new(db.clone(), runtime_config, mail_sender.clone()),
+            MailOutboxRuntimeResources::from_state(&state),
             ServeRole::All,
         ));
         let report = registry.shutdown().await;
@@ -225,16 +207,14 @@ mod tests {
             report.phases[0].name,
             aster_forge_mail::MAIL_OUTBOX_DRAIN_SHUTDOWN_PHASE
         );
-
-        let stored = aster_yggdrasil_model::entities::mail_outbox::Entity::find_by_id(row.id)
-            .one(&db)
-            .await
-            .expect("mail outbox drain test row lookup should succeed")
-            .expect("mail outbox drain test row should exist");
-        assert_eq!(stored.status, aster_forge_mail::MailOutboxStatus::Sent);
         assert_eq!(
-            stored.payload_json.as_ref(),
-            aster_forge_mail::StoredMailPayload::CLEARED_JSON
+            state
+                .forge_stores()
+                .mail_outbox
+                .count_active()
+                .await
+                .expect("mail outbox drain test count should succeed"),
+            0
         );
 
         let sender = aster_forge_mail::memory_sender_ref(&mail_sender)

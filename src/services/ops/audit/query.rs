@@ -1,26 +1,27 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
-
 use super::filters::AuditLogFilters;
 use super::models::{AuditLogEntry, AuditUserSummary};
 use super::presentation::build_audit_presentation;
 use crate::db::repository::{audit_log_repo, user_repo};
 use crate::runtime::{DatabaseRuntimeState, SharedRuntimeState};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_yggdrasil_model::entities::audit_log;
+use aster_yggdrasil_model::types::audit_log::AuditLogRecord;
 
 /// Best-effort drain so queries observe just-admitted records.
 pub async fn flush_audit_writer(writer: &aster_forge_audit::AuditWriter) {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     if let Err(error) = writer.flush(deadline).await {
-        tracing::warn!(?error, "audit writer flush before query failed");
+        tracing::warn!(
+            error = &error as &dyn std::error::Error,
+            "audit writer flush before query failed"
+        );
     }
 }
 
 async fn build_audit_entries<S: DatabaseRuntimeState>(
     state: &S,
-    entries: Vec<audit_log::Model>,
+    entries: Vec<AuditLogRecord>,
 ) -> crate::errors::Result<Vec<AuditLogEntry>> {
     let user_ids = entries
         .iter()
@@ -78,7 +79,7 @@ pub async fn query<S: DatabaseRuntimeState>(
 ) -> crate::errors::Result<CursorPage<AuditLogEntry, DateTimeIdCursor>> {
     let limit = limit.clamp(1, 200);
     let page = audit_log_repo::find_with_filters_cursor(
-        state.reader_db(),
+        &state.forge_stores().audit_logs,
         audit_log_repo::AuditLogQuery {
             user_id: filters.user_id,
             action: filters.action.as_deref(),
@@ -128,74 +129,48 @@ where
         .get_i64("audit_log_retention_days")
         .filter(|days| *days > 0)
         .unwrap_or(90);
-    let cutoff = Utc::now() - chrono::Duration::days(retention_days);
-    audit_log_repo::delete_before(state.writer_db(), cutoff).await
+    let cutoff = state.clock().now() - chrono::Duration::days(retention_days);
+    Ok(state.forge_stores().audit_logs.delete_before(cutoff).await?)
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use sea_orm::DatabaseConnection;
 
     use super::super::context::AuditContext;
     use super::super::filters::{AuditLogFilterQuery, AuditLogFilters};
-    use super::super::manager::{AuditLogInput, log_with_db_and_config};
-    use super::query;
-    use crate::config::{DatabaseConfig, RuntimeConfig};
-    use crate::runtime::DatabaseRuntimeState;
+    use super::super::manager::{AuditLogInput, log_with_writer_and_config};
+    use super::{flush_audit_writer, query};
+    use crate::config::RuntimeConfig;
+    use crate::runtime::AppState;
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
-    struct QueryState {
-        db: DatabaseConnection,
-    }
-
-    impl DatabaseRuntimeState for QueryState {
-        fn writer_db(&self) -> &DatabaseConnection {
-            &self.db
-        }
-
-        fn reader_db(&self) -> &DatabaseConnection {
-            &self.db
-        }
-    }
-
-    async fn build_test_db() -> DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .expect("audit query test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("audit query test migrations should succeed");
-        db
+    async fn build_test_state() -> AppState {
+        crate::runtime::test_support::setup_state().await
     }
 
     /// Writes one audit row per `AuditEntityType` variant through the full
     /// manager write path, each carrying a distinct entity id.
-    async fn write_one_row_per_entity_type(db: &DatabaseConnection) {
+    async fn write_one_row_per_entity_type(state: &AppState) {
         let ctx = AuditContext::system();
         let runtime_config = RuntimeConfig::default();
         for (index, entity_type) in AuditEntityType::ALL.iter().enumerate() {
-            log_with_db_and_config(
-                db,
+            log_with_writer_and_config(
+                state.audit_writer(),
                 &runtime_config,
+                Utc::now(),
                 AuditLogInput {
                     ctx: &ctx,
                     action: AuditAction::SystemSetup,
                     entity_type: *entity_type,
-                    entity_id: Some(index as i64 + 1),
+                    entity_id: Some(i64::try_from(index).unwrap() + 1),
                     entity_name: Some("round-trip"),
                 },
                 || None,
             )
             .await;
         }
+        flush_audit_writer(state.audit_writer()).await;
     }
 
     fn unfiltered() -> AuditLogFilters {
@@ -223,9 +198,8 @@ mod tests {
 
     #[tokio::test]
     async fn entity_type_filter_round_trips_every_variant() {
-        let db = build_test_db().await;
-        let state = QueryState { db: db.clone() };
-        write_one_row_per_entity_type(&db).await;
+        let state = build_test_state().await;
+        write_one_row_per_entity_type(&state).await;
 
         for (index, entity_type) in AuditEntityType::ALL.iter().enumerate() {
             let filters = AuditLogFilters {
@@ -250,7 +224,6 @@ mod tests {
         let all = query(&state, unfiltered(), 50, None).await.unwrap();
         assert_eq!(all.total, AuditEntityType::COUNT as u64);
 
-        db.close().await.unwrap();
     }
 
     #[tokio::test]
@@ -264,23 +237,32 @@ mod tests {
 
     #[tokio::test]
     async fn stored_unknown_entity_type_fails_the_query_instead_of_silent_drop() {
-        let db = build_test_db().await;
-        let state = QueryState { db: db.clone() };
+        let state = build_test_state().await;
         // Simulate a legacy row whose stored entity_type predates the enum.
-        aster_forge_db::create_audit_log_row(
-            &db,
-            aster_forge_db::AuditLogCreate {
-                user_id: 0,
+        let store = &state.forge_stores.audit_logs;
+        let _created = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            store
+                .create_in(
+                    txn,
+                    aster_forge_audit::AuditLogCreate {
+                        idempotency_key:
+                            aster_forge_utils::idempotency_key::IdempotencyKey::parse(
+                                "test:legacy-entity",
+                            )
+                            .unwrap(),
+                        user_id: 0,
                 action: AuditAction::SystemSetup.as_str().to_string(),
                 entity_type: "ancient_unknown_entity".to_string(),
                 entity_id: None,
                 entity_name: Some("legacy".to_string()),
                 details: None,
                 ip_address: None,
-                user_agent: None,
-                created_at: Utc::now(),
-            },
-        )
+                        user_agent: None,
+                        created_at: Utc::now(),
+                    },
+                )
+                .await
+        })
         .await
         .expect("legacy wire-shaped row should insert");
 
@@ -290,6 +272,5 @@ mod tests {
             "a row with an unknown stored entity_type must surface an error, not silently drop"
         );
 
-        db.close().await.unwrap();
     }
 }

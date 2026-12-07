@@ -22,13 +22,24 @@ const TEST_DATABASE_BACKEND_ENV: &str = "ASTER_TEST_DATABASE_BACKEND";
 const TEST_DATABASE_BACKEND_ALIAS_ENV: &str = "ASTER_DATABASE_BACKEND";
 const SHARED_TEST_CONTAINER_STATE_DIR: &str = "/tmp/asteryggdrasil-testcontainers";
 
-fn init_test_process_state() {
-    static INIT: OnceLock<()> = OnceLock::new();
-    INIT.get_or_init(|| {
-        // Forge JWT issue/verify refuses to run until the crypto backend is
-        // initialized; binaries do this in bootstrap, test processes do it here.
-        let _ = aster_forge_auth::initialize_jwt_crypto_provider();
-    });
+fn init_test_process_state() {}
+
+/// The Forge stores over `writer`, for a database whose schema was cloned or migrated by
+/// another instance: the preflight checks every Forge table instead of migrating.
+async fn preflight_forge_stores(
+    writer: &sea_orm::DatabaseConnection,
+) -> aster_yggdrasil::db::ForgeStores {
+    let ready = aster_forge_db::schema::SchemaPreflight::new(writer)
+        .require::<aster_forge_config::SystemConfigStore>()
+        .require::<aster_forge_mail::MailOutboxStore>()
+        .require::<aster_forge_audit::AuditLogStore>()
+        .require::<aster_forge_tasks::ScheduledTaskDbStore>()
+        .require::<aster_forge_runtime::RuntimeLeaseDbStore>()
+        .run()
+        .await
+        .expect("the Forge schema should be present");
+    aster_yggdrasil::db::ForgeStores::connect(&ready, aster_forge_utils::id::RuntimeId::generate())
+        .expect("Forge stores should build")
 }
 
 pub async fn set_foreign_key_checks(
@@ -112,17 +123,19 @@ async fn drop_stale_test_databases(
 
     use sea_orm::ConnectionTrait;
 
-    let admin_cfg = aster_yggdrasil::config::DatabaseConfig {
+    let admin_cfg = aster_forge_db::DatabaseConfig {
         url: admin_database_url.into(),
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::connect_with_metrics(
-        &admin_cfg,
-        aster_forge_metrics::NoopMetrics::arc(),
-    )
+    let admin_db = aster_yggdrasil::db::open_database(
+            &admin_cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
     .await
-    .expect("stale test database cleanup should connect");
+    .expect("stale test database cleanup should connect")
+        .writer()
+        .clone();
 
     for database_name in database_names {
         let drop_sql = format!(
@@ -139,17 +152,19 @@ async fn drop_stale_test_databases(
 async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str) {
     use sea_orm::ConnectionTrait;
 
-    let admin_cfg = aster_yggdrasil::config::DatabaseConfig {
+    let admin_cfg = aster_forge_db::DatabaseConfig {
         url: admin_database_url.into(),
         pool_size: 1,
         retry_count: 0,
     };
-    let admin_db = aster_yggdrasil::db::connect_with_metrics(
-        &admin_cfg,
-        aster_forge_metrics::NoopMetrics::arc(),
-    )
+    let admin_db = aster_yggdrasil::db::open_database(
+            &admin_cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
     .await
-    .expect("mysql test admin connection should succeed");
+    .expect("mysql test admin connection should succeed")
+        .writer()
+        .clone();
 
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
@@ -201,13 +216,6 @@ async fn start_mysql_test_container() -> aster_forge_test::mysql::MysqlTestConta
     let container =
         aster_forge_test::mysql::MysqlTestContainer::start(test_container_suite()).await;
     ensure_mysql_test_user_access(container.root_url(), "aster").await;
-    drop_stale_test_databases(
-        sea_orm::DbBackend::MySql,
-        container.root_url(),
-        container.stale_resources(),
-    )
-    .await;
-    container.forget_resources(container.stale_resources());
     container
 }
 
@@ -373,17 +381,19 @@ async fn provision_isolated_test_database_url_with_template(
                 .await;
             container.remember_resource(&isolated_name);
 
-            let admin_cfg = aster_yggdrasil::config::DatabaseConfig {
+            let admin_cfg = aster_forge_db::DatabaseConfig {
                 url: admin_database_url.into(),
                 pool_size: 1,
                 retry_count: 0,
             };
-            let admin_db = aster_yggdrasil::db::connect_with_metrics(
-                &admin_cfg,
-                aster_forge_metrics::NoopMetrics::arc(),
-            )
+            let admin_db = aster_yggdrasil::db::open_database(
+            &admin_cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
             .await
-            .expect("MySQL test admin connection should succeed");
+            .expect("MySQL test admin connection should succeed")
+        .writer()
+        .clone();
             admin_db
                 .execute_unprepared(&format!(
                     "CREATE DATABASE {}",
@@ -415,17 +425,22 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
     let template_database_url =
         provision_isolated_test_database_url(&admin_database_url, &database_url).await;
 
-    let db_cfg = aster_yggdrasil::config::DatabaseConfig {
+    let db_cfg = aster_forge_db::DatabaseConfig {
         url: template_database_url.clone().into(),
         pool_size: 1,
         retry_count: 0,
     };
     let db =
-        aster_yggdrasil::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+        aster_yggdrasil::db::open_database(
+            &db_cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
             .await
-            .expect("postgres template database connection should succeed");
+            .expect("postgres template database connection should succeed")
+        .writer()
+        .clone();
 
-    aster_yggdrasil_migration::Migrator::up(&db, None)
+    aster_yggdrasil_migration::Migrator::run(&db)
         .await
         .expect("postgres template database migrations should succeed");
     db.close()
@@ -512,21 +527,13 @@ pub async fn setup_with_isolated_storage() -> (AppState, aster_forge_utils::raii
     config.server.temp_dir = root.join("tmp").to_string_lossy().into_owned();
     let config = std::sync::Arc::new(config);
 
-    let state = AppState::from_parts(AppStateParts {
-        db_handles: base.db_handles,
-        config: config.clone(),
-        runtime_config: base.runtime_config,
-        cache: base.cache,
-        texture_storage: aster_yggdrasil::texture_storage::create_texture_store(
-            &config.texture_storage,
-        )
-        .expect("isolated object storage should initialize"),
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: base.metrics,
-        audit_writer: base.audit_writer,
-    })
-    .expect("isolated-storage test AppState should build");
+    let state = rebuild_state(&base, |parts| {
+        parts.texture_storage =
+            aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
+                .expect("isolated object storage should initialize");
+        parts.mail_sender = aster_forge_mail::memory_sender();
+        parts.config = config.clone();
+    });
 
     (state, guard)
 }
@@ -538,20 +545,12 @@ pub async fn setup_with_memory_cache() -> AppState {
         default_ttl: 60,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&cache_config).await;
+    let cache = aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled()).await;
 
-    AppState::from_parts(AppStateParts {
-        db_handles: base.db_handles,
-        config: base.config.clone(),
-        runtime_config: base.runtime_config,
-        cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
+    rebuild_state(&base, |parts| {
+        parts.cache = cache;
+        parts.mail_sender = aster_forge_mail::memory_sender();
     })
-    .expect("memory-cache test AppState should build")
 }
 
 fn should_use_mysql_schema_template(database_url: &str) -> bool {
@@ -614,17 +613,22 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
     let template_database_url =
         provision_isolated_test_database_url(&admin_database_url, &database_url).await;
 
-    let db_cfg = aster_yggdrasil::config::DatabaseConfig {
+    let db_cfg = aster_forge_db::DatabaseConfig {
         url: template_database_url.clone().into(),
         pool_size: 1,
         retry_count: 0,
     };
     let db =
-        aster_yggdrasil::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+        aster_yggdrasil::db::open_database(
+            &db_cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
             .await
-            .expect("mysql schema template connection should succeed");
+            .expect("mysql schema template connection should succeed")
+        .writer()
+        .clone();
 
-    aster_yggdrasil_migration::Migrator::up(&db, None)
+    aster_yggdrasil_migration::Migrator::run(&db)
         .await
         .expect("mysql schema template migrations should succeed");
 
@@ -667,6 +671,13 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
     ))
     .await
     .expect("mysql schema clone should copy seaql_migrations rows");
+    db.execute_unprepared(&format!(
+        "INSERT INTO {forge} SELECT * FROM {}.{forge}",
+        quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name),
+        forge = aster_forge_db_migration::FORGE_MIGRATION_TABLE,
+    ))
+    .await
+    .expect("mysql schema clone should copy the Forge migration history");
 
     set_foreign_key_checks(db, true)
         .await
@@ -676,35 +687,49 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
 pub async fn setup_with_database_url(database_url: &str) -> AppState {
     init_test_process_state();
 
-    let db_cfg = aster_yggdrasil::config::DatabaseConfig {
+    let db_cfg = aster_forge_db::DatabaseConfig {
         url: database_url.into(),
         pool_size: 1,
         retry_count: 0,
     };
-    let writer =
-        aster_yggdrasil::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+    let mut handles =
+        aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
             .await
             .expect("test database should connect");
+    let writer = handles.writer().clone();
 
-    if should_use_mysql_schema_template(database_url) {
+    let stores = if should_use_mysql_schema_template(database_url) {
         clone_mysql_schema_from_template(&writer).await;
+        preflight_forge_stores(&writer).await
     } else {
-        aster_yggdrasil_migration::Migrator::up(&writer, None)
+        let ready = aster_yggdrasil_migration::Migrator::run(&writer)
             .await
             .expect("test database migrations should run");
-    }
+        aster_yggdrasil::db::ForgeStores::connect(
+            &ready,
+            aster_forge_utils::id::RuntimeId::generate(),
+        )
+        .expect("Forge stores should build")
+    };
 
-    aster_yggdrasil::services::ops::config::ensure_defaults(&writer)
+    aster_yggdrasil::services::ops::config::ensure_defaults(&stores.system_config)
         .await
         .expect("system config defaults should seed");
     aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(&writer)
         .await
         .expect("yggdrasil session forward defaults should seed");
-    aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(&writer)
-        .await
-        .expect("yggdrasil signature key should initialize");
+    aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
+        &writer,
+        &stores.system_config,
+    )
+    .await
+    .expect("yggdrasil signature key should initialize");
 
-    build_state_for_writer(db_cfg, writer).await
+    handles
+        .attach_reader()
+        .await
+        .expect("test reader should attach");
+    build_state_for_handles(handles, stores).await
 }
 
 /// Builds another application instance against an already migrated and
@@ -712,16 +737,21 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
 /// second server process would have.
 pub async fn connect_peer_instance(database_url: &str) -> AppState {
     init_test_process_state();
-    let db_cfg = aster_yggdrasil::config::DatabaseConfig {
+    let db_cfg = aster_forge_db::DatabaseConfig {
         url: database_url.into(),
         pool_size: 1,
         retry_count: 0,
     };
-    let writer =
-        aster_yggdrasil::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+    let mut handles =
+        aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
             .await
             .expect("peer instance database should connect");
-    build_state_for_writer(db_cfg, writer).await
+    let stores = preflight_forge_stores(handles.writer()).await;
+    handles
+        .attach_reader()
+        .await
+        .expect("peer reader should attach");
+    build_state_for_handles(handles, stores).await
 }
 
 /// Two instances sharing one database. SQLite uses a file so both pools see
@@ -746,9 +776,9 @@ pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::ra
     (first, second, guard)
 }
 
-async fn build_state_for_writer(
-    db_cfg: aster_yggdrasil::config::DatabaseConfig,
-    writer: sea_orm::DatabaseConnection,
+async fn build_state_for_handles(
+    db_handles: aster_forge_db::DbHandles,
+    forge_stores: aster_yggdrasil::db::ForgeStores,
 ) -> AppState {
     let test_dir = format!("/tmp/asteryggdrasil-test-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
@@ -759,7 +789,6 @@ async fn build_state_for_writer(
             temp_dir,
             ..Default::default()
         },
-        database: db_cfg.clone(),
         auth: aster_yggdrasil::config::AuthConfig {
             jwt_secret: secrecy::SecretString::from(
                 "test-secret-key-for-integration-tests".to_string(),
@@ -781,7 +810,7 @@ async fn build_state_for_writer(
 
     let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
-        .reload(&writer)
+        .reload(&forge_stores.system_config)
         .await
         .expect("runtime config should reload");
     runtime_config
@@ -792,19 +821,23 @@ async fn build_state_for_writer(
         .await
         .expect("auth runtimes should install");
 
-    let cache = aster_forge_cache::create_cache(&config.cache).await;
+    let cache = aster_forge_cache::create_cache(
+        &config.cache,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await;
+    let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
             .expect("texture storage should initialize");
-    let db_handles = aster_yggdrasil::db::connect_reader_for_writer_with_metrics(
-        &db_cfg,
-        writer.clone(),
-        aster_forge_metrics::NoopMetrics::arc(),
-    )
-    .await
-    .expect("test db handles should initialize");
+    let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
+        forge_stores.audit_logs.clone(),
+    ));
     let state = AppState::from_parts(AppStateParts {
         db_handles,
+        forge_stores,
+        clock: std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+        runtime_id: aster_forge_utils::id::RuntimeId::generate(),
         config,
         runtime_config,
         cache,
@@ -812,7 +845,8 @@ async fn build_state_for_writer(
         mail_sender: aster_forge_mail::memory_sender(),
         config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(writer)),
+        audit_writer,
+        rate_limiter,
     })
     .expect("integration test AppState should build");
 
@@ -825,6 +859,36 @@ async fn build_state_for_writer(
         .expect("integration test audit writer should start");
 
     state
+}
+
+/// The process's GCRA limiter over `cache`, as startup builds it.
+pub async fn memory_rate_limiter(
+    cache: std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
+) -> aster_forge_cache::GcraLimiter {
+    aster_forge_cache::GcraLimiter::new(cache, aster_forge_cache::RedisEvictionPolicy::default())
+        .await
+        .expect("test GCRA limiter should start")
+}
+
+/// A state like `base` with some parts replaced; every other part is shared with `base`.
+pub fn rebuild_state(base: &AppState, change: impl FnOnce(&mut AppStateParts)) -> AppState {
+    let mut parts = AppStateParts {
+        db_handles: base.db_handles.clone(),
+        forge_stores: base.forge_stores.clone(),
+        clock: base.clock.clone(),
+        runtime_id: base.runtime_id.clone(),
+        config: base.config.clone(),
+        runtime_config: base.runtime_config.clone(),
+        cache: base.cache.clone(),
+        texture_storage: base.texture_storage.clone(),
+        mail_sender: base.mail_sender.clone(),
+        config_sync: base.config_sync.clone(),
+        metrics: base.metrics.clone(),
+        audit_writer: base.audit_writer.clone(),
+        rate_limiter: base.rate_limiter.clone(),
+    };
+    change(&mut parts);
+    AppState::from_parts(parts).expect("rebuilt test AppState should build")
 }
 
 pub fn bearer_header(access_token: impl AsRef<str>) -> (&'static str, String) {
@@ -936,15 +1000,7 @@ pub fn extract_cookie<B>(resp: &actix_web::dev::ServiceResponse<B>, name: &str) 
 }
 
 pub async fn flush_mail_outbox(state: &AppState) {
-    flush_mail_outbox_with(state.writer_db(), &state.runtime_config, &state.mail_sender).await;
-}
-
-pub async fn flush_mail_outbox_with(
-    db: &sea_orm::DatabaseConnection,
-    runtime_config: &std::sync::Arc<aster_yggdrasil::config::RuntimeConfig>,
-    mail_sender: &std::sync::Arc<dyn aster_forge_mail::MailSender>,
-) {
-    aster_yggdrasil::services::mail::outbox::drain_with(db, runtime_config, mail_sender)
+    aster_yggdrasil::services::mail::outbox::drain(state)
         .await
         .expect("mail outbox drain should succeed");
 }
@@ -972,8 +1028,8 @@ pub fn extract_token_from_mail_message(
         .or_else(|| extract_token_from_content(&message.html_body, marker))
 }
 
-pub fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_config::Model {
-    aster_forge_db::system_config::Model {
+pub fn system_config_model(key: &str, value: &str) -> aster_forge_config::SystemConfigEntry {
+    aster_forge_config::SystemConfigEntry {
         id: 0,
         key: key.to_string(),
         value: value.to_string(),
@@ -1222,4 +1278,47 @@ pub async fn run_pending_tasks_once(
         );
     }
     Ok(outcomes)
+}
+
+/// Every audit entry, newest first, after flushing the buffered writer.
+pub async fn audit_entries(
+    state: &AppState,
+) -> Vec<aster_yggdrasil::types::audit_log::AuditLogRecord> {
+    aster_yggdrasil::services::ops::audit::flush_audit_writer(state.audit_writer()).await;
+    let mut entries = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = aster_yggdrasil::db::repository::audit_log_repo::find_with_filters_cursor(
+            &state.forge_stores.audit_logs,
+            aster_yggdrasil::db::repository::audit_log_repo::AuditLogQuery {
+                user_id: None,
+                action: None,
+                entity_type: None,
+                entity_id: None,
+                after: None,
+                before: None,
+                limit: 200,
+                cursor,
+            },
+        )
+        .await
+        .expect("audit entries should list");
+        cursor = page.items.last().map(|entry| (entry.created_at, entry.id));
+        let has_more = page.has_more;
+        entries.extend(page.items);
+        if !has_more {
+            return entries;
+        }
+    }
+}
+
+/// The newest audit entry recording `action`.
+pub async fn latest_audit_entry(
+    state: &AppState,
+    action: aster_yggdrasil::types::audit::AuditAction,
+) -> Option<aster_yggdrasil::types::audit_log::AuditLogRecord> {
+    audit_entries(state)
+        .await
+        .into_iter()
+        .find(|entry| entry.action == action)
 }

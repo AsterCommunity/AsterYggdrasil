@@ -4,15 +4,17 @@ use crate::config::yggdrasil::{
     DEFAULT_YGGDRASIL_API_ROOT, RuntimeYggdrasilPolicy, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
     YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
 };
-use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
+use aster_forge_config::{
+    SystemConfigEntry, SystemConfigStore, SystemConfigStoreError, SystemConfigUpsert,
+};
+use aster_forge_db::transaction::InTransaction;
 use base64::Engine;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
 use rsa::signature::{SignatureEncoding, Signer};
 use rsa::{RsaPrivateKey, RsaPublicKey};
-use sea_orm::ConnectionTrait;
 use sha1::Sha1;
 
 const SIGNATURE_KEY_BITS: usize = 4096;
@@ -164,34 +166,36 @@ pub fn sign_texture_property(
 /// the first — the overwritten key's runtime copy and signed artifacts
 /// would then mismatch the published public key. The row lock requires the
 /// check-and-generate to run inside one transaction.
-pub async fn ensure_signature_key<C>(db: &C) -> Result<Option<String>>
-where
-    C: sea_orm::TransactionTrait,
-{
+pub async fn ensure_signature_key(
+    db: &sea_orm::DatabaseConnection,
+    store: &SystemConfigStore,
+) -> Result<Option<String>> {
     tracing::debug!("ensuring persistent yggdrasil signature key");
     aster_forge_db::transaction::with_transaction(db, async |txn| {
-        system_config_repo::lock_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
-        let existing =
-            system_config_repo::find_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
+        let existing = locked_config(store, txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await?;
         if let Some(config) = existing
             .as_ref()
             .filter(|config| !config.value.trim().is_empty())
         {
-            sync_public_key_config(txn, config.value.trim(), None).await?;
+            sync_public_key_config(store, txn, config.value.trim(), None).await?;
             tracing::debug!("persistent yggdrasil signature key already exists");
             return Ok(None);
         }
 
         let private_key = generate_private_key_pem(SIGNATURE_KEY_BITS)?;
-        let saved = system_config_repo::upsert_with_options(
-            txn,
-            YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-            &private_key,
-            None,
-            None,
-        )
-        .await?;
-        sync_public_key_config(txn, &private_key, None).await?;
+        let saved = store
+            .upsert_in(
+                txn,
+                SystemConfigUpsert {
+                    key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+                    value: &private_key,
+                    visibility: None,
+                    sensitivity: None,
+                    updated_by: None,
+                },
+            )
+            .await?;
+        sync_public_key_config(store, txn, &private_key, None).await?;
         tracing::info!("generated persistent Yggdrasil signature key");
         Ok(Some(saved.value))
     })
@@ -229,14 +233,15 @@ pub fn public_key_pem_from_private_key_pem(private_key_pem: &str) -> Result<Stri
 /// Keeps the stored signature public key config in sync with a private key:
 /// derives the public key and upserts it when it differs from the stored
 /// value. Returns the public key PEM.
-pub async fn sync_public_key_config<C: ConnectionTrait>(
-    db: &C,
+pub async fn sync_public_key_config(
+    store: &SystemConfigStore,
+    txn: &impl InTransaction,
     private_key_pem: &str,
     updated_by: Option<i64>,
 ) -> Result<String> {
     tracing::debug!(updated_by, "syncing yggdrasil signature public key config");
     let public_key = public_key_pem_from_private_key_pem(private_key_pem)?;
-    let existing = system_config_repo::find_by_key(db, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY).await?;
+    let existing = locked_config(store, txn, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY).await?;
     if existing
         .as_ref()
         .is_some_and(|config| config.value.trim() == public_key.trim())
@@ -244,16 +249,33 @@ pub async fn sync_public_key_config<C: ConnectionTrait>(
         tracing::debug!("yggdrasil signature public key config already matches private key");
         return Ok(public_key);
     }
-    system_config_repo::upsert_with_options(
-        db,
-        YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-        &public_key,
-        None,
-        updated_by,
-    )
-    .await?;
+    store
+        .upsert_in(
+            txn,
+            SystemConfigUpsert {
+                key: YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
+                value: &public_key,
+                visibility: None,
+                sensitivity: None,
+                updated_by,
+            },
+        )
+        .await?;
     tracing::debug!("yggdrasil signature public key config synced");
     Ok(public_key)
+}
+
+/// The row of `key` locked in `txn`, or `None` when no row has the key.
+async fn locked_config(
+    store: &SystemConfigStore,
+    txn: &impl InTransaction,
+    key: &str,
+) -> Result<Option<SystemConfigEntry>> {
+    match store.lock_key_in(txn, key).await {
+        Ok(entry) => Ok(Some(entry)),
+        Err(SystemConfigStoreError::KeyNotFound { .. }) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn configured_private_key(policy: &RuntimeYggdrasilPolicy) -> Result<Option<RsaPrivateKey>> {
@@ -294,7 +316,6 @@ mod tests {
     use crate::config::definitions::{
         YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
     };
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
     fn policy_with_keys(public_key: &str, private_key: &str) -> RuntimeYggdrasilPolicy {
         RuntimeYggdrasilPolicy {
@@ -426,45 +447,26 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_signature_key_generates_when_missing_and_keeps_existing_value() {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .unwrap();
-        crate::services::ops::config::ensure_defaults(&db)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
+        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .unwrap();
 
-        let generated = ensure_signature_key(&db)
+        let generated = ensure_signature_key(&db, &test_db.stores.system_config)
             .await
             .unwrap()
             .expect("missing key should be generated");
         assert!(generated.contains("BEGIN PRIVATE KEY"));
-        let second = ensure_signature_key(&db).await.unwrap();
+        let second = ensure_signature_key(&db, &test_db.stores.system_config).await.unwrap();
         assert!(second.is_none());
 
-        let stored = aster_forge_db::system_config::Entity::find()
-            .filter(
-                aster_forge_db::system_config::Column::Key.eq(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY),
-            )
-            .one(&db)
+        let stored = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(stored.value, generated);
-        let public = aster_forge_db::system_config::Entity::find()
-            .filter(
-                aster_forge_db::system_config::Column::Key.eq(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY),
-            )
-            .one(&db)
+        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -473,43 +475,22 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_signature_key_replaces_blank_default_value() {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
+        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .unwrap();
-        crate::services::ops::config::ensure_defaults(&db)
-            .await
-            .unwrap();
-        crate::db::repository::system_config_repo::upsert_with_options(
-            &db,
-            YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-            "   ",
-            None,
-            None,
-        )
+        test_db.stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: "   ", visibility: None, sensitivity: None, updated_by: None })
         .await
         .unwrap();
 
-        let generated = ensure_signature_key(&db)
+        let generated = ensure_signature_key(&db, &test_db.stores.system_config)
             .await
             .unwrap()
             .expect("blank key should be replaced");
 
         assert!(generated.contains("BEGIN PRIVATE KEY"));
-        let public = aster_forge_db::system_config::Entity::find()
-            .filter(
-                aster_forge_db::system_config::Column::Key.eq(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY),
-            )
-            .one(&db)
+        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -518,41 +499,20 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_signature_key_repairs_missing_public_key_for_existing_private_key() {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .unwrap();
-        crate::services::ops::config::ensure_defaults(&db)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
+        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .unwrap();
         let private_key = generate_private_key_pem(2048).unwrap();
-        crate::db::repository::system_config_repo::upsert_with_options(
-            &db,
-            YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-            &private_key,
-            None,
-            None,
-        )
+        test_db.stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: &private_key, visibility: None, sensitivity: None, updated_by: None })
         .await
         .unwrap();
 
-        let generated = ensure_signature_key(&db).await.unwrap();
+        let generated = ensure_signature_key(&db, &test_db.stores.system_config).await.unwrap();
 
         assert!(generated.is_none());
-        let public = aster_forge_db::system_config::Entity::find()
-            .filter(
-                aster_forge_db::system_config::Column::Key.eq(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY),
-            )
-            .one(&db)
+        let public = test_db.stores.system_config.find(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
             .await
             .unwrap()
             .unwrap();

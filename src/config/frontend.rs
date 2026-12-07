@@ -66,7 +66,12 @@ pub struct FrontendConfig {
 
 impl aster_forge_config::ValidatableConfig for FrontendConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
-        let invalid = aster_forge_config::ConfigCoreError::invalid_value;
+        let invalid = |message: &'static str| {
+            aster_forge_config::ConfigCoreError::invalid_section(
+                "frontend",
+                crate::errors::AsterError::config_error(message),
+            )
+        };
         match self.landing_mode {
             LandingMode::Dir if self.landing_dir.trim().is_empty() => {
                 return Err(invalid(

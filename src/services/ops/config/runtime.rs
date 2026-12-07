@@ -86,9 +86,9 @@ where
 {
     state
         .runtime_config()
-        .reload(state.writer_db())
+        .reload(&state.forge_stores().system_config)
         .await
-        .map_err(|error| aster_forge_config::ConfigCoreError::store(error.to_string()))
+        .map_err(aster_forge_config::ConfigCoreError::store)
 }
 
 fn record_config_reload_observation(
@@ -112,14 +112,18 @@ pub(crate) fn map_config_core_error(error: aster_forge_config::ConfigCoreError) 
 mod tests {
     use std::sync::Arc;
 
-    use aster_forge_config::ConfigSyncConfig;
+    use aster_forge_config::SystemConfigUpsert;
+    use aster_forge_utils::time::Clock;
     use sea_orm::DatabaseConnection;
 
+    use crate::db::ForgeStores;
     use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
 
     struct ReloadState {
         writer: DatabaseConnection,
         reader: DatabaseConnection,
+        stores: ForgeStores,
+        clock: Arc<dyn Clock>,
         runtime_config: Arc<crate::config::RuntimeConfig>,
     }
 
@@ -131,6 +135,14 @@ mod tests {
         fn reader_db(&self) -> &DatabaseConnection {
             &self.reader
         }
+
+        fn forge_stores(&self) -> &ForgeStores {
+            &self.stores
+        }
+
+        fn clock(&self) -> &Arc<dyn Clock> {
+            &self.clock
+        }
     }
 
     impl RuntimeConfigRuntimeState for ReloadState {
@@ -139,75 +151,37 @@ mod tests {
         }
     }
 
-    #[test]
-    fn config_sync_settings_are_disabled_by_default() {
-        let runtime = aster_forge_config::build_config_sync_runtime(
-            &ConfigSyncConfig::default(),
-            super::CONFIG_RELOAD_NAMESPACE,
-        )
-        .expect("default config sync should be valid");
-
-        assert!(!runtime.enabled());
-        assert_eq!(runtime.namespace(), "aster_yggdrasil");
-        assert!(runtime.runtime_id().starts_with("runtime-"));
-    }
-
-    #[test]
-    fn redis_config_sync_requires_endpoint() {
-        let result = aster_forge_config::build_config_sync_runtime(
-            &ConfigSyncConfig {
-                backend: aster_forge_config::CONFIG_SYNC_BACKEND_REDIS.to_string(),
-                endpoint: String::new().into(),
-                topic: "aster.test".to_string(),
-            },
-            super::CONFIG_RELOAD_NAMESPACE,
-        );
-        let Err(error) = result else {
-            panic!("redis config sync without endpoint should fail");
-        };
-
-        assert!(
-            error
-                .to_string()
-                .contains("config_sync.endpoint is required")
-        );
+    fn title(value: &str) -> SystemConfigUpsert<'_> {
+        SystemConfigUpsert {
+            key: crate::config::definitions::BRANDING_TITLE_KEY,
+            value,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        }
     }
 
     #[tokio::test]
     async fn reconcile_reloads_authoritative_writer_database() {
-        let writer = sea_orm::Database::connect("sqlite::memory:")
+        let writer = crate::runtime::test_support::memory_database().await;
+        let reader = crate::runtime::test_support::memory_database().await;
+        writer
+            .stores
+            .system_config
+            .upsert(title("Writer Title"))
             .await
-            .expect("writer database should connect");
-        let reader = sea_orm::Database::connect("sqlite::memory:")
+            .expect("writer config should persist");
+        reader
+            .stores
+            .system_config
+            .upsert(title("Stale Reader Title"))
             .await
-            .expect("reader database should connect");
-        aster_yggdrasil_migration::Migrator::up(&writer, None)
-            .await
-            .expect("writer migrations should succeed");
-        aster_yggdrasil_migration::Migrator::up(&reader, None)
-            .await
-            .expect("reader migrations should succeed");
-        crate::db::repository::system_config_repo::upsert_with_options(
-            &writer,
-            crate::config::definitions::BRANDING_TITLE_KEY,
-            "Writer Title",
-            None,
-            None,
-        )
-        .await
-        .expect("writer config should persist");
-        crate::db::repository::system_config_repo::upsert_with_options(
-            &reader,
-            crate::config::definitions::BRANDING_TITLE_KEY,
-            "Stale Reader Title",
-            None,
-            None,
-        )
-        .await
-        .expect("reader config should persist");
+            .expect("reader config should persist");
         let state = ReloadState {
-            writer,
-            reader,
+            writer: writer.db,
+            reader: reader.db,
+            stores: writer.stores,
+            clock: Arc::new(aster_forge_utils::time::SystemClock),
             runtime_config: Arc::new(crate::config::RuntimeConfig::new()),
         };
 

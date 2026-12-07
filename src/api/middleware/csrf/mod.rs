@@ -137,13 +137,13 @@ pub fn ensure_service_request_source_allowed(
 mod tests {
     use chrono::Utc;
 
-    use actix_web::cookie::Cookie;
+    use actix_web::cookie_0_18::Cookie;
 
     use crate::api::error_code::AsterErrorCode;
     use crate::config::{RuntimeConfig, site_url};
     use crate::errors::AsterError;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
+    use aster_forge_config::SystemConfigEntry;
     use aster_forge_middleware::actix::csrf::{RequestSourceMode, build_csrf_token};
 
     use super::{ensure_double_submit_token, ensure_request_source_allowed, token_names};
@@ -154,8 +154,8 @@ mod tests {
         }
     }
 
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    fn config_model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -196,7 +196,7 @@ mod tests {
 
         let mismatch = actix_web::test::TestRequest::patch()
             .uri("/api/v1/auth/profile")
-            .cookie(Cookie::new(token_names().cookie_name(), "token-a"))
+            .cookie_0_18(Cookie::new(token_names().cookie_name(), "token-a"))
             .insert_header((token_names().header_name(), "token-b"))
             .to_http_request();
         let err = ensure_double_submit_token(&mismatch).unwrap_err();

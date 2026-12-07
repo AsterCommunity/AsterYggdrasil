@@ -15,7 +15,7 @@ use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
-use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::runtime::AppState;
 use serde_json::Value;
 
 /// Requests admitted per tier before the next one is rejected.
@@ -42,22 +42,13 @@ async fn setup_with_tiers(enabled: bool, trusted_proxies: &[&str]) -> AppState {
         api: tier(BURST),
         ..Default::default()
     };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
-    AppState::from_parts(AppStateParts {
-        db_handles: base.db_handles,
-        config: std::sync::Arc::new(config),
-        runtime_config: base.runtime_config,
-        cache: base.cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
+    common::rebuild_state(&base, |parts| {
+        parts.config = std::sync::Arc::new(config);
+        parts.mail_sender = aster_forge_mail::memory_sender();
+        parts.metrics = aster_forge_metrics::NoopMetrics::arc();
     })
-    .expect("rate limit tier test AppState should build")
 }
 
 #[derive(Clone, Copy, Debug)]

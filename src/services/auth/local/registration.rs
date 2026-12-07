@@ -6,7 +6,7 @@ use super::shared::{AuthUserInfo, validate_identity_input};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY;
 use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};
-use crate::db::repository::{system_config_repo, user_repo};
+use crate::db::repository::{user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::mail::outbox::enqueue;
@@ -129,7 +129,11 @@ where
     // rolls the whole bootstrap back.
     let (user, saved_site_url) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
+            state
+                .forge_stores()
+                .system_config
+                .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
+                .await?;
             if user_repo::count_all(txn).await? > 0 {
                 return Err(AsterError::validation_error_code(
                     AsterErrorCode::AuthSetupAlreadyCompleted,
@@ -148,14 +152,20 @@ where
             .await?;
             let saved_site_url = match normalized_public_site_url {
                 Some(value) => Some(
-                    system_config_repo::upsert_with_options(
-                        txn,
-                        PUBLIC_SITE_URL_KEY,
-                        &value,
-                        None,
-                        Some(user.id),
-                    )
-                    .await?,
+                    state
+                        .forge_stores()
+                        .system_config
+                        .upsert_in(
+                            txn,
+                            aster_forge_config::SystemConfigUpsert {
+                                key: PUBLIC_SITE_URL_KEY,
+                                value: &value,
+                                visibility: None,
+                                sensitivity: None,
+                                updated_by: Some(user.id),
+                            },
+                        )
+                        .await?,
                 ),
                 None => None,
             };
@@ -225,7 +235,11 @@ where
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let user =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
+            state
+                .forge_stores()
+                .system_config
+                .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
+                .await?;
             let is_first_user = user_repo::count_all(txn).await? == 0;
             let role = if is_first_user {
                 UserRole::Admin
@@ -261,6 +275,7 @@ where
                 )
                 .await?;
                 enqueue(
+                    state,
                     txn,
                     &user.email,
                     Some(&user.username),

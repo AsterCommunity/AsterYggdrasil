@@ -81,7 +81,7 @@ pub async fn create_invitation<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let email = aster_forge_validation::email::normalize_email(email)?;
+    let email = aster_forge_validation::email::NormalizedEmail::parse(email)?.into_string();
     LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&email)?;
 
     let token = aster_forge_utils::id::new_short_token();
@@ -122,6 +122,7 @@ where
             .await?;
 
             crate::services::mail::outbox::enqueue(
+                state,
                 txn,
                 &email,
                 None,

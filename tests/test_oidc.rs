@@ -11,7 +11,7 @@ use aster_yggdrasil::db::repository::{
     external_auth_identity_repo, external_auth_login_flow_repo, external_auth_provider_repo,
 };
 use aster_yggdrasil::entities::{
-    audit_log, external_auth_email_verification_flow, external_auth_identity,
+    external_auth_email_verification_flow, external_auth_identity,
     external_auth_login_flow, external_auth_provider, user,
 };
 use aster_yggdrasil::services::auth::external;
@@ -20,7 +20,6 @@ use chrono::{Duration, Utc};
 use external_auth::oidc::*;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder,
 };
 use secrecy::ExposeSecret;
 use serde_json::Value;
@@ -617,12 +616,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit_entry = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(AuditAction::AdminTestExternalAuthProvider))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
-        .await
-        .expect("audit log should query")
+    let audit_entry = common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider).await
         .expect("draft test should write an audit log");
     assert_eq!(audit_entry.user_id, 1);
     assert_eq!(
@@ -659,12 +653,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit_entry = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(AuditAction::AdminTestExternalAuthProvider))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
-        .await
-        .expect("audit log should query")
+    let audit_entry = common::latest_audit_entry(&state, AuditAction::AdminTestExternalAuthProvider).await
         .expect("failed draft test should write an audit log");
     let details: Value = serde_json::from_str(
         audit_entry
@@ -2306,11 +2295,19 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
         state.config.auth.jwt_secret.expose_secret(),
     )
     .expect("admin token should verify");
+    let admin_user_id = aster_yggdrasil::db::repository::user_repo::find_by_public_uuid(
+        state.writer_db(),
+        &claims.public_uuid(),
+    )
+    .await
+    .expect("admin lookup should succeed")
+    .expect("the token subject should name the admin")
+    .id;
 
     external_auth_identity_repo::create_identity(
         state.writer_db(),
         external_auth_identity_repo::CreateExternalAuthIdentityInput {
-            user_id: claims.user_id,
+            user_id: admin_user_id,
             provider_id: provider_a.id,
             identity_namespace: provider_a
                 .issuer_url
@@ -2341,7 +2338,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
     let duplicate = external_auth_identity_repo::create_identity(
         state.writer_db(),
         external_auth_identity_repo::CreateExternalAuthIdentityInput {
-            user_id: claims.user_id,
+            user_id: admin_user_id,
             provider_id: provider_b.id,
             identity_namespace: provider_b
                 .issuer_url

@@ -4,9 +4,9 @@
 mod common;
 
 use actix_web::test;
-use aster_forge_mail::MailTemplateCode;
+use aster_yggdrasil::types::mail::MailTemplate;
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
-use aster_yggdrasil::entities::{audit_log, mail_outbox, user_invitation};
+use aster_yggdrasil::entities::user_invitation;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil::types::user::UserInvitationStatus;
 use chrono::{DateTime, Duration, Utc};
@@ -116,14 +116,42 @@ async fn count_invitations_by_status(
         .expect("invitation count should succeed")
 }
 
-async fn latest_invitation_outbox(db: &sea_orm::DatabaseConnection) -> mail_outbox::Model {
-    mail_outbox::Entity::find()
-        .filter(mail_outbox::Column::TemplateCode.eq(MailTemplateCode::UserInvitation))
-        .order_by_desc(mail_outbox::Column::Id)
-        .one(db)
+/// The newest queued invitation mail, read from Forge's outbox table: the store has no
+/// listing, and the test checks what the row stores.
+struct QueuedInvitationMail {
+    to_address: String,
+    template_code: String,
+    payload_json: String,
+}
+
+async fn latest_invitation_outbox(db: &sea_orm::DatabaseConnection) -> QueuedInvitationMail {
+    use sea_orm::ConnectionTrait;
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait, Order, Query};
+
+    let select = Query::select()
+        .columns([
+            Alias::new("to_address"),
+            Alias::new("template_code"),
+            Alias::new("payload_json"),
+        ])
+        .from(Alias::new("aster_forge_mail_outbox"))
+        .and_where(
+            Expr::col(Alias::new("template_code"))
+                .eq(MailTemplate::UserInvitation.as_str()),
+        )
+        .order_by(Alias::new("id"), Order::Desc)
+        .limit(1)
+        .to_owned();
+    let row = db
+        .query_one_raw(db.get_database_backend().build(&select))
         .await
         .expect("mail outbox lookup should succeed")
-        .expect("user invitation outbox row should exist")
+        .expect("user invitation outbox row should exist");
+    QueuedInvitationMail {
+        to_address: row.try_get_by_index(0).unwrap(),
+        template_code: row.try_get_by_index(1).unwrap(),
+        payload_json: row.try_get_by_index(2).unwrap(),
+    }
 }
 
 async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
@@ -144,8 +172,8 @@ async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
 async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     let state = common::setup().await;
     let db = state.writer_db().clone();
-    let runtime_config = state.runtime_config.clone();
     let mail_sender = state.mail_sender.clone();
+    let drain_state = state.clone();
     state.runtime_config.apply(common::system_config_model(
         site_url::PUBLIC_SITE_URL_KEY,
         r#"["https://drive.example.test"]"#,
@@ -172,15 +200,15 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
 
     let outbox = latest_invitation_outbox(&db).await;
     assert_eq!(outbox.to_address, "invited@example.com");
-    assert_eq!(outbox.template_code, MailTemplateCode::UserInvitation);
+    assert_eq!(outbox.template_code, MailTemplate::UserInvitation.as_str());
     assert!(
-        outbox.payload_json.as_ref().contains(&token),
+        outbox.payload_json.contains(&token),
         "stored payload should contain the plaintext token only for mail delivery"
     );
     let pending_row = latest_invitation_row(&db, "invited@example.com").await;
     assert_ne!(pending_row.token_hash, token);
 
-    common::flush_mail_outbox_with(&db, &runtime_config, &mail_sender).await;
+    common::flush_mail_outbox(&drain_state).await;
     let memory_sender = aster_forge_mail::memory_sender_ref(&mail_sender)
         .expect("memory mail sender should be available in tests");
     let message = memory_sender
@@ -243,7 +271,7 @@ async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
 
     let outbox = latest_invitation_outbox(&db).await;
     let payload: Value =
-        serde_json::from_str(outbox.payload_json.as_ref()).expect("payload should be JSON");
+        serde_json::from_str(&outbox.payload_json).expect("payload should be JSON");
     assert_eq!(payload["expires_in"], "1 hour");
 }
 
@@ -356,7 +384,6 @@ async fn test_invitation_revoke_blocks_accept_and_rejects_non_pending_revoke() {
 #[actix_web::test]
 async fn test_invitation_create_and_revoke_audit_invitation_entity() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
 
@@ -381,15 +408,17 @@ async fn test_invitation_create_and_revoke_audit_invitation_entity() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let entries = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.is_in([
-            AuditAction::AdminCreateInvitation,
-            AuditAction::AdminRevokeInvitation,
-        ]))
-        .order_by_asc(audit_log::Column::Id)
-        .all(&db)
+    let mut entries: Vec<_> = common::audit_entries(&state)
         .await
-        .expect("audit log query should succeed");
+        .into_iter()
+        .filter(|entry| {
+            matches!(
+                entry.action,
+                AuditAction::AdminCreateInvitation | AuditAction::AdminRevokeInvitation
+            )
+        })
+        .collect();
+    entries.sort_by_key(|entry| entry.id);
 
     let create = entries
         .iter()

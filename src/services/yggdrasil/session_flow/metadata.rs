@@ -54,11 +54,11 @@ mod tests {
     use super::meta_links;
     use crate::config::RuntimeConfig;
     use crate::config::site_url::PUBLIC_SITE_URL_KEY;
-    use aster_forge_db::system_config;
+    use aster_forge_config::SystemConfigEntry;
     use chrono::Utc;
 
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    fn config_model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),

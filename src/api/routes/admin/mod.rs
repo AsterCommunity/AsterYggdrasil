@@ -296,8 +296,10 @@ mod tests {
                 enabled: false,
                 ..Default::default()
             },
-            &[],
-        );
+            &aster_forge_utils::net::TrustedProxies::default(),
+            &crate::runtime::test_support::memory_rate_limiter().await,
+        )
+        .unwrap();
         let app = test::init_service(
             App::new()
                 .service(routes(&rate_limits))

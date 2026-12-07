@@ -21,14 +21,14 @@ pub(super) fn normalize_key(value: &str) -> Result<String> {
     forge_normalize::normalize_provider_key(value).map_err(crate::errors::AsterError::from)
 }
 
-pub(super) fn normalize_required(value: &str, field: &str, max_len: usize) -> Result<String> {
+pub(super) fn normalize_required(value: &str, field: &'static str, max_len: usize) -> Result<String> {
     forge_normalize::normalize_required_field(value, field, max_len)
         .map_err(crate::errors::AsterError::from)
 }
 
 pub(super) fn normalize_optional_claim(
     value: Option<String>,
-    field: &str,
+    field: &'static str,
 ) -> Result<Option<String>> {
     forge_normalize::normalize_optional_claim(value, field).map_err(crate::errors::AsterError::from)
 }
@@ -94,7 +94,7 @@ pub(super) fn normalize_issuer_url_input(
 
 pub(super) fn normalize_manual_endpoint_input(
     value: Option<String>,
-    field: &str,
+    field: &'static str,
     required: bool,
     supported: bool,
 ) -> Result<Option<String>> {

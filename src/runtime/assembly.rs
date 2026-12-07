@@ -179,7 +179,7 @@ mod tests {
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT,
                 aster_forge_audit::AUDIT_MANAGER_COMPONENT,
                 aster_forge_audit::AUDIT_LOGS_COMPONENT,
-                aster_forge_db::DATABASE_COMPONENT,
+                aster_forge_runtime::DATABASE_COMPONENT,
                 "process_role",
             ],
         );
@@ -335,7 +335,7 @@ mod tests {
     ) {
         assert_eq!(
             registry
-                .descriptor(aster_forge_db::DATABASE_COMPONENT)
+                .descriptor(aster_forge_runtime::DATABASE_COMPONENT)
                 .expect("database component should be registered")
                 .dependencies,
             expected

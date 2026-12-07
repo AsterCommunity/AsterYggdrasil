@@ -1,5 +1,6 @@
 //! Runtime system configuration definitions.
 
+use aster_yggdrasil_model::types::mail::MailTemplate;
 use aster_forge_config::{
     ConfigCoreError, ConfigDefinition, ConfigRegistry, ConfigValueLookup, ConfigValueType,
     Result as ConfigCoreResult, normalize_bool_config_value,
@@ -340,40 +341,44 @@ fn empty_origin_list_default() -> String {
     "[]".to_string()
 }
 
-fn map_normalizer_result(result: crate::errors::Result<String>) -> ConfigCoreResult<String> {
-    result.map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))
+fn map_normalizer_result(
+    key: &str,
+    result: crate::errors::Result<String>,
+) -> ConfigCoreResult<String> {
+    // The product error travels as the source; `AsterError::from` hands it back unchanged.
+    result.map_err(|error| ConfigCoreError::rejected_value(key, error))
 }
 
 fn normalize_recorded_actions(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(audit::normalize_recorded_actions_config_value(value))
+    map_normalizer_result(key, audit::normalize_recorded_actions_config_value(value))
 }
 
 fn normalize_cookie_secure(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_cookie_secure_config_value(value))
+    map_normalizer_result(key, auth_runtime::normalize_cookie_secure_config_value(value))
 }
 
 fn normalize_allow_user_registration(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_allow_user_registration_config_value(value))
+    map_normalizer_result(key, auth_runtime::normalize_allow_user_registration_config_value(value))
 }
 
 fn normalize_register_activation_enabled(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_register_activation_enabled_config_value(value))
+    map_normalizer_result(key, auth_runtime::normalize_register_activation_enabled_config_value(value))
 }
 
 fn normalize_auth_bool(
@@ -381,7 +386,7 @@ fn normalize_auth_bool(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_auth_bool_config_value(key, value))
+    map_normalizer_result(key, auth_runtime::normalize_auth_bool_config_value(key, value))
 }
 
 fn normalize_email_code_login_bool(
@@ -389,7 +394,7 @@ fn normalize_email_code_login_bool(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_email_code_login_bool_config_value(
+    map_normalizer_result(key, auth_runtime::normalize_email_code_login_bool_config_value(
         key, value,
     ))
 }
@@ -399,31 +404,31 @@ fn normalize_token_ttl(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_token_ttl_config_value(key, value))
+    map_normalizer_result(key, auth_runtime::normalize_token_ttl_config_value(key, value))
 }
 
 fn normalize_captcha_length(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_captcha_length_config_value(value))
+    map_normalizer_result(key, auth_runtime::normalize_captcha_length_config_value(value))
 }
 
 fn normalize_captcha_preset(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_captcha_preset_config_value(value))
+    map_normalizer_result(key, auth_runtime::normalize_captcha_preset_config_value(value))
 }
 
 fn normalize_captcha_max_attempts(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(auth_runtime::normalize_captcha_max_attempts_config_value(
+    map_normalizer_result(key, auth_runtime::normalize_captcha_max_attempts_config_value(
         value,
     ))
 }
@@ -433,55 +438,55 @@ fn normalize_local_email_policy(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(local_email_policy::normalize_local_email_policy_config_value(key, value))
+    map_normalizer_result(key, local_email_policy::normalize_local_email_policy_config_value(key, value))
 }
 
 fn normalize_gravatar_base_url(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(avatar::normalize_gravatar_base_url_config_value(value))
+    map_normalizer_result(key, avatar::normalize_gravatar_base_url_config_value(value))
 }
 
 fn normalize_smtp_host(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_smtp_host_config_value(value))
+    map_normalizer_result(key, mail::normalize_smtp_host_config_value(value))
 }
 
 fn normalize_smtp_port(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_smtp_port_config_value(value))
+    map_normalizer_result(key, mail::normalize_smtp_port_config_value(value))
 }
 
 fn normalize_mail_address(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_mail_address_config_value(value))
+    map_normalizer_result(key, mail::normalize_mail_address_config_value(value))
 }
 
 fn normalize_mail_name(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_mail_name_config_value(value))
+    map_normalizer_result(key, mail::normalize_mail_name_config_value(value))
 }
 
 fn normalize_mail_security(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_mail_security_config_value(value))
+    map_normalizer_result(key, mail::normalize_mail_security_config_value(value))
 }
 
 fn normalize_mail_template_subject(
@@ -489,9 +494,7 @@ fn normalize_mail_template_subject(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_mail_template_subject_config_value(
-        key, value,
-    ))
+    map_normalizer_result(key, mail::normalize_mail_template_subject_config_value(value))
 }
 
 fn normalize_mail_template_body(
@@ -499,7 +502,7 @@ fn normalize_mail_template_body(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(mail::normalize_mail_template_body_config_value(key, value))
+    map_normalizer_result(key, mail::normalize_mail_template_body_config_value(value))
 }
 
 fn normalize_operation_interval(
@@ -507,67 +510,67 @@ fn normalize_operation_interval(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(operations::normalize_interval_config_value(key, value))
+    map_normalizer_result(key, operations::normalize_interval_config_value(key, value))
 }
 
 fn normalize_cors_enabled(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(cors::normalize_enabled_config_value(value))
+    map_normalizer_result(key, cors::normalize_enabled_config_value(value))
 }
 
 fn normalize_cors_allowed_origins(
     lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
     let normalized = cors::normalize_allowed_origins_config_value(value)
-        .map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))?;
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
     let parsed = cors::parse_allowed_origins_value(&normalized)
-        .map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))?;
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
     let allow_credentials = lookup
         .get_config_value(CORS_ALLOW_CREDENTIALS_KEY)
         .and_then(|raw| parse_bool_like(&raw))
         .unwrap_or(cors::DEFAULT_CORS_ALLOW_CREDENTIALS);
     cors::validate_runtime_cors_combination(&parsed, allow_credentials)
-        .map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))?;
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
     Ok(normalized)
 }
 
 fn normalize_cors_allow_credentials(
     lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
     let normalized = cors::normalize_allow_credentials_config_value(value)
-        .map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))?;
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
     let allow_credentials = normalized == "true";
     let current_origins = lookup
         .get_config_value(CORS_ALLOWED_ORIGINS_KEY)
         .unwrap_or_default();
     let parsed = cors::parse_allowed_origins_value(&current_origins)
-        .map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))?;
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
     cors::validate_runtime_cors_combination(&parsed, allow_credentials)
-        .map_err(|error| ConfigCoreError::invalid_value(error.message().to_string()))?;
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
     Ok(normalized)
 }
 
 fn normalize_cors_max_age(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(cors::normalize_max_age_config_value(value))
+    map_normalizer_result(key, cors::normalize_max_age_config_value(value))
 }
 
 fn normalize_public_site_url(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(site_url::normalize_public_site_url_config_value(value))
+    map_normalizer_result(key, site_url::normalize_public_site_url_config_value(value))
 }
 
 fn normalize_yggdrasil(
@@ -575,7 +578,7 @@ fn normalize_yggdrasil(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(yggdrasil::normalize_yggdrasil_config_value(key, value))
+    map_normalizer_result(key, yggdrasil::normalize_yggdrasil_config_value(key, value))
 }
 
 fn normalize_texture_preview(
@@ -583,7 +586,7 @@ fn normalize_texture_preview(
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(texture_preview::normalize_texture_preview_config_value(
+    map_normalizer_result(key, texture_preview::normalize_texture_preview_config_value(
         key, value,
     ))
 }
@@ -598,42 +601,42 @@ fn normalize_texture_library_bool(
 
 fn normalize_branding_title(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(branding::normalize_title_config_value(value))
+    map_normalizer_result(key, branding::normalize_title_config_value(value))
 }
 
 fn normalize_branding_description(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(branding::normalize_description_config_value(value))
+    map_normalizer_result(key, branding::normalize_description_config_value(value))
 }
 
 fn normalize_branding_favicon_url(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(branding::normalize_favicon_url_config_value(value))
+    map_normalizer_result(key, branding::normalize_favicon_url_config_value(value))
 }
 
 fn normalize_branding_wordmark_dark_url(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(branding::normalize_wordmark_dark_url_config_value(value))
+    map_normalizer_result(key, branding::normalize_wordmark_dark_url_config_value(value))
 }
 
 fn normalize_branding_wordmark_light_url(
     _lookup: &dyn ConfigValueLookup,
-    _key: &str,
+    key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(branding::normalize_wordmark_light_url_config_value(value))
+    map_normalizer_result(key, branding::normalize_wordmark_light_url_config_value(value))
 }
 
 /// Every runtime config definition seeded by `ensure_defaults()` and served
@@ -1270,7 +1273,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::RegisterActivation,
+                MailTemplate::RegisterActivation,
             )
             .to_string()
         },
@@ -1288,7 +1291,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::RegisterActivation,
+                MailTemplate::RegisterActivation,
             )
             .to_string()
         },
@@ -1306,7 +1309,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::ContactChangeConfirmation,
+                MailTemplate::ContactChangeConfirmation,
             )
             .to_string()
         },
@@ -1324,7 +1327,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::ContactChangeConfirmation,
+                MailTemplate::ContactChangeConfirmation,
             )
             .to_string()
         },
@@ -1342,7 +1345,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::PasswordReset,
+                MailTemplate::PasswordReset,
             )
             .to_string()
         },
@@ -1360,7 +1363,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::PasswordReset,
+                MailTemplate::PasswordReset,
             )
             .to_string()
         },
@@ -1378,7 +1381,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::PasswordResetNotice,
+                MailTemplate::PasswordResetNotice,
             )
             .to_string()
         },
@@ -1396,7 +1399,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::PasswordResetNotice,
+                MailTemplate::PasswordResetNotice,
             )
             .to_string()
         },
@@ -1414,7 +1417,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::ContactChangeNotice,
+                MailTemplate::ContactChangeNotice,
             )
             .to_string()
         },
@@ -1432,7 +1435,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::ContactChangeNotice,
+                MailTemplate::ContactChangeNotice,
             )
             .to_string()
         },
@@ -1450,7 +1453,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::ExternalAuthEmailVerification,
+                MailTemplate::ExternalAuthEmailVerification,
             )
             .to_string()
         },
@@ -1468,7 +1471,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::ExternalAuthEmailVerification,
+                MailTemplate::ExternalAuthEmailVerification,
             )
             .to_string()
         },
@@ -1486,7 +1489,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::LoginEmailCode,
+                MailTemplate::LoginEmailCode,
             )
             .to_string()
         },
@@ -1504,7 +1507,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::LoginEmailCode,
+                MailTemplate::LoginEmailCode,
             )
             .to_string()
         },
@@ -1522,7 +1525,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::String,
         default_fn: || {
             crate::config::mail::default_template_subject(
-                aster_forge_mail::MailTemplateCode::UserInvitation,
+                MailTemplate::UserInvitation,
             )
             .to_string()
         },
@@ -1540,7 +1543,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         value_type: ConfigValueType::Multiline,
         default_fn: || {
             crate::config::mail::default_template_html(
-                aster_forge_mail::MailTemplateCode::UserInvitation,
+                MailTemplate::UserInvitation,
             )
             .to_string()
         },

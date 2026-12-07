@@ -20,9 +20,9 @@ use aster_yggdrasil::config::yggdrasil::{
 };
 use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
 use aster_yggdrasil::db::repository::texture_blob_repo;
-use aster_yggdrasil::db::repository::{minecraft_profile_repo, system_config_repo, user_repo};
+use aster_yggdrasil::db::repository::{minecraft_profile_repo, user_repo};
 use aster_yggdrasil::entities::{
-    audit_log, minecraft_profile_texture, minecraft_texture, texture_blob, wardrobe_item,
+    minecraft_profile_texture, minecraft_texture, texture_blob, wardrobe_item,
     yggdrasil_session_forward_server, yggdrasil_token,
 };
 use aster_yggdrasil::services::{ops::audit, user};
@@ -34,7 +34,7 @@ use aster_yggdrasil::types::{
 use aster_yggdrasil_texture_storage::{ObjectBlobMetadata, TextureStoreError, TextureStoreResult};
 use base64::Engine;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
 };
 use serde_json::Value;
 use std::{
@@ -150,7 +150,8 @@ async fn setup_yggdrasil_with_strict_auth_rate_limit() -> aster_yggdrasil::runti
         },
         ..Default::default()
     };
-    state.yggdrasil_rate_limiter = YggdrasilRateLimiter::from_config(&config);
+    state.yggdrasil_rate_limiter =
+        YggdrasilRateLimiter::from_config(&config, &state.rate_limiter).unwrap();
     state
 }
 
@@ -225,13 +226,7 @@ async fn start_mock_session_forward_server(
 }
 
 async fn configure_yggdrasil_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        PUBLIC_SITE_URL_KEY,
-        r#"["http://localhost"]"#,
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: PUBLIC_SITE_URL_KEY, value: r#"["http://localhost"]"#, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("public_site_url config should update");
     state.runtime_config().apply(saved);
@@ -732,13 +727,7 @@ async fn yggdrasil_refresh_rolls_back_old_token_revoke_when_replacement_issue_fa
     let _profile_id = create_profile!(app, &access, "RefreshRollback");
     let login = ygg_login!(app, "admin@example.com", "refresh-rollback-client");
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_TOKEN_TTL_DAYS_KEY,
-        "9223372036854775808",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_TOKEN_TTL_DAYS_KEY, value: "9223372036854775808", visibility: None, sensitivity: None, updated_by: None })
     .await
     .unwrap();
     state.runtime_config().apply(saved);
@@ -830,13 +819,7 @@ async fn yggdrasil_refresh_with_single_active_token_limit_keeps_replacement_vali
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
     let _profile_id = create_profile!(app, &access, "RefreshLimit");
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS_KEY,
-        "1",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS_KEY, value: "1", visibility: None, sensitivity: None, updated_by: None })
     .await
     .unwrap();
     state.runtime_config().apply(saved);
@@ -933,13 +916,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["selectedProfile"]["name"], "ConfigUser");
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN_KEY,
-        "false",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN_KEY, value: "false", visibility: None, sensitivity: None, updated_by: None })
     .await
     .unwrap();
     state.runtime_config().apply(saved);
@@ -992,7 +969,7 @@ async fn yggdrasil_metadata_capability_flags_follow_runtime_config() {
         YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES_KEY,
     ] {
         let saved =
-            system_config_repo::upsert_with_options(state.writer_db(), key, "false", None, None)
+            state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: key, value: "false", visibility: None, sensitivity: None, updated_by: None })
                 .await
                 .unwrap();
         state.runtime_config().apply(saved);
@@ -1050,13 +1027,7 @@ async fn yggdrasil_metadata_links_respect_registration_policy() {
         "http://localhost/app/register"
     );
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        AUTH_ALLOW_USER_REGISTRATION_KEY,
-        "false",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: AUTH_ALLOW_USER_REGISTRATION_KEY, value: "false", visibility: None, sensitivity: None, updated_by: None })
     .await
     .unwrap();
     state.runtime_config().apply(saved);
@@ -2375,7 +2346,8 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
 async fn yggdrasil_join_records_forwarded_ip_from_trusted_proxy() {
     let mut state = setup_yggdrasil_with_memory_cache().await;
     let mut config = state.config.as_ref().clone();
-    config.network_trust.trusted_proxies = vec!["10.0.0.0/8".to_string()];
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(&["10.0.0.0/8"]).unwrap();
     state.config = Arc::new(config);
 
     let app = create_test_app!(state);
@@ -2422,7 +2394,8 @@ async fn yggdrasil_join_records_forwarded_ip_from_trusted_proxy() {
 async fn yggdrasil_join_ignores_forwarded_ip_from_untrusted_peer() {
     let mut state = setup_yggdrasil_with_memory_cache().await;
     let mut config = state.config.as_ref().clone();
-    config.network_trust.trusted_proxies = vec!["10.0.0.0/8".to_string()];
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(&["10.0.0.0/8"]).unwrap();
     state.config = Arc::new(config);
 
     let app = create_test_app!(state);
@@ -2463,13 +2436,7 @@ async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
     let private_key =
         aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
             .expect("test signature key should generate");
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-        &private_key,
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: &private_key, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("signature key config should update");
     state.runtime_config().apply(saved);
@@ -2683,13 +2650,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
 #[actix_web::test]
 async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url() {
     let state = setup_yggdrasil().await;
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY,
-        "https://cdn.example.test/env/production/textures",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY, value: "https://cdn.example.test/env/production/textures", visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture public base URL config should update");
     state.runtime_config().apply(saved);
@@ -2780,7 +2741,7 @@ async fn yggdrasil_startup_generates_persistent_signature_key_once() {
     let state = setup_yggdrasil().await;
 
     let stored =
-        system_config_repo::find_by_key(state.writer_db(), YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+        state.forge_stores.system_config.find(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
             .await
             .expect("signature key config query should succeed")
             .expect("signature key config should exist");
@@ -2801,23 +2762,11 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
     let private_key =
         aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
             .expect("test signature key should generate");
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-        &private_key,
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: &private_key, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("signature key config should update");
     state.runtime_config().apply(saved);
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_PUBLIC_BASE_URL_KEY,
-        r#"["https://skin.example.test/yggdrasil","https://fallback.example.test"]"#,
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_PUBLIC_BASE_URL_KEY, value: r#"["https://skin.example.test/yggdrasil","https://fallback.example.test"]"#, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("public base URL config should update");
     state.runtime_config().apply(saved);
@@ -2881,13 +2830,7 @@ async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
     let private_key =
         aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
             .expect("test signature key should generate");
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-        &private_key,
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: &private_key, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("signature key config should update");
     state.runtime_config().apply(saved);
@@ -2933,13 +2876,7 @@ async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
 #[actix_web::test]
 async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error() {
     let state = setup_yggdrasil().await;
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-        "not a pem",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, value: "not a pem", visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("signature key config should update");
     state.runtime_config().apply(saved);
@@ -2977,13 +2914,7 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
 #[actix_web::test]
 async fn yggdrasil_profile_textures_invalid_public_base_urls_fall_back_to_public_site_url() {
     let state = setup_yggdrasil().await;
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_PUBLIC_BASE_URL_KEY,
-        r#"["ftp://invalid.example.test","not-a-url",""]"#,
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_PUBLIC_BASE_URL_KEY, value: r#"["ftp://invalid.example.test","not-a-url",""]"#, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("public base URL config should update");
     state.runtime_config().apply(saved);
@@ -3131,13 +3062,7 @@ async fn yggdrasil_texture_upload_rejects_streams_over_runtime_size_limit() {
     let png = png_texture(64, 64);
     let max_upload_bytes =
         aster_forge_utils::numbers::usize_to_u64(png.len(), "test png size").unwrap() - 1;
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY,
-        &max_upload_bytes.to_string(),
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY, value: &max_upload_bytes.to_string(), visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture upload size config should update");
     state.runtime_config().apply(saved);
@@ -3168,13 +3093,7 @@ async fn yggdrasil_texture_upload_rejects_png_header_over_runtime_pixel_limit() 
     let access = setup_admin!(app);
     let profile_id = create_profile!(&app, &access, "BombSkin");
     let login = ygg_login!(&app, "admin@example.com", "pixel-limit-client");
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_MAX_TEXTURE_PIXELS_KEY,
-        &(64 * 64 - 1).to_string(),
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_MAX_TEXTURE_PIXELS_KEY, value: &(64 * 64 - 1).to_string(), visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture pixel limit config should update");
     state.runtime_config().apply(saved);
@@ -3769,13 +3688,7 @@ async fn yggdrasil_default_skin_property_requires_public_texture_url_configurati
 #[actix_web::test]
 async fn yggdrasil_texture_upload_obeys_runtime_upload_switches() {
     let state = setup_yggdrasil().await;
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_SKIN_UPLOAD_KEY,
-        "false",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_SKIN_UPLOAD_KEY, value: "false", visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("skin upload config should update");
     state.runtime_config().apply(saved);
@@ -5778,11 +5691,11 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
             .await
             .expect("audit writer flush should succeed");
     }
-    let delete_count = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::MinecraftTextureDelete))
-        .count(state.writer_db())
+    let delete_count = common::audit_entries(&state)
         .await
-        .expect("audit delete count should query");
+        .into_iter()
+        .filter(|entry| entry.action == audit::AuditAction::MinecraftTextureDelete)
+        .count();
     assert_eq!(delete_count, 2);
 }
 
@@ -7074,13 +6987,7 @@ async fn yggdrasil_tokens_are_hashed_and_pruned_by_runtime_limit() {
     let access = setup_admin!(app);
     let _profile = create_profile!(app, &access, "TokenUser");
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS_KEY,
-        "2",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS_KEY, value: "2", visibility: None, sensitivity: None, updated_by: None })
     .await
     .unwrap();
     state.runtime_config().apply(saved);
@@ -7119,12 +7026,13 @@ async fn yggdrasil_tokens_are_hashed_and_pruned_by_runtime_limit() {
 async fn audit_entry(
     state: &aster_yggdrasil::runtime::AppState,
     action: audit::AuditAction,
-) -> audit_log::Model {
-    audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(action))
-        .one(state.writer_db())
+) -> aster_yggdrasil::types::audit_log::AuditLogRecord {
+    // The first entry recorded for the action.
+    common::audit_entries(state)
         .await
-        .expect("audit query should succeed")
+        .into_iter()
+        .rev()
+        .find(|entry| entry.action == action)
         .expect("audit entry should exist")
 }
 
@@ -7132,14 +7040,11 @@ async fn audit_entry_by_entity_name(
     state: &aster_yggdrasil::runtime::AppState,
     action: audit::AuditAction,
     entity_name: &str,
-) -> audit_log::Model {
-    audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(action))
-        .filter(audit_log::Column::EntityName.eq(entity_name))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
+) -> aster_yggdrasil::types::audit_log::AuditLogRecord {
+    common::audit_entries(state)
         .await
-        .expect("audit query should succeed")
+        .into_iter()
+        .find(|entry| entry.action == action && entry.entity_name.as_deref() == Some(entity_name))
         .expect("audit entry should exist")
 }
 
@@ -7484,13 +7389,7 @@ async fn wardrobe_upload_rejects_streams_over_runtime_size_limit() {
     let png = png_texture(64, 64);
     let max_upload_bytes =
         aster_forge_utils::numbers::usize_to_u64(png.len(), "test png size").unwrap() - 1;
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY,
-        &max_upload_bytes.to_string(),
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY, value: &max_upload_bytes.to_string(), visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture upload size config should update");
     state.runtime_config().apply(saved);
@@ -8213,13 +8112,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
         "needs cleanup"
     );
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
-        "false",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY, value: "false", visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture library review config should update");
     state.runtime_config().apply(saved);
@@ -8241,13 +8134,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        TEXTURE_LIBRARY_ENABLED_KEY,
-        "false",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: TEXTURE_LIBRARY_ENABLED_KEY, value: "false", visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture library enabled config should update");
     state.runtime_config().apply(saved);
@@ -8500,13 +8387,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "texture_library.texture_not_published"
     );
 
-    let saved = system_config_repo::upsert_with_options(
-        state.writer_db(),
-        TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
-        "false",
-        None,
-        None,
-    )
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY, value: "false", visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("texture library review config should update");
     state.runtime_config().apply(saved);
@@ -8668,12 +8549,10 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::MinecraftTextureDelete))
-        .filter(audit_log::Column::EntityId.eq(texture_id))
-        .one(state.writer_db())
+    let audit = common::audit_entries(&state)
         .await
-        .unwrap()
+        .into_iter()
+        .find(|entry| entry.action == audit::AuditAction::MinecraftTextureDelete && entry.entity_id == Some(texture_id))
         .expect("admin texture library delete should write audit");
     let details: Value = serde_json::from_str(&audit.details.unwrap()).unwrap();
     assert_eq!(details["texture_hash"], texture_hash);
@@ -8756,12 +8635,10 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::MinecraftTextureDelete))
-        .filter(audit_log::Column::EntityId.eq(texture_id))
-        .one(state.writer_db())
+    let audit = common::audit_entries(&state)
         .await
-        .unwrap()
+        .into_iter()
+        .find(|entry| entry.action == audit::AuditAction::MinecraftTextureDelete && entry.entity_id == Some(texture_id))
         .expect("published texture delete should write audit");
     let details: Value = serde_json::from_str(&audit.details.unwrap()).unwrap();
     assert_eq!(details["library_status"], "published");
@@ -9183,17 +9060,17 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let report_create_count = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::MinecraftTextureReportCreate))
-        .count(state.writer_db())
+    let report_create_count = common::audit_entries(&state)
         .await
-        .unwrap();
+        .into_iter()
+        .filter(|entry| entry.action == audit::AuditAction::MinecraftTextureReportCreate)
+        .count();
     assert_eq!(report_create_count, 4);
-    let report_accept_count = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::MinecraftTextureReportAccept))
-        .count(state.writer_db())
+    let report_accept_count = common::audit_entries(&state)
         .await
-        .unwrap();
+        .into_iter()
+        .filter(|entry| entry.action == audit::AuditAction::MinecraftTextureReportAccept)
+        .count();
     assert_eq!(
         report_accept_count, 1,
         "direct texture unpublish should update pending reports without fabricating a report accept audit entry"

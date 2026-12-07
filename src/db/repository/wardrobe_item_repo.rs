@@ -2,6 +2,7 @@
 //! rows. Ownership is inherited from the texture asset; a texture belongs to
 //! at most one wardrobe.
 
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::wardrobe_item;
 use std::collections::HashMap;
 
@@ -81,7 +82,7 @@ pub enum CollectOutcome {
 /// affected-row count: MySQL connections report a matched-but-unchanged
 /// `ON DUPLICATE KEY UPDATE` row as affected. It is exact while the caller
 /// holds the asset row lock; correctness never depends on it.
-pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
+pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
     texture: &TextureAsset,
     display_name: Option<&str>,
@@ -108,7 +109,8 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .filter(wardrobe_item::Column::TextureId.eq(texture.id))
         .one_for_update(db)
         .await
-        .map_err(AsterError::from)?
+        .map_err(AsterError::from)
+        .map(super::locked_row)?
     {
         return Ok(CollectOutcome::Collected {
             entry,
@@ -120,7 +122,8 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .filter(wardrobe_item::Column::Fingerprint.eq(wardrobe_fingerprint(texture)))
         .one_for_update(db)
         .await
-        .map_err(AsterError::from)?
+        .map_err(AsterError::from)
+        .map(super::locked_row)?
         .map(CollectOutcome::Duplicate)
         .ok_or_else(|| {
             AsterError::record_not_found(format!(

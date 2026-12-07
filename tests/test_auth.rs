@@ -3,13 +3,11 @@
 #[macro_use]
 mod common;
 
-use actix_web::{body::MessageBody, cookie::SameSite, http::header, test};
+use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
-use aster_yggdrasil::db::repository::{
-    auth_session_repo, contact_verification_token_repo, passkey_repo, system_config_repo, user_repo,
-};
-use aster_yggdrasil::entities::{audit_log, auth_session, contact_verification_token, passkey};
+use aster_yggdrasil::db::repository::{auth_session_repo, contact_verification_token_repo, passkey_repo, user_repo};
+use aster_yggdrasil::entities::{auth_session, contact_verification_token, passkey};
 use aster_yggdrasil::types::{
     auth::TokenType, auth::VerificationChannel, auth::VerificationPurpose,
     passkey::StoredPasskeyCredential, user::UserRole, user::UserStatus,
@@ -472,10 +470,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = system_config_repo::find_by_key(
-        state.writer_db(),
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-    )
+    let stored = state.forge_stores.system_config.find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
     .await
     .unwrap()
     .expect("public_site_url config should be stored");
@@ -1224,10 +1219,7 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = system_config_repo::find_by_key(
-        state.writer_db(),
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-    )
+    let stored = state.forge_stores.system_config.find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
     .await
     .unwrap()
     .expect("public_site_url config should be stored");
@@ -1294,7 +1286,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let access_cookie = resp
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == "aster_access")
         .expect("access cookie missing");
     assert_eq!(access_cookie.path(), Some("/"));
@@ -1303,7 +1295,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let refresh_cookie = resp
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == "aster_refresh")
         .expect("refresh cookie missing");
     assert_eq!(refresh_cookie.path(), Some("/api/v1/auth"));
@@ -1312,7 +1304,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let csrf_cookie = resp
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == "aster_csrf")
         .expect("csrf cookie missing");
     assert_eq!(csrf_cookie.path(), Some("/"));
@@ -2461,10 +2453,7 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .expect("audit lookup should succeed")
+    let audit = common::audit_entries(&state).await
         .into_iter()
         .find(|entry| {
             entry.action.to_string() == "admin_create_user"
@@ -2486,7 +2475,6 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
 #[actix_web::test]
 async fn admin_can_toggle_forced_password_change_for_existing_users() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
@@ -2549,10 +2537,7 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let update_details: Vec<String> = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .expect("audit lookup should succeed")
+    let update_details: Vec<String> = common::audit_entries(&state).await
         .into_iter()
         .filter(|entry| entry.action.to_string() == "admin_update_user")
         .filter_map(|entry| entry.details)
@@ -3212,7 +3197,6 @@ async fn password_reset_request_is_generic_for_unknown_email() {
 #[actix_web::test]
 async fn password_reset_rotates_session_sends_notice_and_records_audit() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     let (access, refresh, csrf) = login_session!(app, "admin", "password1234");
@@ -3292,10 +3276,7 @@ async fn password_reset_rotates_session_sends_notice_and_records_audit() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let actions: Vec<String> = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .unwrap()
+    let actions: Vec<String> = common::audit_entries(&state).await
         .into_iter()
         .map(|entry| entry.action.to_string())
         .collect();
@@ -4076,12 +4057,14 @@ async fn wait_for_lock_waiter(state: &aster_yggdrasil::runtime::AppState) {
 
     // Both instance pools hold their single connection (the request and the
     // rival), so observe through a separate one.
-    let db = aster_yggdrasil::db::connect_with_metrics(
-        &state.config.database,
-        aster_forge_metrics::NoopMetrics::arc(),
-    )
+    let db = aster_yggdrasil::db::open_database(
+            &state.config.database_config().unwrap(),
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
     .await
-    .unwrap();
+    .unwrap()
+        .writer()
+        .clone();
     let backend = db.get_database_backend();
     let sql = match backend {
         DbBackend::Postgres => {

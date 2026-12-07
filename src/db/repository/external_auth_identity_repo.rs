@@ -79,7 +79,7 @@ pub async fn list_for_user_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Looks up an identity by provider row and provider subject.

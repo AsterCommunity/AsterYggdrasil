@@ -1,5 +1,6 @@
 //! Contact verification flows: email change, password reset, register activation.
 
+use aster_forge_db::transaction::InTransaction;
 use super::shared::{
     AuthUserInfo, auth_user_info, email_already_exists_error, ensure_email_available,
     hash_password_with_runtime, is_email_verified, store_password_hash_in_connection,
@@ -17,7 +18,7 @@ use crate::services::mail::outbox::enqueue;
 use crate::services::mail::template::MailTemplatePayload;
 use aster_forge_crypto::sha256_hex;
 use aster_forge_utils::numbers::u64_to_i64;
-use aster_forge_validation::email::normalize_email;
+use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::{contact_verification_token, user};
 use aster_yggdrasil_model::types::{auth::VerificationChannel, auth::VerificationPurpose};
 use chrono::{Duration, Utc};
@@ -87,7 +88,7 @@ pub async fn request_email_change<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let normalized_email = normalize_email(new_email)?;
+    let normalized_email = NormalizedEmail::parse(new_email)?.into_string();
     let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
     );
@@ -155,6 +156,7 @@ where
         // The tail expression is a concrete `Result`: it anchors the
         // closure's inferred error type (same shape as AsterDrive).
         enqueue(
+            state,
             txn,
             &normalized_email,
             Some(&updated.username),
@@ -213,6 +215,7 @@ where
         )
         .await?;
         enqueue(
+            state,
             txn,
             &pending_email,
             Some(&user.username),
@@ -235,7 +238,7 @@ pub async fn request_password_reset<S>(state: &S, email: &str) -> Result<Passwor
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let normalized_email = normalize_email(email)?;
+    let normalized_email = NormalizedEmail::parse(email)?.into_string();
     let Some(candidate) = user_repo::find_by_email(state.writer_db(), &normalized_email).await?
     else {
         return Ok(PasswordResetRequestResult { user: None });
@@ -269,6 +272,7 @@ where
         )
         .await?;
         enqueue(
+            state,
             txn,
             &user.email,
             Some(&user.username),
@@ -360,6 +364,7 @@ where
         // must_change_password=false.
         let updated = user_repo::find_by_id(txn, existing_user.id).await?;
         enqueue(
+            state,
             txn,
             &updated.email,
             Some(&updated.username),
@@ -443,6 +448,7 @@ where
         )
         .await?;
         enqueue(
+            state,
             txn,
             &user.email,
             Some(&user.username),
@@ -587,6 +593,7 @@ where
                         .await
                         .map_aster_err(AsterError::database_operation)?;
                     enqueue(
+                        state,
                         txn,
                         &previous_email,
                         Some(&username),
@@ -682,7 +689,7 @@ fn map_pending_email_claim_error(error: sea_orm::DbErr) -> AsterError {
     error
 }
 
-async fn lock_active_user<C: ConnectionTrait>(txn: &C, user_id: i64) -> Result<user::Model> {
+async fn lock_active_user<C: InTransaction>(txn: &C, user_id: i64) -> Result<user::Model> {
     user_repo::lock_by_id(txn, user_id)
         .await?
         .filter(|locked| locked.status.is_active())
@@ -691,7 +698,7 @@ async fn lock_active_user<C: ConnectionTrait>(txn: &C, user_id: i64) -> Result<u
         })
 }
 
-pub(super) async fn issue_contact_verification_token<C: ConnectionTrait>(
+pub(super) async fn issue_contact_verification_token<C: InTransaction>(
     db: &C,
     user_id: i64,
     purpose: VerificationPurpose,
@@ -741,7 +748,7 @@ mod tests {
     use super::map_pending_email_claim_error;
     use crate::api::error_code::AsterErrorCode;
     use crate::db::repository::user_repo;
-    use crate::runtime::test_support::connect_in_memory;
+    use crate::runtime::test_support::memory_database;
     use actix_web::http::StatusCode;
     use aster_yggdrasil_model::entities::{contact_verification_token, user};
     use aster_yggdrasil_model::types::auth::{VerificationChannel, VerificationPurpose};
@@ -766,7 +773,7 @@ mod tests {
 
     #[tokio::test]
     async fn pending_email_unique_violation_maps_to_email_exists() {
-        let db = connect_in_memory().await;
+        let db = memory_database().await.db;
         let first = user_repo::create(&db, "claim-a", "a@example.test", "hash", UserRole::User)
             .await
             .unwrap();
@@ -793,7 +800,7 @@ mod tests {
 
     #[tokio::test]
     async fn non_unique_constraint_failures_are_not_reported_as_email_exists() {
-        let db = connect_in_memory().await;
+        let db = memory_database().await.db;
         let now = Utc::now();
         let db_error = contact_verification_token::ActiveModel {
             user_id: Set(i64::MAX),
@@ -843,7 +850,7 @@ mod tests {
 
     #[tokio::test]
     async fn closed_connection_failure_stays_internal() {
-        let db = connect_in_memory().await;
+        let db = memory_database().await.db;
         db.clone()
             .close()
             .await

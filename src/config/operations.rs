@@ -132,9 +132,9 @@ mod tests {
     };
     use crate::config::{RuntimeConfig, definitions::CONFIG_CATEGORY_RUNTIME_TASKS};
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
-    fn model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    use aster_forge_config::SystemConfigEntry;
+    fn model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),

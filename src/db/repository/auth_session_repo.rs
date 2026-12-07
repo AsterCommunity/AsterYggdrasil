@@ -99,7 +99,7 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Lists a user's still-active sessions: neither revoked nor past `refresh_expires_at`.
@@ -273,7 +273,6 @@ mod tests {
         create, delete_expired, find_by_previous_refresh_jti, find_by_refresh_jti, list_by_user,
         revoke_by_refresh_jti, rotate_refresh,
     };
-    use crate::config::DatabaseConfig;
     use crate::db::repository::user_repo;
     use aster_yggdrasil_model::entities::auth_session;
     use aster_yggdrasil_model::types::user::UserRole;
@@ -281,19 +280,8 @@ mod tests {
     use sea_orm::{ActiveValue::Set, EntityTrait};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .expect("auth session repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("auth session repo test migrations should succeed");
+        let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
         db
     }
 

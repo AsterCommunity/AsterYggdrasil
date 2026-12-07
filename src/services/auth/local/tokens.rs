@@ -8,8 +8,9 @@ use aster_yggdrasil_model::types::auth::TokenType;
 /// Product view over Forge [`aster_forge_auth::TokenClaims`].
 #[derive(Debug, Clone)]
 pub struct AuthenticatedClaims {
-    /// Local user id parsed from the JWT subject.
-    pub user_id: i64,
+    /// The account's public id, the JWT subject. The user row is resolved by its
+    /// `public_uuid` column ([`AuthenticatedClaims::public_uuid`]).
+    pub subject: aster_forge_auth::AccountPublicId,
     /// Session version embedded at issuance; must match the user row or the
     /// token is treated as stale.
     pub session_version: i64,
@@ -24,15 +25,10 @@ pub struct AuthenticatedClaims {
 
 fn claims_from_forge(claims: aster_forge_auth::TokenClaims) -> Result<AuthenticatedClaims> {
     use aster_forge_auth::{AuthTokenType, Restriction};
-    let user_id = claims
-        .sub
-        .as_str()
-        .parse::<i64>()
-        .map_err(|_| AsterError::auth_token_invalid("token subject is not a user id"))?;
     let session_version = i64::try_from(claims.session_version.value())
         .map_err(|_| AsterError::auth_token_invalid("token session version is invalid"))?;
     Ok(AuthenticatedClaims {
-        user_id,
+        subject: claims.sub,
         session_version,
         jti: claims.jti.as_ref().map(|jti| jti.as_str().to_owned()),
         password_change: claims.restriction == Restriction::MustChangePassword,
@@ -41,6 +37,24 @@ fn claims_from_forge(claims: aster_forge_auth::TokenClaims) -> Result<Authentica
             AuthTokenType::Refresh => TokenType::Refresh,
         },
     })
+}
+
+impl AuthenticatedClaims {
+    /// The subject in the stored `users.public_uuid` form (32 lowercase hex digits).
+    pub fn public_uuid(&self) -> String {
+        self.subject.get().simple().to_string()
+    }
+}
+
+/// The JWT subject of a user: its stored `public_uuid`, a server-generated UUID v4.
+///
+/// # Errors
+/// An internal error when the stored value is not a UUID v4.
+pub(super) fn account_public_id(public_uuid: &str) -> Result<aster_forge_auth::AccountPublicId> {
+    let uuid = uuid::Uuid::parse_str(public_uuid)
+        .map_err(|_| AsterError::internal_error("stored user public uuid is not a uuid"))?;
+    aster_forge_auth::AccountPublicId::try_from(uuid)
+        .map_err(|error| AsterError::internal_error(format!("user public uuid: {error}")))
 }
 
 pub(super) fn forge_restriction(password_change: bool) -> aster_forge_auth::Restriction {

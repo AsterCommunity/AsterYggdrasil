@@ -144,9 +144,9 @@ mod tests {
     use super::*;
     use crate::config::RuntimeConfig;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    use aster_forge_config::SystemConfigEntry;
+    fn config_model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -261,10 +261,10 @@ mod tests {
 mod redaction_tests {
     use super::*;
     use crate::config::RuntimeConfig;
-    use aster_forge_test::logs::CapturedLogs;
+    use aster_forge_logging::test_support::CapturedLogs;
 
-    fn config_model(key: &str, value: &str) -> aster_forge_db::system_config::Model {
-        aster_forge_db::system_config::Model {
+    fn config_model(key: &str, value: &str) -> aster_forge_config::SystemConfigEntry {
+        aster_forge_config::SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -284,7 +284,7 @@ mod redaction_tests {
     fn captured_policy_logs(raw_value: &str) -> String {
         let runtime_config = RuntimeConfig::new();
         runtime_config.apply(config_model(AUTH_LOCAL_EMAIL_BLOCKLIST_KEY, raw_value));
-        let logs = CapturedLogs::default();
+        let logs = CapturedLogs::new();
         logs.capture(|| {
             let _ = LocalEmailPolicy::from_runtime_config(&runtime_config);
         });

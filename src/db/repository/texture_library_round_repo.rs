@@ -5,6 +5,7 @@
 //! `withdrawn`). A texture with no round, or only terminal rounds, is not
 //! part of the public library.
 
+use aster_forge_db::transaction::InTransaction;
 use std::collections::HashMap;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -85,7 +86,7 @@ pub async fn find_by_id<C: ConnectionTrait>(
 /// provides the same serialization). Review decisions must resolve the
 /// round through this so the conditional UPDATE's expectations can never be
 /// met by a round that moved on before the lock was acquired.
-pub async fn find_by_id_locked<C: ConnectionTrait>(
+pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     round_id: i64,
 ) -> Result<Option<texture_library_round::Model>> {
@@ -93,11 +94,12 @@ pub async fn find_by_id_locked<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
+        .map(super::locked_row)
 }
 
 /// Loads the texture's **active** round (`pending_review` or `published`),
 /// if any. At most one exists per texture (submit path invariant).
-pub async fn find_active_by_texture<C: ConnectionTrait>(
+pub async fn find_active_by_texture<C: InTransaction>(
     db: &C,
     texture_id: i64,
 ) -> Result<Option<texture_library_round::Model>> {
@@ -114,6 +116,7 @@ pub async fn find_active_by_texture<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
+        .map(super::locked_row)
 }
 
 /// Creates a new review round for the texture with the next per-texture

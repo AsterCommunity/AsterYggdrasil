@@ -24,16 +24,20 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
     aster_forge_config::ValidatableConfig::validate(config.as_ref())
         .map_err(|error| AsterError::config_error(error.to_string()))?;
 
-    let config_sync = aster_forge_config::build_config_sync_runtime(
+    // One runtime id per process: the config sync instance, the runtime lease owner, the
+    // scheduled task claimant and the mail outbox claimant.
+    let runtime_id = aster_forge_utils::id::RuntimeId::generate();
+    let config_sync = aster_forge_config::build_config_sync_runtime_with_runtime_id(
         &config.config_sync,
         crate::services::ops::config::runtime::CONFIG_RELOAD_NAMESPACE,
+        runtime_id.to_string(),
     )
     .map_err(crate::services::ops::config::runtime::map_config_core_error)?;
     let metrics = crate::runtime::metrics::create_metrics_recorder(
         &config.observability,
         config_sync.runtime_id(),
     )?;
-    let result = prepare_state(config, &metrics, config_sync).await;
+    let result = prepare_state(config, &metrics, config_sync, runtime_id).await;
     if result.is_err() {
         // Preserve the startup failure if draining the exporter also fails.
         let _shutdown = crate::runtime::shutdown::shutdown_metrics(&metrics).await;
@@ -45,30 +49,57 @@ async fn prepare_state(
     config: Arc<Config>,
     metrics: &aster_forge_metrics::SharedMetricsRecorder,
     config_sync: aster_forge_config::ConfigSyncRuntime,
+    runtime_id: aster_forge_utils::id::RuntimeId,
 ) -> Result<AppState> {
-    let db_handles =
-        crate::db::runtime::prepare_database_handles(&config.database, metrics.clone()).await?;
+    let clock: Arc<dyn aster_forge_utils::time::Clock> =
+        Arc::new(aster_forge_utils::time::SystemClock);
+    let database = config.database_config()?;
+    let prepared = crate::db::runtime::prepare_database_handles(
+        &database,
+        metrics,
+        clock.clone(),
+        runtime_id.clone(),
+    )
+    .await?;
+    let (db_handles, forge_stores) = (prepared.handles, prepared.stores);
 
     crate::services::ops::config::bootstrap_insecure_cookies(
-        db_handles.writer(),
+        &forge_stores.system_config,
         config.auth.bootstrap_insecure_cookies,
     )
     .await?;
-    crate::services::ops::config::ensure_defaults(db_handles.writer()).await?;
+    crate::services::ops::config::ensure_defaults(&forge_stores.system_config).await?;
     let runtime_config =
-        crate::config::runtime::prepare_runtime_config(db_handles.reader(), &config.auth).await?;
+        crate::config::runtime::prepare_runtime_config(&forge_stores.system_config, &config.auth)
+            .await?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
-    crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
+    crate::services::yggdrasil::signature::ensure_signature_key(
+        db_handles.writer(),
+        &forge_stores.system_config,
+    )
+    .await?;
     let cache = create_runtime_cache(config.as_ref()).await?;
+    // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
+    // start when the deployment-wide limits cannot hold.
+    let rate_limiter =
+        aster_forge_cache::GcraLimiter::new(cache.clone(), config.rate_limit.redis_eviction)
+            .await
+            .map_err(|error| {
+                AsterError::config_error(format!("rate limiter could not start: {error}"))
+            })?
+            .with_clock(clock.clone());
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
-        db_handles.writer().clone(),
+        forge_stores.audit_logs.clone(),
     ));
     let mail_sender = crate::services::mail::sender::runtime_sender(runtime_config.clone());
     AppState::from_parts(AppStateParts {
         db_handles,
+        forge_stores,
+        clock,
+        runtime_id,
         config,
         runtime_config,
         cache,
@@ -77,6 +108,7 @@ async fn prepare_state(
         config_sync,
         metrics: metrics.clone(),
         audit_writer,
+        rate_limiter,
     })
 }
 
@@ -89,8 +121,12 @@ async fn create_runtime_cache(
         aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
     };
 
-    aster_forge_cache::create_cache_with_policy(&config.cache, failure_policy)
-        .await
+    aster_forge_cache::create_cache_with_policy(
+        &config.cache,
+        failure_policy,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
         .map_err(|error| {
             AsterError::config_error(format!(
                 "configured cache backend could not be created: {error}"
@@ -104,7 +140,7 @@ mod observability_startup_tests {
     use crate::config::Config;
     use std::{
         path::PathBuf,
-        sync::{Arc, OnceLock},
+        sync::Arc,
     };
 
     struct TestRuntimeRoot(PathBuf);
@@ -130,20 +166,15 @@ mod observability_startup_tests {
         }
     }
 
-    fn initialize_test_crypto() {
-        static INIT: OnceLock<()> = OnceLock::new();
-        INIT.get_or_init(|| {
-            let _ = aster_forge_auth::initialize_jwt_crypto_provider();
-        });
-    }
-
     fn isolated_config(root: &std::path::Path) -> Config {
         let mut config = Config::default();
-        config.database.url = format!(
-            "sqlite://{}?mode=rwc",
-            root.join("aster_yggdrasil.db").display()
-        )
-        .into();
+        config.database.url = Some(
+            format!(
+                "sqlite://{}?mode=rwc",
+                root.join("aster_yggdrasil.db").display()
+            )
+            .into(),
+        );
         config.database.retry_count = 0;
         config.server.temp_dir = root.join("temp").display().to_string();
         config.texture_storage.local_root = root.join("textures").display().to_string();
@@ -152,7 +183,6 @@ mod observability_startup_tests {
 
     #[tokio::test]
     async fn prepared_state_keeps_the_configured_metrics_recorder() {
-        initialize_test_crypto();
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
         config.observability.prometheus.enabled = cfg!(feature = "metrics");
@@ -181,7 +211,6 @@ mod observability_startup_tests {
     /// component is assembled.
     #[tokio::test]
     async fn in_memory_config_with_invalid_worker_budget_fails_before_assembly() {
-        initialize_test_crypto();
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
         config.worker.drain_timeout_secs = 86_400;
@@ -198,7 +227,6 @@ mod observability_startup_tests {
     /// local-only dependencies fails before assembly.
     #[tokio::test]
     async fn in_memory_config_with_cluster_conflict_fails_before_assembly() {
-        initialize_test_crypto();
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
@@ -249,11 +277,13 @@ mod observability_startup_tests {
 
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
-        config.database.url = format!(
-            "sqlite://{}/missing/aster_yggdrasil.db?mode=rwc",
-            root.path().display()
-        )
-        .into();
+        config.database.url = Some(
+            format!(
+                "sqlite://{}/missing/aster_yggdrasil.db?mode=rwc",
+                root.path().display()
+            )
+            .into(),
+        );
         config.observability.otlp_metrics.enabled = true;
         config.observability.otlp_metrics.endpoint = endpoint;
         config.observability.otlp_metrics.interval_seconds = 300;

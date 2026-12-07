@@ -177,7 +177,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::ensure_texture_search_ready;
-    use crate::runtime::test_support::connect_in_memory;
+    use crate::runtime::test_support::memory_database;
     use aster_yggdrasil_migration::texture_search::{
         MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_INDEXES, SQLITE_SEARCH_TABLES, SearchIndex,
     };
@@ -435,7 +435,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrated_sqlite_schema_is_ready() {
-        let db = connect_in_memory().await;
+        let db = memory_database().await.db;
         ensure_texture_search_ready(&db)
             .await
             .expect("a freshly migrated schema must pass the readiness check");
@@ -445,7 +445,7 @@ mod tests {
     async fn every_missing_sqlite_object_fails_the_check_by_name() {
         for table in SQLITE_SEARCH_TABLES {
             for object in table.objects() {
-                let db = connect_in_memory().await;
+                let db = memory_database().await.db;
                 let kind = if object == table.virtual_table {
                     "TABLE"
                 } else {

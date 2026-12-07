@@ -53,7 +53,7 @@ pub async fn list_for_user_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Loads a passkey by id, scoped to its owner.

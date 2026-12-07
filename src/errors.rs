@@ -532,30 +532,35 @@ impl ResponseError for AsterError {
 
 impl From<sea_orm::DbErr> for AsterError {
     fn from(value: sea_orm::DbErr) -> Self {
-        let kind = aster_forge_db::database_error_kind(&value);
-        let message = value.to_string();
-        match kind {
-            Some(kind) => Self::database_operation_classified(message, kind),
-            None => Self::database_operation(message),
-        }
+        // Through Forge's redacting `DbError`: the driver's own text never reaches a message.
+        Self::from(aster_forge_db::DbError::from(value))
     }
 }
 
 impl From<aster_forge_db::DbError> for AsterError {
     fn from(value: aster_forge_db::DbError) -> Self {
+        use aster_forge_db::{DbError, DriverStage};
+
+        // `DbError`'s `Display` is fixed text plus structured signals, never driver text.
+        let message = value.to_string();
         match value {
-            aster_forge_db::DbError::DatabaseConnection(message) => {
+            DbError::Driver(driver) if driver.stage() == DriverStage::Connect => {
                 Self::database_connection(message)
             }
-            aster_forge_db::DbError::DatabaseOperation(message)
-            | aster_forge_db::DbError::NonRetryable(message) => Self::database_operation(message),
-            aster_forge_db::DbError::DatabaseOperationClassified { message, kind } => {
-                Self::database_operation_classified(message, kind)
+            DbError::Driver(driver) => match driver.kind() {
+                Some(kind) => Self::database_operation_classified(message, kind),
+                None => Self::database_operation(message),
+            },
+            DbError::CommitOutcomeUnknown(driver) => {
+                Self::database_commit_outcome_unknown(message, driver.kind())
             }
-            aster_forge_db::DbError::CommitOutcomeUnknown { message, kind } => {
-                Self::database_commit_outcome_unknown(message, kind)
-            }
-            aster_forge_db::DbError::RetryExhausted => Self::database_operation("retry exhausted"),
+            DbError::Inferred { kind, .. } => Self::database_operation_classified(message, kind),
+            DbError::Timeout { .. } => Self::database_operation(message),
+            DbError::Config(_)
+            | DbError::ReaderAlreadyAttached
+            | DbError::Tls(_)
+            | DbError::UnsupportedUrlScheme { .. }
+            | DbError::BackendNotCompiled { .. } => Self::config_error(message),
         }
     }
 }
@@ -574,42 +579,90 @@ impl From<aster_forge_utils::UtilsError> for AsterError {
 
 impl From<aster_forge_config::ConfigCoreError> for AsterError {
     fn from(value: aster_forge_config::ConfigCoreError) -> Self {
+        use aster_forge_config::ConfigCoreError;
+
         match value {
-            aster_forge_config::ConfigCoreError::InvalidValue(message) => {
-                Self::validation_error(message)
-            }
-            aster_forge_config::ConfigCoreError::UnknownKey(key) => {
+            // A product normalizer, section validator or store callback refused with its own
+            // error: hand it back.
+            ConfigCoreError::RejectedValue { source, .. }
+            | ConfigCoreError::InvalidSection { source, .. }
+            | ConfigCoreError::Store(source) => match source.downcast::<AsterError>() {
+                Ok(error) => *error,
+                Err(source) => Self::config_error(source.to_string()),
+            },
+            ConfigCoreError::UnknownKey { key } => {
                 Self::record_not_found(format!("config key '{key}'"))
             }
-            aster_forge_config::ConfigCoreError::Json(error) => {
-                Self::validation_error(error.to_string())
+            ConfigCoreError::InvalidValue { .. }
+            | ConfigCoreError::InvalidStorageValue { .. }
+            | ConfigCoreError::Json(_) => Self::validation_error(value.to_string()),
+            ConfigCoreError::InvalidDefinition { .. }
+            | ConfigCoreError::InvalidSetting { .. }
+            | ConfigCoreError::Load(_) => Self::config_error(value.to_string()),
+            ConfigCoreError::Notification(_) => Self::internal_error(value.to_string()),
+        }
+    }
+}
+
+impl From<aster_forge_config::SystemConfigStoreError> for AsterError {
+    fn from(value: aster_forge_config::SystemConfigStoreError) -> Self {
+        use aster_forge_config::SystemConfigStoreError;
+
+        match value {
+            SystemConfigStoreError::KeyNotFound { key } => {
+                Self::record_not_found(format!("config key '{key}'"))
             }
-            aster_forge_config::ConfigCoreError::Store(message)
-            | aster_forge_config::ConfigCoreError::Notification(message) => {
-                Self::internal_error(message)
+            SystemConfigStoreError::SystemKeyDeletionForbidden { .. } => {
+                Self::auth_forbidden("cannot delete system configuration")
             }
+            SystemConfigStoreError::UnregisteredSystemKey { .. }
+            | SystemConfigStoreError::SensitivityOnSystemKey { .. }
+            | SystemConfigStoreError::SensitivityRemoval { .. } => {
+                Self::validation_error(value.to_string())
+            }
+            SystemConfigStoreError::InvalidRegistry(_) => Self::config_error(value.to_string()),
+            SystemConfigStoreError::Clock(_) | SystemConfigStoreError::AfterInsert(_) => {
+                Self::internal_error(value.to_string())
+            }
+            SystemConfigStoreError::Database(error) => Self::from(error),
+        }
+    }
+}
+
+impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
+    fn from(value: aster_forge_mail::MailOutboxStoreError) -> Self {
+        use aster_forge_mail::MailOutboxStoreError;
+
+        match value {
+            MailOutboxStoreError::Database(error) => Self::from(error),
+            other => Self::internal_error(other.to_string()),
+        }
+    }
+}
+
+impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
+    fn from(value: aster_forge_audit::AuditLogStoreError) -> Self {
+        use aster_forge_audit::AuditLogStoreError;
+
+        match value {
+            AuditLogStoreError::Database(error) => Self::from(error),
+            other => Self::internal_error(other.to_string()),
         }
     }
 }
 
 impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskCoreError) -> Self {
+        use aster_forge_tasks::TaskCoreError;
+
         let interruption = match &value {
-            aster_forge_tasks::TaskCoreError::LeaseLost { .. } => TaskInterruption::LeaseLost,
-            aster_forge_tasks::TaskCoreError::LeaseRenewalTimedOut { .. } => {
-                TaskInterruption::LeaseRenewalTimedOut
-            }
-            aster_forge_tasks::TaskCoreError::CancellationRequested { .. } => {
-                TaskInterruption::CancellationRequested
-            }
-            aster_forge_tasks::TaskCoreError::WorkerShutdownRequested { .. } => {
+            TaskCoreError::LeaseLost { .. } => TaskInterruption::LeaseLost,
+            TaskCoreError::LeaseRenewalTimedOut { .. } => TaskInterruption::LeaseRenewalTimedOut,
+            TaskCoreError::CancellationRequested { .. } => TaskInterruption::CancellationRequested,
+            TaskCoreError::WorkerShutdownRequested { .. } => {
                 TaskInterruption::WorkerShutdownRequested
             }
-            aster_forge_tasks::TaskCoreError::Codec(_)
-            | aster_forge_tasks::TaskCoreError::InvalidValue(_)
-            | aster_forge_tasks::TaskCoreError::Io(_) => {
-                return Self::internal_error(value.to_string());
-            }
+            _ => return Self::internal_error(value.to_string()),
         };
         Self::TaskInterrupted {
             interruption,
@@ -620,23 +673,31 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
 
 impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
     fn from(value: aster_forge_external_auth::ExternalAuthError) -> Self {
+        use aster_forge_external_auth::{ExternalAuthError, ProviderProblem, ProviderStep};
+
+        // `Display` is fixed text: field names, provider kinds and status codes only.
+        let message = value.to_string();
         match value {
-            aster_forge_external_auth::ExternalAuthError::Validation(message) => {
-                Self::validation_error(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::Config(message) => {
-                Self::config_error(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::InvalidCredentials(message) => {
-                Self::auth_invalid_credentials(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::State(message) => {
-                Self::database_operation(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::Internal(message) => {
-                Self::internal_error(message)
-            }
+            ExternalAuthError::InvalidInput { .. } => Self::validation_error(message),
+            ExternalAuthError::DriverNotRegistered { .. }
+            | ExternalAuthError::DriverAlreadyRegistered { .. }
+            | ExternalAuthError::DriverDescriptorMismatch { .. }
+            | ExternalAuthError::ProtocolMismatch { .. } => Self::config_error(message),
+            ExternalAuthError::Provider(failure) => match (failure.step(), failure.problem()) {
+                (ProviderStep::Discovery | ProviderStep::Jwks, _) => Self::config_error(message),
+                (_, ProviderProblem::Request) => Self::external_auth_error(message),
+                _ => Self::auth_invalid_credentials(message),
+            },
+            ExternalAuthError::InvalidStored { .. }
+            | ExternalAuthError::HttpClient(_)
+            | ExternalAuthError::Tls(_) => Self::internal_error(message),
         }
+    }
+}
+
+impl From<aster_forge_utils::idempotency_key::IdempotencyKeyError> for AsterError {
+    fn from(value: aster_forge_utils::idempotency_key::IdempotencyKeyError) -> Self {
+        Self::internal_error(format!("idempotency key: {value}"))
     }
 }
 
@@ -840,10 +901,10 @@ mod tests {
 
     #[test]
     fn classified_database_errors_preserve_kind_and_commit_retry_boundary() {
-        let classified = AsterError::from(aster_forge_db::DbError::database_operation_classified(
-            "deadlock",
-            aster_forge_db::DatabaseErrorKind::Deadlock,
-        ));
+        let classified = AsterError::from(aster_forge_db::DbError::Inferred {
+            kind: aster_forge_db::DatabaseErrorKind::Deadlock,
+            what: "deadlock",
+        });
         assert_eq!(
             classified.database_error_kind(),
             Some(aster_forge_db::DatabaseErrorKind::Deadlock)
@@ -851,20 +912,28 @@ mod tests {
         assert!(!classified.database_commit_outcome_is_unknown());
         assert_eq!(classified.retryable(), Some(true));
 
-        let commit_unknown = AsterError::from(aster_forge_db::DbError::commit_outcome_unknown(
-            "connection lost during commit",
-            Some(aster_forge_db::DatabaseErrorKind::LockTimeout),
+        let commit_unknown = AsterError::from(aster_forge_db::DbError::CommitOutcomeUnknown(
+            aster_forge_db::DriverError::new(
+                aster_forge_db::DriverStage::Commit,
+                sea_orm::DbErr::Custom("secret driver text".to_owned()),
+            ),
         ));
-        assert_eq!(
-            commit_unknown.database_error_kind(),
-            Some(aster_forge_db::DatabaseErrorKind::LockTimeout)
-        );
         assert!(commit_unknown.database_commit_outcome_is_unknown());
         assert_eq!(commit_unknown.retryable(), Some(false));
         assert_eq!(
             commit_unknown.api_error_code(),
             AsterErrorCode::DatabaseError
         );
+        assert!(!commit_unknown.message().contains("secret driver text"));
+    }
+
+    #[test]
+    fn connect_stage_driver_errors_map_to_connection_errors_without_driver_text() {
+        let error = AsterError::from(sea_orm::DbErr::Conn(sea_orm::RuntimeErr::Internal(
+            "password=hunter2".to_owned(),
+        )));
+        assert_eq!(error.code(), "E001");
+        assert!(!error.message().contains("hunter2"));
     }
 
     #[actix_web::test]

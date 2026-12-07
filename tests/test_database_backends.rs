@@ -5,7 +5,7 @@ mod common;
 
 use actix_web::test;
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
-use aster_yggdrasil::db::repository::{background_task_repo, system_config_repo, user_repo};
+use aster_yggdrasil::db::repository::{background_task_repo, user_repo};
 use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
@@ -208,7 +208,7 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
     assert_background_task_display_name_column_len(state.writer_db(), backend).await;
     assert_background_task_display_name_accepts_expanded_len(state.writer_db()).await;
 
-    let configs = system_config_repo::find_all(state.writer_db())
+    let configs = state.forge_stores.system_config.list_all()
         .await
         .expect("system config defaults should query");
     assert!(
@@ -279,15 +279,20 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
         uuid::Uuid::new_v4()
     );
     let database_url = format!("sqlite://{database_path}");
-    let cfg = aster_yggdrasil::config::DatabaseConfig {
+    let cfg = aster_forge_db::DatabaseConfig {
         url: database_url.into(),
         pool_size: 8,
         retry_count: 0,
     };
     let db =
-        aster_yggdrasil::db::connect_with_metrics(&cfg, aster_forge_metrics::NoopMetrics::arc())
+        aster_yggdrasil::db::open_database(
+            &cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
             .await
-            .expect("sqlite lock smoke database should connect");
+            .expect("sqlite lock smoke database should connect")
+        .writer()
+        .clone();
 
     let txn = transaction::begin(&db)
         .await
@@ -343,14 +348,19 @@ const MIGRATIONS_THROUGH_USER_BANS: u32 = 15;
 async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: DbBackend) {
     let db = match backend {
         DbBackend::Sqlite => {
-            let cfg = aster_yggdrasil::config::DatabaseConfig {
+            let cfg = aster_forge_db::DatabaseConfig {
                 url: database_url.to_string().into(),
                 pool_size: 1,
                 retry_count: 0,
             };
-            aster_yggdrasil::db::connect_with_metrics(&cfg, aster_forge_metrics::NoopMetrics::arc())
+            aster_yggdrasil::db::open_database(
+            &cfg,
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
                 .await
                 .expect("migration rewrite database should connect")
+        .writer()
+        .clone()
         }
         _ => sea_orm::Database::connect(database_url)
             .await

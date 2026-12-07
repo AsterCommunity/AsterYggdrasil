@@ -8,7 +8,6 @@ use super::{
     refresh_system_runtime_success, release_processing, reset_for_manual_retry, set_display_name,
     set_runtime_json, touch_heartbeat, try_claim,
 };
-use crate::config::DatabaseConfig;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
@@ -18,19 +17,8 @@ use chrono::{Duration, Utc};
 use sea_orm::{ActiveModelTrait, Set};
 
 async fn build_test_db() -> sea_orm::DatabaseConnection {
-    let db = crate::db::connect_with_metrics(
-        &DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        },
-        aster_forge_metrics::NoopMetrics::arc(),
-    )
-    .await
-    .expect("background task repo test DB should connect");
-    aster_yggdrasil_migration::Migrator::up(&db, None)
-        .await
-        .expect("background task repo test migrations should succeed");
+    let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
     db
 }
 

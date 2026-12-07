@@ -289,7 +289,9 @@ where
     // Authorization read of the latest committed user row: the
     // session_version check must see a bump committed just before this
     // request.
-    let user = user_repo::find_by_id(state.writer_db(), claims.user_id).await?;
+    let user = user_repo::find_by_public_uuid(state.writer_db(), &claims.public_uuid())
+        .await?
+        .ok_or_else(|| AsterError::auth_token_invalid("token subject has no account"))?;
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,
@@ -410,7 +412,7 @@ where
     let password_change_required = user.must_change_password;
     let tokens = create_token_pair(
         state,
-        user.id,
+        &user.public_uuid,
         user.session_version,
         None,
         password_change_required,
@@ -487,7 +489,7 @@ where
 {
     let tokens = create_token_pair(
         state,
-        user.id,
+        &user.public_uuid,
         user.session_version,
         Some(&session.id),
         false,
@@ -539,7 +541,7 @@ pub(super) struct IssuedTokens {
 
 fn create_token_pair<S>(
     state: &S,
-    user_id: i64,
+    public_uuid: &str,
     session_version: i64,
     session_id: Option<&str>,
     password_change: bool,
@@ -547,7 +549,7 @@ fn create_token_pair<S>(
 where
     S: AppConfigRuntimeState + RuntimeConfigRuntimeState,
 {
-    use aster_forge_auth::{SessionId, SessionVersion, Subject};
+    use aster_forge_auth::{SessionId, SessionVersion};
 
     let auth_policy =
         crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
@@ -558,8 +560,7 @@ where
             .unwrap_or_else(|| Uuid::new_v4().to_string()),
     )
     .map_err(|error| AsterError::internal_error(format!("session id: {error}")))?;
-    let subject = Subject::new(user_id.to_string())
-        .map_err(|error| AsterError::internal_error(format!("token subject: {error}")))?;
+    let subject = super::tokens::account_public_id(public_uuid)?;
     let version = SessionVersion::new(u64::try_from(session_version).map_err(|_| {
         AsterError::internal_error("session version must be non-negative for jwt claims")
     })?);

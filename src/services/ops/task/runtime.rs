@@ -136,8 +136,8 @@ aster_forge_tasks::runtime_task_registry! {
 
 impl SystemRuntimeTaskKind {
     /// Canonical wire name used in stored payloads (e.g. `system-health-check`).
-    pub const fn as_str(self) -> &'static str {
-        system_runtime_task_registry::as_str(self)
+    pub fn as_str(self) -> &'static str {
+        system_runtime_task_registry::wire_value(self).as_str()
     }
 
     /// Human-readable name shown in admin task listings.
@@ -164,8 +164,8 @@ pub(crate) fn registered_system_runtime_tasks() -> &'static [SystemRuntimeTaskDe
 }
 
 impl aster_forge_tasks::RegisteredRuntimeTaskKind for SystemRuntimeTaskKind {
-    fn as_str(self) -> &'static str {
-        Self::as_str(self)
+    fn wire_value(self) -> &'static aster_forge_tasks::ScheduledTaskName {
+        system_runtime_task_registry::wire_value(self)
     }
 
     fn display_name(self) -> &'static str {
@@ -345,7 +345,7 @@ async fn record_runtime_task_run_with_dedupe_key(
     started_at: DateTime<Utc>,
     finished_at: DateTime<Utc>,
     outcome: &RuntimeTaskRunOutcome,
-    dedupe_key: Option<aster_forge_tasks::TaskDedupeKey>,
+    dedupe_key: Option<aster_forge_utils::idempotency_key::IdempotencyKey>,
 ) -> Result<Option<background_task::Model>> {
     if !outcome.should_record() {
         return Ok(None);
@@ -450,50 +450,17 @@ mod tests {
     use chrono::{Duration, Utc};
 
     async fn test_state() -> crate::runtime::AppState {
-        let db_cfg = crate::config::DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = crate::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
-            .await
-            .expect("runtime task test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("runtime task test migrations should run");
-        crate::services::ops::config::ensure_defaults(&db)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .expect("runtime task test defaults should seed");
-
-        let runtime_config = std::sync::Arc::new(crate::config::RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("runtime task config should reload");
         let config = std::sync::Arc::new(crate::config::Config {
-            database: db_cfg,
             cache: aster_forge_cache::CacheConfig {
                 ..Default::default()
             },
             ..Default::default()
         });
-        let cache = aster_forge_cache::create_cache(&config.cache).await;
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("object storage should initialize");
-        crate::runtime::AppState::from_parts(crate::runtime::AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: aster_forge_db::DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("runtime task test AppState should build")
+        crate::runtime::test_support::setup_state_with_config(test_db, config).await
     }
 
     fn health(status: RuntimeSystemHealthStatus) -> RuntimeSystemHealthResult {

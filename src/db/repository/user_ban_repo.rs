@@ -1,5 +1,6 @@
 //! Repository helpers for user capability bans.
 
+use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
@@ -127,7 +128,7 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<us
 }
 
 /// Reads the current ban row under an exclusive lock for mutation decisions.
-pub async fn find_by_id_locked<C: ConnectionTrait>(
+pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     id: i64,
 ) -> Result<Option<user_ban::Model>> {
@@ -135,6 +136,7 @@ pub async fn find_by_id_locked<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
+        .map(super::locked_row)
 }
 
 /// Finds a ban against a user currently in force for one capability scope.
@@ -211,7 +213,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Applies the set fields of the update to a ban row, stamping `updated_at`.

@@ -7,39 +7,61 @@
 use std::sync::Arc;
 
 use aster_forge_audit::AuditWriter;
+use aster_forge_utils::id::RuntimeId;
+use sea_orm::DatabaseConnection;
 
 use super::state::{AppState, AppStateParts};
 use crate::api::middleware::rate_limit::IpRateLimits;
-use crate::config::{Config, DatabaseConfig, RuntimeConfig};
+use crate::config::{Config, RuntimeConfig};
+use crate::db::ForgeStores;
+
+/// An in-memory SQLite database with every Forge and product migration applied, and the
+/// Forge stores built on it.
+pub struct TestDatabase {
+    /// The single-connection writer.
+    pub db: DatabaseConnection,
+    /// The Forge-owned stores over `db`.
+    pub stores: ForgeStores,
+}
+
+/// The process's GCRA limiter over a fresh memory cache, for tests that build rate limit
+/// tiers without an `AppState`.
+pub async fn memory_rate_limiter() -> aster_forge_cache::GcraLimiter {
+    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig::default(), aster_forge_cache::CacheMetrics::disabled()).await;
+    aster_forge_cache::GcraLimiter::new(cache, aster_forge_cache::RedisEvictionPolicy::default())
+        .await
+        .expect("memory GCRA limiter should start")
+}
 
 /// The per-IP limiter set built from the default config, for unit tests that
 /// register routes without an `AppState`.
-pub fn default_ip_rate_limits() -> IpRateLimits {
+pub async fn default_ip_rate_limits() -> IpRateLimits {
     let config = Config::default();
-    IpRateLimits::from_config(&config.rate_limit, &config.network_trust.trusted_proxies)
+    IpRateLimits::from_config(
+        &config.rate_limit,
+        &config.network_trust.trusted_proxies,
+        &memory_rate_limiter().await,
+    )
+    .expect("default rate limit tiers should build")
 }
 
 /// Builds a fully migrated `AppState` on an in-memory SQLite database.
 pub async fn setup_state() -> AppState {
-    let db = connect_in_memory().await;
-    setup_state_from_db(db).await
+    setup_state_from_db(memory_database().await).await
 }
 
-/// Builds an `AppState` from an already-connected database. Migrations are the
-/// caller's responsibility; they have usually just run on this connection.
-pub async fn setup_state_from_db(db: sea_orm::DatabaseConnection) -> AppState {
-    setup_state_with_config(db, Arc::new(Config::default())).await
+/// Builds an `AppState` from an already-migrated database.
+pub async fn setup_state_from_db(database: TestDatabase) -> AppState {
+    setup_state_with_config(database, Arc::new(Config::default())).await
 }
 
-/// Builds an `AppState` from an already-connected database and an explicit config.
+/// Builds an `AppState` from an already-migrated database and an explicit config.
 /// Used by tests that need a customized `Config` (e.g. a temp local storage root).
-pub async fn setup_state_with_config(
-    db: sea_orm::DatabaseConnection,
-    config: Arc<Config>,
-) -> AppState {
+pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>) -> AppState {
+    let TestDatabase { db, stores } = database;
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config
-        .reload(&db)
+        .reload(&stores.system_config)
         .await
         .expect("runtime config should load in test state");
     runtime_config
@@ -49,10 +71,20 @@ pub async fn setup_state_with_config(
         )
         .await
         .expect("auth runtimes should install in test state");
-    let cache = aster_forge_cache::create_cache(&config.cache).await;
+    let cache = aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled()).await;
+    let rate_limiter = aster_forge_cache::GcraLimiter::new(
+        cache.clone(),
+        aster_forge_cache::RedisEvictionPolicy::default(),
+    )
+    .await
+    .expect("test GCRA limiter should start");
+    let audit_writer = Arc::new(AuditWriter::new(stores.audit_logs.clone()));
 
     let state = AppState::from_parts(AppStateParts {
-        db_handles: aster_forge_db::DbHandles::single(db.clone()),
+        db_handles: aster_forge_db::DbHandles::single(db),
+        forge_stores: stores,
+        clock: Arc::new(aster_forge_utils::time::SystemClock),
+        runtime_id: RuntimeId::generate(),
         config: config.clone(),
         runtime_config,
         cache,
@@ -61,7 +93,8 @@ pub async fn setup_state_with_config(
         mail_sender: aster_forge_mail::memory_sender(),
         config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: Arc::new(AuditWriter::new(db)),
+        audit_writer,
+        rate_limiter,
     })
     .expect("test AppState should build");
 
@@ -77,20 +110,60 @@ pub async fn setup_state_with_config(
     state
 }
 
-/// Connects an in-memory SQLite database and runs all migrations.
-pub async fn connect_in_memory() -> sea_orm::DatabaseConnection {
-    let db = crate::db::connect_with_metrics(
-        &DatabaseConfig {
+/// Connects an in-memory SQLite database, runs every migration and builds the Forge stores.
+pub async fn memory_database() -> TestDatabase {
+    let handles = crate::db::open_database(
+        &aster_forge_db::DatabaseConfig {
             url: "sqlite::memory:".into(),
             pool_size: 1,
             retry_count: 0,
         },
-        aster_forge_metrics::NoopMetrics::arc(),
+        &aster_forge_metrics::NoopMetrics::arc(),
     )
     .await
     .expect("test database should connect");
-    aster_yggdrasil_migration::Migrator::up(&db, None)
+    let db = handles.writer().clone();
+    let ready = aster_yggdrasil_migration::Migrator::run(&db)
         .await
         .expect("test database migration should run");
-    db
+    let stores =
+        ForgeStores::connect(&ready, RuntimeId::generate()).expect("Forge stores should build");
+    TestDatabase { db, stores }
+}
+
+/// An audit store whose table is gone: every write fails, so a writer over it keeps its
+/// records unconfirmed.
+pub async fn broken_audit_store() -> aster_forge_audit::AuditLogStore {
+    use sea_orm::ConnectionTrait;
+
+    let database = memory_database().await;
+    database
+        .db
+        .execute_unprepared("DROP TABLE aster_forge_audit_logs")
+        .await
+        .expect("dropping the audit table should succeed");
+    database.stores.audit_logs
+}
+
+/// A fresh idempotency key for one audit row written by a test.
+pub fn audit_key() -> aster_forge_utils::idempotency_key::IdempotencyKey {
+    aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
+        "test:{}",
+        uuid::Uuid::new_v4()
+    ))
+    .expect("a UUID key is valid")
+}
+
+/// Writes one audit row atomically through Forge's store, as a fixture.
+pub async fn insert_audit_row(
+    state: &AppState,
+    request: aster_forge_audit::AuditLogCreate,
+) -> aster_forge_audit::AuditLogEntry {
+    let store = &state.forge_stores.audit_logs;
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        store.create_in(txn, request).await
+    })
+    .await
+    .expect("test audit row should insert")
+    .into_entry()
 }

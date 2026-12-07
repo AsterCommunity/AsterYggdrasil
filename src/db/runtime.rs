@@ -1,8 +1,13 @@
-//! Database runtime component registration.
+//! Database runtime component registration and startup preparation.
 
-use crate::errors::{AsterError, MapAsterErr, Result};
+use std::sync::Arc;
+
+use crate::db::ForgeStores;
+use crate::errors::{AsterError, Result};
 use aster_forge_db::DbHandles;
 use aster_forge_metrics::SharedMetricsRecorder;
+use aster_forge_utils::id::RuntimeId;
+use aster_forge_utils::time::Clock;
 
 /// Database handles close only after every component that may touch them has
 /// stopped. Queue consumers and the leased scheduled group exist only on roles
@@ -33,32 +38,85 @@ fn database_shutdown_dependencies(consumes_tasks: bool) -> &'static [&'static st
 pub fn database_component(
     db_handles: DbHandles,
     consumes_tasks: bool,
-) -> aster_forge_runtime::RuntimeComponentBundleRegistration<aster_forge_db::DatabaseRuntimeComponent>
-{
-    aster_forge_db::database_component_after(
+) -> aster_forge_runtime::RuntimeComponentBundleRegistration<
+    aster_forge_runtime::DatabaseRuntimeComponent,
+> {
+    aster_forge_runtime::database_component_after(
         db_handles,
         database_shutdown_dependencies(consumes_tasks),
     )
 }
 
-/// Connects database handles, applies pending migrations, and refuses to
-/// continue when the texture search indexes are missing.
+/// The database handles and the Forge stores built from the verified migrations.
+pub struct PreparedDatabase {
+    /// Writer/reader handles, the reader attached after the migrations.
+    pub handles: DbHandles,
+    /// The Forge-owned stores over the writer.
+    pub stores: ForgeStores,
+}
+
+/// Opens the writer, runs the Forge and product migrations on it, refuses to continue when
+/// the texture search indexes are missing, builds the Forge stores (reading `clock`; mail
+/// claims record `instance`), then attaches the reader.
+///
+/// A failed migration prints its full diagnostic, with the driver's own message, to stderr
+/// for the operator; the returned error keeps the redacted text.
 pub async fn prepare_database_handles(
-    config: &crate::config::DatabaseConfig,
-    metrics: SharedMetricsRecorder,
-) -> Result<DbHandles> {
-    let writer = crate::db::connect_with_metrics(config, metrics.clone()).await?;
-    aster_yggdrasil_migration::Migrator::up(&writer, None)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
-    crate::db::texture_search::ensure_texture_search_ready(&writer).await?;
-    crate::db::connect_reader_for_writer_with_metrics(config, writer, metrics).await
+    config: &aster_forge_db::DatabaseConfig,
+    metrics: &SharedMetricsRecorder,
+    clock: Arc<dyn Clock>,
+    instance: RuntimeId,
+) -> Result<PreparedDatabase> {
+    let mut handles = crate::db::open_database(config, metrics).await?;
+    let ready = match aster_yggdrasil_migration::Migrator::run(handles.writer()).await {
+        Ok(ready) => ready,
+        Err(error) => {
+            report_migration_failure(&error, &mut std::io::stderr());
+            return Err(AsterError::database_operation(error.to_string()));
+        }
+    };
+    crate::db::texture_search::ensure_texture_search_ready(handles.writer()).await?;
+    let stores = ForgeStores::connect(&ready.with_clock(clock), instance)
+        .map_err(|error| AsterError::database_operation(error.to_string()))?;
+    handles.attach_reader().await?;
+    Ok(PreparedDatabase { handles, stores })
+}
+
+/// Writes the operator view of a failed startup migration: the step and the driver's own
+/// message. For stderr or the startup log only, never a response: it may quote SQL and values.
+fn report_migration_failure(
+    error: &aster_yggdrasil_migration::MigrationRunError,
+    out: &mut impl std::io::Write,
+) {
+    if let Err(write_error) = writeln!(
+        out,
+        "startup migrations failed: {}",
+        error.operator_detail()
+    ) {
+        tracing::error!(
+            error = &write_error as &dyn std::error::Error,
+            "failed to report the startup migration failure"
+        );
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{database_component, database_shutdown_dependencies, prepare_database_handles};
-    use crate::config::DatabaseConfig;
+    use super::{
+        PreparedDatabase, database_component, database_shutdown_dependencies,
+        prepare_database_handles,
+    };
+    use aster_forge_db::DatabaseConfig;
+
+    async fn prepare(config: &DatabaseConfig) -> crate::errors::Result<PreparedDatabase> {
+        prepare_database_handles(
+            config,
+            &aster_forge_metrics::NoopMetrics::arc(),
+            std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+            aster_forge_utils::id::RuntimeId::generate(),
+        )
+        .await
+    }
     use aster_forge_runtime::RuntimeComponentBundle;
     use aster_forge_runtime::{HealthCheckScope, HealthStatus};
 
@@ -74,7 +132,7 @@ mod tests {
         });
 
         let descriptor = registry
-            .descriptor(aster_forge_db::DATABASE_COMPONENT)
+            .descriptor(aster_forge_runtime::DATABASE_COMPONENT)
             .expect("database component should be registered");
         assert_eq!(
             descriptor.kind,
@@ -93,7 +151,7 @@ mod tests {
         assert_eq!(descriptor.shutdown.len(), 1);
         assert_eq!(
             descriptor.shutdown[0].phase_name,
-            aster_forge_db::DATABASE_CONNECTIONS_SHUTDOWN_PHASE
+            aster_forge_runtime::DATABASE_CONNECTIONS_SHUTDOWN_PHASE
         );
         assert_eq!(descriptor.health_checks.len(), 1);
     }
@@ -128,12 +186,21 @@ mod tests {
             retry_count: 0,
         };
 
-        let db_handles = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+        let prepared = prepare(&config)
             .await
             .expect("database handles should prepare");
 
-        assert!(db_handles.writer().ping().await.is_ok());
-        assert!(db_handles.reader().ping().await.is_ok());
+        assert!(prepared.handles.writer().ping().await.is_ok());
+        assert!(prepared.handles.reader().ping().await.is_ok());
+        assert!(
+            prepared
+                .stores
+                .system_config
+                .list_all()
+                .await
+                .expect("the Forge system config table should exist")
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -149,9 +216,10 @@ mod tests {
             pool_size: 1,
             retry_count: 0,
         };
-        let handles = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+        let handles = prepare(&config)
             .await
-            .expect("a fresh database should prepare");
+            .expect("a fresh database should prepare")
+            .handles;
         handles
             .writer()
             .execute_unprepared("DROP TRIGGER trg_wardrobe_items_search_fts_au")
@@ -159,7 +227,7 @@ mod tests {
             .unwrap();
         handles.writer().clone().close().await.unwrap();
 
-        let error = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+        let error = prepare(&config)
             .await
             .err()
             .expect("startup must refuse a schema without the search trigger");
@@ -175,44 +243,48 @@ mod tests {
 
     #[tokio::test]
     async fn database_component_reports_ping_success_and_failure() {
-        let db = crate::db::connect_with_metrics(
+        let db = crate::db::open_database(
             &DatabaseConfig {
                 url: "sqlite::memory:".into(),
                 pool_size: 1,
                 retry_count: 0,
             },
-            aster_forge_metrics::NoopMetrics::arc(),
+            &aster_forge_metrics::NoopMetrics::arc(),
         )
         .await
-        .expect("database health test database should connect");
+        .expect("database health test database should connect")
+        .writer()
+        .clone();
 
-        let healthy = aster_forge_db::check_database_component(&db).await;
+        let healthy = aster_forge_runtime::check_database_component(&db).await;
         assert_eq!(healthy.status, HealthStatus::Healthy);
         assert_eq!(healthy.message, "database ping succeeded");
 
         db.close_by_ref()
             .await
             .expect("database health test database should close");
-        let unhealthy = aster_forge_db::check_database_component(&db).await;
+        let unhealthy = aster_forge_runtime::check_database_component(&db).await;
         assert_eq!(unhealthy.status, HealthStatus::Unhealthy);
         assert!(unhealthy.message.contains("database ping failed"));
     }
 
     #[tokio::test]
     async fn database_health_check_registers_readiness_component() {
-        let db = crate::db::connect_with_metrics(
+        let db = crate::db::open_database(
             &DatabaseConfig {
                 url: "sqlite::memory:".into(),
                 pool_size: 1,
                 retry_count: 0,
             },
-            aster_forge_metrics::NoopMetrics::arc(),
+            &aster_forge_metrics::NoopMetrics::arc(),
         )
         .await
-        .expect("database readiness test database should connect");
+        .expect("database readiness test database should connect")
+        .writer()
+        .clone();
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
 
-        registry.register_bundle(aster_forge_db::database_health_component(db));
+        registry.register_bundle(aster_forge_runtime::database_health_component(db));
 
         assert_eq!(registry.len(), 1);
         let report = registry.run_health(HealthCheckScope::Readiness).await;
@@ -221,7 +293,7 @@ mod tests {
             .iter()
             .map(|component| component.name)
             .collect::<Vec<_>>();
-        assert_eq!(component_names, vec![aster_forge_db::DATABASE_COMPONENT]);
+        assert_eq!(component_names, vec![aster_forge_runtime::DATABASE_COMPONENT]);
         assert_eq!(report.status(), HealthStatus::Healthy);
     }
 }

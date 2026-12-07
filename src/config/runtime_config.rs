@@ -5,12 +5,10 @@ use std::sync::Arc;
 use aster_forge_auth::{JwtPolicy, JwtSigner, JwtVerifier, PasswordHashRuntime};
 use aster_forge_config::{SyncConfigSnapshot, SyncRuntimeConfig};
 use parking_lot::RwLock;
-use sea_orm::ConnectionTrait;
 
 use crate::config::audit::{self, AuditLogRuntimeSettings};
-use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
-use aster_forge_db::system_config;
+use aster_forge_config::{SystemConfigEntry, SystemConfigStore};
 
 /// Fixed `iss` claim stamped into every JWT issued by this service.
 pub const JWT_ISSUER: &str = "aster_yggdrasil";
@@ -93,7 +91,7 @@ impl AuthRuntimes {
 /// precompiled audit settings derived from it. Values are refreshed by
 /// [`RuntimeConfig::reload`] or updated in place via [`RuntimeConfig::apply`].
 pub struct RuntimeConfig {
-    snapshot: SyncRuntimeConfig<system_config::Model>,
+    snapshot: SyncRuntimeConfig<SystemConfigEntry>,
     audit_log_settings: RwLock<AuditLogRuntimeSettings>,
     auth_runtimes: RwLock<Option<Arc<AuthRuntimes>>>,
 }
@@ -168,8 +166,8 @@ impl RuntimeConfig {
 
     /// Replaces the whole snapshot with the current `system_config` rows and
     /// rebuilds the precompiled audit settings.
-    pub async fn reload<C: ConnectionTrait>(&self, db: &C) -> Result<()> {
-        let configs = system_config_repo::find_all(db).await?;
+    pub async fn reload(&self, store: &SystemConfigStore) -> Result<()> {
+        let configs = store.list_all().await?;
         let next_snapshot = SyncConfigSnapshot::from_configs(configs.clone());
         let audit_log_settings = build_audit_log_settings(&next_snapshot);
         self.snapshot.replace(configs);
@@ -179,7 +177,7 @@ impl RuntimeConfig {
 
     /// Returns the full stored row for `key`, including metadata such as
     /// value type and source.
-    pub fn get_model(&self, key: &str) -> Option<system_config::Model> {
+    pub fn get_model(&self, key: &str) -> Option<SystemConfigEntry> {
         self.snapshot.get_model(key)
     }
 
@@ -240,7 +238,7 @@ impl RuntimeConfig {
     /// Applies a single stored row to the snapshot. Rows flagged
     /// `requires_restart` keep their previous value until restart; audit keys
     /// additionally rebuild the precompiled audit settings.
-    pub fn apply(&self, config: system_config::Model) {
+    pub fn apply(&self, config: SystemConfigEntry) {
         let is_audit_runtime_key = audit::is_audit_runtime_key(&config.key);
         let changed = self.snapshot.apply(config).is_some();
         if changed && is_audit_runtime_key {
@@ -265,7 +263,7 @@ impl Default for RuntimeConfig {
 }
 
 fn build_audit_log_settings(
-    snapshot: &SyncConfigSnapshot<system_config::Model>,
+    snapshot: &SyncConfigSnapshot<SystemConfigEntry>,
 ) -> AuditLogRuntimeSettings {
     let enabled = snapshot.get(audit::AUDIT_LOG_ENABLED_KEY);
     let actions = snapshot.get(audit::AUDIT_LOG_RECORDED_ACTIONS_KEY);
@@ -279,37 +277,28 @@ mod tests {
     use chrono::Utc;
 
     use super::{AuthRuntimes, RuntimeConfig};
-    use crate::config::DatabaseConfig;
     use crate::config::audit;
     use crate::config::definitions::{
         AUTH_ACCESS_TOKEN_TTL_SECS_KEY, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY,
         CONFIG_CATEGORY_SITE_BRANDING,
     };
-    use crate::db;
-    use crate::db::repository::system_config_repo;
+    use crate::runtime::test_support::TestDatabase;
     use aster_forge_config::{ConfigSource, ConfigValueType};
-    use aster_forge_db::system_config;
+    use aster_forge_config::SystemConfigEntry;
     use aster_yggdrasil_model::types::audit::AuditAction;
-    async fn setup_db() -> sea_orm::DatabaseConnection {
-        let db = db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+    async fn setup_db() -> TestDatabase {
+        let test_db = crate::runtime::test_support::memory_database().await;
+        test_db
+            .stores
+            .system_config
+            .ensure_defaults()
             .await
             .unwrap();
-        system_config_repo::ensure_defaults(&db).await.unwrap();
-        db
+        test_db
     }
 
-    fn model(key: &str, value: &str, requires_restart: bool) -> system_config::Model {
-        system_config::Model {
+    fn model(key: &str, value: &str, requires_restart: bool) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -328,10 +317,10 @@ mod tests {
 
     #[tokio::test]
     async fn reload_loads_defaults_and_remove_hides_values() {
-        let db = setup_db().await;
+        let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
 
-        runtime_config.reload(&db).await.unwrap();
+        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
         assert_eq!(runtime_config.get_bool(AUTH_COOKIE_SECURE_KEY), Some(true));
         assert_eq!(
             runtime_config.get_i64(AUTH_ACCESS_TOKEN_TTL_SECS_KEY),
@@ -344,11 +333,11 @@ mod tests {
 
     #[tokio::test]
     async fn apply_updates_existing_runtime_values() {
-        let db = setup_db().await;
+        let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
-        runtime_config.reload(&db).await.unwrap();
+        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
 
-        let mut updated = system_config_repo::find_by_key(&db, BRANDING_TITLE_KEY)
+        let mut updated = test_db.stores.system_config.find(BRANDING_TITLE_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -364,9 +353,9 @@ mod tests {
 
     #[tokio::test]
     async fn reload_and_apply_keep_precompiled_audit_scope_current() {
-        let db = setup_db().await;
+        let test_db = setup_db().await;
         let runtime_config = RuntimeConfig::new();
-        runtime_config.reload(&db).await.unwrap();
+        runtime_config.reload(&test_db.stores.system_config).await.unwrap();
 
         assert!(runtime_config.should_record_audit_action(AuditAction::ConfigUpdate));
 

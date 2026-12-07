@@ -23,9 +23,11 @@
 //! changed, and some invalidations (profile touch) are themselves writes.
 
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+use crate::db::ForgeStores;
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
+use aster_forge_utils::time::Clock;
 use sea_orm::DatabaseConnection;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -52,6 +54,8 @@ pub(crate) struct CommitEffects {
 struct EffectHandles {
     cache: Arc<dyn CacheBackend>,
     writer: DatabaseConnection,
+    forge_stores: ForgeStores,
+    clock: Arc<dyn Clock>,
     texture_storage: Arc<dyn TextureStore>,
 }
 
@@ -68,6 +72,14 @@ impl DatabaseRuntimeState for EffectHandles {
 
     fn reader_db(&self) -> &DatabaseConnection {
         &self.writer
+    }
+
+    fn forge_stores(&self) -> &ForgeStores {
+        &self.forge_stores
+    }
+
+    fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
     }
 }
 
@@ -88,6 +100,8 @@ impl CommitEffects {
             handles: EffectHandles {
                 cache: Arc::clone(state.cache()),
                 writer: state.writer_db().clone(),
+                forge_stores: state.forge_stores().clone(),
+                clock: Arc::clone(state.clock()),
                 texture_storage: Arc::clone(state.texture_storage()),
             },
             token_hashes: BTreeSet::new(),

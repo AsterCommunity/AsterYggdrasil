@@ -68,8 +68,8 @@ mod tests {
     /// A fresh audit writer over an in-memory database; the tail stops it
     /// without pending records, so it never disturbs the result chain.
     async fn test_writer() -> AuditWriter {
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
+        let writer =
+            AuditWriter::new(crate::runtime::test_support::memory_database().await.stores.audit_logs);
         writer.start().await.unwrap();
         writer
     }
@@ -116,13 +116,14 @@ mod tests {
     #[cfg(feature = "metrics")]
     async fn failed_audit_writer() -> AuditWriter {
         use crate::services::ops::audit::AuditEntityType;
-        use aster_forge_db::AuditLogCreate;
+        use aster_forge_audit::AuditLogCreate;
 
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
+        let writer = AuditWriter::new(crate::runtime::test_support::broken_audit_store().await);
         writer.start().await.unwrap();
         writer
             .record(AuditLogCreate {
+                idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse("test:recovery")
+                    .unwrap(),
                 user_id: 0,
                 action: "server_shutdown".into(),
                 entity_type: AuditEntityType::SystemConfig.as_str().into(),

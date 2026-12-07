@@ -298,7 +298,6 @@ mod tests {
         UpsertMinecraftProfileTexture, delete_binding_if_current, find_by_profile_and_type,
         list_all, list_by_profile, list_by_texture_id, rebind_if_current, upsert_for_profile,
     };
-    use crate::config::DatabaseConfig;
     use crate::db::repository::{
         minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo, user_repo,
     };
@@ -315,19 +314,8 @@ mod tests {
 
     impl Fixture {
         async fn new() -> Self {
-            let db = crate::db::connect_with_metrics(
-                &DatabaseConfig {
-                    url: "sqlite::memory:".into(),
-                    pool_size: 1,
-                    retry_count: 0,
-                },
-                aster_forge_metrics::NoopMetrics::arc(),
-            )
-            .await
-            .expect("profile texture repo test DB should connect");
-            aster_yggdrasil_migration::Migrator::up(&db, None)
-                .await
-                .expect("profile texture repo test migrations should succeed");
+            let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
             let user_id = user_repo::create(
                 &db,
                 "binding-owner",

@@ -125,7 +125,7 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
         if steps.is_empty() {
             return None;
         }
-        mark_active_step_failed(&mut steps, Some(display_error));
+        mark_active_step_failed(&mut steps, Some(display_error), self.state.clock().as_ref());
         serialize_task_steps(&steps).ok().map(Into::into)
     }
 
@@ -200,60 +200,25 @@ mod tests {
     use std::sync::Arc;
 
     use aster_forge_tasks::{ClaimedTaskExecutionStore, TaskLease};
-    use aster_yggdrasil_migration::Migrator;
     use chrono::{Duration, Utc};
     use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 
     use super::BackgroundTaskExecutionStore;
-    use crate::runtime::{AppState, AppStateParts};
+    use crate::runtime::AppState;
     use aster_yggdrasil_model::entities::background_task;
     use aster_yggdrasil_model::types::{
         task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
     };
     async fn test_state() -> AppState {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .expect("test database should connect");
-        Migrator::up(&db, None)
-            .await
-            .expect("test database migration should run");
-        crate::services::ops::config::ensure_defaults(&db)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .expect("system config defaults should be installed");
-        let runtime_config = Arc::new(crate::config::RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("runtime config should load");
-        let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-            ..Default::default()
-        })
-        .await;
-        let config = Arc::new(crate::config::Config::default());
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("object storage should initialize");
-
-        AppState::from_parts(AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: aster_forge_db::DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("task dispatch execute test AppState should build")
+        crate::runtime::test_support::setup_state_with_config(
+            test_db,
+            Arc::new(crate::config::Config::default()),
+        )
+        .await
     }
 
     #[tokio::test]

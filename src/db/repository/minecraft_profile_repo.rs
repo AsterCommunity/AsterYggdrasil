@@ -1,5 +1,6 @@
 //! Minecraft profile repository.
 
+use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
@@ -155,7 +156,7 @@ pub async fn delete_by_id<C: ConnectionTrait>(
 /// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite, where
 /// the single-writer model provides the same serialization). Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(
+pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
 ) -> Result<Option<minecraft_profile::Model>> {
@@ -163,6 +164,7 @@ pub async fn lock_by_id<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
+        .map(super::locked_row)
 }
 
 /// Renames a profile in place, stamping `updated_at`; the UUID stays fixed across renames.
@@ -253,7 +255,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 fn apply_filters(

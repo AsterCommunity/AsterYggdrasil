@@ -14,14 +14,19 @@
 use actix_web::middleware::Condition;
 use actix_web::{HttpResponse, HttpResponseBuilder};
 
+use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::actix::rate_limit::{
-    RateLimit, RateLimiterConfig, TrustedProxyIpKeyExtractor,
-    build_ip_rate_limit_config_with_rejection_response,
+    RateLimit, RateLimitTier as ForgeRateLimitTier, RateLimiterConfig,
+    TrustedProxyIpKeyExtractor, build_ip_rate_limit_config_with_rejection_response,
 };
+use aster_forge_middleware::shared::rate_limit::RateLimitMetrics;
+use aster_forge_utils::net::TrustedProxies;
+use aster_forge_utils::reverse_dns::ReverseDns;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
 use crate::config::{RateLimitConfig, RateLimitTier};
+use crate::errors::{AsterError, Result};
 
 /// The per-request middleware an [`IpRateLimits`] tier installs; a no-op
 /// when `rate_limit.enabled` is off.
@@ -66,25 +71,68 @@ pub struct IpRateLimits {
 
 impl IpRateLimits {
     /// Builds every tier from the static rate-limit config and the trusted
-    /// proxy list (the same client-IP resolution for all tiers).
-    pub fn from_config(rate_limit: &RateLimitConfig, trusted_proxies: &[String]) -> Self {
-        Self {
+    /// proxy list (the same client-IP resolution for all tiers) on the
+    /// process's one GCRA limiter: deployment-wide on a Redis cache,
+    /// in-process on the memory cache.
+    ///
+    /// The credential tiers refuse while a shared store is unavailable; the
+    /// others fall back to this instance's own buckets.
+    ///
+    /// # Errors
+    /// A configuration error when a tier's span exceeds the shared limit.
+    pub fn from_config(
+        rate_limit: &RateLimitConfig,
+        trusted_proxies: &TrustedProxies,
+        limiter: &GcraLimiter,
+    ) -> Result<Self> {
+        let ip_tier = |id, tier: &RateLimitTier, fallback, response: RejectionResponse| {
+            Ok::<_, AsterError>(build_ip_rate_limit_config_with_rejection_response(
+                limiter,
+                forge_tier(id, tier, fallback)?,
+                trusted_proxies.clone(),
+                response,
+            ))
+        };
+        let ygg_response = crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response;
+        Ok(Self {
             enabled: rate_limit.enabled,
-            auth: build_rate_limit(&rate_limit.auth, trusted_proxies, rate_limit_response),
-            yggdrasil_auth: build_rate_limit(
+            auth: ip_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.auth"),
                 &rate_limit.auth,
-                trusted_proxies,
-                crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
-            ),
-            public: build_rate_limit(&rate_limit.public, trusted_proxies, rate_limit_response),
-            api: build_rate_limit(&rate_limit.api, trusted_proxies, rate_limit_response),
-            yggdrasil_api: build_rate_limit(
+                GcraFallback::Refuse,
+                rate_limit_response,
+            )?,
+            yggdrasil_auth: ip_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-auth"),
+                &rate_limit.auth,
+                GcraFallback::Refuse,
+                ygg_response,
+            )?,
+            public: ip_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.public"),
+                &rate_limit.public,
+                GcraFallback::Local,
+                rate_limit_response,
+            )?,
+            api: ip_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api"),
                 &rate_limit.api,
-                trusted_proxies,
-                crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
-            ),
-            write: build_rate_limit(&rate_limit.write, trusted_proxies, rate_limit_response),
-        }
+                GcraFallback::Local,
+                rate_limit_response,
+            )?,
+            yggdrasil_api: ip_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api"),
+                &rate_limit.api,
+                GcraFallback::Local,
+                ygg_response,
+            )?,
+            write: ip_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write"),
+                &rate_limit.write,
+                GcraFallback::Local,
+                rate_limit_response,
+            )?,
+        })
     }
 
     /// Middleware for the site's credential and auth-flow endpoints.
@@ -126,20 +174,23 @@ impl IpRateLimits {
     }
 }
 
-fn build_rate_limit<F>(
+type RejectionResponse = fn(u64, HttpResponseBuilder) -> HttpResponse;
+
+/// One Forge tier from a product tier: its reverse-DNS id, limit and outage fallback.
+pub(crate) fn forge_tier(
+    id: ReverseDns,
     tier: &RateLimitTier,
-    trusted_proxies: &[String],
-    rejection_response: F,
-) -> RateLimiterConfig<TrustedProxyIpKeyExtractor>
-where
-    F: Fn(u64, HttpResponseBuilder) -> HttpResponse + Send + Sync + 'static,
-{
-    build_ip_rate_limit_config_with_rejection_response(
-        tier.seconds_per_request,
-        tier.burst_size,
-        trusted_proxies,
-        rejection_response,
-    )
+    fallback: GcraFallback,
+) -> Result<ForgeRateLimitTier> {
+    let limit = tier.gcra_limit().map_err(|error| {
+        AsterError::config_error(format!("rate limit tier {}: {error}", id.as_str()))
+    })?;
+    Ok(ForgeRateLimitTier::new(
+        id,
+        limit,
+        fallback,
+        RateLimitMetrics::disabled(),
+    ))
 }
 
 fn rate_limit_response(wait_time: u64, mut response: HttpResponseBuilder) -> HttpResponse {
@@ -166,12 +217,37 @@ fn rate_limited_body(wait_time: u64) -> ApiResponse<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{IpRateLimits, build_rate_limit, rate_limit_response};
+    use super::{IpRateLimits, forge_tier, rate_limit_response};
+    use aster_forge_cache::GcraFallback;
+    use aster_forge_middleware::actix::rate_limit::{
+        RateLimiterConfig, TrustedProxyIpKeyExtractor,
+        build_ip_rate_limit_config_with_rejection_response,
+    };
+    use aster_forge_utils::net::TrustedProxies;
+    use aster_forge_utils::reverse_dns::ReverseDns;
     use crate::api::error_code::AsterErrorCode;
     use crate::config::{RateLimitConfig, RateLimitTier};
     use actix_web::{App, HttpResponse, test as actix_test, web};
     use aster_forge_middleware::actix::rate_limit::RateLimit;
     use std::num::{NonZeroU32, NonZeroU64};
+
+    /// One tier on a fresh in-process limiter, as `IpRateLimits` builds it.
+    async fn build_rate_limit(
+        tier: &RateLimitTier,
+        trusted_proxies: &[&str],
+    ) -> RateLimiterConfig<TrustedProxyIpKeyExtractor> {
+        build_ip_rate_limit_config_with_rejection_response(
+            &crate::runtime::test_support::memory_rate_limiter().await,
+            forge_tier(
+                ReverseDns::new("com.astercosm.yggdrasil.rate-limit.test"),
+                tier,
+                GcraFallback::Local,
+            )
+            .unwrap(),
+            TrustedProxies::parse(trusted_proxies).unwrap(),
+            rate_limit_response,
+        )
+    }
 
     fn tier(burst: u32) -> RateLimitTier {
         RateLimitTier {
@@ -182,7 +258,7 @@ mod tests {
 
     #[actix_web::test]
     async fn limited_requests_use_the_api_response_envelope() {
-        let config = build_rate_limit(&tier(1), &[], rate_limit_response);
+        let config = build_rate_limit(&tier(1), &[]).await;
         let app = actix_test::init_service(
             App::new()
                 .wrap(RateLimit::new(&config))
@@ -222,7 +298,7 @@ mod tests {
     async fn burst_window_admits_the_full_burst_then_rejects() {
         // burst=3 with a 60s period: the first three requests consume the whole
         // bucket, the fourth is rejected, and nothing before that is limited.
-        let config = build_rate_limit(&tier(3), &[], rate_limit_response);
+        let config = build_rate_limit(&tier(3), &[]).await;
         let app = actix_test::init_service(
             App::new()
                 .wrap(RateLimit::new(&config))
@@ -252,7 +328,7 @@ mod tests {
     async fn missing_peer_addr_shares_one_loopback_bucket() {
         // UDS-style deployments have no peer address; every request then shares
         // the loopback bucket regardless of the (spoofable) forwarded chain.
-        let config = build_rate_limit(&tier(1), &["10.0.0.0/8".to_string()], rate_limit_response);
+        let config = build_rate_limit(&tier(1), &["10.0.0.0/8"]).await;
         let app = actix_test::init_service(
             App::new()
                 .wrap(RateLimit::new(&config))
@@ -285,7 +361,7 @@ mod tests {
     async fn trusted_proxy_clients_get_independent_buckets() {
         // Two clients behind one trusted proxy must not share quota state; the
         // same client from an untrusted peer keeps its own bucket.
-        let config = build_rate_limit(&tier(1), &["10.0.0.0/8".to_string()], rate_limit_response);
+        let config = build_rate_limit(&tier(1), &["10.0.0.0/8"]).await;
         let app = actix_test::init_service(
             App::new()
                 .wrap(RateLimit::new(&config))
@@ -326,7 +402,7 @@ mod tests {
 
     #[actix_web::test]
     async fn cloned_configs_share_quota_across_worker_apps() {
-        let config = build_rate_limit(&tier(1), &[], rate_limit_response);
+        let config = build_rate_limit(&tier(1), &[]).await;
         let worker_one = config.clone();
         let worker_two = config.clone();
         let app_one = actix_test::init_service(
@@ -362,7 +438,7 @@ mod tests {
         );
     }
 
-    fn limits(enabled: bool, trusted_proxies: &[String]) -> IpRateLimits {
+    async fn limits(enabled: bool, trusted_proxies: &[&str]) -> IpRateLimits {
         IpRateLimits::from_config(
             &RateLimitConfig {
                 enabled,
@@ -370,9 +446,12 @@ mod tests {
                 public: tier(1),
                 api: tier(1),
                 write: tier(1),
+                ..Default::default()
             },
-            trusted_proxies,
+            &TrustedProxies::parse(trusted_proxies).unwrap(),
+            &crate::runtime::test_support::memory_rate_limiter().await,
         )
+        .unwrap()
     }
 
     fn ok() -> actix_web::Route {
@@ -381,7 +460,7 @@ mod tests {
 
     #[actix_web::test]
     async fn disabled_limits_leave_every_tier_unlimited() {
-        let limits = limits(false, &[]);
+        let limits = limits(false, &[]).await;
         let app = actix_test::init_service(
             App::new()
                 .service(web::resource("/auth").wrap(limits.auth()).route(ok()))
@@ -420,7 +499,7 @@ mod tests {
         // Two routes behind `auth()` share the bucket, so spreading attempts
         // across endpoints buys nothing; `yggdrasil_auth()` and `write()` keep
         // their own buckets for the same client.
-        let limits = limits(true, &[]);
+        let limits = limits(true, &[]).await;
         let app = actix_test::init_service(
             App::new()
                 .service(web::resource("/login").wrap(limits.auth()).route(ok()))
@@ -471,7 +550,7 @@ mod tests {
     async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
         // One client exhausts each tier in turn; the others stay open, and
         // each answers in its surface's shape.
-        let limits = limits(true, &[]);
+        let limits = limits(true, &[]).await;
         let app = actix_test::init_service(
             App::new()
                 .service(web::resource("/auth").wrap(limits.auth()).route(ok()))
@@ -534,8 +613,10 @@ mod tests {
                 api: tier(3),
                 ..Default::default()
             },
-            &[],
-        );
+            &TrustedProxies::default(),
+            &crate::runtime::test_support::memory_rate_limiter().await,
+        )
+        .unwrap();
         let app = actix_test::init_service(
             App::new()
                 .service(web::resource("/public").wrap(limits.public()).route(ok()))
@@ -594,7 +675,7 @@ mod tests {
 
     #[actix_web::test]
     async fn yggdrasil_auth_tier_answers_with_the_protocol_body() {
-        let limits = limits(true, &[]);
+        let limits = limits(true, &[]).await;
         let app = actix_test::init_service(
             App::new().service(
                 web::resource("/ygg")
@@ -629,7 +710,7 @@ mod tests {
     async fn cloned_limits_share_quota_across_worker_apps() {
         // `AppState` hands each Actix worker a clone; all of them must drain
         // the same bucket.
-        let limits = limits(true, &[]);
+        let limits = limits(true, &[]).await;
         let worker_app = |limits: IpRateLimits| {
             actix_test::init_service(
                 App::new().service(web::resource("/login").wrap(limits.auth()).route(ok())),

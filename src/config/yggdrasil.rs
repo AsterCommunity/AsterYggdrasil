@@ -541,9 +541,9 @@ fn skin_domain_matches_host(domain: &str, host: &str) -> bool {
 mod tests {
     use super::*;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    use aster_forge_config::SystemConfigEntry;
+    fn config_model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -652,11 +652,11 @@ mod tests {
     #[test]
     fn uploadable_textures_follow_runtime_switches() {
         let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(system_config::Model {
+        runtime_config.apply(SystemConfigEntry {
             value_type: ConfigValueType::Boolean,
             ..config_model(YGGDRASIL_ALLOW_SKIN_UPLOAD_KEY, "false")
         });
-        runtime_config.apply(system_config::Model {
+        runtime_config.apply(SystemConfigEntry {
             id: 2,
             value_type: ConfigValueType::Boolean,
             ..config_model(YGGDRASIL_ALLOW_CAPE_UPLOAD_KEY, "true")
@@ -674,11 +674,11 @@ mod tests {
         assert!(policy.enable_profile_key);
         assert!(policy.enable_mojang_anti_features);
 
-        runtime_config.apply(system_config::Model {
+        runtime_config.apply(SystemConfigEntry {
             value_type: ConfigValueType::Boolean,
             ..config_model(YGGDRASIL_ENABLE_PROFILE_KEY_KEY, "false")
         });
-        runtime_config.apply(system_config::Model {
+        runtime_config.apply(SystemConfigEntry {
             id: 2,
             value_type: ConfigValueType::Boolean,
             ..config_model(YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES_KEY, "false")

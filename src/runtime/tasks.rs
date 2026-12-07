@@ -12,9 +12,14 @@ use crate::runtime::{AppState, SharedRuntimeState};
 use crate::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_tasks::BackgroundTasks;
+use aster_forge_utils::reverse_dns::ReverseDns;
 
 const MAINTENANCE_CLEANUP_JITTER_CAP: Duration = Duration::from_secs(30);
-const BACKGROUND_TASK_RUNTIME_LEASE_ID: &str = "aster_yggdrasil.background_tasks";
+/// The scheduled task namespace. The legacy `aster_yggdrasil` namespace is renamed to it by the
+/// scheduled task import migration.
+const SCHEDULED_TASK_NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
+const BACKGROUND_TASK_RUNTIME_LEASE_ID: ReverseDns =
+    ReverseDns::new("aster_yggdrasil.background_tasks");
 const BACKGROUND_TASK_RUNTIME_LEASE_TTL: Duration = Duration::from_secs(30);
 const BACKGROUND_TASK_RUNTIME_LEASE_RENEW_INTERVAL: Duration = Duration::from_secs(10);
 const BACKGROUND_TASK_RUNTIME_LEASE_STANDBY_RETRY_INTERVAL: Duration = Duration::from_secs(5);
@@ -145,11 +150,14 @@ async fn run_scheduled_runtime_group(
     state: web::Data<AppState>,
     scheduled_status: aster_forge_tasks::TaskRuntimeStatus,
 ) {
+    let stores = state.forge_stores().clone();
     let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
-        "aster_yggdrasil",
+        SCHEDULED_TASK_NAMESPACE,
         BACKGROUND_TASK_RUNTIME_LEASE_ID,
-        aster_forge_db::RuntimeLeaseDbStore::new(state.writer_db().clone()),
-        aster_forge_db::ScheduledTaskDbStore::new(state.writer_db().clone()),
+        state.runtime_id.clone(),
+        stores.runtime_leases,
+        stores.scheduled_tasks,
+        state.clock().clone(),
         state,
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
@@ -738,7 +746,7 @@ mod tests {
     fn system_health_outcome_succeeds_when_report_is_healthy() {
         let outcome = system_health_outcome(SystemHealthReport::new(vec![
             HealthComponentReport::healthy(
-                aster_forge_db::DATABASE_HEALTH_CHECK,
+                aster_forge_runtime::DATABASE_HEALTH_CHECK,
                 "database ping succeeded",
             ),
             HealthComponentReport::healthy("cache", "cache health check succeeded"),
@@ -764,7 +772,7 @@ mod tests {
     fn system_health_outcome_fails_when_report_has_issues() {
         let outcome = system_health_outcome(SystemHealthReport::new(vec![
             HealthComponentReport::healthy(
-                aster_forge_db::DATABASE_HEALTH_CHECK,
+                aster_forge_runtime::DATABASE_HEALTH_CHECK,
                 "database ping succeeded",
             ),
             HealthComponentReport::degraded("cache", "memory fallback active")

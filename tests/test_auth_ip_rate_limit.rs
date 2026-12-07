@@ -14,7 +14,7 @@ use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
-use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::runtime::AppState;
 use serde_json::{Value, json};
 
 const TRUSTED_PROXY: &str = "10.0.0.5:40000";
@@ -32,35 +32,23 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
         },
         ..Default::default()
     };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
     let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
         backend: "memory".to_string(),
         default_ttl: 60,
         ..Default::default()
-    })
+    }, aster_forge_cache::CacheMetrics::disabled())
     .await;
-    let state = AppState::from_parts(AppStateParts {
-        db_handles: base.db_handles,
-        config: std::sync::Arc::new(config),
-        runtime_config: base.runtime_config,
-        cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
-    })
-    .expect("rate limit test AppState should build");
-    let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
-        r#"["http://localhost"]"#,
-        None,
-        None,
-    )
+    let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
+    let state = common::rebuild_state(&base, |parts| {
+        parts.config = std::sync::Arc::new(config);
+        parts.cache = cache;
+        parts.rate_limiter = rate_limiter;
+        parts.mail_sender = aster_forge_mail::memory_sender();
+        parts.metrics = aster_forge_metrics::NoopMetrics::arc();
+    });
+    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY, value: r#"["http://localhost"]"#, visibility: None, sensitivity: None, updated_by: None })
     .await
     .expect("public_site_url config should update");
     state.runtime_config().apply(saved);

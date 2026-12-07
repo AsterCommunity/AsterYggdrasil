@@ -13,7 +13,10 @@ use aster_forge_mail::{MailDeliveryError, MailRecipient, MailSender, RenderedMai
 /// SMTP sender that re-reads mail settings from the runtime config on every
 /// use, so config changes apply without rebuilding the sender.
 pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>) -> Arc<dyn MailSender> {
-    aster_forge_mail::smtp_sender(move || mail::runtime_mail_settings(&runtime_config))
+    aster_forge_mail::smtp_sender(
+        move || mail::runtime_mail_settings(&runtime_config),
+        aster_forge_mail::MailSendTimeout::DEFAULT,
+    )
 }
 
 /// Sends an already-rendered message through the runtime's mail sender.
@@ -82,12 +85,20 @@ pub fn build_verification_token() -> String {
     format!("cv_{}", aster_forge_utils::id::new_short_token())
 }
 
-fn map_mail_delivery_error(error: MailDeliveryError) -> AsterError {
+pub(super) fn map_mail_delivery_error(error: MailDeliveryError) -> AsterError {
+    // `Display` is fixed text (kind, role, reply code), never the server's reply or content.
+    let message = error.to_string();
     match error {
-        MailDeliveryError::NotConfigured(message) => AsterError::mail_not_configured(message),
-        MailDeliveryError::InvalidMessage(message) => AsterError::validation_error(message),
-        MailDeliveryError::Config(message) => AsterError::config_error(message),
-        MailDeliveryError::Delivery(message) => AsterError::mail_delivery_failed(message),
-        MailDeliveryError::Internal(message) => AsterError::internal_error(message),
+        MailDeliveryError::NotConfigured(_) => AsterError::mail_not_configured(message),
+        MailDeliveryError::InvalidAddress { .. } | MailDeliveryError::Message(_) => {
+            AsterError::validation_error(message)
+        }
+        MailDeliveryError::Smtp(_) | MailDeliveryError::TimedOut { .. } => {
+            AsterError::mail_delivery_failed(message)
+        }
+        MailDeliveryError::Tls(_) => AsterError::config_error(message),
+        MailDeliveryError::ClaimEnded | MailDeliveryError::NotSent => {
+            AsterError::internal_error(message)
+        }
     }
 }

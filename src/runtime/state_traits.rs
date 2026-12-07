@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 use crate::config::{Config, RuntimeConfig};
+use crate::db::ForgeStores;
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::ConfigSyncRuntime;
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;
+use aster_forge_utils::time::Clock;
 use sea_orm::DatabaseConnection;
 
 use super::state::AppState;
@@ -24,6 +26,10 @@ pub trait DatabaseRuntimeState {
     /// replica: every committed write is visible to the next read. Reads that
     /// decide a write belong inside that write's transaction instead.
     fn reader_db(&self) -> &DatabaseConnection;
+    /// The Forge-owned stores over the writer.
+    fn forge_stores(&self) -> &ForgeStores;
+    /// The wall clock every time-sensitive read goes through.
+    fn clock(&self) -> &Arc<dyn Clock>;
 }
 
 /// Exposes the static, file/CLI-loaded configuration.
@@ -129,6 +135,14 @@ impl DatabaseRuntimeState for AppState {
 
     fn reader_db(&self) -> &DatabaseConnection {
         self.reader_db()
+    }
+
+    fn forge_stores(&self) -> &ForgeStores {
+        self.forge_stores()
+    }
+
+    fn clock(&self) -> &Arc<dyn Clock> {
+        self.clock()
     }
 }
 

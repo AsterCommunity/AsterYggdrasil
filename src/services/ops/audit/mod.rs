@@ -23,7 +23,7 @@ pub use details::{
 };
 pub use filters::{AuditLogFilterQuery, AuditLogFilters};
 pub use manager::{
-    AuditLogInput, log, log_with_db_and_config, log_with_details, should_record,
+    AuditLogInput, log, log_with_details, log_with_writer_and_config, should_record,
     should_record_with_config,
 };
 pub use models::{AuditLogEntry, AuditPresentation, AuditPresentationMessage, AuditUserSummary};

@@ -1,13 +1,13 @@
 //! Avatar runtime configuration.
 //!
 //! This module keeps the product-specific config binding for avatar base URLs.
-//! The shared normalization and defaulting logic lives in Forge config, while
+//! The shared normalization and defaulting logic lives in Forge utils, while
 //! this crate still owns the runtime key, local schema wiring, and tests around
 //! product state.
 
 use crate::config::RuntimeConfig;
-use crate::errors::Result;
-use aster_forge_config::avatar::{
+use crate::errors::{AsterError, Result};
+use aster_forge_utils::avatar::{
     gravatar_base_url_or_default as forge_gravatar_base_url_or_default,
     normalize_gravatar_base_url_config_value as forge_normalize_gravatar_base_url_config_value,
 };
@@ -17,7 +17,8 @@ pub use crate::config::definitions::GRAVATAR_BASE_URL_KEY;
 /// Validates a stored `gravatar_base_url` value, accepting only http(s) URLs
 /// without query strings or fragments.
 pub fn normalize_gravatar_base_url_config_value(value: &str) -> Result<String> {
-    forge_normalize_gravatar_base_url_config_value(value).map_err(Into::into)
+    forge_normalize_gravatar_base_url_config_value(value)
+        .map_err(|error| AsterError::validation_error(error.to_string()))
 }
 
 /// Returns the configured Gravatar base URL, or the Forge default
@@ -34,7 +35,7 @@ mod tests {
     use super::{gravatar_base_url_or_default, normalize_gravatar_base_url_config_value};
     use crate::config::RuntimeConfig;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
+    use aster_forge_config::SystemConfigEntry;
     #[test]
     fn gravatar_base_url_normalization_rejects_query_and_bad_scheme() {
         assert_eq!(
@@ -53,7 +54,7 @@ mod tests {
     #[test]
     fn gravatar_base_url_defaults_when_runtime_value_is_blank() {
         let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(system_config::Model {
+        runtime_config.apply(SystemConfigEntry {
             id: 1,
             key: super::GRAVATAR_BASE_URL_KEY.to_string(),
             value: "   ".to_string(),

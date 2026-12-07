@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use actix_web::web;
-use aster_forge_db::{RuntimeLeaseDbStore, ScheduledTaskDbStore};
+use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_tasks::TaskRuntimeStatus;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
@@ -18,7 +18,8 @@ use tokio_util::sync::CancellationToken;
 
 mod common;
 
-const LEASE_ID: &str = "aster_yggdrasil.background_tasks";
+const NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
+const LEASE_ID: ReverseDns = ReverseDns::new("aster_yggdrasil.background_tasks");
 const LEASE_TTL: Duration = Duration::from_secs(2);
 const RENEW_INTERVAL: Duration = Duration::from_millis(500);
 const STANDBY_RETRY: Duration = Duration::from_millis(250);
@@ -29,10 +30,12 @@ fn spawn_group(
     stop: CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
-        "aster_yggdrasil",
+        NAMESPACE,
         LEASE_ID,
-        RuntimeLeaseDbStore::new(state.writer_db().clone()),
-        ScheduledTaskDbStore::new(state.writer_db().clone()),
+        state.runtime_id.clone(),
+        state.forge_stores.runtime_leases.clone(),
+        state.forge_stores.scheduled_tasks.clone(),
+        state.clock.clone(),
         state.clone(),
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
@@ -108,9 +111,9 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
         .query_one_raw(sea_orm::Statement::from_sql_and_values(
             backend,
             format!(
-                "SELECT owner_id, expires_at FROM runtime_leases WHERE lease_id = {placeholder}"
+                "SELECT owner_id, expires_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
             ),
-            [LEASE_ID.into()],
+            [LEASE_ID.as_str().into()],
         ))
         .await
         .expect("runtime lease query should succeed");
@@ -138,8 +141,8 @@ async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
         .writer_db()
         .query_one_raw(sea_orm::Statement::from_sql_and_values(
             backend,
-            format!("SELECT created_at FROM runtime_leases WHERE lease_id = {placeholder}"),
-            [LEASE_ID.into()],
+            format!("SELECT created_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"),
+            [LEASE_ID.as_str().into()],
         ))
         .await
         .expect("runtime lease query should succeed")
@@ -164,11 +167,11 @@ async fn cleanup_task_last_finished_at(state: &AppState) -> Option<chrono::DateT
         .query_one_raw(sea_orm::Statement::from_sql_and_values(
             backend,
             format!(
-                "SELECT last_finished_at FROM scheduled_tasks \
+                "SELECT last_finished_at FROM aster_forge_scheduled_tasks \
                  WHERE namespace = {namespace_ph} AND task_name = {name_ph}"
             ),
             [
-                "aster_yggdrasil".into(),
+                NAMESPACE.as_str().into(),
                 SystemRuntimeTaskKind::TaskCleanup.as_str().into(),
             ],
         ))
@@ -341,10 +344,12 @@ fn spawn_probe_group(
     runs: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 ) -> tokio::task::JoinHandle<()> {
     let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
-        "aster_yggdrasil",
+        NAMESPACE,
         LEASE_ID,
-        RuntimeLeaseDbStore::new(state.writer_db().clone()),
-        ScheduledTaskDbStore::new(state.writer_db().clone()),
+        state.runtime_id.clone(),
+        state.forge_stores.runtime_leases.clone(),
+        state.forge_stores.scheduled_tasks.clone(),
+        state.clock.clone(),
         state.clone(),
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)

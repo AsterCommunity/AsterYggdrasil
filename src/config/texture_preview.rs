@@ -510,7 +510,7 @@ mod tests {
 
     use super::*;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
+    use aster_forge_config::SystemConfigEntry;
     #[test]
     fn normalizes_background_aliases_and_hex() {
         assert_eq!(
@@ -618,8 +618,8 @@ mod tests {
         assert_eq!(policy.spec.profile, TexturePreviewQualityProfile::Quality);
     }
 
-    fn model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    fn model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),

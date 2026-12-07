@@ -8,7 +8,7 @@ use crate::runtime::{
 };
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
-use aster_forge_validation::email::normalize_email;
+use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::{
     permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
@@ -261,7 +261,7 @@ pub fn validate_username(username: &str) -> Result<()> {
 /// Validates the email syntax through the shared normalizer (which also
 /// lower-cases the domain); does not check availability.
 pub fn validate_email(email: &str) -> Result<()> {
-    Ok(aster_forge_validation::email::normalize_email(email).map(|_| ())?)
+    Ok(NormalizedEmail::parse(email).map(|_| ())?)
 }
 
 /// Validates the password policy: 8-128 characters; no composition rules.
@@ -335,7 +335,7 @@ where
     S: RuntimeConfigRuntimeState + ?Sized,
 {
     validate_username(input.username)?;
-    let email = normalize_email(input.email)?;
+    let email = NormalizedEmail::parse(input.email)?.into_string();
     validate_email(&email)?;
     validate_password(input.password)?;
 
@@ -395,7 +395,7 @@ pub(super) fn validate_identity_input(
     password: &str,
 ) -> Result<String> {
     validate_username(username)?;
-    let email = normalize_email(email)?;
+    let email = NormalizedEmail::parse(email)?.into_string();
     validate_password(password)?;
     Ok(email)
 }

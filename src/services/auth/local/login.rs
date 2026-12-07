@@ -135,38 +135,39 @@ where
             auth_session_repo::find_by_previous_refresh_jti(state.writer_db(), refresh_jti).await?;
         if reused.is_some() {
             tracing::debug!(
-                user_id = claims.user_id,
+                subject = %claims.subject,
                 "local refresh rejected because refresh token was already rotated"
             );
             return Err(AsterError::auth_token_invalid("refresh token is stale"));
         }
         tracing::debug!(
-            user_id = claims.user_id,
+            subject = %claims.subject,
             "local refresh rejected because refresh session was not found"
         );
         return Err(AsterError::auth_token_invalid("invalid refresh token"));
     };
     if session.refresh_expires_at <= Utc::now() {
         tracing::debug!(
-            user_id = claims.user_id,
+            subject = %claims.subject,
             session_id = %session.id,
             "local refresh rejected because refresh session expired"
         );
         return Err(AsterError::auth_token_expired("refresh token expired"));
     }
-    if session.user_id != claims.user_id {
+    // Authorization decision (status + session_version): read the writer so
+    // a just-committed disable or version bump takes effect immediately.
+    let user = user_repo::find_by_public_uuid(state.writer_db(), &claims.public_uuid())
+        .await?
+        .ok_or_else(|| AsterError::auth_token_invalid("invalid refresh token"))?;
+    if session.user_id != user.id {
         tracing::debug!(
-            claims_user_id = claims.user_id,
+            subject = %claims.subject,
             session_user_id = session.user_id,
             session_id = %session.id,
             "local refresh rejected because token user did not match session user"
         );
         return Err(AsterError::auth_token_invalid("invalid refresh token"));
     }
-
-    // Authorization decision (status + session_version): read the writer so
-    // a just-committed disable or version bump takes effect immediately.
-    let user = user_repo::find_by_id(state.writer_db(), claims.user_id).await?;
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,
@@ -233,14 +234,14 @@ where
     };
     if ensure_token_type(&claims, TokenType::Refresh).is_err() {
         tracing::debug!(
-            user_id = claims.user_id,
+            subject = %claims.subject,
             "local logout ignored because token type is not refresh"
         );
         return Ok(false);
     }
     let Some(refresh_jti) = claims.jti.as_deref() else {
         tracing::debug!(
-            user_id = claims.user_id,
+            subject = %claims.subject,
             "local logout ignored because refresh token has no jti"
         );
         return Ok(false);
@@ -249,14 +250,13 @@ where
     let session = auth_session_repo::find_by_refresh_jti(state.writer_db(), refresh_jti).await?;
     let revoked = auth_session_repo::revoke_by_refresh_jti(state.writer_db(), refresh_jti).await?;
     tracing::debug!(
-        user_id = claims.user_id,
+        subject = %claims.subject,
         revoked,
         "local logout refresh session revocation finished"
     );
     if revoked {
-        let audit_user_id = session
-            .map(|session| session.user_id)
-            .unwrap_or(claims.user_id);
+        // The revoked row exists, so it names the session's user.
+        let audit_user_id = session.map_or(0, |session| session.user_id);
         let audit_ctx = audit::AuditContext::from_request(req, audit_user_id);
         audit::log(
             state,

@@ -1,7 +1,6 @@
 use crate::config::definitions::{AUTH_COOKIE_SECURE_KEY, CONFIG_REGISTRY};
 use crate::config::system_config as shared_system_config;
 use crate::config::yggdrasil::YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY;
-use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, DatabaseRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -10,9 +9,10 @@ use crate::services::ops::audit::{self, AuditContext};
 use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::{ConfigValue, config_value_audit_string};
-use aster_forge_db::PresentedSystemConfig;
-use aster_forge_db::system_config;
-use sea_orm::ConnectionTrait;
+use aster_forge_config::{
+    PresentedSystemConfig, SystemConfigEntry, SystemConfigPageRequest, SystemConfigStore,
+    SystemConfigUpsert,
+};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -84,11 +84,11 @@ pub struct SystemConfigWarning {
     pub message: String,
 }
 
-impl From<system_config::Model> for SystemConfig {
-    fn from(model: system_config::Model) -> Self {
-        let presented = aster_forge_db::present_system_config(model, |error| {
+impl From<SystemConfigEntry> for SystemConfig {
+    fn from(entry: SystemConfigEntry) -> Self {
+        let presented = entry.present(|error| {
             tracing::warn!(
-                error = %error,
+                error = error as &dyn std::error::Error,
                 "invalid stored config value; returning an empty presentation value"
             );
         });
@@ -118,18 +118,22 @@ impl From<PresentedSystemConfig> for SystemConfig {
 
 /// Seeds every registered config key with its default value when missing;
 /// runs at startup and in migrations so readers never see absent rows.
-pub async fn ensure_defaults<C: ConnectionTrait>(db: &C) -> Result<()> {
+pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
     tracing::debug!("ensuring default system configs");
-    system_config_repo::ensure_defaults(db).await?;
-    tracing::debug!("ensured default system configs");
+    let report = store.ensure_defaults().await?;
+    tracing::debug!(
+        inserted = report.inserted,
+        deprecated_deleted = report.deprecated_deleted,
+        "ensured default system configs"
+    );
     Ok(())
 }
 
 /// Opt-in bootstrap override that forces the secure-cookie flag off, so the
 /// first admin login works over plain HTTP before TLS is set up; a no-op
 /// unless explicitly enabled at startup.
-pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
-    db: &C,
+pub async fn bootstrap_insecure_cookies(
+    store: &SystemConfigStore,
     bootstrap_insecure_cookies: bool,
 ) -> Result<()> {
     if !bootstrap_insecure_cookies {
@@ -138,7 +142,9 @@ pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
     }
 
     tracing::debug!("bootstrapping insecure cookie config");
-    system_config_repo::ensure_system_value_if_missing(db, AUTH_COOKIE_SECURE_KEY, "false").await?;
+    store
+        .ensure_system_value_if_missing(AUTH_COOKIE_SECURE_KEY, "false")
+        .await?;
     Ok(())
 }
 
@@ -152,7 +158,11 @@ pub(crate) async fn list_cursor(
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
-    let page = system_config_repo::find_cursor(state.reader_db(), limit, after_id).await?;
+    let page = state
+        .forge_stores()
+        .system_config
+        .list_page(SystemConfigPageRequest { limit, after_id })
+        .await?;
     let next_cursor = if page.has_more {
         page.items.last().map(|config| IdCursor { id: config.id })
     } else {
@@ -180,7 +190,10 @@ pub(crate) async fn get_by_key(
     key: &str,
 ) -> Result<SystemConfig> {
     tracing::debug!(key, "loading system config by key");
-    system_config_repo::find_by_key(state.reader_db(), key)
+    state
+        .forge_stores()
+        .system_config
+        .find(key)
         .await?
         .map(apply_system_config_definition)
         .map(Into::into)
@@ -213,7 +226,11 @@ async fn set_with_visibility(
 pub(crate) async fn delete(state: &impl SystemConfigMutationState, key: &str) -> Result<()> {
     tracing::debug!(key, "deleting system config");
     let result: Result<()> = async {
-        system_config_repo::delete_by_key(state.writer_db(), key).await?;
+        let store = &state.forge_stores().system_config;
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            store.delete_custom_in(txn, key).await
+        })
+        .await?;
         state.runtime_config().remove(key);
         state
             .config_sync()
@@ -283,7 +300,10 @@ pub(crate) async fn set_with_audit_and_visibility_result(
 ) -> Result<SystemConfigUpdateResult> {
     // The prior visibility feeds the audit record for this write; it is read
     // right before the save.
-    let prior_visibility = system_config_repo::find_by_key(state.writer_db(), key)
+    let prior_visibility = state
+        .forge_stores()
+        .system_config
+        .find(key)
         .await?
         .map(|config| config.visibility);
     let saved = save_config(state, key, value, visibility, Some(updated_by)).await?;
@@ -301,8 +321,8 @@ async fn save_config(
     value: &ConfigValue,
     visibility: Option<ConfigVisibility>,
     updated_by: Option<i64>,
-) -> Result<system_config::Model> {
-    let result: Result<system_config::Model> = async {
+) -> Result<SystemConfigEntry> {
+    let result: Result<SystemConfigEntry> = async {
         validate_direct_config_update_target(key)?;
         validate_visibility_target(key, visibility)?;
         let normalized_value = CONFIG_REGISTRY.value_to_storage_for_key(
@@ -311,14 +331,17 @@ async fn save_config(
             value,
         )?;
 
-        let saved = system_config_repo::upsert_with_options(
-            state.writer_db(),
-            key,
-            &normalized_value,
-            visibility,
-            updated_by,
-        )
-        .await?;
+        let saved = state
+            .forge_stores()
+            .system_config
+            .upsert(SystemConfigUpsert {
+                key,
+                value: &normalized_value,
+                visibility,
+                sensitivity: None,
+                updated_by,
+            })
+            .await?;
         let saved = apply_system_config_definition(saved);
         state.runtime_config().apply(saved.clone());
         state
@@ -381,7 +404,7 @@ fn record_config_mutation_status(
 async fn audit_config_update(
     state: &impl SharedRuntimeState,
     audit_ctx: &AuditContext,
-    config: &system_config::Model,
+    config: &SystemConfigEntry,
     prior_visibility: Option<ConfigVisibility>,
 ) {
     audit::log_with_details(
@@ -432,7 +455,7 @@ fn validate_direct_config_update_target(key: &str) -> Result<()> {
     Ok(())
 }
 
-fn apply_system_config_definition(config: system_config::Model) -> system_config::Model {
+fn apply_system_config_definition(config: SystemConfigEntry) -> SystemConfigEntry {
     shared_system_config::apply_definition(config)
 }
 
@@ -454,62 +477,26 @@ mod tests {
     use crate::config::definitions::{
         ALL_CONFIGS, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY, PUBLIC_SITE_URL_KEY,
     };
-    use crate::config::{Config, DatabaseConfig, RuntimeConfig};
-    use crate::db;
-    use crate::db::repository::system_config_repo;
+    use crate::config::Config;
     use crate::runtime::AppState;
     use crate::services::ops::audit::AuditContext;
     use crate::services::ops::config::SystemConfig;
     use crate::services::ops::config::system::SystemConfigMutationState;
     use aster_forge_cache::CacheConfig;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::DbHandles;
     async fn build_test_state() -> AppState {
-        let db_cfg = DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
-            .await
-            .expect("config service test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("config service test migrations should succeed");
-        ensure_defaults(&db)
+        let test_db = crate::runtime::test_support::memory_database().await;
+        ensure_defaults(&test_db.stores.system_config)
             .await
             .expect("config service defaults should be seeded");
 
-        let runtime_config = Arc::new(RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("config service runtime config should reload");
-
         let config = Arc::new(Config {
-            database: db_cfg,
             cache: CacheConfig {
                 ..Default::default()
             },
             ..Default::default()
         });
-        let cache = aster_forge_cache::create_cache(&config.cache).await;
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("object storage should initialize");
-        AppState::from_parts(crate::runtime::AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("config service test AppState should build")
+        crate::runtime::test_support::setup_state_with_config(test_db, config).await
     }
 
     async fn set(
@@ -582,8 +569,8 @@ mod tests {
         assert_eq!(config.value, ConfigValue::StringArray(Vec::new()));
     }
 
-    fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_config::Model {
-        aster_forge_db::system_config::Model {
+    fn system_config_model(key: &str, value: &str) -> aster_forge_config::SystemConfigEntry {
+        aster_forge_config::SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -665,21 +652,13 @@ mod tests {
 
     #[tokio::test]
     async fn bootstrap_insecure_cookies_seeds_cookie_secure_false_when_missing() {
-        let db_cfg = DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
-            .await
-            .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        let test_db = crate::runtime::test_support::memory_database().await;
+
+        bootstrap_insecure_cookies(&test_db.stores.system_config, true)
             .await
             .unwrap();
 
-        bootstrap_insecure_cookies(&db, true).await.unwrap();
-
-        let config = system_config_repo::find_by_key(&db, AUTH_COOKIE_SECURE_KEY)
+        let config = test_db.stores.system_config.find(AUTH_COOKIE_SECURE_KEY)
             .await
             .unwrap()
             .unwrap();
@@ -694,7 +673,7 @@ mod tests {
         set(&state, AUTH_COOKIE_SECURE_KEY, "true", 42)
             .await
             .unwrap();
-        bootstrap_insecure_cookies(state.writer_db(), true)
+        bootstrap_insecure_cookies(&state.forge_stores().system_config, true)
             .await
             .unwrap();
 
@@ -770,7 +749,10 @@ mod tests {
         delete(&state, "custom.delete_me").await.unwrap();
         assert!(state.runtime_config().get("custom.delete_me").is_none());
         assert!(
-            system_config_repo::find_by_key(state.writer_db(), "custom.delete_me")
+            state
+                .forge_stores()
+                .system_config
+                .find("custom.delete_me")
                 .await
                 .unwrap()
                 .is_none()

@@ -1,5 +1,6 @@
 //! User repository.
 
+use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
@@ -77,12 +78,13 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::Mod
 /// where the single-writer model provides the same serialization), so two
 /// concurrent admin writes to the same account serialize on the row instead
 /// of stacking lost updates. Returns `None` when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<user::Model>> {
+pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<user::Model>> {
     User::find()
         .filter(user::Column::Id.eq(id))
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
+        .map(super::locked_row)
 }
 
 /// Batch-loads users by id, ordered by id ascending.
@@ -213,7 +215,7 @@ pub async fn list_admin_cursor<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 fn apply_admin_filters(
@@ -498,22 +500,10 @@ mod tests {
         bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id,
         find_by_identifier, find_by_ids, find_by_public_uuid,
     };
-    use crate::config::DatabaseConfig;
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .expect("user repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("user repo test migrations should succeed");
+        let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
         db
     }
 

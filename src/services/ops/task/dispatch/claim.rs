@@ -1,5 +1,5 @@
 use crate::config::operations;
-use crate::db::repository::{background_task_repo, system_config_repo};
+use crate::db::repository::background_task_repo;
 use crate::errors::Result;
 use crate::runtime::DatabaseRuntimeState;
 use aster_forge_db::transaction;
@@ -37,7 +37,10 @@ where
         let claim_limit = aster_forge_tasks::claim_limit_to_u64(request.max_claim);
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
+            self.state
+                .forge_stores()
+                .system_config
+                .lock_key_in(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
                 .await?;
             let active = background_task_repo::count_active_processing_by_kinds(
                 txn,
@@ -111,6 +114,7 @@ pub(super) async fn claim_due_for_lane(
         max_claim,
         TASK_PROCESSING_STALE_SECS,
         task_lane,
+        state.clock().as_ref(),
     )
     .await
 }

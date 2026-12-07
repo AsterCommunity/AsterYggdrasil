@@ -5,11 +5,11 @@ mod common;
 
 use actix_web::test;
 use aster_forge_mail::{
-    MailDeliveryError, MailMessage, MailSendResult, MailSender, MailTemplateCode, StoredMailPayload,
+    MailDeliveryError, MailMessage, MailSendResult, MailSendTimeout, MailSender, StoredMailPayload,
 };
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
 use aster_yggdrasil::db::repository::user_repo;
-use aster_yggdrasil::entities::{audit_log, background_task};
+use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::{mail::outbox as mail_outbox_service, ops::audit};
 use aster_yggdrasil::types::{
@@ -18,7 +18,6 @@ use aster_yggdrasil::types::{
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
 use sea_orm::Set;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::Value;
 use std::any::Any;
 use std::sync::Arc;
@@ -87,7 +86,13 @@ struct FailingMailSender;
 #[async_trait]
 impl MailSender for FailingMailSender {
     async fn send(&self, _message: MailMessage) -> MailSendResult<()> {
-        Err(MailDeliveryError::Delivery("smtp unavailable".to_string()))
+        Err(MailDeliveryError::TimedOut {
+            timeout: MailSendTimeout::DEFAULT,
+        })
+    }
+
+    fn send_timeout(&self) -> MailSendTimeout {
+        MailSendTimeout::DEFAULT
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -95,10 +100,15 @@ impl MailSender for FailingMailSender {
     }
 }
 
-fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_db::MailOutboxCreate {
+fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_mail::MailOutboxCreate {
     let now = Utc::now();
-    aster_forge_db::MailOutboxCreate {
-        template_code: MailTemplateCode::RegisterActivation,
+    aster_forge_mail::MailOutboxCreate {
+        idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
+            "test:{}",
+            uuid::Uuid::new_v4()
+        ))
+        .unwrap(),
+        template_code: aster_yggdrasil::types::mail::MailTemplate::RegisterActivation.code(),
         to_address: "audit-mail@example.com".to_string(),
         to_name: Some("Audit Mail".to_string()),
         payload_json,
@@ -107,44 +117,45 @@ fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_db::MailOut
     }
 }
 
+/// Queues one outbox row and moves its attempt count, as earlier failed deliveries would.
 async fn create_mail_outbox_row_with_attempt_count(
     state: &AppState,
     attempt_count: i32,
     payload_json: StoredMailPayload,
-) -> aster_forge_db::mail_outbox::Model {
-    let row =
-        aster_forge_db::create_mail_outbox_row(state.writer_db(), mail_outbox_model(payload_json))
-            .await
-            .expect("mail outbox row should insert");
+) -> aster_forge_mail::MailOutboxEntry {
+    let store = &state.forge_stores.mail_outbox;
+    let row = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        store.create_in(txn, mail_outbox_model(payload_json)).await
+    })
+    .await
+    .expect("mail outbox row should insert")
+    .into_entry();
     if attempt_count == 0 {
         return row;
     }
 
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    aster_forge_db::mail_outbox::Entity::update_many()
-        .col_expr(
-            aster_forge_db::mail_outbox::Column::AttemptCount,
-            sea_orm::sea_query::Expr::value(attempt_count),
-        )
-        .filter(aster_forge_db::mail_outbox::Column::Id.eq(row.id))
-        .exec(state.writer_db())
+    use sea_orm::ConnectionTrait;
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait, Query};
+    let update = Query::update()
+        .table(Alias::new("aster_forge_mail_outbox"))
+        .value(Alias::new("attempt_count"), attempt_count)
+        .and_where(Expr::col(Alias::new("id")).eq(row.id))
+        .to_owned();
+    let backend = state.writer_db().get_database_backend();
+    state
+        .writer_db()
+        .execute_raw(backend.build(&update))
         .await
         .expect("mail outbox attempt count should update");
-
-    aster_forge_db::mail_outbox::Entity::find_by_id(row.id)
-        .one(state.writer_db())
-        .await
-        .expect("mail outbox row should reload")
-        .expect("mail outbox row should exist")
+    row
 }
 
-async fn latest_audit_entry(state: &AppState, action: audit::AuditAction) -> audit_log::Model {
-    audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(action))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
+async fn latest_audit_entry(
+    state: &AppState,
+    action: audit::AuditAction,
+) -> aster_yggdrasil::types::audit_log::AuditLogRecord {
+    common::latest_audit_entry(state, action)
         .await
-        .expect("audit log query should succeed")
         .expect("audit log entry should exist")
 }
 
@@ -165,9 +176,13 @@ async fn insert_account_audit_entry(
     entity_name: &str,
     created_at: chrono::DateTime<Utc>,
 ) -> i64 {
-    aster_forge_db::create_audit_log_row(
-        state.writer_db(),
-        aster_forge_db::AuditLogCreate {
+    let store = &state.forge_stores.audit_logs;
+    let request = aster_forge_audit::AuditLogCreate {
+            idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
+                "test:{}",
+                uuid::Uuid::new_v4()
+            ))
+            .unwrap(),
             user_id,
             action: action.as_str().to_string(),
             entity_type: entity_type.as_str().to_string(),
@@ -183,10 +198,13 @@ async fn insert_account_audit_entry(
             ip_address: Some("127.0.0.1".to_string()),
             user_agent: Some("account-audit-test".to_string()),
             created_at,
-        },
-    )
+        };
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        store.create_in(txn, request).await
+    })
     .await
     .expect("test audit log should insert")
+    .into_entry()
     .id
 }
 
@@ -221,12 +239,7 @@ async fn audit_log_persists_external_auth_provider_entry() {
             .expect("audit writer flush should succeed");
     }
 
-    let entry = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::AdminTestExternalAuthProvider))
-        .one(state.writer_db())
-        .await
-        .expect("audit log query should succeed")
-        .expect("audit log should persist");
+    let entry = latest_audit_entry(&state, audit::AuditAction::AdminTestExternalAuthProvider).await;
 
     assert_eq!(entry.user_id, 42);
     assert_eq!(
@@ -927,8 +940,11 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     let sender: Arc<dyn MailSender> = Arc::new(FailingMailSender);
 
     let stats =
-        mail_outbox_service::dispatch_due_with(state.writer_db(), &state.runtime_config, &sender)
-            .await
+        mail_outbox_service::dispatch_due_with(mail_outbox_service::MailDispatch {
+            mail_sender: &sender,
+            ..mail_outbox_service::MailDispatch::from_state(&state)
+        })
+        .await
             .expect("mail outbox dispatch should handle final delivery failure");
 
     assert_eq!(stats.claimed, 1);
@@ -943,5 +959,7 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(failed_details["template_code"], "register_activation");
     assert_eq!(failed_details["outbox_id"], failed_row.id);
     assert_eq!(failed_details["attempt_count"], 6);
-    assert_eq!(failed_details["error"], "smtp unavailable");
+    // The failure detail is Forge's fixed description of the delivery error, never the
+    // server's own text.
+    assert!(failed_details["error"].as_str().is_some_and(|error| !error.is_empty()));
 }

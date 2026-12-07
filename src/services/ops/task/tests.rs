@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::{AppState, AppStateParts};
+use crate::runtime::AppState;
 use crate::services::ops::task::admin::{build_task_info, validate_admin_task_cleanup_status};
 use crate::services::ops::task::create::create_typed_task_record;
 use crate::services::ops::task::lease::{
@@ -23,26 +23,10 @@ use std::time::Duration as StdDuration;
 use tokio_util::sync::CancellationToken;
 
 async fn test_state() -> AppState {
-    let db_cfg = crate::config::DatabaseConfig {
-        url: "sqlite::memory:".into(),
-        pool_size: 1,
-        retry_count: 0,
-    };
-    let db = crate::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
-        .await
-        .expect("task service test database should connect");
-    aster_yggdrasil_migration::Migrator::up(&db, None)
-        .await
-        .expect("task service test migrations should run");
-    crate::services::ops::config::ensure_defaults(&db)
+    let test_db = crate::runtime::test_support::memory_database().await;
+    crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
         .await
         .expect("task service test defaults should seed");
-
-    let runtime_config = Arc::new(crate::config::RuntimeConfig::new());
-    runtime_config
-        .reload(&db)
-        .await
-        .expect("task service runtime config should reload");
 
     let test_dir = format!("/tmp/asteryggdrasil-task-service-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
@@ -53,27 +37,12 @@ async fn test_state() -> AppState {
             temp_dir,
             ..Default::default()
         },
-        database: db_cfg,
         cache: aster_forge_cache::CacheConfig {
             ..Default::default()
         },
         ..Default::default()
     });
-    let cache = aster_forge_cache::create_cache(&config.cache).await;
-    let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-        .expect("object storage should initialize");
-    AppState::from_parts(AppStateParts {
-        audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-        db_handles: aster_forge_db::DbHandles::single(db),
-        config,
-        runtime_config,
-        cache,
-        texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-    })
-    .expect("task service test AppState should build")
+    crate::runtime::test_support::setup_state_with_config(test_db, config).await
 }
 
 fn task_model(
@@ -192,15 +161,17 @@ fn messages_that_merely_start_with_old_prefixes_are_not_control_outcomes() {
         AsterError::validation_error("background task lease lost"),
         AsterError::database_operation("background task worker shutdown requested"),
         // Non-control Forge task errors whose text reuses the prefixes stay plain internal errors.
-        AsterError::from(TaskCoreError::InvalidValue(
-            "background task lease lost".to_string(),
-        )),
-        AsterError::from(TaskCoreError::Codec(
-            "background task lease renewal timed out".to_string(),
-        )),
-        AsterError::from(TaskCoreError::Io(
-            "background task worker shutdown requested".to_string(),
-        )),
+        AsterError::from(TaskCoreError::KindMismatch {
+            task_id: 1,
+            kind: "background task lease lost".to_string(),
+        }),
+        AsterError::from(TaskCoreError::UnknownStep {
+            key: "background task lease renewal timed out".to_string(),
+        }),
+        AsterError::from(TaskCoreError::Io {
+            operation: "background task worker shutdown requested",
+            source: std::io::Error::other("io"),
+        }),
     ];
     for error in &impostors {
         assert_eq!(error.task_interruption(), None, "{error:?}");
@@ -215,7 +186,7 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
     let state = test_state().await;
     state
         .runtime_config()
-        .apply(aster_forge_db::system_config::Model {
+        .apply(aster_forge_config::SystemConfigEntry {
             id: 999,
             key: operations::TASK_RETENTION_HOURS_KEY.to_string(),
             value: "48".to_string(),
@@ -469,9 +440,9 @@ async fn temp_dir_helpers_prepare_and_cleanup_token_and_task_directories() {
         .unwrap();
     assert!(!tokio::fs::try_exists(&token_dir).await.unwrap());
 
-    let task_dir = aster_forge_utils::paths::task_temp_dir(&temp_root, lease.task_id);
+    let task_dir = aster_forge_tasks::task_temp_dir(&temp_root, lease.task_id);
     let other_token_dir =
-        aster_forge_utils::paths::task_token_temp_dir(&temp_root, lease.task_id, 999);
+        aster_forge_tasks::task_token_temp_dir(&temp_root, TaskLease::new(lease.task_id, 999));
     tokio::fs::create_dir_all(&other_token_dir).await.unwrap();
     assert!(tokio::fs::try_exists(&task_dir).await.unwrap());
 

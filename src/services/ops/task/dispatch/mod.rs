@@ -49,7 +49,9 @@ type ClaimedTaskExecutionHooks = aster_forge_tasks::ClaimedTaskExecutionConfig<
 
 /// Lease/heartbeat/retry configuration for claimed-task execution, shared by
 /// the queue consumer and test drivers so fenced semantics stay identical.
-pub(crate) fn claimed_task_execution_config() -> ClaimedTaskExecutionHooks {
+pub(crate) fn claimed_task_execution_config(
+    clock: std::sync::Arc<dyn aster_forge_utils::time::Clock>,
+) -> ClaimedTaskExecutionHooks {
     aster_forge_tasks::ClaimedTaskExecutionConfig {
         renewal_timeout: aster_forge_tasks::task_lease_renewal_timeout(
             TASK_PROCESSING_STALE_SECS,
@@ -58,5 +60,6 @@ pub(crate) fn claimed_task_execution_config() -> ClaimedTaskExecutionHooks {
         heartbeat_interval: std::time::Duration::from_secs(TASK_HEARTBEAT_INTERVAL_SECS),
         lease_expires_at: task_lease_expires_at,
         retry_delay_secs: aster_forge_tasks::default_task_retry_delay_secs,
+        clock,
     }
 }

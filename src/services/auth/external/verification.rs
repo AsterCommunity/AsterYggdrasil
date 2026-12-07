@@ -163,6 +163,7 @@ pub async fn start_email_verification(
             )
         })?;
         outbox::enqueue(
+            state,
             &txn,
             &email,
             None,

@@ -180,7 +180,10 @@ async fn retry_task_record(
     }
 
     cleanup_task_temp_dir_for_task(state, task.id).await?;
-    let steps_json = serialize_task_steps(&registry::initial_task_steps(task.kind))?;
+    let steps_json = serialize_task_steps(&registry::initial_task_steps(
+        task.kind,
+        state.clock().as_ref(),
+    ))?;
     let max_attempts = registry::max_attempts(state.runtime_config().as_ref(), task.kind);
     let now = Utc::now();
 

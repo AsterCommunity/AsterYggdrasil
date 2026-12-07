@@ -126,7 +126,8 @@ impl ConfigLocation {
         if cfg
             .database
             .url
-            .as_url()
+            .as_ref()
+            .and_then(aster_forge_db::DatabaseUrl::as_url)
             .is_some_and(|url| url.trim().is_empty())
         {
             return Err(AsterError::config_error("database URL must not be empty"));
@@ -375,9 +376,14 @@ fn resolve_loaded_paths(base_dir: &Path, config_path: &Path, cfg: &mut Config) -
             );
         }
     }
-    if let aster_forge_db::DatabaseUrl::Url(url) = &cfg.database.url {
-        let resolved = resolve_config_relative_sqlite_url(base_dir, config_dir, url)?;
-        cfg.database.url = absolutize_sqlite_url(base_dir, resolved).into();
+    // The default SQLite database lives under the instance root like a configured one, so it
+    // is filled in before relative SQLite paths are anchored.
+    let url = cfg.database.url.get_or_insert_with(|| {
+        crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL.into()
+    });
+    if let aster_forge_db::DatabaseUrl::Url(raw) = url {
+        let resolved = resolve_config_relative_sqlite_url(base_dir, config_dir, raw)?;
+        *url = absolutize_sqlite_url(base_dir, resolved).into();
     }
     Ok(())
 }
@@ -494,10 +500,10 @@ mod tests {
         assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
         assert_eq!(cfg.server.temp_dir, rooted(&dir, DEFAULT_TEMP_DIR));
 
@@ -543,10 +549,10 @@ temp_dir = ".tmp"
         let first = super::load_at(&location).unwrap();
         assert_eq!(
             first.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &instance,
                 "custom-instance.db?mode=rwc"
-            ))
+            )))
         );
 
         // Second load (next process start): must read the same file again, not
@@ -554,10 +560,10 @@ temp_dir = ".tmp"
         let second = super::load_at(&location).unwrap();
         assert_eq!(
             second.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &instance,
                 "custom-instance.db?mode=rwc"
-            )),
+            ))),
             "a second load of a non-.toml config file must not fall back to defaults"
         );
         assert_eq!(
@@ -578,15 +584,18 @@ temp_dir = ".tmp"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
         assert_eq!(cfg.server.temp_dir, rooted(&dir, DEFAULT_TEMP_DIR));
         assert_eq!(cfg.texture_storage.backend, "local");
         assert_eq!(cfg.texture_storage.local_root, rooted(&dir, "data/storage"));
-        assert!(cfg.network_trust.trusted_proxies.is_empty());
+        assert_eq!(
+            cfg.network_trust.trusted_proxies,
+            aster_forge_utils::net::TrustedProxies::default()
+        );
         assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
         assert!(generated.contains("# AsterYggdrasil configuration file"));
         assert!(generated.contains("[server]"));
@@ -621,10 +630,10 @@ url = "sqlite://custom.db?mode=rwc"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
         assert!(dir.join("config.toml").exists());
         assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
@@ -641,10 +650,10 @@ url = "sqlite://custom.db?mode=rwc"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
         assert!(dir.join("asteryggdrasil.db").exists());
         assert!(!dir.join(DEFAULT_SQLITE_DATABASE_PATH).exists());
@@ -672,10 +681,10 @@ local_root = "data/storage"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
         assert_eq!(cfg.server.temp_dir, rooted(&dir, DEFAULT_TEMP_DIR));
         assert_eq!(cfg.texture_storage.local_root, rooted(&dir, "data/storage"));
@@ -736,7 +745,7 @@ local_root = "legacy-textures"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(&dir, "data/custom.db?mode=rwc"))
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(&dir, "data/custom.db?mode=rwc")))
         );
         assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
         assert!(dir.join("asteryggdrasil.db").exists());
@@ -753,7 +762,7 @@ local_root = "legacy-textures"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(&dir, "data/custom.db?mode=rwc"))
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(&dir, "data/custom.db?mode=rwc")))
         );
 
         let _ = std::fs::remove_dir_all(dir);
@@ -768,10 +777,10 @@ local_root = "legacy-textures"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
 
         let _ = std::fs::remove_dir_all(dir);
@@ -791,10 +800,10 @@ local_root = "legacy-textures"
 
         assert_eq!(
             cfg.database.url,
-            aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
+            Some(aster_forge_db::DatabaseUrl::Url(rooted_sqlite(
                 &dir,
                 "data/asteryggdrasil.db?mode=rwc"
-            ))
+            )))
         );
 
         let _ = std::fs::remove_dir_all(dir);
@@ -999,11 +1008,11 @@ mod operations_cli_tests {
         let cfg = location
             .load_read_only(None, env(&[("ASTER__DATABASE__URL", postgres)]))
             .unwrap();
-        assert_eq!(cfg.database.url.as_url(), Some(postgres));
+        assert_eq!(cfg.database.url.as_ref().and_then(aster_forge_db::DatabaseUrl::as_url), Some(postgres));
         let cfg = location
             .load_read_only(Some("sqlite::memory:"), env(&[]))
             .unwrap();
-        assert_eq!(cfg.database.url.as_url(), Some("sqlite::memory:"));
+        assert_eq!(cfg.database.url.as_ref().and_then(aster_forge_db::DatabaseUrl::as_url), Some("sqlite::memory:"));
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
@@ -1033,7 +1042,7 @@ mod operations_cli_tests {
         std::fs::write(&path, original).unwrap();
         let cfg = location.load_read_only(None, env(&[])).unwrap();
         let expected = format!("sqlite://{}?mode=rw", root.path().join("file.db").display());
-        assert_eq!(cfg.database.url.as_url(), Some(expected.as_str()));
+        assert_eq!(cfg.database.url.as_ref().and_then(aster_forge_db::DatabaseUrl::as_url), Some(expected.as_str()));
         let cfg = location
             .load_read_only(
                 None,
@@ -1041,7 +1050,7 @@ mod operations_cli_tests {
             )
             .unwrap();
         assert_eq!(
-            cfg.database.url.as_url(),
+            cfg.database.url.as_ref().and_then(aster_forge_db::DatabaseUrl::as_url),
             Some("mysql://localhost/from_env")
         );
         let cfg = location
@@ -1051,7 +1060,7 @@ mod operations_cli_tests {
             )
             .unwrap();
         assert_eq!(
-            cfg.database.url.as_url(),
+            cfg.database.url.as_ref().and_then(aster_forge_db::DatabaseUrl::as_url),
             Some("postgres://localhost/from_flag")
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);

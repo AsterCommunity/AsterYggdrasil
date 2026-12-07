@@ -3,6 +3,7 @@
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
+use crate::db::ForgeStores;
 use crate::errors::{AsterError, Result};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
@@ -10,6 +11,8 @@ use aster_forge_config::ConfigSyncRuntime;
 use aster_forge_db::DbHandles;
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;
+use aster_forge_utils::id::RuntimeId;
+use aster_forge_utils::time::Clock;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +30,14 @@ const YGGDRASIL_SESSION_FORWARD_USER_AGENT: &str = concat!(
 pub struct AppState {
     /// Writer/reader database connections resolved at startup.
     pub db_handles: DbHandles,
+    /// The Forge-owned stores (system config, mail outbox, audit logs, scheduled tasks,
+    /// runtime leases), built from the verified migrations.
+    pub forge_stores: ForgeStores,
+    /// The wall clock every time-sensitive service reads.
+    pub clock: Arc<dyn Clock>,
+    /// This process's runtime instance id: the lease owner, the scheduled task claimant and
+    /// the mail outbox claimant.
+    pub runtime_id: RuntimeId,
     /// Static, file/CLI-loaded configuration; immutable for the process lifetime.
     pub config: Arc<Config>,
     /// Database-backed runtime configuration with cross-process hot reload.
@@ -46,6 +57,8 @@ pub struct AppState {
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
     /// Monotonic instant the process state was assembled, used for uptime.
     pub started_at: Instant,
+    /// The process's one GCRA limiter over the cache, which every rate limit tier shares.
+    pub rate_limiter: aster_forge_cache::GcraLimiter,
     /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
     pub yggdrasil_rate_limiter: YggdrasilRateLimiter,
     /// Per-IP rate limit tiers installed by route registration; built once so
@@ -67,6 +80,12 @@ pub struct AppState {
 pub struct AppStateParts {
     /// Writer/reader database connections resolved at startup.
     pub db_handles: DbHandles,
+    /// The Forge-owned stores built from the verified migrations.
+    pub forge_stores: ForgeStores,
+    /// The wall clock every time-sensitive service reads.
+    pub clock: Arc<dyn Clock>,
+    /// This process's runtime instance id.
+    pub runtime_id: RuntimeId,
     /// Static, file/CLI-loaded configuration.
     pub config: Arc<Config>,
     /// Database-backed runtime configuration.
@@ -83,6 +102,8 @@ pub struct AppStateParts {
     pub metrics: SharedMetricsRecorder,
     /// Buffered asynchronous audit log writer.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// The process's one GCRA limiter over the cache, which every rate limit tier shares.
+    pub rate_limiter: aster_forge_cache::GcraLimiter,
 }
 
 impl AppState {
@@ -90,16 +111,21 @@ impl AppState {
     /// process-derived members (uptime instant, rate limiter, session
     /// forward HTTP client, dispatch wakeup) that cannot be injected.
     pub fn from_parts(parts: AppStateParts) -> Result<Self> {
-        let yggdrasil_rate_limiter = Self::new_yggdrasil_rate_limiter(&parts.config);
+        let yggdrasil_rate_limiter =
+            YggdrasilRateLimiter::from_config(&parts.config.rate_limit, &parts.rate_limiter)?;
         let ip_rate_limits = IpRateLimits::from_config(
             &parts.config.rate_limit,
             &parts.config.network_trust.trusted_proxies,
-        );
+            &parts.rate_limiter,
+        )?;
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
 
         Ok(Self {
             db_handles: parts.db_handles,
+            forge_stores: parts.forge_stores,
+            clock: parts.clock,
+            runtime_id: parts.runtime_id,
             config: parts.config,
             runtime_config: parts.runtime_config,
             cache: parts.cache,
@@ -109,6 +135,7 @@ impl AppState {
             metrics: parts.metrics,
             audit_writer: parts.audit_writer,
             started_at: Self::new_started_at(),
+            rate_limiter: parts.rate_limiter,
             yggdrasil_rate_limiter,
             ip_rate_limits,
             yggdrasil_session_forward_http_client,
@@ -132,11 +159,6 @@ impl AppState {
     /// isolated states without sharing wake signals.
     pub fn new_background_task_dispatch_wakeup() -> aster_forge_tasks::TaskWakeup {
         aster_forge_tasks::TaskWakeup::default()
-    }
-
-    /// Builds the Yggdrasil rate limiter from the static rate-limit config.
-    pub fn new_yggdrasil_rate_limiter(config: &Config) -> YggdrasilRateLimiter {
-        YggdrasilRateLimiter::from_config(&config.rate_limit)
     }
 
     /// Builds the outbound HTTP client used for Yggdrasil session forwarding,
@@ -164,6 +186,16 @@ impl AppState {
     /// every committed write; see [`DatabaseRuntimeState::reader_db`].
     pub fn reader_db(&self) -> &DatabaseConnection {
         self.db_handles.reader()
+    }
+
+    /// The Forge-owned stores.
+    pub fn forge_stores(&self) -> &ForgeStores {
+        &self.forge_stores
+    }
+
+    /// The wall clock every time-sensitive service reads.
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
     }
 
     /// Static, file/CLI-loaded configuration.

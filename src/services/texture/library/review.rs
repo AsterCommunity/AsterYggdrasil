@@ -1,5 +1,6 @@
 //! Texture submission and round-addressed moderation.
 
+use aster_forge_db::transaction::InTransaction;
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
     texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
@@ -27,7 +28,7 @@ use crate::services::texture::*;
 
 /// Re-reads the exact addressed round under lock and validates its expected
 /// status before the conditional review write in the same transaction.
-async fn require_round_status_locked<C: sea_orm::ConnectionTrait>(
+async fn require_round_status_locked<C: InTransaction>(
     txn: &C,
     round_id: i64,
     expected: MinecraftTextureLibraryRoundStatus,

@@ -137,7 +137,7 @@ impl TaskConsumer for FallbackTaskConsumer {
             task,
             lease,
             cancel,
-            claimed_task_execution_config(),
+            claimed_task_execution_config(self.state.clock().clone()),
         )
         .await
     }

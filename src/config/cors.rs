@@ -230,7 +230,7 @@ mod tests {
 
     use crate::config::RuntimeConfig;
     use crate::config::definitions::CONFIG_CATEGORY_NETWORK_CORS;
-    use aster_forge_db::system_config;
+    use aster_forge_config::SystemConfigEntry;
 
     use super::{
         CORS_ALLOW_CREDENTIALS_KEY, CORS_ALLOWED_ORIGINS_KEY, CORS_ENABLED_KEY,
@@ -240,8 +240,8 @@ mod tests {
         parse_allowed_origins_value, runtime_cors_policy, validate_runtime_cors_combination,
     };
 
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
+    fn config_model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 0,
             key: key.to_string(),
             value: value.to_string(),

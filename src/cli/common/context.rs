@@ -1,6 +1,7 @@
 //! Instance resolution for operator commands that must never bootstrap a deployment.
 
-use crate::config::{Config, DatabaseConfig, loader::ConfigLocation};
+use crate::config::{Config, loader::ConfigLocation};
+use aster_forge_db::DatabaseConfig;
 use crate::errors::Result;
 
 pub(in crate::cli) struct CliContext {
@@ -20,7 +21,7 @@ impl CliContext {
         let database = DatabaseConfig {
             pool_size: 1,
             retry_count: 0,
-            ..config.database.clone()
+            ..config.database_config()?
         };
         Ok(Self { config, database })
     }
@@ -46,10 +47,15 @@ mod tests {
             CliContext::existing(&location, Some("sqlite://override.db?mode=rw")).unwrap();
         let expected = format!("sqlite://{}?mode=rw", root.join("override.db").display());
         assert_eq!(
-            context.config.database.url.as_url(),
+            context
+                .config
+                .database
+                .url
+                .as_ref()
+                .and_then(aster_forge_db::DatabaseUrl::as_url),
             Some(expected.as_str())
         );
-        assert_eq!(context.database.url, context.config.database.url);
+        assert_eq!(Some(&context.database.url), context.config.database.url.as_ref());
         assert_eq!(
             (
                 context.config.database.pool_size,

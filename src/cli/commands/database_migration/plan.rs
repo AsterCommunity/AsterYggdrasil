@@ -37,12 +37,14 @@ pub(super) const COPY_TABLE_ORDER: &[&str] = &[
     "minecraft_texture_tag_bindings",
     "minecraft_texture_reports",
     "yggdrasil_session_forward_servers",
-    "system_config",
-    "audit_logs",
-    "mail_outbox",
     "background_tasks",
-    aster_forge_db::RUNTIME_LEASES_TABLE,
-    aster_forge_db::SCHEDULED_TASKS_TABLE,
+    // Forge-owned tables, created by the Forge migration sets with the same shape on every
+    // backend; their history lives in `FORGE_MIGRATION_TABLE`.
+    "aster_forge_system_config",
+    "aster_forge_audit_logs",
+    "aster_forge_mail_outbox",
+    "aster_forge_runtime_leases",
+    "aster_forge_scheduled_tasks",
 ];
 
 pub(super) const MIGRATION_TABLE: &str = "seaql_migrations";
@@ -113,7 +115,12 @@ fn validate_source_tables(existing_tables: &[String]) -> Result<()> {
         .copied()
         // Schema backfill markers are initialized by the target Migrator, not
         // product data to copy over an already initialized target marker.
-        .chain([MIGRATION_TABLE, CHECKPOINT_TABLE, "m20261129_stage"])
+        .chain([
+            MIGRATION_TABLE,
+            aster_forge_db_migration::FORGE_MIGRATION_TABLE,
+            CHECKPOINT_TABLE,
+            "m20261129_stage",
+        ])
         .collect::<BTreeSet<_>>();
     let unknown = existing_tables
         .iter()

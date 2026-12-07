@@ -38,10 +38,18 @@ mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
+mod m20261208_000001_import_forge_runtime_leases;
+mod m20261208_000002_import_forge_scheduled_tasks;
+mod m20261208_000003_import_forge_system_config;
+mod m20261208_000004_import_forge_mail_outbox;
+mod m20261208_000005_import_forge_audit_logs;
+mod m20261208_000006_end_integer_subject_sessions;
 pub mod texture_search;
 mod time;
 
-/// Entry point for running the Yggdrasil schema migrations.
+pub use coordination::{MIGRATION_LOCK_NAMESPACE, MigrationRunError, forge_migrations};
+
+/// Entry point for running the Yggdrasil schema migrations: [`Migrator::run`] at startup.
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -71,6 +79,12 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
+            Box::new(m20261208_000001_import_forge_runtime_leases::Migration),
+            Box::new(m20261208_000002_import_forge_scheduled_tasks::Migration),
+            Box::new(m20261208_000003_import_forge_system_config::Migration),
+            Box::new(m20261208_000004_import_forge_mail_outbox::Migration),
+            Box::new(m20261208_000005_import_forge_audit_logs::Migration),
+            Box::new(m20261208_000006_end_integer_subject_sessions::Migration),
         ]
     }
 }

@@ -151,25 +151,14 @@ mod tests {
         find_enabled_provider_by_slug, find_provider_by_id, find_provider_by_slug, insert_provider,
         link_identity, list_enabled_providers, list_enabled_providers_by_kind,
     };
-    use crate::config::DatabaseConfig;
+    use aster_forge_db::DatabaseConfig;
     use crate::db::repository::user_repo;
     use aster_yggdrasil_model::entities::external_auth_provider;
     use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
     use aster_yggdrasil_model::types::user::UserRole;
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .expect("external auth repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("external auth repo test migrations should succeed");
+        let test_db = crate::runtime::test_support::memory_database().await;
+        let db = test_db.db.clone();
         db
     }
 

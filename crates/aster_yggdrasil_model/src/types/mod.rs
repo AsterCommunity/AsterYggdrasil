@@ -5,9 +5,11 @@
 //! directly from the owning Forge crates.
 
 pub mod audit;
+pub mod audit_log;
 pub mod auth;
 pub mod external_auth;
 pub mod locale;
+pub mod mail;
 pub mod passkey;
 pub mod permission;
 pub mod permission_localization;

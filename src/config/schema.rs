@@ -44,9 +44,11 @@ pub struct Config {
     /// Graceful shutdown budgets for background workers.
     #[serde(default)]
     pub worker: crate::config::worker::WorkerConfig,
-    /// Database URL, pool size, and connect retry count.
+    /// Database URL, pool size, and connect retry count: Forge's `[database]` section. The
+    /// loader fills the default SQLite URL and anchors relative SQLite paths to the instance
+    /// root; [`Config::database_config`] resolves it.
     #[serde(default)]
-    pub database: DatabaseConfig,
+    pub database: aster_forge_db::DatabaseConfigInput,
     /// JWT secrets, CSRF names, and password-hash concurrency.
     #[serde(default)]
     pub auth: AuthConfig,
@@ -90,11 +92,30 @@ impl ValidatableConfig for Config {
         if issues.is_empty() {
             return Ok(());
         }
-        Err(ConfigCoreError::invalid_value(format!(
-            "invalid deployment profile '{}': {}",
-            self.deployment.profile.as_str(),
-            issues.join("; ")
-        )))
+        Err(ConfigCoreError::invalid_section(
+            "deployment",
+            crate::errors::AsterError::config_error(format!(
+                "invalid deployment profile '{}': {}",
+                self.deployment.profile.as_str(),
+                issues.join("; ")
+            )),
+        ))
+    }
+}
+
+impl Config {
+    /// The validated database configuration to connect with: the `[database]` URL, or the
+    /// default SQLite database under the instance root.
+    ///
+    /// # Errors
+    ///
+    /// A configuration error when the section is refused (an empty URL, credentials that do
+    /// not combine with the URL, `pool_size = 0`, a backend this build does not compile).
+    pub fn database_config(&self) -> crate::errors::Result<aster_forge_db::DatabaseConfig> {
+        self.database
+            .clone()
+            .resolve(crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL)
+            .map_err(crate::errors::AsterError::from)
     }
 }
 
@@ -149,50 +170,6 @@ impl ServerConfig {
 }
 
 impl ValidatableConfig for ServerConfig {
-    fn validate(&self) -> aster_forge_config::Result<()> {
-        Ok(())
-    }
-}
-
-/// `[database]` section: connection target and pool sizing.
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct DatabaseConfig {
-    /// Database connection URL (SQLite by default, MySQL/PostgreSQL supported);
-    /// relative sqlite file paths resolve against the instance root. Defaults
-    /// to `sqlite://data/asteryggdrasil.db?mode=rwc`.
-    #[serde(default = "DatabaseConfig::default_url")]
-    pub url: aster_forge_db::DatabaseUrl,
-    /// Maximum connections in the pool; defaults to 10.
-    #[serde(default = "DatabaseConfig::default_pool_size")]
-    pub pool_size: u32,
-    /// Connection attempts before giving up at startup; defaults to 3.
-    #[serde(default = "DatabaseConfig::default_retry_count")]
-    pub retry_count: u32,
-}
-
-impl Default for DatabaseConfig {
-    fn default() -> Self {
-        Self {
-            url: Self::default_url(),
-            pool_size: Self::default_pool_size(),
-            retry_count: Self::default_retry_count(),
-        }
-    }
-}
-
-impl DatabaseConfig {
-    fn default_url() -> aster_forge_db::DatabaseUrl {
-        crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL.into()
-    }
-    fn default_pool_size() -> u32 {
-        10
-    }
-    fn default_retry_count() -> u32 {
-        3
-    }
-}
-
-impl ValidatableConfig for DatabaseConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
@@ -279,8 +256,11 @@ impl AuthConfig {
 impl ValidatableConfig for AuthConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
         if self.password_hash_max_concurrency == 0 {
-            return Err(ConfigCoreError::invalid_value(
-                "auth.password_hash_max_concurrency must be positive",
+            return Err(ConfigCoreError::invalid_section(
+                "auth",
+                crate::errors::AsterError::config_error(
+                    "auth.password_hash_max_concurrency must be positive",
+                ),
             ));
         }
         Ok(())
@@ -293,9 +273,10 @@ impl ValidatableConfig for AuthConfig {
 /// authentication, audit logging, and other request-bound modules.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct NetworkTrustConfig {
-    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form.
+    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form. A malformed entry
+    /// refuses to load the configuration.
     #[serde(default)]
-    pub trusted_proxies: Vec<String>,
+    pub trusted_proxies: aster_forge_utils::net::TrustedProxies,
 }
 
 impl ValidatableConfig for NetworkTrustConfig {
@@ -349,6 +330,11 @@ pub struct RateLimitConfig {
         deserialize_with = "RateLimitConfig::deserialize_write"
     )]
     pub write: RateLimitTier,
+    /// What a Redis cache that may evict keys means for the deployment-wide limits:
+    /// `require_no_eviction` (the default) refuses to start unless Redis never evicts,
+    /// `accept_eviction_risk` starts with a warning. Ignored with the memory cache.
+    #[serde(default)]
+    pub redis_eviction: aster_forge_cache::RedisEvictionPolicy,
 }
 
 impl Default for RateLimitConfig {
@@ -359,6 +345,7 @@ impl Default for RateLimitConfig {
             public: Self::default_public(),
             api: Self::default_api(),
             write: Self::default_write(),
+            redis_eviction: aster_forge_cache::RedisEvictionPolicy::default(),
         }
     }
 }
@@ -434,9 +421,39 @@ impl PartialRateLimitTier {
 }
 
 impl ValidatableConfig for RateLimitConfig {
-    /// Tier bounds are enforced by the `NonZero` field types.
+    /// Tier bounds are enforced by the `NonZero` field types; each tier's span
+    /// (`burst_size × seconds_per_request`) must fit the shared GCRA limit.
     fn validate(&self) -> aster_forge_config::Result<()> {
+        for (name, tier) in [
+            ("auth", &self.auth),
+            ("public", &self.public),
+            ("api", &self.api),
+            ("write", &self.write),
+        ] {
+            tier.gcra_limit().map_err(|error| {
+                ConfigCoreError::invalid_section(
+                    "rate_limit",
+                    crate::errors::AsterError::config_error(format!(
+                        "rate_limit.{name}: {error}"
+                    )),
+                )
+            })?;
+        }
         Ok(())
+    }
+}
+
+impl RateLimitTier {
+    /// The tier as Forge's GCRA limit.
+    ///
+    /// # Errors
+    /// [`aster_forge_cache::GcraLimitError`] when `burst_size × seconds_per_request` exceeds
+    /// the longest span the shared limiter accepts.
+    pub fn gcra_limit(
+        &self,
+    ) -> std::result::Result<aster_forge_cache::GcraLimitConfig, aster_forge_cache::GcraLimitError>
+    {
+        aster_forge_cache::GcraLimitConfig::new(self.seconds_per_request, self.burst_size)
     }
 }
 

@@ -165,12 +165,13 @@ mod tests {
 
     #[actix_web::test]
     async fn configured_http_api_keeps_scrape_route_disabled_by_default() {
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(App::new().configure(|cfg| {
             configure_product_api(
                 cfg,
                 &crate::config::Config::default().observability,
                 &actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded()),
-                &crate::runtime::test_support::default_ip_rate_limits(),
+                &rate_limits,
                 ServeRole::All,
             )
         }))
@@ -190,12 +191,13 @@ mod tests {
 
     #[actix_web::test]
     async fn worker_role_mounts_only_the_health_scope() {
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(App::new().configure(|cfg| {
             configure_product_api(
                 cfg,
                 &crate::config::Config::default().observability,
                 &actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded()),
-                &crate::runtime::test_support::default_ip_rate_limits(),
+                &rate_limits,
                 ServeRole::Worker,
             )
         }))
