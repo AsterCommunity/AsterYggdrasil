@@ -1,4 +1,7 @@
 //! Unified error type.
+// Error mappings name every variant, so a new upstream variant fails to compile here
+// instead of falling into a catch-all arm.
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
@@ -268,16 +271,31 @@ impl AsterError {
         match self {
             Self::DatabaseOperationClassified { kind, .. } => Some(*kind),
             Self::DatabaseCommitOutcomeUnknown { kind, .. } => *kind,
-            _ => None,
+            Self::Public { .. }
+            | Self::DatabaseConnection(_)
+            | Self::DatabaseOperation(_)
+            | Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::MailNotConfigured(_)
+            | Self::MailDeliveryFailed(_)
+            | Self::TaskInterrupted { .. }
+            | Self::InternalError(_) => None,
         }
     }
 
     /// Returns the structured task interruption carried by this error, if
     /// any.
     pub fn task_interruption(&self) -> Option<TaskInterruption> {
-        match self {
-            Self::TaskInterrupted { interruption, .. } => Some(*interruption),
-            _ => None,
+        if let Self::TaskInterrupted { interruption, .. } = self {
+            Some(*interruption)
+        } else {
+            None
         }
     }
 
@@ -421,9 +439,10 @@ impl AsterError {
     /// Returns the explicit API error code for `Public` errors, or `None`
     /// when the variant's code is derived from its fixed classification.
     pub fn api_error_code_override(&self) -> Option<AsterErrorCode> {
-        match self {
-            Self::Public { code, .. } => Some(*code),
-            _ => None,
+        if let Self::Public { code, .. } = self {
+            Some(*code)
+        } else {
+            None
         }
     }
 
@@ -439,7 +458,16 @@ impl AsterError {
             Self::DatabaseCommitOutcomeUnknown { .. } => Some(false),
             Self::MailDeliveryFailed(_) => Some(true),
             Self::MailNotConfigured(_) => Some(false),
-            _ => None,
+            Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::TaskInterrupted { .. }
+            | Self::InternalError(_) => None,
         }
     }
 
@@ -635,7 +663,9 @@ impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
 
         match value {
             MailOutboxStoreError::Database(error) => Self::from(error),
-            other => Self::internal_error(other.to_string()),
+            MailOutboxStoreError::InvalidEntry { .. }
+            | MailOutboxStoreError::IdempotencyConflict
+            | MailOutboxStoreError::Clock(_) => Self::internal_error(value.to_string()),
         }
     }
 }
@@ -646,7 +676,9 @@ impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
 
         match value {
             AuditLogStoreError::Database(error) => Self::from(error),
-            other => Self::internal_error(other.to_string()),
+            AuditLogStoreError::InvalidEntry { .. } | AuditLogStoreError::IdempotencyConflict => {
+                Self::internal_error(value.to_string())
+            }
         }
     }
 }
@@ -761,11 +793,14 @@ impl From<aster_forge_validation::ValidationError> for AsterError {
 
 impl From<jsonwebtoken::errors::Error> for AsterError {
     fn from(value: jsonwebtoken::errors::Error) -> Self {
-        match value.kind() {
-            jsonwebtoken::errors::ErrorKind::ExpiredSignature => {
-                Self::auth_token_expired("token expired")
-            }
-            _ => Self::auth_token_invalid(value.to_string()),
+        // `ErrorKind` is non_exhaustive: every kind but an expired signature is an invalid token.
+        if matches!(
+            value.kind(),
+            jsonwebtoken::errors::ErrorKind::ExpiredSignature
+        ) {
+            Self::auth_token_expired("token expired")
+        } else {
+            Self::auth_token_invalid(value.to_string())
         }
     }
 }
