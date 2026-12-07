@@ -103,7 +103,6 @@ async fn prepare_state(
         db_handles,
         forge_stores,
         clock,
-        runtime_id,
         config,
         runtime_config,
         cache,
@@ -119,21 +118,21 @@ async fn prepare_state(
 async fn create_runtime_cache(
     config: &Config,
 ) -> Result<std::sync::Arc<dyn aster_forge_cache::CacheBackend>> {
-    // A configured Redis that cannot be reached refuses startup in every deployment profile:
-    // falling back to a private memory cache would split rate limits and config sync per
-    // process without anyone noticing.
+    let failure_policy = if config.deployment.requires_shared_runtime() {
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError
+    } else {
+        aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
+    };
+
     aster_forge_cache::create_cache_with_policy(
         &config.cache,
-        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+        failure_policy,
         aster_forge_cache::CacheMetrics::disabled(),
     )
     .await
     .map_err(|error| {
         AsterError::config_error(format!(
-            "the configured cache backend '{}' could not be created: {error}; check cache.endpoint \
-             and that the server is reachable, or set cache.backend = \"memory\" for a single \
-             instance",
-            config.cache.backend
+            "configured cache backend could not be created: {error}"
         ))
     })
 }
@@ -318,20 +317,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_profile_refuses_to_start_when_redis_is_unavailable() {
-        let error = match create_runtime_cache(&redis_config(DeploymentProfile::Single)).await {
-            Ok(cache) => panic!(
-                "a configured Redis must not fall back to {}",
-                cache.backend_name()
-            ),
-            Err(error) => error,
-        };
+    async fn single_profile_falls_back_to_memory_when_redis_is_unavailable() {
+        let cache = create_runtime_cache(&redis_config(DeploymentProfile::Single))
+            .await
+            .expect("single profile should fall back to memory cache");
 
-        assert!(
-            error.message().contains("cache.endpoint"),
-            "{}",
-            error.message()
-        );
+        assert_eq!(cache.backend_name(), "memory");
     }
 
     /// The product selects the Redis TLS backend for every Forge crate that talks to Redis
