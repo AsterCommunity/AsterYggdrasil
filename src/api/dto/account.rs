@@ -35,10 +35,12 @@ pub struct AccountAuditLogFilterQuery {
     pub entity_type: Option<AuditEntityType>,
     /// Optional entity id filter.
     pub entity_id: Option<i64>,
-    /// Optional inclusive lower time bound; RFC 3339 string.
-    pub after: Option<String>,
-    /// Optional inclusive upper time bound; RFC 3339 string.
-    pub before: Option<String>,
+    /// Optional inclusive lower time bound, RFC 3339; a malformed value is
+    /// refused with `400 request.malformed`.
+    pub after: Option<DateTime<Utc>>,
+    /// Optional inclusive upper time bound, RFC 3339; a malformed value is
+    /// refused with `400 request.malformed`.
+    pub before: Option<DateTime<Utc>>,
     /// Cursor: creation timestamp of the last entry on the previous page.
     pub after_created_at: Option<DateTime<Utc>>,
     /// Cursor: id of the last entry, used as a stable tie breaker.

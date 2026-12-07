@@ -246,3 +246,37 @@ async fn export_streams_the_filtered_entries_as_csv() {
     assert_eq!(header_value(resp.headers(), "X-Audit-Export-Rows"), "0");
     assert!(data_lines(&test::read_body(resp).await).is_empty());
 }
+
+/// A malformed `after`/`before` is refused with 400 instead of being dropped,
+/// which would silently widen the export (and the listings) to every entry;
+/// a well-formed bound still narrows the selection.
+#[actix_web::test]
+async fn malformed_time_bounds_are_refused_not_ignored() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+
+    for uri in [
+        "/api/v1/admin/audit-logs/export?after=not-a-date",
+        "/api/v1/admin/audit-logs/export?before=2026-99-99T00:00:00Z",
+        "/api/v1/admin/audit-logs?after=2026-06-06",
+        "/api/v1/account/audit-logs?before=yesterday",
+    ] {
+        let resp = test::call_service(&app, export_request(uri, &token)).await;
+        assert_eq!(resp.status(), 400, "{uri}");
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], "request.malformed", "{uri}");
+    }
+
+    let resp = test::call_service(
+        &app,
+        export_request(
+            "/api/v1/admin/audit-logs/export?after=2999-01-01T00:00:00Z",
+            &token,
+        ),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(header_value(resp.headers(), "X-Audit-Export-Rows"), "0");
+    assert!(data_lines(&test::read_body(resp).await).is_empty());
+}
