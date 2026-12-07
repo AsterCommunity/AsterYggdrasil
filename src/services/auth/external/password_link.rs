@@ -1,3 +1,6 @@
+use std::net::IpAddr;
+
+use aster_forge_auth::CredentialOutcome;
 use chrono::Utc;
 
 use crate::db::repository::{
@@ -5,6 +8,7 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::services::auth::credentials::{self, CredentialCheck};
 use crate::services::auth::local;
 
 use super::normalize::{normalize_flow_token, token_hash};
@@ -15,18 +19,16 @@ use super::{
     ExternalAuthPasswordLinkRequest, ExternalAuthPasswordLinkResult, ExternalAuthPrimaryLogin,
 };
 
-const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRmb3JkdW1teQ$uLpdZ2ciOQUUMGrye7Tyvz/vZ/saqtJiqQBvovmG6ms";
-
 /// Links the pending external identity carried by `input.flow_token` to an
-/// existing local account, authenticated by identifier + password. Uses a
-/// dummy Argon2 hash for unknown identifiers so response timing does not
-/// reveal account existence. Consumes the flow and returns the resolved login.
+/// existing local account, authenticated by identifier + password through the
+/// credential verifier: the same login failure backoff as every other local
+/// password path, and one hash with the runtime policy whether or not the
+/// account exists. Consumes the flow and returns the resolved login.
 pub async fn link_with_password(
     state: &impl SharedRuntimeState,
     input: ExternalAuthPasswordLinkRequest,
-    _ip_address: Option<&str>,
-    _user_agent: Option<&str>,
-) -> Result<ExternalAuthPasswordLinkResult> {
+    source: IpAddr,
+) -> Result<CredentialCheck<ExternalAuthPasswordLinkResult>> {
     let flow_token = normalize_flow_token(&input.flow_token)?;
     let identifier = input.identifier.trim();
     if identifier.is_empty() {
@@ -54,18 +56,27 @@ pub async fn link_with_password(
         ));
     }
 
-    let user = local::shared::find_user_by_identifier(state.writer_db(), identifier).await?;
-    let password_hash = user
-        .as_ref()
-        .map(|user| user.password_hash.as_str())
-        .unwrap_or(DUMMY_PASSWORD_HASH);
-    if !crate::services::auth::local::verify_user_password(state, &input.password, password_hash)
-        .await?
-    {
-        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
-    }
-    let Some(user) = user else {
-        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+    let outcome = credentials::verify(state, identifier, &input.password, source, |parsed| {
+        let parsed = parsed.clone();
+        async move { credentials::find_local_account(state.writer_db(), &parsed).await }
+    })
+    .await?;
+    let user = match outcome {
+        CredentialOutcome::Accepted(verified) => verified.into_account().into_user(),
+        CredentialOutcome::Rejected(rejection) => {
+            tracing::debug!(
+                reason = rejection.reason().as_str(),
+                "external auth password link rejected credentials"
+            );
+            return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+        }
+        CredentialOutcome::Backoff {
+            retry_after_seconds,
+        } => {
+            return Ok(CredentialCheck::BackingOff {
+                retry_after_seconds,
+            });
+        }
     };
     if !user.status.is_active() {
         return Err(AsterError::auth_forbidden("account is disabled"));
@@ -98,7 +109,7 @@ pub async fn link_with_password(
         }
         Err(error) => return Err(error),
     };
-    Ok(ExternalAuthPasswordLinkResult {
+    Ok(CredentialCheck::Completed(ExternalAuthPasswordLinkResult {
         primary_login: ExternalAuthPrimaryLogin {
             user: resolved.user,
             return_path: flow
@@ -110,5 +121,5 @@ pub async fn link_with_password(
             linked: resolved.linked,
             auto_provisioned: resolved.auto_provisioned,
         },
-    })
+    }))
 }

@@ -26,6 +26,17 @@ pub use crate::config::definitions::{
     AUTH_USER_INVITATION_TTL_SECS_KEY,
 };
 
+/// The one username rule: 4 to 16 ASCII letters, digits, `_` and `-`,
+/// case-insensitive and stored lowercase. Registration, admin edits,
+/// external-auth provisioning and the credential verifier all use it.
+pub const USERNAME_POLICY: aster_forge_validation::username::UsernamePolicy =
+    aster_forge_validation::username::UsernamePolicy::ASCII_4_TO_16;
+
+/// Cache-key namespace of the login failure backoff shared by every local
+/// password path (web login, Yggdrasil `authenticate` and `signout`,
+/// external-auth password link).
+pub const LOGIN_BACKOFF_NAMESPACE: &str = "com.astercosm.yggdrasil.login-backoff";
+
 /// Whether session cookies get the `Secure` flag when `auth_cookie_secure` is
 /// unset; defaults to true so production deployments do not ship insecure
 /// cookies.

@@ -5,52 +5,12 @@
 #[macro_use]
 mod common;
 
-use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use actix_web::http::StatusCode;
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::runtime::AppState;
 use serde_json::{Value, json};
-
-/// Rate limiting on (the backoff follows the static switch) with token
-/// buckets wide enough that only the backoff can reject, and a memory cache.
-async fn setup_with_backoff() -> AppState {
-    let base = common::setup().await;
-    let mut config = (*base.config).clone();
-    let wide = aster_yggdrasil::config::RateLimitTier {
-        seconds_per_request: NonZeroU64::new(1).unwrap(),
-        burst_size: NonZeroU32::new(1_000).unwrap(),
-    };
-    config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
-        enabled: true,
-        auth: wide.clone(),
-        public: wide.clone(),
-        api: wide.clone(),
-        write: wide,
-        ..Default::default()
-    };
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
-    }, aster_forge_cache::CacheMetrics::disabled())
-    .await;
-    let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
-    let state = common::rebuild_state(&base, |parts| {
-        parts.config = std::sync::Arc::new(config);
-        parts.cache = cache;
-        parts.rate_limiter = rate_limiter;
-        parts.mail_sender = aster_forge_mail::memory_sender();
-        parts.metrics = aster_forge_metrics::NoopMetrics::arc();
-    });
-    let saved = state.forge_stores.system_config.upsert(aster_forge_config::SystemConfigUpsert { key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY, value: r#"["http://localhost"]"#, visibility: None, sensitivity: None, updated_by: None })
-    .await
-    .expect("public_site_url config should update");
-    state.runtime_config().apply(saved);
-    state
-}
 
 /// One web login attempt; returns the status, body code, and Retry-After.
 async fn web_login<S, B>(
@@ -136,7 +96,7 @@ fn retry_after(headers: &actix_web::http::header::HeaderMap) -> Option<u64> {
 /// unknown identifier, with identical statuses, codes, and Retry-After.
 #[actix_web::test]
 async fn web_login_backoff_engages_identically_for_known_and_unknown_accounts() {
-    let state = setup_with_backoff().await;
+    let state = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -173,7 +133,7 @@ async fn web_login_backoff_engages_identically_for_known_and_unknown_accounts() 
 /// a blocked attempt neither counts nor extends the block.
 #[actix_web::test]
 async fn web_login_backoff_expires_and_success_resets_the_count() {
-    let state = setup_with_backoff().await;
+    let state = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -203,7 +163,7 @@ async fn web_login_backoff_expires_and_success_resets_the_count() {
 /// backoff.
 #[actix_web::test]
 async fn web_login_captcha_failures_do_not_feed_the_backoff() {
-    let state = setup_with_backoff().await;
+    let state = common::setup_with_login_backoff().await;
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     state.runtime_config.apply(common::system_config_model(
@@ -227,7 +187,7 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
 /// protocol `TooManyRequestsException`, and treats unknown accounts the same.
 #[actix_web::test]
 async fn yggdrasil_authenticate_backoff_is_protocol_shaped_and_enumeration_safe() {
-    let state = setup_with_backoff().await;
+    let state = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -329,7 +289,7 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
 /// getting the policy rejection instead of drifting into 429.
 #[actix_web::test]
 async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
-    let state = setup_with_backoff().await;
+    let state = common::setup_with_login_backoff().await;
     let password_hash =
         aster_yggdrasil::services::auth::local::hash_password_with_runtime(&state, "password1234")
             .await

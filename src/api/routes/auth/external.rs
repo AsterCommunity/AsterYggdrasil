@@ -10,6 +10,7 @@ use crate::config::frontend::app_path;
 use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::services::auth::credentials::CredentialCheck;
 use crate::services::auth::local::AuthUserInfo;
 use crate::services::{auth::external, auth::local};
 use actix_web::http::header;
@@ -423,7 +424,7 @@ pub async fn confirm_email_verification(
         (status = 200, description = "External auth identity linked", body = inline(ApiResponse<ExternalAuthFinishLoginResponse>)),
         (status = 400, description = "Invalid flow or request"),
         (status = 401, description = "Invalid credentials"),
-        (status = 429, description = "Per-IP auth rate limit"),
+        (status = 429, description = "Per-IP auth rate limit or login failure backoff"),
     ),
 )]
 /// Links an external identity from a pending login flow to an existing account
@@ -438,8 +439,19 @@ pub async fn link_with_password(
         state.get_ref().runtime_config(),
         RequestSourceMode::Required,
     )?;
-    let result =
-        external::link_with_password(state.get_ref(), body.into_inner(), None, None).await?;
+    let source = crate::services::auth::credentials::client_source(state.get_ref(), &req);
+    let result = match external::link_with_password(state.get_ref(), body.into_inner(), source)
+        .await?
+    {
+        CredentialCheck::Completed(result) => result,
+        CredentialCheck::BackingOff {
+            retry_after_seconds,
+        } => {
+            return Ok(
+                crate::api::middleware::rate_limit::too_many_requests_response(retry_after_seconds),
+            );
+        }
+    };
     let session =
         local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req).await?;
     let expires_in = session.expires_in;

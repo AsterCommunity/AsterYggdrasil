@@ -274,7 +274,7 @@ fn normalize_update_role_and_scopes(
 }
 
 fn validate_identity_input(username: &str, email: &str, password: &str) -> Result<String> {
-    local::validate_username(username)?;
+    local::parse_username(username)?;
     let email = NormalizedEmail::parse(email)?.into_string();
     local::validate_password(password)?;
     Ok(email)
@@ -402,7 +402,7 @@ where
     let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let user = user_repo::create_with_options(
             txn,
-            username.trim(),
+            local::parse_username(&username)?.as_str(),
             &email,
             &password_hash,
             role,
@@ -462,12 +462,11 @@ where
         "updating admin user"
     );
     let normalized_username = username
-        .map(|value| {
-            local::validate_username(&value)?;
-            Ok::<_, AsterError>(value.trim().to_string())
-        })
+        .map(|value| Ok::<_, AsterError>(local::parse_username(&value)?.as_str().to_owned()))
         .transpose()?;
-    let normalized_email = email.map(|value| NormalizedEmail::parse(&value).map(NormalizedEmail::into_string)).transpose()?;
+    let normalized_email = email
+        .map(|value| NormalizedEmail::parse(&value).map(NormalizedEmail::into_string))
+        .transpose()?;
     let password_hash = match password {
         Some(password) => {
             local::validate_password(&password)?;

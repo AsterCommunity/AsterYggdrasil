@@ -807,26 +807,11 @@ async fn build_state_for_handles(
 
     let _ = aster_yggdrasil::config::set_config_for_test(config.clone());
 
-    let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
-    runtime_config
-        .reload(&forge_stores.system_config)
-        .await
-        .expect("runtime config should reload");
-    runtime_config
-        .install_auth_runtimes(
-            config.auth.jwt_secret.expose_secret(),
-            config.auth.password_hash_max_concurrency,
-            config
-                .auth
-                .signature_key_master_key()
-                .expect("test config should carry a valid signature master key"),
-        )
-        .await
-        .expect("auth runtimes should install");
-
     let cache =
         aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
             .await;
+    let runtime_config = install_runtime_config(&forge_stores, &config, cache.clone()).await;
+
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
@@ -872,6 +857,91 @@ pub async fn memory_rate_limiter(
 }
 
 /// A state like `base` with some parts replaced; every other part is shared with `base`.
+/// Rate limiting on (the login failure backoff follows the static switch)
+/// with token buckets wide enough that only the backoff can reject, a memory
+/// cache, and auth runtimes whose backoff uses that cache.
+pub async fn setup_with_login_backoff() -> AppState {
+    let base = setup().await;
+    let mut config = (*base.config).clone();
+    let wide = aster_yggdrasil::config::RateLimitTier {
+        seconds_per_request: std::num::NonZeroU64::new(1).unwrap(),
+        burst_size: std::num::NonZeroU32::new(1_000).unwrap(),
+    };
+    config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
+        enabled: true,
+        auth: wide.clone(),
+        public: wide.clone(),
+        api: wide.clone(),
+        write: wide,
+        ..Default::default()
+    };
+    let cache = aster_forge_cache::create_cache(
+        &aster_forge_cache::CacheConfig {
+            backend: "memory".to_string(),
+            default_ttl: 60,
+            ..Default::default()
+        },
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await;
+    let rate_limiter = memory_rate_limiter(cache.clone()).await;
+    let runtime_config = install_runtime_config(&base.forge_stores, &config, cache.clone()).await;
+    let state = rebuild_state(&base, |parts| {
+        parts.config = std::sync::Arc::new(config);
+        parts.runtime_config = runtime_config;
+        parts.cache = cache;
+        parts.rate_limiter = rate_limiter;
+        parts.mail_sender = aster_forge_mail::memory_sender();
+        parts.metrics = aster_forge_metrics::NoopMetrics::arc();
+    });
+    let saved = state
+        .forge_stores
+        .system_config
+        .upsert(aster_forge_config::SystemConfigUpsert {
+            key: aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+            value: r#"["http://localhost"]"#,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        })
+        .await
+        .expect("public_site_url config should update");
+    state.runtime_config().apply(saved);
+    state
+}
+
+/// A runtime config reloaded from `stores` with the auth runtimes of `config`
+/// installed: its signature master key and a login failure backoff on
+/// `cache` that follows `config.rate_limit.enabled`.
+pub async fn install_runtime_config(
+    stores: &aster_yggdrasil::db::ForgeStores,
+    config: &aster_yggdrasil::config::Config,
+    cache: std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
+) -> std::sync::Arc<aster_yggdrasil::config::RuntimeConfig> {
+    let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
+    runtime_config
+        .reload(&stores.system_config)
+        .await
+        .expect("runtime config should reload");
+    runtime_config
+        .install_auth_runtimes(
+            config.auth.jwt_secret.expose_secret(),
+            config.auth.password_hash_max_concurrency,
+            aster_yggdrasil::services::auth::credentials::login_backoff(
+                &config.rate_limit,
+                cache,
+                std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+            ),
+            config
+                .auth
+                .signature_key_master_key()
+                .expect("test config should carry a valid signature master key"),
+        )
+        .await
+        .expect("auth runtimes should install");
+    runtime_config
+}
+
 pub fn rebuild_state(base: &AppState, change: impl FnOnce(&mut AppStateParts)) -> AppState {
     let mut parts = AppStateParts {
         db_handles: base.db_handles.clone(),
@@ -904,6 +974,15 @@ pub fn seal_signature_key(state: &AppState, private_key_pem: &str) -> String {
         private_key_pem,
     )
     .expect("the test signature key should seal")
+}
+
+/// Parses a login identifier under the product's username policy.
+pub fn login_identifier(input: &str) -> aster_forge_validation::login::LoginIdentifier {
+    aster_forge_validation::login::LoginIdentifier::parse(
+        input,
+        &aster_yggdrasil::config::auth_runtime::USERNAME_POLICY,
+    )
+    .expect("test identifiers should parse")
 }
 
 pub fn bearer_header(access_token: impl AsRef<str>) -> (&'static str, String) {

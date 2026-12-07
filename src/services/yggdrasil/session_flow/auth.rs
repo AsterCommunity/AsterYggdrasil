@@ -3,7 +3,9 @@ use actix_web::HttpRequest;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{minecraft_profile_repo, user_repo};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, SharedRuntimeState};
+use crate::services::auth::credentials::{self, CredentialCheck};
 use crate::services::{ops::audit, user};
+use aster_forge_auth::CredentialOutcome;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::{
     YggdrasilAuthenticateReq, YggdrasilAuthenticateResp, YggdrasilRefreshReq, YggdrasilRefreshResp,
@@ -11,7 +13,7 @@ use aster_yggdrasil_protocol::{
 };
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
-use super::login::{resolve_login_target, user_info};
+use super::login::{LoginTarget, find_login_target, user_info};
 use super::profile_summary;
 use super::token::{
     active_token, issue_token, refresh_token, refreshable_token, revoke_all_for_user,
@@ -26,7 +28,7 @@ pub async fn authenticate<S>(
     state: &S,
     body: YggdrasilAuthenticateReq,
     req: &HttpRequest,
-) -> std::result::Result<YggdrasilAuthenticateResp, YggdrasilError>
+) -> std::result::Result<CredentialCheck<YggdrasilAuthenticateResp>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
@@ -56,7 +58,17 @@ where
     }
 
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let login_target = verify_login(state, &body.username, &body.password, &policy).await?;
+    let login_target =
+        match verify_login(state, &body.username, &body.password, &policy, req).await? {
+            CredentialCheck::Completed(login_target) => login_target,
+            CredentialCheck::BackingOff {
+                retry_after_seconds,
+            } => {
+                return Ok(CredentialCheck::BackingOff {
+                    retry_after_seconds,
+                });
+            }
+        };
 
     let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), login_target.user.id)
         .await
@@ -128,13 +140,13 @@ where
     )
     .await;
 
-    Ok(YggdrasilAuthenticateResp {
+    Ok(CredentialCheck::Completed(YggdrasilAuthenticateResp {
         access_token: issued.access_token,
         client_token,
         available_profiles: profiles.iter().map(profile_summary).collect(),
         selected_profile: selected_profile.as_ref().map(profile_summary),
         user: body.request_user.then(|| user_info(&login_target.user)),
-    })
+    }))
 }
 
 /// Yggdrasil `POST /authserver/refresh`: exchanges a still-valid access
@@ -347,12 +359,15 @@ where
 }
 
 /// Yggdrasil `POST /authserver/signout`: verifies username and password
-/// directly (no access token) and revokes all tokens issued to the user.
+/// directly (no access token) through the credential verifier and revokes
+/// all tokens issued to the user. Only an active account signs out; every
+/// other rejection is the same `InvalidCredentials`.
 pub async fn signout<S>(
     state: &S,
     username: &str,
     password: &str,
-) -> std::result::Result<(), YggdrasilError>
+    req: &HttpRequest,
+) -> std::result::Result<CredentialCheck<()>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
@@ -361,26 +376,21 @@ where
         "starting yggdrasil signout"
     );
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let login_target = resolve_login_target(state, username, &policy).await?;
+    let login_target = match check_password(state, username, password, &policy, req).await? {
+        CredentialCheck::Completed(login_target) => login_target,
+        CredentialCheck::BackingOff {
+            retry_after_seconds,
+        } => {
+            return Ok(CredentialCheck::BackingOff {
+                retry_after_seconds,
+            });
+        }
+    };
     if !login_target.user.status.is_active() {
         tracing::debug!(
             user_id = login_target.user.id,
             status = ?login_target.user.status,
             "yggdrasil signout rejected inactive user"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if !crate::services::auth::local::verify_user_password(
-        state,
-        password,
-        &login_target.user.password_hash,
-    )
-    .await
-    .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil signout rejected password mismatch"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
@@ -409,57 +419,83 @@ where
         },
     )
     .await;
-    Ok(())
+    Ok(CredentialCheck::Completed(()))
 }
 
-/// Resolves the login target and checks the password, then account state.
-///
-/// Every rejection is the same `InvalidCredentials`, and every path costs one
-/// Argon2 verification: unknown identifiers burn a dummy hash, and the
-/// password is verified before the account state is consulted, so neither
-/// timing nor response reveals whether an account exists, is disabled,
-/// pending activation, or banned from Yggdrasil access.
-///
-/// The failure backoff counts only unknown identifiers and wrong passwords
-/// (the two cases an attacker cannot tell apart). A correct password clears
-/// it before the account policy is checked, so a disabled, pending, or
-/// banned owner who knows the password is rejected without being pushed
-/// into backoff that would outlive reactivation.
+/// Checks the password of the account `identifier` names through the
+/// credential verifier: the login failure backoff of the identifier and the
+/// client source first, then one hash whether or not the account exists.
+/// Every rejection is the same `InvalidCredentials`. Account state is left to
+/// the caller, so it is never observable without the password.
+async fn check_password<S>(
+    state: &S,
+    identifier: &str,
+    password: &str,
+    policy: &RuntimeYggdrasilPolicy,
+    req: &HttpRequest,
+) -> std::result::Result<CredentialCheck<LoginTarget>, YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let allow_profile_name_login = policy.allow_profile_name_login;
+    let outcome =
+        credentials::verify(
+            state,
+            identifier,
+            password,
+            credentials::client_source(state, req),
+            |parsed| {
+                let parsed = parsed.clone();
+                async move {
+                    find_login_target(state, &parsed, identifier, allow_profile_name_login).await
+                }
+            },
+        )
+        .await
+        .map_err(YggdrasilError::from)?;
+    match outcome {
+        CredentialOutcome::Accepted(verified) => {
+            Ok(CredentialCheck::Completed(verified.into_account()))
+        }
+        CredentialOutcome::Rejected(rejection) => {
+            tracing::debug!(
+                reason = rejection.reason().as_str(),
+                "yggdrasil credentials rejected"
+            );
+            Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials))
+        }
+        CredentialOutcome::Backoff {
+            retry_after_seconds,
+        } => {
+            tracing::warn!(
+                retry_after_seconds,
+                "yggdrasil credentials refused by login failure backoff"
+            );
+            Ok(CredentialCheck::BackingOff {
+                retry_after_seconds,
+            })
+        }
+    }
+}
+
+/// [`check_password`], then the account policy of `authenticate`: active,
+/// activated, and not banned from Yggdrasil access, each answered as
+/// `InvalidCredentials`. A correct password has already cleared the
+/// backoff, so an owner the policy rejects is never pushed into backoff.
 async fn verify_login<S>(
     state: &S,
     identifier: &str,
     password: &str,
     policy: &RuntimeYggdrasilPolicy,
-) -> std::result::Result<super::login::LoginTarget, YggdrasilError>
+    req: &HttpRequest,
+) -> std::result::Result<CredentialCheck<LoginTarget>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
-    let login_target = match resolve_login_target(state, identifier, policy).await {
-        Ok(login_target) => login_target,
-        Err(error) => {
-            if error.kind() == YggdrasilErrorKind::InvalidCredentials {
-                crate::services::auth::local::burn_dummy_password(state).await;
-                crate::services::auth::login_backoff::record_failure(state, identifier).await;
-            }
-            return Err(error);
-        }
+    let login_target = match check_password(state, identifier, password, policy, req).await? {
+        CredentialCheck::Completed(login_target) => login_target,
+        backing_off @ CredentialCheck::BackingOff { .. } => return Ok(backing_off),
     };
-    if !crate::services::auth::local::verify_user_password(
-        state,
-        password,
-        &login_target.user.password_hash,
-    )
-    .await
-    .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected password mismatch"
-        );
-        crate::services::auth::login_backoff::record_failure(state, identifier).await;
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    crate::services::auth::login_backoff::clear(state, identifier).await;
     if !login_target.user.status.is_active() {
         tracing::debug!(
             user_id = login_target.user.id,
@@ -485,5 +521,5 @@ where
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
-    Ok(login_target)
+    Ok(CredentialCheck::Completed(login_target))
 }

@@ -1,7 +1,7 @@
 //! Local authentication and session service.
 
 use crate::errors::{AsterError, Result};
-use crate::runtime::{RuntimeConfigRuntimeState, SharedRuntimeState};
+use crate::runtime::SharedRuntimeState;
 use actix_web::HttpRequest;
 use aster_yggdrasil_model::types::auth::TokenType;
 
@@ -142,22 +142,4 @@ pub(crate) fn user_agent(req: &HttpRequest) -> Option<String> {
 
 pub(crate) fn peer_ip(req: &HttpRequest) -> Option<String> {
     req.peer_addr().map(|addr| addr.ip().to_string())
-}
-
-/// Burns one argon2 verification for unknown identifiers so login timing does
-/// not reveal account existence. This must queue like the known-account
-/// `verify_password` path: the non-blocking `try_verify_password` variant
-/// returns `Busy` immediately whenever the Argon2 permit pool is saturated,
-/// and that response-time gap would expose whether an account exists.
-pub(crate) async fn burn_dummy_password<S>(state: &S)
-where
-    S: RuntimeConfigRuntimeState,
-{
-    let Ok(runtimes) = state.runtime_config().auth_runtimes() else {
-        return;
-    };
-    let _ = runtimes
-        .password_hash_runtime()
-        .verify_password("not-the-password", runtimes.dummy_password_hash())
-        .await;
 }

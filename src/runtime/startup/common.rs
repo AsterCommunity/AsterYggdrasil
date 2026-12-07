@@ -80,13 +80,20 @@ async fn prepare_state(
         &signature_sealer,
     )
     .await?;
-    let runtime_config =
-        crate::config::runtime::prepare_runtime_config(&forge_stores.system_config, &config.auth)
-            .await?;
+    let cache = create_runtime_cache(config.as_ref()).await?;
+    let runtime_config = crate::config::runtime::prepare_runtime_config(
+        &forge_stores.system_config,
+        &config.auth,
+        crate::services::auth::credentials::login_backoff(
+            &config.rate_limit,
+            cache.clone(),
+            clock.clone(),
+        ),
+    )
+    .await?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
 
-    let cache = create_runtime_cache(config.as_ref()).await?;
     // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
     // start when the deployment-wide limits cannot hold.
     let rate_limiter =

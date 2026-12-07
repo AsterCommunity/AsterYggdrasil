@@ -7659,11 +7659,13 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    let publisher =
-        user_repo::find_by_identifier(state.reader_db(), "texture-publisher@example.com")
-            .await
-            .unwrap()
-            .expect("publisher user should exist");
+    let publisher = user_repo::find_by_login_identifier(
+        state.reader_db(),
+        &common::login_identifier("texture-publisher@example.com"),
+    )
+    .await
+    .unwrap()
+    .expect("publisher user should exist");
 
     let req = test::TestRequest::post()
         .uri("/api/v1/admin/texture-library/tags")
@@ -8361,10 +8363,13 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "library-other@example.com",
         "password1234"
     );
-    let owner = user_repo::find_by_identifier(state.reader_db(), "library-edge-user@example.com")
-        .await
-        .unwrap()
-        .expect("library owner should exist");
+    let owner = user_repo::find_by_login_identifier(
+        state.reader_db(),
+        &common::login_identifier("library-edge-user@example.com"),
+    )
+    .await
+    .unwrap()
+    .expect("library owner should exist");
     user::profile::set_avatar_source(&state, owner.id, AvatarSource::Gravatar)
         .await
         .expect("owner avatar source should update");

@@ -6,7 +6,8 @@ use crate::config::{AuthConfig, RuntimeConfig};
 use crate::errors::Result;
 use secrecy::ExposeSecret;
 
-/// Loads the runtime configuration cache and installs auth runtimes.
+/// Loads the runtime configuration cache and installs auth runtimes, with
+/// `login_backoff` shared by every local password path.
 ///
 /// Callers are responsible for bootstrapping system configuration defaults
 /// (see `services::ops::config::ensure_defaults`) before invoking this; the
@@ -14,6 +15,7 @@ use secrecy::ExposeSecret;
 pub async fn prepare_runtime_config(
     store: &aster_forge_config::SystemConfigStore,
     auth_config: &AuthConfig,
+    login_backoff: aster_forge_auth::LoginBackoff,
 ) -> Result<Arc<RuntimeConfig>> {
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config.reload(store).await?;
@@ -21,6 +23,7 @@ pub async fn prepare_runtime_config(
         .install_auth_runtimes(
             auth_config.jwt_secret.expose_secret(),
             auth_config.password_hash_max_concurrency,
+            login_backoff,
             auth_config.signature_key_master_key()?,
         )
         .await?;

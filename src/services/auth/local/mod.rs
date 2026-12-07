@@ -32,7 +32,7 @@ pub use session::{
 };
 pub use shared::{
     AuthUserInfo, auth_request_user_info, auth_user_info, hash_password_with_runtime,
-    is_email_verified, validate_email, validate_password, validate_username, verify_user_password,
+    is_email_verified, parse_username, validate_email, validate_password, verify_user_password,
 };
 pub use tokens::{AuthenticatedClaims, verify_token, verify_typed_token};
-pub(crate) use tokens::{burn_dummy_password, peer_ip, user_agent};
+pub(crate) use tokens::{peer_ip, user_agent};

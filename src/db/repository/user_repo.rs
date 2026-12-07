@@ -1,10 +1,11 @@
 //! User repository.
 
-use aster_forge_db::transaction::InTransaction;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
+use aster_forge_db::transaction::InTransaction;
+use aster_forge_validation::login::LoginIdentifier;
 use aster_yggdrasil_model::entities::{
     auth_session, minecraft_profile,
     user::{self, Entity as User},
@@ -103,20 +104,19 @@ pub async fn find_by_ids<C: ConnectionTrait>(db: &C, ids: &[i64]) -> Result<Vec<
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Loads a user matching `identifier` as either username or email.
-///
-/// Used by the login flow to accept both credential kinds; returns `None` when neither
-/// matches.
-pub async fn find_by_identifier<C: ConnectionTrait>(
+/// Loads the user a parsed login identifier names: by username for a
+/// username, by confirmed email for an address, both compared with the
+/// canonical key. Returns `None` when no account matches.
+pub async fn find_by_login_identifier<C: ConnectionTrait>(
     db: &C,
-    identifier: &str,
+    identifier: &LoginIdentifier,
 ) -> Result<Option<user::Model>> {
+    let column = match identifier {
+        LoginIdentifier::Username(_) => user::Column::Username,
+        LoginIdentifier::Email(_) => user::Column::Email,
+    };
     User::find()
-        .filter(
-            sea_orm::Condition::any()
-                .add(user::Column::Username.eq(identifier))
-                .add(user::Column::Email.eq(identifier)),
-        )
+        .filter(column.eq(identifier.canonical()))
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
@@ -497,9 +497,14 @@ pub async fn delete_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::M
 #[cfg(test)]
 mod tests {
     use super::{
-        bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id,
-        find_by_identifier, find_by_ids, find_by_public_uuid,
+        bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id, find_by_ids,
+        find_by_login_identifier, find_by_public_uuid,
     };
+    use aster_forge_validation::login::LoginIdentifier;
+
+    fn identifier(input: &str) -> LoginIdentifier {
+        LoginIdentifier::parse(input, &crate::config::auth_runtime::USERNAME_POLICY).unwrap()
+    }
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
         let test_db = crate::runtime::test_support::memory_database().await;
@@ -543,7 +548,7 @@ mod tests {
             "repo-user"
         );
         assert_eq!(
-            find_by_identifier(&db, "repo-user")
+            find_by_login_identifier(&db, &identifier(" Repo-User "))
                 .await
                 .unwrap()
                 .unwrap()
@@ -551,7 +556,7 @@ mod tests {
             user.id
         );
         assert_eq!(
-            find_by_identifier(&db, "repo-user@example.com")
+            find_by_login_identifier(&db, &identifier("Repo-User@Example.com"))
                 .await
                 .unwrap()
                 .unwrap()
@@ -566,7 +571,19 @@ mod tests {
                 .id,
             user.id
         );
-        assert!(find_by_identifier(&db, "missing").await.unwrap().is_none());
+        assert!(
+            find_by_login_identifier(&db, &identifier("missing"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        // A username is never looked up as an email and the other way round.
+        assert!(
+            find_by_login_identifier(&db, &identifier("repo-user@example.org"))
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         bump_session_version(&db, user.id).await.unwrap();
         let bumped = find_by_id(&db, user.id).await.unwrap();

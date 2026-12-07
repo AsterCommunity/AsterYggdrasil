@@ -242,7 +242,7 @@ aster_forge_alloc = { workspace = true }
 aster_forge_api = { workspace = true }
 aster_forge_api_docs_macros = { workspace = true }
 aster_forge_audit = { workspace = true, features = ["store"] }
-aster_forge_auth = { workspace = true, features = ["password"] }
+aster_forge_auth = { workspace = true, features = ["credentials", "password"] }
 aster_forge_cache = { workspace = true, features = ["memory", "redis", "runtime-component"] }
 aster_forge_config = { workspace = true, features = ["db", "generated-secrets", "redis-pubsub", "store"] }
 aster_forge_crypto = { workspace = true, features = ["password", "secret-envelope", "sha256"] }

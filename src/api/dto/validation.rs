@@ -24,7 +24,9 @@ pub(crate) fn validate_unsigned_uuid(value: &str) -> std::result::Result<(), Val
 }
 
 pub(crate) fn validate_auth_username(value: &str) -> std::result::Result<(), ValidationError> {
-    crate::services::auth::local::validate_username(value).map_err(aster_to_validation_error)
+    crate::services::auth::local::parse_username(value)
+        .map(|_| ())
+        .map_err(aster_to_validation_error)
 }
 
 pub(crate) fn validate_optional_auth_username(

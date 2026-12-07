@@ -13,6 +13,7 @@ use crate::api::response::ApiResponse;
 use crate::config::auth_runtime::RuntimeAuthPolicy;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::services::auth::credentials::CredentialCheck;
 use crate::services::auth::request::access_cookie_token;
 use crate::services::{auth::captcha, auth::local};
 use actix_web::http::header;
@@ -130,26 +131,21 @@ pub async fn login(
     )
     .await?;
     // Order: IP limit (the `auth` tier wrapping this route in
-    // `auth::configure`) -> captcha -> per-account failure backoff ->
-    // credentials. A request over the IP limit never gets here, so it neither
-    // counts toward nor extends the backoff. With the captcha first, an
-    // enabled login captcha keeps unsolved requests from feeding or probing
-    // an account's backoff, so holding a real user in backoff costs one
-    // solved captcha per attempt.
-    if let Err(blocked) =
-        crate::services::auth::login_backoff::check(state.get_ref(), &body.identifier).await
-    {
-        tracing::warn!(
-            retry_after_seconds = blocked.retry_after_seconds,
-            "auth login rejected by login failure backoff"
-        );
-        return Ok(
-            crate::api::middleware::rate_limit::too_many_requests_response(
-                blocked.retry_after_seconds,
-            ),
-        );
-    }
-    let data = local::login(state.get_ref(), &body.identifier, &body.password, &req).await?;
+    // `auth::configure`) -> captcha -> credential verifier (login failure
+    // backoff of the identifier and client source, then the password). A
+    // request over the IP limit never gets here, so it neither counts toward
+    // nor extends the backoff. With the captcha first, an enabled login
+    // captcha keeps unsolved requests from feeding or probing the backoff.
+    let data = match local::login(state.get_ref(), &body.identifier, &body.password, &req).await? {
+        CredentialCheck::Completed(data) => data,
+        CredentialCheck::BackingOff {
+            retry_after_seconds,
+        } => {
+            return Ok(
+                crate::api::middleware::rate_limit::too_many_requests_response(retry_after_seconds),
+            );
+        }
+    };
     tracing::debug!(user_id = data.user.id, "auth login request completed");
     authenticated_response(state.get_ref(), data)
 }

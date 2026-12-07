@@ -9,6 +9,7 @@ use crate::runtime::{
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
 use aster_forge_validation::email::NormalizedEmail;
+use aster_forge_validation::username::Username;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::{
     permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
@@ -233,29 +234,12 @@ where
     Ok(user)
 }
 
-/// Validates the username policy: 4-16 characters from ASCII letters,
-/// digits, `_`, and `-`.
-pub fn validate_username(username: &str) -> Result<()> {
-    let username = username.trim();
-    if username.len() < 4 {
-        return Err(AsterError::validation_error(
-            "username must be 4-16 characters",
-        ));
-    }
-    if username.len() > 16 {
-        return Err(AsterError::validation_error(
-            "username must be 4-16 characters",
-        ));
-    }
-    if !username
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
-        return Err(AsterError::validation_error(
-            "username may only contain letters, numbers, underscores and hyphens",
-        ));
-    }
-    Ok(())
+/// Parses a username under
+/// [`USERNAME_POLICY`](crate::config::auth_runtime::USERNAME_POLICY): 4-16
+/// ASCII letters, digits, `_` and `-`, trimmed and lowercased. The returned
+/// value is the only form stored, looked up and kept unique.
+pub fn parse_username(username: &str) -> Result<Username> {
+    Ok(crate::config::auth_runtime::USERNAME_POLICY.parse(username)?)
 }
 
 /// Validates the email syntax through the shared normalizer (which also
@@ -312,15 +296,6 @@ pub struct CreateUserWithRoleInput<'a> {
     pub email_verified_at: Option<chrono::DateTime<Utc>>,
 }
 
-/// Looks up a user by username or email (exact match); used to resolve
-/// login identifiers. Returns `None` when no account matches.
-pub async fn find_user_by_identifier<C: ConnectionTrait>(
-    db: &C,
-    identifier: &str,
-) -> Result<Option<user::Model>> {
-    user_repo::find_by_identifier(db, identifier).await
-}
-
 /// Creates a user with explicit role/status options: validates username,
 /// email, and password, enforces username/email uniqueness (including pending
 /// emails), generates a public UUID, and hashes the password through the
@@ -334,12 +309,12 @@ where
     C: ConnectionTrait,
     S: RuntimeConfigRuntimeState + ?Sized,
 {
-    validate_username(input.username)?;
+    let username = parse_username(input.username)?;
     let email = NormalizedEmail::parse(input.email)?.into_string();
     validate_email(&email)?;
     validate_password(input.password)?;
 
-    if user_repo::find_by_username(db, input.username)
+    if user_repo::find_by_username(db, username.as_str())
         .await?
         .is_some()
     {
@@ -360,7 +335,7 @@ where
     let public_uuid = user_repo::unique_public_uuid(db).await?;
     user::ActiveModel {
         public_uuid: Set(public_uuid),
-        username: Set(input.username.to_string()),
+        username: Set(username.as_str().to_owned()),
         email: Set(email),
         password_hash: Set(match input.password_hash {
             Some(hash) => hash,
@@ -394,7 +369,7 @@ pub(super) fn validate_identity_input(
     email: &str,
     password: &str,
 ) -> Result<String> {
-    validate_username(username)?;
+    parse_username(username)?;
     let email = NormalizedEmail::parse(email)?.into_string();
     validate_password(password)?;
     Ok(email)

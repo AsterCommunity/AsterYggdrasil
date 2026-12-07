@@ -7,25 +7,25 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{auth_session_repo, user_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::services::auth::credentials::{self, CredentialCheck};
 use crate::services::ops::audit;
 use actix_web::HttpRequest;
+use aster_forge_auth::CredentialOutcome;
 use aster_yggdrasil_model::types::auth::TokenType;
 use chrono::Utc;
 
-/// Password login with a username or email identifier. Unknown identifiers
-/// burn a dummy Argon2 verification so timing does not reveal account
-/// existence; on success issues a fresh session and writes a login audit.
-///
-/// Unknown identifiers and wrong passwords are recorded in the per-identifier
-/// failure backoff ([`login_backoff`](crate::services::auth::login_backoff));
-/// a successful password check clears it. The route checks the backoff
-/// before calling this.
+/// Password login with a username or email identifier, through the
+/// credential verifier ([`credentials`](crate::services::auth::credentials)):
+/// the login failure backoff of the identifier and client source is checked
+/// first, unknown identifiers cost the same hash as known ones, and account
+/// state is revealed only to callers holding the password. On success issues
+/// a fresh session and writes a login audit.
 pub async fn login<S>(
     state: &S,
     identifier: &str,
     password: &str,
     req: &HttpRequest,
-) -> Result<AuthTokenBundle>
+) -> Result<CredentialCheck<AuthTokenBundle>>
 where
     S: SharedRuntimeState,
 {
@@ -37,34 +37,38 @@ where
     // Login target resolution feeds the credential check and session
     // issuance; per the writer-for-security-decisions rule it reads the
     // writer so a just-committed disable/ban applies immediately.
-    let Some(user) = user_repo::find_by_identifier(state.writer_db(), identifier).await? else {
-        tracing::debug!(
-            identifier_len = identifier.len(),
-            identifier_has_at = identifier.contains('@'),
-            "local login rejected because identifier was not found"
-        );
-        super::tokens::burn_dummy_password(state).await;
-        // Unknown identifiers count like wrong passwords: the backoff must
-        // not reveal which identifiers exist.
-        crate::services::auth::login_backoff::record_failure(state, identifier).await;
-        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+    let outcome = credentials::verify(
+        state,
+        identifier,
+        password,
+        credentials::client_source(state, req),
+        |identifier| {
+            let identifier = identifier.clone();
+            async move { credentials::find_local_account(state.writer_db(), &identifier).await }
+        },
+    )
+    .await?;
+    let user = match outcome {
+        CredentialOutcome::Accepted(verified) => verified.into_account().into_user(),
+        CredentialOutcome::Rejected(rejection) => {
+            tracing::debug!(
+                reason = rejection.reason().as_str(),
+                "local login rejected credentials"
+            );
+            return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+        }
+        CredentialOutcome::Backoff {
+            retry_after_seconds,
+        } => {
+            tracing::warn!(
+                retry_after_seconds,
+                "local login rejected by login failure backoff"
+            );
+            return Ok(CredentialCheck::BackingOff {
+                retry_after_seconds,
+            });
+        }
     };
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let password_matches = runtimes
-        .password_hash_runtime()
-        .verify_password(password, &user.password_hash)
-        .await
-        .map(|verification| verification.is_valid)
-        .unwrap_or(false);
-    if !password_matches {
-        tracing::debug!(
-            user_id = user.id,
-            "local login rejected because password did not match"
-        );
-        crate::services::auth::login_backoff::record_failure(state, identifier).await;
-        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
-    }
-    crate::services::auth::login_backoff::clear(state, identifier).await;
     // Account state is revealed only to callers holding the password, so a
     // disabled or unactivated account is indistinguishable from a wrong
     // password (and from an unknown identifier) to everyone else.
@@ -101,7 +105,7 @@ where
     )
     .await;
     tracing::debug!(user_id = user.id, "local login completed");
-    Ok(response)
+    Ok(CredentialCheck::Completed(response))
 }
 
 /// Rotates a refresh token into a new token pair. Detects reuse of an

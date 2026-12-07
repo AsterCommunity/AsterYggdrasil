@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use aster_forge_auth::{JwtPolicy, JwtSigner, JwtVerifier, PasswordHashRuntime};
+use aster_forge_auth::{
+    CredentialVerifier, JwtPolicy, JwtSigner, JwtVerifier, LoginBackoff, PasswordHashRuntime,
+};
 use aster_forge_config::{SyncConfigSnapshot, SyncRuntimeConfig};
 use aster_forge_crypto::{MasterKey, SecretSealer};
 use parking_lot::RwLock;
@@ -19,30 +21,32 @@ pub const JWT_AUDIENCE: &str = "aster_yggdrasil";
 /// Forge auth runtimes built from the static `[auth]` secrets, the startup
 /// runtime snapshot, and the static password-hash concurrency limit.
 ///
-/// The JWT signer/verifier policy, the password hash runtime and the
-/// signature key sealer are installed once during startup.
+/// The JWT signer/verifier policy, the password hash runtime, the credential
+/// verifier and the signature key sealer are installed once during startup.
 pub struct AuthRuntimes {
     jwt_signer: JwtSigner,
     jwt_verifier: JwtVerifier,
     password_hash_runtime: PasswordHashRuntime,
-    dummy_password_hash: Arc<String>,
+    credential_verifier: CredentialVerifier,
     signature_key_sealer: SecretSealer,
 }
 
 impl AuthRuntimes {
     /// Builds the auth runtimes for a JWT secret, TTL snapshot, Argon2
-    /// concurrency limit, and the master key sealing the Yggdrasil signature
+    /// concurrency limit, the login failure backoff shared by every local
+    /// password path, and the master key sealing the Yggdrasil signature
     /// private key.
     ///
     /// # Errors
     /// Returns an error when the secret or TTLs are invalid for Forge JWT,
-    /// when Forge rejects the password hash concurrency, or when the dummy hash
-    /// cannot be produced.
+    /// when Forge rejects the password hash concurrency, or when the
+    /// credential verifier cannot hash its dummy password.
     pub async fn new(
         jwt_secret: &str,
         access_ttl_secs: u64,
         refresh_ttl_secs: u64,
         password_hash_max_concurrency: usize,
+        login_backoff: LoginBackoff,
         signature_key: MasterKey,
     ) -> Result<Arc<Self>> {
         use aster_forge_auth::JwtKey;
@@ -55,22 +59,18 @@ impl AuthRuntimes {
         let jwt_verifier = JwtVerifier::with_system_clock(key, policy);
         let password_hash_runtime = PasswordHashRuntime::new(password_hash_max_concurrency)
             .map_err(|error| AsterError::config_error(format!("password hash runtime: {error}")))?;
-        // Burned against unknown identifiers so login timing does not reveal
-        // whether an account exists.
-        let dummy_password = format!("dummy:{}", uuid::Uuid::new_v4());
-        let dummy_password_hash = Arc::new(
-            password_hash_runtime
-                .hash_password(&dummy_password)
-                .await
-                .map_err(|error| {
-                    AsterError::internal_error(format!("dummy password hash: {error}"))
-                })?,
-        );
+        let credential_verifier = CredentialVerifier::new(
+            password_hash_runtime.clone(),
+            login_backoff,
+            crate::config::auth_runtime::USERNAME_POLICY,
+        )
+        .await
+        .map_err(|error| AsterError::internal_error(format!("credential verifier: {error}")))?;
         Ok(Arc::new(Self {
             jwt_signer,
             jwt_verifier,
             password_hash_runtime,
-            dummy_password_hash,
+            credential_verifier,
             signature_key_sealer: crate::config::yggdrasil::signature_key_sealer(signature_key),
         }))
     }
@@ -87,8 +87,9 @@ impl AuthRuntimes {
         &self.password_hash_runtime
     }
 
-    pub fn dummy_password_hash(&self) -> &str {
-        &self.dummy_password_hash
+    /// The one entry point for checking a local password.
+    pub fn credential_verifier(&self) -> &CredentialVerifier {
+        &self.credential_verifier
     }
 
     /// Seals and opens the Yggdrasil signature private key stored in
@@ -131,6 +132,7 @@ impl RuntimeConfig {
         &self,
         jwt_secret: &str,
         password_hash_max_concurrency: usize,
+        login_backoff: LoginBackoff,
         signature_key: MasterKey,
     ) -> Result<()> {
         use crate::config::auth_runtime::{
@@ -153,6 +155,7 @@ impl RuntimeConfig {
                 access_ttl_secs,
                 refresh_ttl_secs,
                 password_hash_max_concurrency,
+                login_backoff,
                 signature_key,
             )
             .await?,
@@ -415,13 +418,14 @@ mod tests {
             900,
             604_800,
             2,
+            aster_forge_auth::LoginBackoff::disabled(),
             aster_forge_crypto::MasterKey::generate(),
         )
         .await
         .unwrap();
 
         let runtime = runtimes.password_hash_runtime();
-        let hash = runtimes.dummy_password_hash();
+        let hash = &runtime.hash_password("probe-hash").await.unwrap();
 
         // Two in-flight verifications hold both permits; the probe must then
         // observe a saturated pool immediately. Saturation is re-confirmed in
@@ -491,6 +495,7 @@ mod tests {
                 900,
                 604_800,
                 0,
+                aster_forge_auth::LoginBackoff::disabled(),
                 aster_forge_crypto::MasterKey::generate(),
             )
             .await

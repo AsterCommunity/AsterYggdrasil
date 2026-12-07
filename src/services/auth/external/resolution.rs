@@ -2,20 +2,21 @@ use base64::Engine as _;
 use chrono::Utc;
 
 use crate::api::api_error_code::ApiErrorCode;
-use crate::config::auth_runtime::RuntimeAuthPolicy;
+use crate::config::auth_runtime::{RuntimeAuthPolicy, USERNAME_POLICY};
 use crate::db::repository::{external_auth_identity_repo, user_repo};
 use crate::errors::{AsterError, Result, auth_forbidden_with_code};
 use crate::runtime::SharedRuntimeState;
 use crate::services::auth::local;
 use aster_forge_crypto as hash;
 use aster_forge_external_auth::ExternalAuthProfile;
+use aster_forge_validation::username::Username;
 use aster_yggdrasil_model::entities::{
     external_auth_email_verification_flow, external_auth_identity, external_auth_provider, user,
 };
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 
+use super::EXTERNAL_AUTH_USER_PASSWORD_BYTES;
 use super::normalize::email_domain_allowed;
-use super::{EXTERNAL_AUTH_USER_PASSWORD_BYTES, USERNAME_MAX_LEN, USERNAME_MIN_LEN};
 
 pub(super) type ExternalAuthUserClaims = ExternalAuthProfile;
 
@@ -57,48 +58,30 @@ fn random_internal_password() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn sanitize_username_piece(value: &str) -> String {
-    value
-        .chars()
-        .filter_map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                Some(c.to_ascii_lowercase())
-            } else if c == '.' || c == ' ' {
-                Some('-')
-            } else {
-                None
-            }
-        })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string()
-}
-
-fn external_auth_username_base(claims: &ExternalAuthUserClaims) -> String {
-    let mut base = claims
+/// The username a provisioned account starts from: derived under
+/// [`USERNAME_POLICY`] from the provider's preferred username, else the
+/// email's local part, else `oidc` and a digest of the subject.
+fn external_auth_username_base(claims: &ExternalAuthUserClaims) -> Result<Username> {
+    claims
         .preferred_username
         .as_deref()
-        .map(sanitize_username_piece)
-        .filter(|value| value.len() >= USERNAME_MIN_LEN)
+        .and_then(|hint| USERNAME_POLICY.derive(hint))
         .or_else(|| {
             claims
                 .email
                 .as_deref()
                 .and_then(|email| email.split('@').next())
-                .map(sanitize_username_piece)
-                .filter(|value| value.len() >= USERNAME_MIN_LEN)
+                .and_then(|local_part| USERNAME_POLICY.derive(local_part))
         })
-        .unwrap_or_else(|| format!("oidc{}", &hash::sha256_hex(claims.subject.as_bytes())[..8]));
-
-    if base.len() > USERNAME_MAX_LEN {
-        base.truncate(USERNAME_MAX_LEN);
-        base = base.trim_matches('-').to_string();
-    }
-    while base.len() < USERNAME_MIN_LEN {
-        base.push('0');
-    }
-
-    base
+        .or_else(|| {
+            USERNAME_POLICY.derive(&format!(
+                "oidc{}",
+                &hash::sha256_hex(claims.subject.as_bytes())[..8]
+            ))
+        })
+        .ok_or_else(|| {
+            AsterError::internal_error("the username policy cannot derive a provisioned username")
+        })
 }
 
 fn random_username_suffix() -> String {
@@ -112,22 +95,14 @@ fn random_username_suffix() -> String {
         .collect()
 }
 
-fn external_auth_username_candidate(base: &str, attempt: usize) -> String {
+/// The candidate for `attempt`: the base first, then the base with a random
+/// suffix (Forge's `UsernamePolicy::with_suffix`); `None` when the suffixed
+/// name does not fit the policy.
+fn external_auth_username_candidate(base: &Username, attempt: usize) -> Option<Username> {
     if attempt == 0 {
-        return base.to_string();
+        return Some(base.clone());
     }
-
-    let suffix = random_username_suffix();
-    let stem_max = USERNAME_MAX_LEN.saturating_sub(suffix.len() + 1);
-    let mut stem = base.to_string();
-    if stem.len() > stem_max {
-        stem.truncate(stem_max);
-        stem = stem.trim_matches('-').to_string();
-    }
-    if stem.len() < USERNAME_MIN_LEN {
-        stem = "oidc".to_string();
-    }
-    format!("{stem}-{suffix}")
+    USERNAME_POLICY.with_suffix(base, &random_username_suffix())
 }
 
 fn external_auth_username_conflict(err: &AsterError) -> bool {
@@ -260,9 +235,11 @@ async fn create_external_auth_user_and_identity(
         ));
     }
 
-    let username_base = external_auth_username_base(claims);
+    let username_base = external_auth_username_base(claims)?;
     for attempt in 0..UNIQUE_USERNAME_MAX_ATTEMPTS {
-        let username = external_auth_username_candidate(&username_base, attempt);
+        let Some(username) = external_auth_username_candidate(&username_base, attempt) else {
+            continue;
+        };
         let password = random_internal_password();
 
         let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
@@ -276,7 +253,7 @@ async fn create_external_auth_user_and_identity(
                 &txn,
                 state,
                 local::shared::CreateUserWithRoleInput {
-                    username: &username,
+                    username: username.as_str(),
                     password_hash: None,
                     email,
                     password: &password,
@@ -303,7 +280,7 @@ async fn create_external_auth_user_and_identity(
             }
             Err(err) if external_auth_username_conflict(&err) => {
                 tracing::debug!(
-                    username,
+                    username = username.as_str(),
                     attempt = attempt + 1,
                     "external auth username candidate conflicted, retrying"
                 );
@@ -346,15 +323,17 @@ async fn create_external_auth_user_and_identity_in_connection<C: sea_orm::Connec
         ));
     }
 
-    let username_base = external_auth_username_base(claims);
+    let username_base = external_auth_username_base(claims)?;
     for attempt in 0..UNIQUE_USERNAME_MAX_ATTEMPTS {
-        let username = external_auth_username_candidate(&username_base, attempt);
+        let Some(username) = external_auth_username_candidate(&username_base, attempt) else {
+            continue;
+        };
         let password = random_internal_password();
         match local::shared::create_user_with_role(
             db,
             state,
             local::shared::CreateUserWithRoleInput {
-                username: &username,
+                username: username.as_str(),
                 password_hash: None,
                 email,
                 password: &password,
@@ -372,7 +351,7 @@ async fn create_external_auth_user_and_identity_in_connection<C: sea_orm::Connec
             }
             Err(err) if external_auth_username_conflict(&err) => {
                 tracing::debug!(
-                    username,
+                    username = username.as_str(),
                     attempt = attempt + 1,
                     "external auth username candidate conflicted, retrying"
                 );

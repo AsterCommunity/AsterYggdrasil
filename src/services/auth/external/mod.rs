@@ -42,8 +42,6 @@ const REDACTED_SECRET: &str = "***REDACTED***";
 const EXTERNAL_AUTH_USER_PASSWORD_BYTES: usize = 48;
 const EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN: usize = 512;
 const EXTERNAL_AUTH_URL_MAX_LEN: usize = 2048;
-const USERNAME_MAX_LEN: usize = 16;
-const USERNAME_MIN_LEN: usize = 4;
 
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]

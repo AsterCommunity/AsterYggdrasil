@@ -52,7 +52,9 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 
 ## 密码处理
 
-哈希与验证经 `aster_forge_auth::PasswordHashRuntime`（有上限的 argon2 worker pool），宿主在 `RuntimeConfig::AuthRuntimes`。登录遇到未知标识符时燃烧 runtime 的 dummy hash，使响应时序不暴露账号是否存在。`must_change_password` 映射为 token 上的 Forge `Restriction::MustChangePassword`，并在 `current_user` 中逐请求再校验。
+哈希经 `aster_forge_auth::PasswordHashRuntime`（有上限的 argon2 worker pool），宿主在 `RuntimeConfig::AuthRuntimes`。所有接受本地密码的路径（Web 登录、Yggdrasil `authenticate` 与 `signout`、外部认证的密码绑定）都经过同一 runtimes 中 Forge 的 `CredentialVerifier`（`services::auth::credentials`）：先按产品的用户名策略解析标识符，再检查登录失败退避，然后执行产品的查找，并只校验一次哈希；账号不存在时用按 runtime 哈希策略生成的 dummy hash，使响应时序不暴露账号是否存在。只有密码正确才返回账号；禁用、未激活和被封禁的状态在之后检查，密码错误时与未知标识符的响应完全相同。已登录账号修改自身密码时直接校验当前密码。`must_change_password` 映射为 token 上的 Forge `Restriction::MustChangePassword`，并在 `current_user` 中逐请求再校验。
+
+用户名只有一条规则（`config::auth_runtime::USERNAME_POLICY`，即 Forge 的 `UsernamePolicy::ASCII_4_TO_16`）：4 到 16 个 ASCII 字母、数字、`_` 与 `-`，不区分大小写，以小写保存。含 `@` 的登录标识符按邮箱解析，其余按该策略解析为用户名；两者都解析不了的标识符不做任何查找直接拒绝。Yggdrasil 的角色名登录先按用户名查找，再按提交的角色名查找，因此只有同样符合用户名策略的角色名才能作为登录标识符（3 个字符的角色名不能用于登录，其所有者使用用户名或邮箱登录）。
 
 ## 按 IP 限流
 
@@ -75,13 +77,14 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 
 ## 登录失败退避
 
-`POST /api/v1/auth/login` 与 Yggdrasil `authserver/authenticate` 的密码登录共享按标识符计数的失败退避(`services::auth::login_backoff`,对齐 AsterDrive WebDAV 模式):15 分钟内第 3 次失败起,后续尝试被拒绝 2s,每次失败翻倍,上限 60s。状态存放在共享缓存(标识符规范化后哈希作键;Redis 下全集群生效),跟随静态开关 `rate_limit.enabled`,noop 缓存下不生效。
+所有本地密码路径（Web 登录、Yggdrasil `authenticate` 与 `signout`、外部认证的密码绑定）共享同一个登录失败退避，即凭据校验器内的 Forge `LoginBackoff`：15 分钟内第 3 次失败起，后续尝试被拒绝 2s，每次失败翻倍，上限 60s。状态存放在共享缓存的 `com.astercosm.yggdrasil.login-backoff` 命名空间下（键为哈希；Redis 下全集群生效），跟随静态开关 `rate_limit.enabled`，noop 缓存下不生效。
 
-- **顺序。** Web 登录:IP 限流(路由中间件)→ 验证码 → 退避 → 凭据校验。Yggdrasil `authenticate`:IP 限流(路由中间件)→ 按用户名的令牌桶 → 请求校验 → 退避 → 凭据校验。被 IP 限流拒绝的请求到不了验证码和退避,既不计为失败,也不会延长退避。验证码在退避之前:启用登录验证码时,未通过验证码的请求既不能推高也不能探测账号的退避状态,想让真实用户持续处于退避,每次尝试都要解一个验证码。验证码关闭(默认)以及 Yggdrasil 端点上,攻击者维持退避的成本只受 IP 与按用户名令牌桶限制;60s 上限保证每次失败尝试最多让账号主人多等一分钟。
-- **不泄露账号存在性。** 键是提交的标识符本身而非解析出的账号,未知标识符与密码错误同样计数,已存在与不存在账号的状态码、响应体和 `Retry-After` 序列完全一致;被拦截的尝试对两者都在任何查询或 Argon2 计算之前返回。Yggdrasil `authenticate` 也改为先校验密码(未知标识符则燃烧 dummy hash)再看账号状态,禁用、待激活、被封禁账号与密码错误耗时一致。代价:同一账号的用户名与邮箱分开计数——合并计数会暴露邮箱与用户名的对应关系。
-- **只统计猜测。** 只记录未知标识符和密码错误;密码正确时先清零再执行账号策略检查,禁用、待激活或被封禁的账号主人照旧被拒绝,但不会被推入一个在重新启用后仍未过期的退避。
-- **单次延迟有上限,但挡不住持续拒绝。** 被拦截的尝试不计数也不延长退避,退避上限 60s,失败槽位 15 分钟后自行过期,登录成功即清零,因此每次失败尝试最多让真实用户多等一分钟。但攻击者若在每次退避结束时再失败一次(约每分钟一个请求),就能让该标识符一直处于退避;Web 登录开启验证码可抬高成本,Yggdrasil `authenticate` 前有 IP 与按用户名的令牌桶。改为按「标识符 + 来源」退避或豁免最近认证过的来源可以消除这一点,但会削弱对口令喷洒的防护,属于单独的决策。
-- **响应。** Web API 与 IP 限流一致(`429`、`rate_limited`、`Retry-After`);Yggdrasil 与其按用户名限流一致(`429 TooManyRequestsException`、`Retry-After`)。
+- **键。** 每个桶是规范化标识符（小写用户名或规范化邮箱）加客户端来源：IPv4 取完整地址，IPv6 取所在 /64。来源与 IP 限流一样，经 `network_trust.trusted_proxies` 解析客户端 IP，因此不受信任的对端无法用 `X-Forwarded-For` 选择桶。
+- **保证。** 某个来源对某个标识符持续失败只会让它自己被退避：账号主人从任何其他来源登录都不受影响。针对同一标识符的多来源口令喷洒按来源分别减速，并受每 IP 的 `auth` 档位、登录验证码、Yggdrasil 按用户名的令牌桶以及每次尝试一次 Argon2 哈希的约束；不存在按标识符整体锁定。
+- **顺序。** Web 登录：IP 限流（路由中间件）→ 验证码 → 校验器（退避、查找、哈希、再次检查退避）。Yggdrasil `authenticate` 与 `signout`：IP 限流 → 按用户名的令牌桶 → 请求校验 → 校验器。被 IP 限流拒绝的请求到不了退避，既不计为失败，也不会延长退避。哈希之后会再次检查退避，因此排队等待哈希额度的并发尝试在前一个失败把桶推入退避后，永远拿不到自己的结果。
+- **不可枚举。** 未知标识符与密码错误记录方式完全相同，已知与未知账号的状态码、响应体和 `Retry-After` 序列完全一致；被拦截的尝试在任何查找或哈希之前被拒绝。同一账号的用户名与邮箱是不同的桶：关联它们会泄露哪个邮箱属于哪个用户名。
+- **只统计猜测。** 密码正确时在账号策略检查之前记为成功，禁用、待激活或被封禁的账号主人照旧被拒绝，但不会被推入一个在重新启用后仍未过期的退避。
+- **响应。** Web API 与 IP 限流一致（`429`、`rate_limited`、`Retry-After`）；Yggdrasil 与其按用户名限流一致（`429 TooManyRequestsException`、`Retry-After`）。
 
 ## 协议凭据
 

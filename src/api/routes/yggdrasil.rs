@@ -6,6 +6,7 @@ pub(crate) mod texture;
 use crate::api::dto::validate_request;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::runtime::AppState;
+use crate::services::auth::credentials::CredentialCheck;
 use crate::services::{
     ops::audit::AuditRequestInfo,
     yggdrasil::session_flow::{self, YggdrasilError, YggdrasilErrorKind},
@@ -146,9 +147,10 @@ pub async fn metadata(state: web::Data<AppState>) -> HttpResponse {
 /// returning a Yggdrasil access token and the account's available profiles.
 ///
 /// Order: per-IP limit (route middleware) -> per-username token bucket ->
-/// request validation -> per-account failure backoff -> credentials. A
-/// request the IP limit rejects never reaches the backoff, so it neither
-/// counts as a failure nor extends a running block.
+/// request validation -> credential verifier (login failure backoff of the
+/// identifier and client source, then the password). A request the IP limit
+/// rejects never reaches the backoff, so it neither counts as a failure nor
+/// extends a running block.
 pub async fn authenticate(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -186,21 +188,11 @@ pub async fn authenticate(
             error.message(),
         ));
     }
-    // Per-account failure backoff runs after the per-username token bucket
-    // and request validation, before any account lookup or password hash.
-    if let Err(blocked) =
-        crate::services::auth::login_backoff::check(state.get_ref(), &body.username).await
-    {
-        tracing::warn!(
-            retry_after_seconds = blocked.retry_after_seconds,
-            "yggdrasil authenticate rejected by login failure backoff"
-        );
-        return crate::api::middleware::yggdrasil_rate_limit::too_many_requests_response(
-            blocked.retry_after_seconds,
-        );
-    }
+    // The credential verifier checks the login failure backoff of the
+    // identifier and client source after the per-username token bucket and
+    // request validation, before any account lookup or password hash.
     match session_flow::authenticate(state.get_ref(), body, &req).await {
-        Ok(response) => {
+        Ok(CredentialCheck::Completed(response)) => {
             tracing::debug!(
                 available_profile_count = response.available_profiles.len(),
                 selected_profile = response.selected_profile.is_some(),
@@ -209,6 +201,11 @@ pub async fn authenticate(
             );
             HttpResponse::Ok().json(response)
         }
+        Ok(CredentialCheck::BackingOff {
+            retry_after_seconds,
+        }) => crate::api::middleware::yggdrasil_rate_limit::too_many_requests_response(
+            retry_after_seconds,
+        ),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -365,14 +362,15 @@ pub async fn invalidate(
         (status = 204, description = "All tokens for the account were revoked"),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials", body = YggdrasilErrorBody),
-        (status = 429, description = "Per-IP or per-username rate limit", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP rate limit, per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
     ),
 )]
 /// Revokes all Yggdrasil tokens for an account using name and password instead
 /// of a token (`authserver/signout`); per-IP limited (route middleware), then
-/// per-username rate limited.
+/// per-username rate limited, then checked by the credential verifier.
 pub async fn signout(
     state: web::Data<AppState>,
+    req: HttpRequest,
     body: web::Json<YggdrasilSignoutReq>,
 ) -> HttpResponse {
     let body = body.into_inner();
@@ -402,11 +400,16 @@ pub async fn signout(
             error.message(),
         ));
     }
-    match session_flow::signout(state.get_ref(), &body.username, &body.password).await {
-        Ok(()) => {
+    match session_flow::signout(state.get_ref(), &body.username, &body.password, &req).await {
+        Ok(CredentialCheck::Completed(())) => {
             tracing::debug!("yggdrasil signout request completed");
             HttpResponse::NoContent().finish()
         }
+        Ok(CredentialCheck::BackingOff {
+            retry_after_seconds,
+        }) => crate::api::middleware::yggdrasil_rate_limit::too_many_requests_response(
+            retry_after_seconds,
+        ),
         Err(error) => yggdrasil_error_response(error),
     }
 }

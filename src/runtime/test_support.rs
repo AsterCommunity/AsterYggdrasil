@@ -63,6 +63,9 @@ pub async fn setup_state_from_db(database: TestDatabase) -> AppState {
 /// Used by tests that need a customized `Config` (e.g. a temp local storage root).
 pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>) -> AppState {
     let TestDatabase { db, stores } = database;
+    let cache =
+        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
+            .await;
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config
         .reload(&stores.system_config)
@@ -72,6 +75,11 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         .install_auth_runtimes(
             crate::config::TEST_JWT_SECRET,
             config.auth.password_hash_max_concurrency,
+            crate::services::auth::credentials::login_backoff(
+                &config.rate_limit,
+                cache.clone(),
+                Arc::new(aster_forge_utils::time::SystemClock),
+            ),
             config
                 .auth
                 .signature_key_master_key()
@@ -79,9 +87,6 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         )
         .await
         .expect("auth runtimes should install in test state");
-    let cache =
-        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
-            .await;
     let rate_limiter = aster_forge_cache::GcraLimiter::new(
         cache.clone(),
         aster_forge_cache::RedisEvictionPolicy::default(),
