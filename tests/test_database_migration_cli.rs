@@ -42,6 +42,8 @@ const TABLES: &[&str] = &[
     "background_tasks",
     "aster_forge_runtime_leases",
     "aster_forge_scheduled_tasks",
+    "aster_forge_auth_verification_tokens",
+    "aster_forge_auth_verification_cooldowns",
 ];
 
 /// The newest product migration; deleting its ledger row models a target

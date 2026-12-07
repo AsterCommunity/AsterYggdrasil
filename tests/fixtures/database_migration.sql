@@ -1,9 +1,6 @@
 -- SQLite source fixture. Every current product/infrastructure table is nonempty.
 -- {now} deliberately has a non-UTC offset. Snapshots compare timestamp instants.
 INSERT INTO auth_sessions (id,user_id,current_refresh_jti,refresh_expires_at,created_at,last_seen_at) VALUES ('session',1,'refresh-jti','{now}','{now}','{now}');
-INSERT INTO contact_verification_tokens (id,user_id,channel,purpose,target,token_hash,expires_at,consumed_at,created_at) VALUES (1,1,'email','password_reset','猫@example.test','consumed-1','{now}','{now}','{now}');
-INSERT INTO contact_verification_tokens (id,user_id,channel,purpose,target,token_hash,expires_at,consumed_at,created_at) VALUES (2,1,'email','password_reset','猫@example.test','consumed-2','{now}','{now}','{now}');
-INSERT INTO contact_verification_tokens (id,user_id,channel,purpose,target,token_hash,expires_at,created_at) VALUES (3,1,'email','password_reset','猫@example.test','active','{now}','{now}');
 INSERT INTO user_invitations (id,email,token_hash,status,invited_by,expires_at,created_at,updated_at) VALUES (1,'invited@example.test','invitation-hash','pending',1,'{now}','{now}','{now}');
 INSERT INTO external_auth_providers (id,"key",display_name,provider_kind,protocol,options,client_id,client_secret,scopes,enabled,auto_provision_enabled,auto_link_verified_email_enabled,require_email_verified,created_at,updated_at) VALUES (1,'github','迁移 GitHub','github','oauth2','{"unicode":"猫","null":null}','client-id','provider-secret-fixture','user:email',1,0,1,1,'{now}','{now}');
 INSERT INTO external_auth_identities (id,user_id,provider_id,identity_namespace,subject,display_name_snapshot,created_at,updated_at) VALUES (1,1,1,'github','subject','猫','{now}','{now}');
@@ -23,3 +20,5 @@ INSERT INTO aster_forge_mail_outbox (id,template_code,to_address,to_name,payload
 INSERT INTO background_tasks (id,kind,status,creator_user_id,display_name,dedupe_key,payload_json,progress_current,progress_total,attempt_count,max_attempts,next_run_at,processing_token,failure_can_retry,expires_at,created_at,updated_at) VALUES (1,'texture_preview_generate','pending',1,'材质预览','preview:fixture','{"hash":"fixture"}',0,1,0,3,'{now}',9223372036854775806,0,'{now}','{now}','{now}');
 INSERT INTO aster_forge_runtime_leases (lease_id,owner_id,expires_at,last_renewed_at,created_at,updated_at) VALUES ('lease','owner','{now}','{now}','{now}','{now}');
 INSERT INTO aster_forge_scheduled_tasks (task_id,namespace,task_name,display_name,next_run_at,created_at,updated_at) VALUES ('schedule','com.astercosm.yggdrasil','maintenance','定时维护','{now}','{now}','{now}');
+INSERT INTO aster_forge_auth_verification_tokens (subject,purpose,kind,token_hash,target,binding,attempts_left,issue_id,issued_at,expires_at,consumed_at) VALUES ('account:1','com.astercosm.yggdrasil.contact-change','link','fixture-verification-hash','猫@example.test',NULL,1,'fixture-issue','{now}','{now}',NULL);
+INSERT INTO aster_forge_auth_verification_cooldowns (purpose,subject_digest,available_at) VALUES ('com.astercosm.yggdrasil.contact-change','fixture-cooldown-digest','{now}');

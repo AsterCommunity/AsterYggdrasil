@@ -820,7 +820,13 @@ async fn build_state_for_handles(
     let cache =
         aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
             .await;
-    let runtime_config = install_runtime_config(&forge_stores, &config, cache.clone()).await;
+    let runtime_config = install_runtime_config(
+        &forge_stores,
+        &config,
+        cache.clone(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await;
 
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
@@ -869,8 +875,10 @@ pub async fn memory_rate_limiter(
 /// A state like `base` with some parts replaced; every other part is shared with `base`.
 /// Rate limiting on (the login failure backoff follows the static switch)
 /// with token buckets wide enough that only the backoff can reject, a memory
-/// cache, and auth runtimes whose backoff uses that cache.
-pub async fn setup_with_login_backoff() -> AppState {
+/// cache, and auth runtimes whose backoff uses that cache and the returned
+/// manual clock: backoff windows pass only when a test advances it, however
+/// slow the password hashes run.
+pub async fn setup_with_login_backoff() -> (AppState, aster_forge_utils::time::ManualClock) {
     let base = setup().await;
     let mut config = (*base.config).clone();
     let wide = aster_yggdrasil::config::RateLimitTier {
@@ -895,7 +903,16 @@ pub async fn setup_with_login_backoff() -> AppState {
     )
     .await;
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
-    let runtime_config = install_runtime_config(&base.forge_stores, &config, cache.clone()).await;
+    let clock = aster_forge_utils::time::ManualClock::new(aster_forge_utils::time::Clock::now(
+        &aster_forge_utils::time::SystemClock,
+    ));
+    let runtime_config = install_runtime_config(
+        &base.forge_stores,
+        &config,
+        cache.clone(),
+        std::sync::Arc::new(clock.clone()),
+    )
+    .await;
     let state = rebuild_state(&base, |parts| {
         parts.config = std::sync::Arc::new(config);
         parts.runtime_config = runtime_config;
@@ -917,7 +934,7 @@ pub async fn setup_with_login_backoff() -> AppState {
         .await
         .expect("public_site_url config should update");
     state.runtime_config().apply(saved);
-    state
+    (state, clock)
 }
 
 /// A runtime config reloaded from `stores` with the auth runtimes of `config`
@@ -927,6 +944,7 @@ pub async fn install_runtime_config(
     stores: &aster_yggdrasil::db::ForgeStores,
     config: &aster_yggdrasil::config::Config,
     cache: std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
+    backoff_clock: std::sync::Arc<dyn aster_forge_utils::time::Clock>,
 ) -> std::sync::Arc<aster_yggdrasil::config::RuntimeConfig> {
     let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
@@ -940,7 +958,7 @@ pub async fn install_runtime_config(
             aster_yggdrasil::services::auth::credentials::login_backoff(
                 &config.rate_limit,
                 cache,
-                std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+                backoff_clock,
             ),
             config
                 .auth

@@ -76,7 +76,7 @@ where
 /// the owner signs in from another source on the web and through Yggdrasil.
 #[actix_web::test]
 async fn a_failing_source_never_locks_the_owner_out_from_another_source() {
-    let state = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
     let attacker = "198.51.100.7:4000";
@@ -86,29 +86,29 @@ async fn a_failing_source_never_locks_the_owner_out_from_another_source() {
         let (status, _) = web_login(&app, attacker, None, "admin", "wrong-password").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
-    for _ in 0..3 {
-        let (status, code) = web_login(&app, attacker, None, "admin", "password1234").await;
-        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(code, AsterErrorCode::RateLimited.as_str());
-        assert_eq!(
-            ygg_call(&app, "authenticate", attacker, "admin", "password1234").await,
-            StatusCode::TOO_MANY_REQUESTS,
-            "Yggdrasil shares the source's bucket"
-        );
-        let (status, _) = web_login(&app, owner, None, "admin", "password1234").await;
-        assert_eq!(status, StatusCode::OK, "the owner's source is not affected");
-        assert_eq!(
-            ygg_call(&app, "authenticate", owner, "admin", "password1234").await,
-            StatusCode::OK
-        );
-    }
+    // Checked right after the third failure, before any further hash runs,
+    // while the first 2 s backoff is certainly open.
+    let (status, code) = web_login(&app, attacker, None, "admin", "password1234").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(code, AsterErrorCode::RateLimited.as_str());
+    assert_eq!(
+        ygg_call(&app, "authenticate", attacker, "admin", "password1234").await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "Yggdrasil shares the source's bucket"
+    );
+    let (status, _) = web_login(&app, owner, None, "admin", "password1234").await;
+    assert_eq!(status, StatusCode::OK, "the owner's source is not affected");
+    assert_eq!(
+        ygg_call(&app, "authenticate", owner, "admin", "password1234").await,
+        StatusCode::OK
+    );
 }
 
 /// An untrusted peer cannot choose its bucket with `X-Forwarded-For`, while a
 /// trusted proxy's forwarded address is the source.
 #[actix_web::test]
 async fn forwarding_headers_count_only_from_trusted_proxies() {
-    let state = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::setup_with_login_backoff().await;
     let mut config = (*state.config).clone();
     config.network_trust.trusted_proxies =
         aster_forge_utils::net::TrustedProxies::parse(&["10.0.0.1"]).unwrap();
@@ -148,7 +148,7 @@ async fn forwarding_headers_count_only_from_trusted_proxies() {
 /// Addresses inside one IPv6 /64 share a bucket; another /64 does not.
 #[actix_web::test]
 async fn ipv6_addresses_in_one_64_share_a_bucket() {
-    let state = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -185,7 +185,7 @@ async fn ipv6_addresses_in_one_64_share_a_bucket() {
 /// even where the column collation would match it.
 #[actix_web::test]
 async fn identifier_variants_share_one_bucket_and_never_reach_another_account() {
-    let state = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
     let peer = "198.51.100.20:4000";
@@ -210,7 +210,7 @@ async fn identifier_variants_share_one_bucket_and_never_reach_another_account() 
 /// bucket as `authenticate`.
 #[actix_web::test]
 async fn yggdrasil_signout_shares_the_backoff_and_hides_unknown_accounts() {
-    let state = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::setup_with_login_backoff().await;
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
     let peer = "198.51.100.30:4000";
@@ -247,7 +247,7 @@ async fn password_link_failures_share_the_login_backoff() {
     mock_provider.set_subject("backoff-password-link-subject");
     mock_provider.clear_email();
 
-    let state = common::setup_with_login_backoff().await;
+    let (state, _clock) = common::setup_with_login_backoff().await;
     configure_oidc_public_site_url(&state);
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
@@ -283,6 +283,11 @@ async fn password_link_failures_share_the_login_backoff() {
                 .await
                 .status(),
         );
+        // The link helper's source is 127.0.0.1: the web login from there
+        // shares the bucket the link filled. Checked before any further hash
+        // runs, while the first 2 s backoff is certainly open.
+        let (status, _) = web_login(&app, "127.0.0.1:1", None, identifier, "password123").await;
+        transcript.push(status);
         statuses.push(transcript);
     }
     assert_eq!(
@@ -291,18 +296,14 @@ async fn password_link_failures_share_the_login_backoff() {
             StatusCode::UNAUTHORIZED,
             StatusCode::UNAUTHORIZED,
             StatusCode::UNAUTHORIZED,
-            StatusCode::TOO_MANY_REQUESTS
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::TOO_MANY_REQUESTS,
         ]
     );
     assert_eq!(
         statuses[0], statuses[1],
         "unknown identifiers back off alike"
     );
-
-    // The link helper's source is 127.0.0.1: the web login from there shares
-    // the bucket the link filled.
-    let (status, _) = web_login(&app, "127.0.0.1:1", None, "link-owner", "password123").await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     let (status, _) = web_login(&app, "192.0.2.50:1", None, "link-owner", "password123").await;
     assert_eq!(status, StatusCode::OK);
 
