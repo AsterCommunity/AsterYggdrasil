@@ -787,9 +787,9 @@ async fn build_state_for_handles(
 
     let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
-        .reload(&forge_stores.system_config)
+        .load_at_startup(&forge_stores.system_config)
         .await
-        .expect("runtime config should reload");
+        .expect("runtime config should load");
     runtime_config
         .install_auth_runtimes(
             config.auth.jwt_secret.expose_secret(),

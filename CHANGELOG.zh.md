@@ -37,7 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **运行时标识改用反向域名;升级需停掉全部实例** — 定时维护任务的 lease 改为 `com.astercosm.yggdrasil.background-tasks`(原 `aster_yggdrasil.background_tasks`),配置 reload 通道改由命名空间和 `config_sync.endpoint` 的 Redis 数据库编号推导(`com:astercosm:yggdrasil:config_reload:db<N>`;原默认主题为 `aster_yggdrasil.config_reload`),配置 reload 消息与定时任务去重键改用 `com.astercosm.yggdrasil` 命名空间。新旧实例持有不同的 lease,也互相忽略 reload 通知,因此多实例部署升级时要先停掉全部实例,再启动新版本;本版本不支持滚动升级。`config_sync.topic` 配置项已移除:`config.toml` 中的 `topic` 会在启动时被移除(移除前先写备份),`ASTER__CONFIG_SYNC__TOPIC` 环境变量会导致拒绝启动。原先共用一台 Redis、靠不同主题区分的两套部署,现在需要在各自的 `config_sync.endpoint` URL 中使用不同的数据库编号。lease 无需数据迁移;已存储的定时任务在定时任务导入迁移中移到新命名空间。(#140)
 
-- **外部登录提供方故障返回 503** — 外部认证提供方不可达、返回 5xx 状态或返回格式错误的文档时,登录(以及管理端的提供方测试)现在以 `503` 和 `external_auth.error` 失败,而不是 `400` 或把责任推给用户的 `401 auth.credentials_failed`;其他发现(discovery)与 JWKS 失败属于配置错误(`500 config.error`),拒绝、4xx 回复以及被拒的 token 或 claim 仍为 `401 auth.credentials_failed`。
+- **外部登录失败会指明由谁处理** — 外部登录失败由 AsterForge 分类：提供方暂时无法应答（不可达、故障、HTTP 408、429 或 5xx 且没有说明其他原因的错误码、被限流）返回 `503 external_auth.error`；提供方的设置或回复有误（客户端被拒、discovery 文档缺失或错误、其他没有错误码的 HTTP 状态、回复格式错误）返回 `503 external_auth.provider_misconfigured`，因为只有管理员能修复；授权被拒或身份未通过检查返回 `401 auth.credentials_failed`。提供方的错误码先于 HTTP 状态决定结果，因此以 5xx 拒绝已用过的授权码时仍算登录被拒。管理端的提供方测试在设置有误时改为返回 `400 external_auth.provider_misconfigured`。以前的版本对其中大多数情况返回 `400`，或返回把责任推给用户的 `401`。
+
+- **token 有效期与 Argon2 并发上限有固定范围** — `auth_access_token_ttl_secs` 和 `auth_refresh_token_ttl_secs` 只接受 1 到 31536000（365 天）之间的整数秒；管理端设置会拒绝其他值，已保存的值超出范围时拒绝启动并指出对应的键，以前的版本则改用默认值。运行中的实例读到这样的值时保留上一个有效值并记录警告。修改 token 有效期后，之后签发的 token 无需重启即按新值生效。`auth.password_hash_max_concurrency` 只接受 1 到 64。详见升级检查清单。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
@@ -55,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **审计日志时间筛选拒绝格式错误的值** — `GET /api/v1/admin/audit-logs`、`/admin/audit-logs/export` 与 `/account/audit-logs` 的 `after`、`before` 必须是 RFC 3339 时间戳;格式错误的值现在返回 `400 request.malformed`,不再被忽略(此前会静默返回或导出全部记录)。(#93)
+
+- **丢失 reload 通知的配置变更也会生效** — 启用配置同步时，每个实例还会大约每 3 分钟把缓存的运行时配置与数据库比较一次，并重新加载不同的部分；因此通知没有送达的变更（发布通知的实例已停止，或每次发布都失败）也会在这段时间内生效，而不必等到下一次变更或重连。
 
 - **显式的材质生命周期** — 逻辑资产共享按引用计数的物理 blob;上传预留、发布和可重试清理是相互独立的状态,延迟的清理不会删除重新上传的新一代对象。删除资产会在事务中移除依赖记录,即使提交确认丢失也会让缓存的投影失效。审核对话框保留打开时的轮次身份,举报指向实际被举报的那次发布,而不是之后的重新提交。历史上的重复资产、角色绑定、标签和审核记录在迁移后保留。离线数据库迁移按依赖顺序复制新的产品表,同时保持独占的目标库会话。
 

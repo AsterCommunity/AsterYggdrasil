@@ -29,9 +29,11 @@ AsterYggdrasil 使用与 AsterDrive 相同的三轨配置模型，Forge 拥有�
 
 `RuntimeConfig`（`src/config/runtime_config.rs`）包装 `SyncRuntimeConfig<system_config::Model>`，并增加：
 
-- `install_auth_runtimes` —— 首次 reload 后构建 `AuthRuntimes`（Forge `JwtSigner`/`JwtVerifier`，使用启动期密钥与快照 TTL；加上有上限的 `PasswordHashRuntime` 和 dummy-hash 凭据）。
-- `apply`/`remove` —— 从管理端配置 API 和 Redis config-sync 通知热更单个 key。
-- 审计日志 allowlist 设置 —— audit key 的 apply/remove 时重建。
+- `load_at_startup` —— 首次加载；已保存的 token 有效期超出 Forge `TokenLifetime` 范围时拒绝启动。之后由 `reload` 替换快照并返回变化。
+- `install_auth_runtimes` —— 构建 `AuthRuntimes`（Forge `JwtSigner`/`JwtVerifier`，使用启动期密钥；加上有上限的 `PasswordHashRuntime` 和 dummy-hash 凭据）。
+- `apply`/`remove` —— 从管理端配置 API 热更单个 key。
+- `token_lifetimes` —— 每次签发传给 signer 的 access/refresh 有效期。变更的 key 到达时即解析；无效值保留上一个有效值并记录警告。
+- 用 Forge `DerivedConfig` 派生的值（审计日志 allowlist 和 CORS 策略）—— 每次变更后首次使用时由快照构建。
 
 TTL key（`auth_access_token_ttl_secs`、`auth_refresh_token_ttl_secs` 等）热更。JWT secret 不热更。
 
@@ -41,4 +43,4 @@ TTL key（`auth_access_token_ttl_secs`、`auth_refresh_token_ttl_secs` 等）热
 
 ## Config Sync
 
-多实例部署启用 `config_sync`（`redis` backend）。管理端变更通过 `aster_forge_config::ConfigSyncRuntime` 发布 reload 通知；follower 应用到自己的 `RuntimeConfig` 快照。消息命名空间为 `com.astercosm.yggdrasil`（`src/components.rs`）；Forge 由它推导 reload 主题 `com.astercosm.yggdrasil.config_reload`，Redis 通道再加上 endpoint 的数据库编号（`com:astercosm:yggdrasil:config_reload:db<N>`）。没有主题配置项。
+多实例部署启用 `config_sync`（`redis` backend）。管理端变更通过 `aster_forge_config::ConfigSyncRuntime` 发布 reload 通知；其他实例从数据库重新加载自己的 `RuntimeConfig` 快照，并大约每 3 分钟与数据库比较一次（`ConfigCheck`），以发现丢失的通知。消息命名空间为 `com.astercosm.yggdrasil`（`src/components.rs`）；Forge 由它推导 reload 主题 `com.astercosm.yggdrasil.config_reload`，Redis 通道再加上 endpoint 的数据库编号（`com:astercosm:yggdrasil:config_reload:db<N>`）。没有主题配置项。

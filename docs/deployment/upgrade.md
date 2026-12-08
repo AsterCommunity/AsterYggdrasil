@@ -45,6 +45,13 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 | `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 修正或删除该项 |
 | `[cache]` | 任一部署 profile 下，backend 未知、Redis URL 格式错误或 Redis 拒绝登录 | 修正配置。Redis 只是不可达时，`single` 实例仍会以 memory cache 启动 |
 | `rate_limit.redis_eviction`（默认 `require_no_eviction`） | Redis cache 可能淘汰 key（设置了 `maxmemory` 且策略不是 `noeviction`） | 把 Redis 设为 `maxmemory-policy noeviction`，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` |
+| `auth.password_hash_max_concurrency` | 不在 1 到 64 之间（以前只拒绝 0） | 设为 1 到 64 之间的值；默认值是 2 |
+
+有一项检查在数据库迁移之后执行，因为它从数据库读取运行时设置：
+
+| 设置 | 何时拒绝 | 处理方式 |
+| --- | --- | --- |
+| `auth_access_token_ttl_secs`、`auth_refresh_token_ttl_secs` | 已保存的值不是 1 到 31536000（365 天）之间的整数秒。以前的版本接受任意正数，其他值则改用默认值 | 在 `aster_forge_system_config` 表中改成有效值（错误信息会列出每个键及其默认值），然后重新启动。运行中的实例读到这样的值时会保留上一个有效值并记录警告；管理端设置也会拒绝保存这样的值 |
 
 ### 自动迁移的配置变化 {#config-changes-migrated-automatically}
 

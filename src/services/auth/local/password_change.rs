@@ -58,7 +58,7 @@ where
 /// Credentials verified outside the row lock, with the new hash computed.
 struct VerifiedPasswordChange {
     snapshot: user::Model,
-    new_hash: String,
+    new_hash: aster_forge_auth::PasswordHash,
 }
 
 async fn verify_password_change<S>(
@@ -166,7 +166,7 @@ mod tests {
             wall_now(),
             "changer",
             "changer@example.test",
-            &hash,
+            hash.as_str(),
             UserRole::User,
         )
         .await

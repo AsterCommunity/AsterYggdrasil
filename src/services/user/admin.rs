@@ -406,7 +406,7 @@ where
             now,
             username.trim(),
             &email,
-            &password_hash,
+            password_hash.as_str(),
             role,
             status,
             must_change_password,
@@ -475,7 +475,11 @@ where
     let password_hash = match password {
         Some(password) => {
             local::validate_password(&password)?;
-            Some(crate::services::auth::local::hash_password_with_runtime(state, &password).await?)
+            Some(
+                crate::services::auth::local::hash_password_with_runtime(state, &password)
+                    .await?
+                    .into_string(),
+            )
         }
         None => None,
     };
