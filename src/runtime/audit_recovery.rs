@@ -1,9 +1,12 @@
-//! Preserve unconfirmed audit requests for operator reconciliation on failed drain.
+//! Preserve unconfirmed audit records for operator reconciliation on failed drain.
 //!
 //! Forge owns the recovery-file mechanics (`aster_forge_audit::preserve_unconfirmed`);
 //! this module only binds the shutdown tail to the product's owned audit writer. The
 //! owned runtime has completed cleanup before this is called. Never replay these
-//! requests automatically: an interrupted commit may already be present in the DB.
+//! records automatically: an interrupted commit may already be present in the DB. The
+//! operator reconciles a file with `aster_forge_audit::recovered` and
+//! `AuditLogStore::create_many`, which finds the entries an unknown commit already stored
+//! and keeps each record's original time.
 
 use std::{io, path::Path};
 
@@ -28,7 +31,6 @@ pub(super) async fn finish_audit(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
     use std::io;
 
     use super::{finish_audit, recovery_directory};
@@ -53,7 +55,6 @@ mod tests {
                 details: Some(r#"{"safe":true}"#.into()),
                 ip_address: None,
                 user_agent: None,
-                created_at: SystemClock.now(),
             })
             .await
             .unwrap();
@@ -152,6 +153,14 @@ mod tests {
             "the envelope must demand manual reconciliation"
         );
         assert!(payload.contains("original name"), "records are preserved");
+        // The operator's reconciliation path reads the file back as records with their time.
+        let records = aster_forge_audit::recovered(&entries[0].path())
+            .expect("the recovery file should read back");
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].request().entity_name.as_deref(),
+            Some("original name")
+        );
         assert!(
             !error.to_string().contains("safe"),
             "driver errors and payloads stay out of the public error"

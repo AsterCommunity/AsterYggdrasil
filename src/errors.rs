@@ -666,7 +666,8 @@ impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
             MailOutboxStoreError::Database(error) => Self::from(error),
             MailOutboxStoreError::InvalidEntry { .. }
             | MailOutboxStoreError::IdempotencyConflict
-            | MailOutboxStoreError::Clock(_) => Self::internal_error(value.to_string()),
+            | MailOutboxStoreError::Clock(_)
+            | MailOutboxStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }
@@ -677,9 +678,10 @@ impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
 
         match value {
             AuditLogStoreError::Database(error) => Self::from(error),
-            AuditLogStoreError::InvalidEntry { .. } | AuditLogStoreError::IdempotencyConflict => {
-                Self::internal_error(value.to_string())
-            }
+            AuditLogStoreError::InvalidEntry { .. }
+            | AuditLogStoreError::IdempotencyConflict
+            | AuditLogStoreError::Clock(_)
+            | AuditLogStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }

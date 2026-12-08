@@ -1,5 +1,4 @@
 use aster_forge_audit::AuditWriter;
-use chrono::{DateTime, Utc};
 
 use crate::config::RuntimeConfig;
 use crate::runtime::SharedRuntimeState;
@@ -35,25 +34,22 @@ pub struct MailAuditInput<'a> {
 }
 
 /// Where mail audit entries go: the buffered audit writer, filtered by the runtime config's
-/// recorded actions, dated by `now`. The mail outbox dispatcher holds these without the full
-/// runtime state.
+/// recorded actions; the audit store dates them. The mail outbox dispatcher holds these without
+/// the full runtime state.
 #[derive(Clone, Copy)]
 pub struct MailAuditTarget<'a> {
     /// The buffered audit writer.
     pub writer: &'a AuditWriter,
     /// The runtime config deciding which actions are recorded.
     pub runtime_config: &'a RuntimeConfig,
-    /// When the mail was sent or failed.
-    pub now: DateTime<Utc>,
 }
 
 impl<'a> MailAuditTarget<'a> {
-    /// The target of the runtime state, dated by its clock.
+    /// The target of the runtime state.
     pub fn from_state(state: &'a impl SharedRuntimeState) -> Self {
         Self {
             writer: state.audit_writer(),
             runtime_config: state.runtime_config(),
-            now: state.clock().now(),
         }
     }
 }
@@ -81,7 +77,6 @@ async fn log_mail(
     audit::log_with_writer_and_config(
         target.writer,
         target.runtime_config,
-        target.now,
         audit::AuditLogInput {
             ctx: &ctx,
             action,

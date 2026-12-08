@@ -12,7 +12,6 @@ use crate::runtime::MailRuntimeState;
 use aster_forge_audit::AuditWriter;
 use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_runtime::RuntimeComponentBundleRegistration;
-use aster_forge_utils::time::Clock;
 
 /// Minimal runtime resources needed to drain the mail outbox.
 #[derive(Clone)]
@@ -21,7 +20,6 @@ pub struct MailOutboxRuntimeResources {
     runtime_config: Arc<RuntimeConfig>,
     mail_sender: Arc<dyn MailSender>,
     audit_writer: Arc<AuditWriter>,
-    clock: Arc<dyn Clock>,
 }
 
 impl MailOutboxRuntimeResources {
@@ -35,7 +33,6 @@ impl MailOutboxRuntimeResources {
             runtime_config: state.runtime_config().clone(),
             mail_sender: state.mail_sender().clone(),
             audit_writer: state.audit_writer().clone(),
-            clock: state.clock().clone(),
         }
     }
 
@@ -45,7 +42,6 @@ impl MailOutboxRuntimeResources {
             runtime_config: &self.runtime_config,
             mail_sender: &self.mail_sender,
             audit_writer: &self.audit_writer,
-            clock: self.clock.as_ref(),
         }
     }
 }

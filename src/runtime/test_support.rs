@@ -126,6 +126,14 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
 
 /// Connects an in-memory SQLite database, runs every migration and builds the Forge stores.
 pub async fn memory_database() -> TestDatabase {
+    memory_database_with_clock(Arc::new(aster_forge_utils::time::SystemClock)).await
+}
+
+/// [`memory_database`] whose stores read `clock`: the audit and mail stores date their rows
+/// from it, so a test seeds rows at chosen times by setting a `ManualClock` before each write.
+pub async fn memory_database_with_clock(
+    clock: Arc<dyn aster_forge_utils::time::Clock>,
+) -> TestDatabase {
     let handles = crate::db::open_database(
         &aster_forge_db::DatabaseConfig {
             url: "sqlite::memory:".into(),
@@ -140,8 +148,8 @@ pub async fn memory_database() -> TestDatabase {
     let ready = aster_yggdrasil_migration::Migrator::run(&db)
         .await
         .expect("test database migration should run");
-    let stores =
-        ForgeStores::connect(&ready, RuntimeId::generate()).expect("Forge stores should build");
+    let stores = ForgeStores::connect(&ready.with_clock(clock), RuntimeId::generate())
+        .expect("Forge stores should build");
     TestDatabase { db, stores }
 }
 

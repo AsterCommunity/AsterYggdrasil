@@ -545,7 +545,7 @@ fn unknown_system_health(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use aster_forge_utils::time::{Clock, ManualClock, SystemClock};
     use std::sync::Arc;
 
     use aster_forge_runtime::health::{HealthComponentDetail, HealthComponentDetailValue};
@@ -575,11 +575,24 @@ mod tests {
         yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
     };
     async fn test_state() -> AppState {
+        test_state_on(crate::runtime::test_support::memory_database().await).await
+    }
+
+    /// A test state whose stores read a `ManualClock`: the audit store dates each row by the
+    /// clock, so a test seeds audit rows at chosen times. The state's own clock stays the
+    /// system clock the overview reads.
+    async fn test_state_with_store_clock() -> (AppState, ManualClock) {
+        let clock = ManualClock::new(SystemClock.now());
+        let test_db =
+            crate::runtime::test_support::memory_database_with_clock(Arc::new(clock.clone())).await;
+        (test_state_on(test_db).await, clock)
+    }
+
+    async fn test_state_on(test_db: crate::runtime::test_support::TestDatabase) -> AppState {
         let texture_root = std::env::temp_dir().join(format!(
             "asteryggdrasil-admin-overview-{}",
             uuid::Uuid::new_v4()
         ));
-        let test_db = crate::runtime::test_support::memory_database().await;
         crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .expect("admin overview test defaults should seed");
@@ -947,18 +960,30 @@ mod tests {
         .expect("admin overview test invalid health task should insert");
     }
 
-    async fn insert_audit_log(state: &AppState, id: i64, created_at: chrono::DateTime<Utc>) {
-        insert_audit_log_with_action(state, id, AuditAction::UserLogin, created_at).await;
+    /// Writes one audit row with the store's clock at `created_at`, then puts the clock back
+    /// at the system time for the writes that follow.
+    async fn insert_audit_row_at(
+        state: &AppState,
+        clock: &ManualClock,
+        created_at: chrono::DateTime<Utc>,
+        request: aster_forge_audit::AuditLogCreate,
+    ) {
+        clock.set(created_at);
+        crate::runtime::test_support::insert_audit_row(state, request).await;
+        clock.set(SystemClock.now());
     }
 
-    async fn insert_audit_log_with_action(
+    async fn insert_audit_log(
         state: &AppState,
+        clock: &ManualClock,
         id: i64,
-        action: AuditAction,
         created_at: chrono::DateTime<Utc>,
     ) {
-        crate::runtime::test_support::insert_audit_row(
+        let action = AuditAction::UserLogin;
+        insert_audit_row_at(
             state,
+            clock,
+            created_at,
             aster_forge_audit::AuditLogCreate {
                 idempotency_key: crate::runtime::test_support::audit_key(),
                 user_id: 1,
@@ -969,7 +994,6 @@ mod tests {
                 details: Some(serde_json::json!({ "id": id }).to_string()),
                 ip_address: Some("127.0.0.1".to_string()),
                 user_agent: Some("admin-overview-test".to_string()),
-                created_at,
             },
         )
         .await;
@@ -977,6 +1001,7 @@ mod tests {
 
     async fn insert_yggdrasil_audit_log(
         state: &AppState,
+        clock: &ManualClock,
         id: i64,
         action: AuditAction,
         user_id: i64,
@@ -1005,8 +1030,10 @@ mod tests {
             .to_string()
         });
 
-        crate::runtime::test_support::insert_audit_row(
+        insert_audit_row_at(
             state,
+            clock,
+            created_at,
             aster_forge_audit::AuditLogCreate {
                 idempotency_key: crate::runtime::test_support::audit_key(),
                 user_id,
@@ -1017,7 +1044,6 @@ mod tests {
                 details,
                 ip_address: Some("127.0.0.1".to_string()),
                 user_agent: Some("admin-overview-test".to_string()),
-                created_at,
             },
         )
         .await;
@@ -1114,7 +1140,7 @@ mod tests {
 
     #[tokio::test]
     async fn overview_returns_seven_day_activity_trend_by_utc_day() {
-        let state = test_state().await;
+        let (state, clock) = test_state_with_store_clock().await;
         let today = SystemClock.now().date_naive();
         let today_start = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
         let two_days_ago = today_start - Duration::days(2);
@@ -1137,6 +1163,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             900,
             AuditAction::YggdrasilAuthenticate,
             old_user.id,
@@ -1146,6 +1173,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             901,
             AuditAction::YggdrasilJoinServer,
             today_user.id,
@@ -1155,6 +1183,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             904,
             AuditAction::YggdrasilRefreshToken,
             today_user.id,
@@ -1164,6 +1193,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             902,
             AuditAction::YggdrasilRefreshToken,
             old_user.id,
@@ -1171,7 +1201,7 @@ mod tests {
             outside_window,
         )
         .await;
-        insert_audit_log(&state, 903, today_start).await;
+        insert_audit_log(&state, &clock, 903, today_start).await;
 
         let response = overview(&state).await.unwrap();
         let dates = response
@@ -1545,10 +1575,16 @@ mod tests {
 
     #[tokio::test]
     async fn overview_limits_recent_activity_to_latest_entries() {
-        let state = test_state().await;
+        let (state, clock) = test_state_with_store_clock().await;
         let base = SystemClock.now() - Duration::minutes(30);
         for index in 0..(RECENT_ACTIVITY_LIMIT + 3) {
-            insert_audit_log(&state, index as i64, base + Duration::seconds(index as i64)).await;
+            insert_audit_log(
+                &state,
+                &clock,
+                index as i64,
+                base + Duration::seconds(index as i64),
+            )
+            .await;
         }
 
         let response = overview(&state).await.unwrap();

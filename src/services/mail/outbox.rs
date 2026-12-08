@@ -6,7 +6,6 @@ use aster_forge_audit::AuditWriter;
 use aster_forge_db::transaction::InTransaction;
 use aster_forge_mail::{MailOutboxCreate, MailOutboxDelivery, MailOutboxEntry, MailOutboxStore};
 use aster_forge_utils::idempotency_key::IdempotencyKey;
-use aster_forge_utils::time::Clock;
 use aster_yggdrasil_model::types::mail::MailTemplate;
 
 use super::template::MailTemplatePayload;
@@ -40,7 +39,6 @@ pub async fn enqueue(
     to_name: Option<&str>,
     payload: MailTemplatePayload,
 ) -> Result<MailOutboxEntry> {
-    let now = state.clock().now();
     let template = payload.template();
     tracing::debug!(
         template_code = template.as_str(),
@@ -66,8 +64,6 @@ pub async fn enqueue(
                 to_address: to_address.to_string(),
                 to_name: to_name.map(str::to_string),
                 payload_json: payload.to_stored()?,
-                next_attempt_at: now,
-                now,
             },
         )
         .await?
@@ -90,10 +86,8 @@ pub struct MailDispatch<'a> {
     pub runtime_config: &'a Arc<RuntimeConfig>,
     /// The mail sender.
     pub mail_sender: &'a Arc<dyn MailSender>,
-    /// The audit writer for send and failure entries.
+    /// The audit writer for send and failure entries; the audit store dates them.
     pub audit_writer: &'a AuditWriter,
-    /// The clock dating the audit entries.
-    pub clock: &'a dyn Clock,
 }
 
 impl<'a> MailDispatch<'a> {
@@ -104,7 +98,6 @@ impl<'a> MailDispatch<'a> {
             runtime_config: state.runtime_config(),
             mail_sender: state.mail_sender(),
             audit_writer: state.audit_writer(),
-            clock: state.clock().as_ref(),
         }
     }
 }
@@ -119,10 +112,9 @@ pub async fn dispatch_due(state: &impl MailRuntimeState) -> Result<DispatchStats
 /// is taken over only after its claimant's send window passed.
 pub async fn dispatch_due_with(dispatch: MailDispatch<'_>) -> Result<DispatchStats> {
     let runtime_config = dispatch.runtime_config;
-    let audit_target = || mail_audit::MailAuditTarget {
+    let audit_target = mail_audit::MailAuditTarget {
         writer: dispatch.audit_writer,
         runtime_config,
-        now: dispatch.clock.now(),
     };
     dispatch
         .store
@@ -132,7 +124,7 @@ pub async fn dispatch_due_with(dispatch: MailDispatch<'_>) -> Result<DispatchSta
             |delivery| async move { deliver_one(runtime_config, delivery).await },
             |context, attempt_count, subject| async move {
                 mail_audit::log_send(
-                    audit_target(),
+                    audit_target,
                     mail_audit::MailAuditInput {
                         actor_user_id: 0,
                         ip_address: None,
@@ -150,7 +142,7 @@ pub async fn dispatch_due_with(dispatch: MailDispatch<'_>) -> Result<DispatchSta
             },
             |context, attempt_count, error_message| async move {
                 mail_audit::log_delivery_failed(
-                    audit_target(),
+                    audit_target,
                     mail_audit::MailAuditInput {
                         actor_user_id: 0,
                         ip_address: None,

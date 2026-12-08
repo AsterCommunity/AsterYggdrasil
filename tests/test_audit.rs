@@ -102,7 +102,6 @@ impl MailSender for FailingMailSender {
 }
 
 fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_mail::MailOutboxCreate {
-    let now = SystemClock.now();
     aster_forge_mail::MailOutboxCreate {
         idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
             "test:{}",
@@ -113,8 +112,6 @@ fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_mail::MailO
         to_address: "audit-mail@example.com".to_string(),
         to_name: Some("Audit Mail".to_string()),
         payload_json,
-        next_attempt_at: now,
-        now,
     }
 }
 
@@ -170,8 +167,32 @@ async fn user_id_by_username(state: &AppState, username: &str) -> i64 {
         .id
 }
 
+/// An audit store over the test database whose clock the test sets: the store dates each row
+/// by its own clock, so seeded entries get their times from here.
+struct SeededAudit {
+    store: aster_forge_audit::AuditLogStore,
+    clock: aster_forge_utils::time::ManualClock,
+}
+
+impl SeededAudit {
+    async fn new(state: &AppState) -> Self {
+        let clock = aster_forge_utils::time::ManualClock::new(SystemClock.now());
+        let ready = aster_forge_db::schema::SchemaPreflight::new(state.writer_db())
+            .require::<aster_forge_audit::AuditLogStore>()
+            .run()
+            .await
+            .expect("the audit table should be present");
+        let store = <aster_forge_audit::AuditLogStore as aster_forge_db::ForgeStore>::connect(
+            &ready.with_clock(Arc::new(clock.clone())),
+        )
+        .expect("the audit store should build");
+        Self { store, clock }
+    }
+}
+
 async fn insert_account_audit_entry(
     state: &AppState,
+    seeded: &SeededAudit,
     user_id: i64,
     action: audit::AuditAction,
     entity_type: audit::AuditEntityType,
@@ -179,7 +200,7 @@ async fn insert_account_audit_entry(
     entity_name: &str,
     created_at: chrono::DateTime<Utc>,
 ) -> i64 {
-    let store = &state.forge_stores.audit_logs;
+    let store = &seeded.store;
     let request = aster_forge_audit::AuditLogCreate {
         idempotency_key: aster_forge_utils::idempotency_key::IdempotencyKey::parse(&format!(
             "test:{}",
@@ -200,8 +221,8 @@ async fn insert_account_audit_entry(
         ),
         ip_address: Some("127.0.0.1".to_string()),
         user_agent: Some("account-audit-test".to_string()),
-        created_at,
     };
+    seeded.clock.set(created_at);
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         store.create_in(txn, request).await
     })
@@ -339,6 +360,7 @@ async fn account_audit_logs_are_limited_to_current_user() {
 async fn account_audit_logs_clamp_limit_and_apply_offset() {
     let state = common::setup().await;
     let state_for_insert = state.clone();
+    let seeded = SeededAudit::new(&state_for_insert).await;
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
     let token = register_user!(
@@ -355,6 +377,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
     for index in 0..105 {
         insert_account_audit_entry(
             &state_for_insert,
+            &seeded,
             user_id,
             audit::AuditAction::MinecraftProfileCreate,
             audit::AuditEntityType::MinecraftProfile,
@@ -408,6 +431,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
 async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     let state = common::setup().await;
     let state_for_insert = state.clone();
+    let seeded = SeededAudit::new(&state_for_insert).await;
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
     let token = register_user!(
@@ -422,6 +446,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
         .with_timezone(&Utc);
     let before_match_id = insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -432,6 +457,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     let lower_bound_id = insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -442,6 +468,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     let upper_bound_id = insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -452,6 +479,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     let after_match_id = insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -462,6 +490,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::MinecraftProfileCreate,
         audit::AuditEntityType::MinecraftProfile,
@@ -506,6 +535,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
 async fn account_audit_logs_accept_admin_shape_sort_query() {
     let state = common::setup().await;
     let state_for_insert = state.clone();
+    let seeded = SeededAudit::new(&state_for_insert).await;
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
     let token = register_user!(
@@ -528,6 +558,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
 
     insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::UserLogout,
         audit::AuditEntityType::AuthSession,
@@ -538,6 +569,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     .await;
     insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         user_id,
         audit::AuditAction::MinecraftProfileCreate,
         audit::AuditEntityType::MinecraftProfile,
@@ -548,6 +580,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     .await;
     insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         other_user_id,
         audit::AuditAction::ConfigUpdate,
         audit::AuditEntityType::SystemConfig,
@@ -646,6 +679,7 @@ async fn account_overview_returns_recent_current_user_activity() {
 async fn account_overview_returns_latest_five_current_user_activities() {
     let state = common::setup().await;
     let state_for_insert = state.clone();
+    let seeded = SeededAudit::new(&state_for_insert).await;
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
     let token = register_user!(
@@ -670,6 +704,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     for index in 0..7 {
         let id = insert_account_audit_entry(
             &state_for_insert,
+            &seeded,
             user_id,
             audit::AuditAction::MinecraftTextureBind,
             audit::AuditEntityType::MinecraftProfile,
@@ -682,6 +717,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     }
     let other_user_latest_id = insert_account_audit_entry(
         &state_for_insert,
+        &seeded,
         other_user_id,
         audit::AuditAction::MinecraftTextureBind,
         audit::AuditEntityType::MinecraftProfile,

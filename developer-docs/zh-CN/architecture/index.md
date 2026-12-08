@@ -24,7 +24,7 @@ background_tasks -> mail_outbox -> audit_manager -> audit_logs -> database
 ```
 
 - `src/runtime/assembly.rs` 装配组件图并运行。
-- `src/runtime/shutdown.rs` 是关停收尾：`run()` 返回后 metrics provider 排空；Forge#74 的 audit-recovery 钩子上游落地后挂在这里。
+- `src/runtime/shutdown.rs` 是关停收尾：`run()` 返回后先排空审计 writer，未能确认的记录保存到 `data/audit-recovery`（`src/runtime/audit_recovery.rs`，Forge 的 `finish_audit`），再排空 metrics provider。恢复文件不会被自动重放，因为中断的提交可能已经写入：由运维用 `aster_forge_audit::recovered` 和 `AuditLogStore::create_many` 对账，已存在的条目会被跳过，每条记录保留原始时间。
 - `src/runtime/bootstrap.rs` 安装 panic hook、初始化 JWT crypto provider、加载静态配置、准备运行时状态。
 - `src/runtime/tasks.rs` 注册后台任务消费者和定时运行时任务。
 - `src/runtime/test_support.rs` 提供共享测试 fixture（测试里不要手拼 `AppStateParts`）。
