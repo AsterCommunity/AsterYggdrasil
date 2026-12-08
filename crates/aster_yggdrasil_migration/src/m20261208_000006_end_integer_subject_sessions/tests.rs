@@ -2,22 +2,26 @@ use sea_orm_migration::sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement,
 };
 
+use aster_forge_db_migration::test_support::{ProductMigrationStop, run_product_migrations_until};
+
 use crate::Migrator;
+use crate::coordination::{database_migration_lock_options, forge_migrations};
 use crate::test_support::system_clock;
 
 const MIGRATION: &str = "m20261208_000006_end_integer_subject_sessions";
 
-/// A migrated database whose history forgets this migration, so the next run applies it again
-/// to the rows the test inserts.
+/// A database migrated up to this migration, Forge's tables and the imports before it included.
 async fn database_before_migration() -> DatabaseConnection {
     let mut options = ConnectOptions::new("sqlite::memory:");
     options.max_connections(1).min_connections(1);
     let db = Database::connect(options).await.unwrap();
-    Migrator::run(&db, system_clock()).await.unwrap();
-    db.execute_raw(Statement::from_string(
-        DbBackend::Sqlite,
-        format!("DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"),
-    ))
+    run_product_migrations_until::<Migrator>(
+        &db,
+        forge_migrations(),
+        &database_migration_lock_options(),
+        ProductMigrationStop::Before(MIGRATION),
+        system_clock(),
+    )
     .await
     .unwrap();
     db
