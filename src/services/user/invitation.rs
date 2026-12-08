@@ -16,7 +16,6 @@ use crate::services::{
     mail::template::MailTemplatePayload,
 };
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_crypto as hash;
 use aster_forge_utils::numbers::u64_to_i64;
 use aster_yggdrasil_model::entities::{user, user_invitation};
 use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole, UserStatus};
@@ -89,7 +88,7 @@ where
     LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&email)?;
 
     let token = aster_forge_utils::id::new_short_token();
-    let token_hash = hash::sha256_hex(token.as_bytes());
+    let token_hash: String = aster_forge_crypto::TokenHash::of(&token).into();
     let ttl_secs = u64_to_i64(
         auth_runtime::user_invitation_ttl_secs(state.runtime_config()),
         "user invitation ttl",
@@ -363,7 +362,7 @@ fn invitation_token_hash(token: &str) -> Result<String> {
     if token.is_empty() {
         return Err(invitation_invalid_error());
     }
-    Ok(hash::sha256_hex(token.as_bytes()))
+    Ok(aster_forge_crypto::TokenHash::of(token).into())
 }
 
 fn invitation_url(runtime_config: &crate::config::RuntimeConfig, token: &str) -> String {

@@ -12,7 +12,7 @@ use super::resolution::{
 use super::{
     ExternalAuthPasswordLinkRequest, ExternalAuthPasswordLinkResult, ExternalAuthPrimaryLogin,
 };
-use aster_forge_external_auth::normalize::token_hash;
+use aster_forge_crypto::TokenHash;
 
 const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRmb3JkdW1teQ$uLpdZ2ciOQUUMGrye7Tyvz/vZ/saqtJiqQBvovmG6ms";
 
@@ -42,7 +42,7 @@ pub async fn link_with_password(
     )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
-        token_hash(&flow_token).as_str(),
+        TokenHash::of(&flow_token).as_str(),
         now,
     )
     .await?

@@ -21,7 +21,7 @@ use super::{
     ExternalAuthCallbackOutcome, ExternalAuthCallbackQuery, ExternalAuthCallbackResult,
     ExternalAuthPrimaryLogin, ExternalAuthStartLoginResponse, FLOW_TTL_SECS,
 };
-use aster_forge_external_auth::normalize::state_hash;
+use aster_forge_crypto::TokenHash;
 
 /// Starts an external auth login for one provider: validates the provider is
 /// enabled, builds the redirect URI, asks the driver for an authorization URL,
@@ -77,7 +77,7 @@ pub async fn start_login(
     let ttl = u64_to_i64(FLOW_TTL_SECS, "external auth login flow ttl")?;
     let flow = external_auth_login_flow::ActiveModel {
         provider_id: Set(provider.id),
-        state_hash: Set(state_hash(&auth_start.state).into()),
+        state_hash: Set(TokenHash::of(&auth_start.state).into()),
         nonce: Set(auth_start.nonce),
         pkce_verifier: Set(auth_start.pkce_verifier),
         redirect_uri: Set(redirect_uri),
@@ -139,7 +139,7 @@ pub async fn finish_callback(
 
     let flow = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
-        state_hash(state_value).as_str(),
+        TokenHash::of(state_value).as_str(),
         // The flow is consumed by a compare-and-swap on its unused state.
         crate::runtime::clock::consumption_time(
             state.clock(),

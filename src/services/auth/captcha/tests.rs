@@ -40,7 +40,7 @@ async fn state(clock: &ManualClock) -> CaptchaState {
 /// clock's current reading; the cache entry itself outlives it.
 async fn store(state: &CaptchaState, id: &str, answer: &str, ttl_secs: i64) {
     let challenge = CaptchaChallengeState {
-        answer_hash: answer_hash(answer),
+        answer_hash: answer_hash(answer).into(),
         attempts: 0,
         max_attempts: 5,
         expires_at: crate::runtime::clock::read_time(&state.clock)

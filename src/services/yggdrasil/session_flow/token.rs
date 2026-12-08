@@ -7,7 +7,7 @@ use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::user;
-use aster_forge_crypto::sha256_hex;
+use aster_forge_crypto::TokenHash;
 use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
 use aster_yggdrasil_model::types::permission::capability;
@@ -49,7 +49,7 @@ async fn issue_token_in_connection<C: sea_orm::ConnectionTrait>(
         db,
         yggdrasil_token_repo::CreateYggdrasilToken {
             user_id,
-            access_token_hash: &sha256_hex(access_token.as_bytes()),
+            access_token_hash: TokenHash::of(access_token).as_str(),
             client_token,
             selected_profile_id,
             issued_at: now,
@@ -139,7 +139,7 @@ where
 {
     let user_agent = crate::services::auth::local::user_agent(req);
     let ip_address = crate::services::auth::local::peer_ip(req);
-    let old_access_token_hash = sha256_hex(old_access_token.as_bytes());
+    let old_access_token_hash: String = TokenHash::of(old_access_token).into();
     tracing::debug!(
         user_id,
         selected_profile_id,
@@ -257,7 +257,7 @@ async fn token_for_operation<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let access_token_hash = sha256_hex(access_token.as_bytes());
+    let access_token_hash: String = TokenHash::of(access_token).into();
     let token = match super::cache::get_token(state, &access_token_hash).await {
         Some(token) => {
             tracing::debug!(token_id = token.id, "yggdrasil token cache hit");
@@ -352,7 +352,7 @@ pub(super) async fn revoke_by_access_token<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let access_token_hash = sha256_hex(access_token.as_bytes());
+    let access_token_hash: String = TokenHash::of(access_token).into();
     let revoked = yggdrasil_token_repo::revoke_by_access_hash(
         state.writer_db(),
         crate::runtime::clock::unlocked_write_time(state.clock()).map_err(YggdrasilError::from)?,

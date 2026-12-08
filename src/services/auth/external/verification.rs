@@ -26,7 +26,7 @@ use super::{
     ExternalAuthEmailVerificationStartRequest, ExternalAuthEmailVerificationStartResponse,
     ExternalAuthPrimaryLogin, PendingExternalAuthEmailVerification,
 };
-use aster_forge_external_auth::normalize::token_hash;
+use aster_forge_crypto::TokenHash;
 
 fn format_mail_duration_seconds(total_secs: i64) -> String {
     let total_secs = total_secs.max(1);
@@ -65,7 +65,7 @@ pub(super) async fn create_pending_email_verification_flow(
             display_name_snapshot: Set(claims.display_name.clone()),
             preferred_username_snapshot: Set(claims.preferred_username.clone()),
             return_path: Set(return_path.clone()),
-            flow_token_hash: Set(token_hash(&flow_token).into()),
+            flow_token_hash: Set(TokenHash::of(&flow_token).into()),
             verification_token_hash: Set(None),
             email_requested_at: Set(None),
             created_at: Set(now),
@@ -98,7 +98,7 @@ pub async fn start_email_verification(
     )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
-        token_hash(&flow_token).as_str(),
+        TokenHash::of(&flow_token).as_str(),
         now,
     )
     .await?
@@ -147,7 +147,7 @@ pub async fn start_email_verification(
     }
 
     let verification_token = sender::build_verification_token();
-    let verification_token_hash = token_hash(&verification_token);
+    let verification_token_hash = TokenHash::of(&verification_token);
     let provider_name = provider.display_name.clone();
     let site_name = branding::title_or_default(state.runtime_config());
     let expires_in = format_mail_duration_seconds((flow.expires_at - now).num_seconds());
@@ -218,7 +218,7 @@ pub async fn confirm_email_verification(
     )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_verification_token_hash(
         state.writer_db(),
-        token_hash(token).as_str(),
+        TokenHash::of(token).as_str(),
         now,
     )
     .await?

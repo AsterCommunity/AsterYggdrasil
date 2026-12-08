@@ -724,7 +724,7 @@ async fn insert_pending_invitation(
     .expect("the inviter should be created");
     user_invitation::ActiveModel {
         email: Set(email.to_owned()),
-        token_hash: Set(aster_forge_crypto::sha256_hex(token.as_bytes())),
+        token_hash: Set(aster_forge_crypto::TokenHash::of(token).into()),
         status: Set(UserInvitationStatus::Pending),
         invited_by: Set(inviter.id),
         accepted_user_id: Set(None),
