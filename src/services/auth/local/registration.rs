@@ -233,7 +233,8 @@ where
     let password_hash =
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let user = aster_forge_auth::with_auth_transaction(state.writer_db(), async |auth| {
-        let txn = auth.transaction();
+        // Bound by reference: the lent transaction outlives the stage moves below.
+        let txn = &auth.transaction();
         // Held until the transaction ends.
         let _registration_lock = state
             .forge_stores()
