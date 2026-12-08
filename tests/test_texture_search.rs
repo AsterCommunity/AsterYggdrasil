@@ -811,25 +811,19 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
         .await
         .unwrap();
 
-    // Revert only the search migration: the irreversible Forge imports
-    // applied after it keep `Migrator::down` from stepping back to it.
-    let search_migration = "m20261201_000001_texture_search_indexes";
-    aster_yggdrasil_migration::Migrator::migrations()
+    // Revert and re-apply only the search migration, by its own `down` and `up`: the
+    // irreversible Forge imports applied after it keep `Migrator::down` from stepping back to
+    // it, and Forge refuses a history with a gap, so its ledger row stays.
+    let search_migration = aster_yggdrasil_migration::Migrator::migrations()
         .into_iter()
-        .find(|migration| migration.name() == search_migration)
-        .expect("the search migration is registered")
+        .find(|migration| migration.name() == "m20261201_000001_texture_search_indexes")
+        .expect("the search migration is registered");
+    search_migration
         .down(&aster_yggdrasil_migration::SchemaManager::new(
             fx.state.writer_db(),
         ))
         .await
         .expect("the search migration must be reversible");
-    fx.state
-        .writer_db()
-        .execute_sql(&format!(
-            "DELETE FROM seaql_migrations WHERE version = '{search_migration}'"
-        ))
-        .await
-        .expect("the search migration leaves the ledger");
     let error =
         aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
             .await
@@ -844,7 +838,10 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
     let later = fx
         .texture(owner, Some("Rebuilt Later"), Listing::Published, &[], 1)
         .await;
-    aster_yggdrasil_migration::Migrator::run(fx.state.writer_db())
+    search_migration
+        .up(&aster_yggdrasil_migration::SchemaManager::new(
+            fx.state.writer_db(),
+        ))
         .await
         .expect("the search migration must re-apply");
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
