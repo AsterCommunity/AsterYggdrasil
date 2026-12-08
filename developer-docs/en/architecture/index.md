@@ -43,6 +43,52 @@ Forge owns the schema types for shared sections directly (`aster_forge_cache::Ca
 
 `RuntimeConfig` also hosts process runtimes: `AuthRuntimes` (Forge `JwtSigner`/`JwtVerifier` plus a bounded `PasswordHashRuntime` and a dummy-hash credential) and the config-sync runtime. TTL keys hot-reload; the JWT secret is boot-time only.
 
+## Database Handles and Transactions
+
+Runtime state exposes two handles through Forge's `DbHandles`:
+
+- `writer_db()` is the writer. Transactions, writes, and every read that
+  decides a write run here.
+- `reader_db()` is the read entry point for lists, details, and responses
+  outside a write transaction. On PostgreSQL, MySQL, and in-memory SQLite it
+  is the writer pool itself; on file SQLite it is an independent
+  `query_only` WAL pool on the same file. **There is no replica**: a write
+  committed before the read starts is visible. Do not justify a handle
+  choice with replication lag.
+
+The hazard to design against is time-of-check/time-of-use, not lag:
+
+- A precondition of a write (existence, ownership, status, uniqueness,
+  cooldown, pending value) is read **inside** the write's transaction, after
+  locking the row (`lock_by_id`), and re-checked there. A read outside the
+  transaction is only a cheap early rejection. Repositories lock through
+  Forge's `aster_forge_db::lock::LockingSelect` (`one_for_update`,
+  `all_for_update`): `SELECT ... FOR UPDATE` on PostgreSQL/MySQL, a plain
+  read on SQLite, where the single-connection writer pool serializes write
+  transactions. Never match on the backend at the call site.
+- A multi-step mutation commits in **one** transaction. Code that takes part
+  in a larger operation exposes an `*_on(txn, effects, ..)` form instead of
+  opening its own transaction (profile and account deletion compose the
+  texture deletion gateway this way).
+- Side effects outside the database run through Forge's
+  `aster_forge_db::transaction::with_effects(state.writer_db(),
+  CommitEffects::new(state), ..)`. Forge owns the boundary and reports the
+  `TransactionOutcome`; Yggdrasil owns the effects in
+  `services::commit_effects::CommitEffects`: cache invalidations recorded
+  during the transaction run after a confirmed **or unknown** commit outcome,
+  physical blob cleanup runs only after a confirmed commit, and a known
+  rollback runs neither. An unknown outcome (`DatabaseCommitOutcomeUnknown`)
+  must never skip an invalidation. Tests inject it with Forge's
+  `transaction::test_support::fail_commit` (`test-support` feature; SQLite
+  and PostgreSQL).
+- A response assembled from several queries that must agree (a selection and
+  its projection, such as the public texture catalog) reads inside
+  `aster_forge_db::transaction::with_read_snapshot(state.reader_db(), ..)`.
+- Unique violations are recognized from the classified database error kind,
+  never from message text; which constraint collided is decided by a fresh
+  lookup after the transaction ended (PostgreSQL rejects statements in an
+  aborted transaction).
+
 ## Response Envelope
 
 Serialization is delegated to Forge's validated envelope through a transparent adapter (`src/api/response.rs`): `AsterErrorCode` implements `aster_forge_api::response::ApiResponseCode`, and the wrapper injects the product code into `ForgeApiResponse<T, AsterErrorCode>`. Constructors reject mismatched states at compile time (a success code cannot carry error metadata; a failure code cannot carry data).
@@ -60,8 +106,23 @@ Wire shape:
 
 See [auth-model.md](auth-model.md) for the identity chain, roles, operator area grants, and player capability bans.
 
+## Texture Lifecycle
+
+The material lifecycle state machine (`is_wardrobe_item`, `library_status`, profile bindings) and its transition rules live in [texture-lifecycle.md](texture-lifecycle.md).
+
+## Texture Search
+
+Database-maintained search indexes, matching semantics per backend and ranked pagination live in [texture-search.md](texture-search.md).
+
+## Caching and Invalidation
+
+The process-local cache inventory and the write-path invalidation checklist live in [caching.md](caching.md).
+
 ## Related
 
 - [service ownership](service-ownership.md)
 - [config model](config-model.md)
 - [auth model](auth-model.md)
+- [caching and invalidation](caching.md)
+- [texture lifecycle](texture-lifecycle.md)
+- [texture search](texture-search.md)

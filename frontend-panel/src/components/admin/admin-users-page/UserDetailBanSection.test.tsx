@@ -9,11 +9,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { UserDetailBanSection } from "@/components/admin/admin-users-page/UserDetailBanSection";
 import { i18next } from "@/i18n";
-import type {
-	AdminUserBanPage,
-	UserBanEventInfo,
-	UserBanInfo,
-} from "@/types/api";
+import {
+	createUserBan,
+	createUserBanEvent,
+	createUserBanPage,
+} from "@/test/fixtures";
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
@@ -44,55 +44,20 @@ vi.mock("@/services/adminService", async (importOriginal) => {
 	};
 });
 
-function ban(overrides: Partial<UserBanInfo> = {}): UserBanInfo {
-	return {
-		admin_note: "internal note",
-		created_at: "2026-06-18T00:00:00Z",
-		created_by_user_id: 1,
-		effective: true,
-		effective_status: "active",
-		expires_at: null,
-		id: 11,
-		public_reason: "visible reason",
-		reason: "upload abuse",
-		revoke_note: null,
-		revoked_at: null,
-		revoked_by_user_id: null,
-		scopes: ["texture_upload"],
-		starts_at: "2026-06-18T00:00:00Z",
-		status: "active",
-		updated_at: "2026-06-18T00:00:00Z",
-		user_id: 7,
-		...overrides,
-	};
-}
-
-function banPage(items: UserBanInfo[] = [ban()]): AdminUserBanPage {
-	return {
-		items,
-		limit: 50,
-		next_cursor: null,
-		total: items.length,
-	};
-}
-
-function event(overrides: Partial<UserBanEventInfo> = {}): UserBanEventInfo {
-	return {
-		actor_user_id: 1,
-		ban_id: 11,
-		created_at: "2026-06-18T00:00:00Z",
-		event_type: "created",
-		id: 21,
-		next_expires_at: null,
-		next_scopes: ["texture_upload"],
-		next_status: "active",
-		note: "upload abuse",
-		previous_expires_at: null,
-		previous_scopes: null,
-		previous_status: null,
-		...overrides,
-	};
-}
+vi.mock("@/services/permissionService", () => ({
+	permissionService: {
+		list: vi.fn().mockImplementation(async () => {
+			const { REGISTRY_PERMISSIONS } = await import("@/test/permissions");
+			return { permissions: REGISTRY_PERMISSIONS };
+		}),
+		localizations: vi.fn().mockImplementation(async (locale: string) => {
+			const { permissionLocalizationBundle } = await import(
+				"@/test/permissions"
+			);
+			return permissionLocalizationBundle(locale);
+		}),
+	},
+}));
 
 function renderSection() {
 	render(<UserDetailBanSection userId={7} />);
@@ -111,13 +76,13 @@ describe("UserDetailBanSection", () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		await i18next.changeLanguage("en-US");
-		adminUserServiceMock.listBans.mockResolvedValue(banPage());
-		adminUserServiceMock.createBan.mockResolvedValue(ban({ id: 12 }));
+		adminUserServiceMock.listBans.mockResolvedValue(createUserBanPage());
+		adminUserServiceMock.createBan.mockResolvedValue(createUserBan({ id: 12 }));
 		adminUserServiceMock.updateBan.mockResolvedValue(
-			ban({ admin_note: "updated", id: 11, reason: "profile abuse" }),
+			createUserBan({ admin_note: "updated", id: 11, reason: "profile abuse" }),
 		);
 		adminUserServiceMock.revokeBan.mockResolvedValue(
-			ban({
+			createUserBan({
 				effective: false,
 				effective_status: "revoked",
 				revoke_note: "appeal accepted",
@@ -126,36 +91,36 @@ describe("UserDetailBanSection", () => {
 			}),
 		);
 		adminUserServiceMock.listBanEvents.mockResolvedValue([
-			event({
+			createUserBanEvent({
 				event_type: "revoked",
 				id: 22,
 				next_status: "revoked",
 				note: "appeal accepted",
 				previous_status: "active",
 			}),
-			event(),
+			createUserBanEvent(),
 		]);
 	});
 
 	it("loads user bans and renders active status, scope, and timing", async () => {
 		renderSection();
 
-		expect(
-			await screen.findByText("Texture upload and wardrobe"),
-		).toBeInTheDocument();
+		// The ban reason is a unique load sentinel: scope labels render in
+		// both the selector and the summary, so they cannot be awaited with
+		// a single-element query.
+		expect(await screen.findByText("upload abuse")).toBeInTheDocument();
 		expect(adminUserServiceMock.listBans).toHaveBeenCalledWith({
 			limit: 50,
 			user_id: 7,
 		});
-		expect(screen.getByText("upload abuse")).toBeInTheDocument();
 		expect(screen.getByText("1 active")).toBeInTheDocument();
 		expect(screen.getByText("visible reason")).toBeInTheDocument();
 	});
 
 	it("validates the create dialog and sends trimmed nullable fields", async () => {
 		adminUserServiceMock.listBans
-			.mockResolvedValueOnce(banPage([]))
-			.mockResolvedValueOnce(banPage([ban({ id: 12 })]));
+			.mockResolvedValueOnce(createUserBanPage([]))
+			.mockResolvedValueOnce(createUserBanPage([createUserBan({ id: 12 })]));
 		renderSection();
 		await screen.findByText("This user has no ban records.");
 
@@ -186,19 +151,57 @@ describe("UserDetailBanSection", () => {
 				expires_at: null,
 				public_reason: "visible",
 				reason: "profile abuse",
-				scopes: ["yggdrasil_access"],
+				scopes: ["com.astercosm.yggdrasil.capability.yggdrasil.access"],
 				starts_at: new Date("2026-06-18T09:30").toISOString(),
 			});
 		});
 		expect(toastMock.success).toHaveBeenCalledWith("Ban created");
 	});
 
+	it("unchecks an extra capability before submitting the ban", async () => {
+		adminUserServiceMock.listBans
+			.mockResolvedValueOnce(createUserBanPage([]))
+			.mockResolvedValueOnce(createUserBanPage([]));
+		renderSection();
+		await screen.findByText("This user has no ban records.");
+
+		fireEvent.click(screen.getByRole("button", { name: "Add ban" }));
+		const dialog = topDialog();
+
+		const joinCheckbox = within(dialog).getByRole("checkbox", {
+			name: "Yggdrasil server join",
+		});
+		fireEvent.click(joinCheckbox);
+		expect(joinCheckbox).toBeChecked();
+		// Unchecking exercises the removal path; the default capability stays.
+		fireEvent.click(joinCheckbox);
+		expect(joinCheckbox).not.toBeChecked();
+
+		fireEvent.change(within(dialog).getByLabelText("Reason"), {
+			target: { value: "scope toggle" },
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Add ban" }));
+
+		await waitFor(() => {
+			expect(adminUserServiceMock.createBan).toHaveBeenCalledWith(7, {
+				admin_note: null,
+				expires_at: null,
+				public_reason: null,
+				reason: "scope toggle",
+				scopes: ["com.astercosm.yggdrasil.capability.yggdrasil.access"],
+				starts_at: null,
+			});
+		});
+	});
+
 	it("edits active bans with nullable clear fields", async () => {
 		adminUserServiceMock.listBans
-			.mockResolvedValueOnce(banPage())
-			.mockResolvedValueOnce(banPage([ban({ reason: "profile abuse" })]));
+			.mockResolvedValueOnce(createUserBanPage())
+			.mockResolvedValueOnce(
+				createUserBanPage([createUserBan({ reason: "profile abuse" })]),
+			);
 		renderSection();
-		await screen.findByText("Texture upload and wardrobe");
+		await screen.findByText("upload abuse");
 
 		fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 		const dialog = topDialog();
@@ -219,7 +222,7 @@ describe("UserDetailBanSection", () => {
 				expires_at: null,
 				public_reason: null,
 				reason: "profile abuse",
-				scopes: ["texture_upload"],
+				scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
 				starts_at: "2026-06-18T00:00:00.000Z",
 			});
 		});
@@ -228,10 +231,10 @@ describe("UserDetailBanSection", () => {
 
 	it("revokes active bans and opens event history", async () => {
 		adminUserServiceMock.listBans
-			.mockResolvedValueOnce(banPage())
+			.mockResolvedValueOnce(createUserBanPage())
 			.mockResolvedValueOnce(
-				banPage([
-					ban({
+				createUserBanPage([
+					createUserBan({
 						effective: false,
 						effective_status: "revoked",
 						status: "revoked",
@@ -239,7 +242,7 @@ describe("UserDetailBanSection", () => {
 				]),
 			);
 		renderSection();
-		await screen.findByText("Texture upload and wardrobe");
+		await screen.findByText("upload abuse");
 
 		fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
 		let dialog = topDialog();
@@ -267,8 +270,8 @@ describe("UserDetailBanSection", () => {
 
 	it("disables edit and revoke for expired or revoked bans", async () => {
 		adminUserServiceMock.listBans.mockResolvedValueOnce(
-			banPage([
-				ban({
+			createUserBanPage([
+				createUserBan({
 					effective: false,
 					effective_status: "expired",
 					expires_at: "2026-06-17T00:00:00Z",

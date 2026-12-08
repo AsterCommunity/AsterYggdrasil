@@ -13,47 +13,73 @@ use aster_forge_config::{ConfigCoreError, ConfigSyncConfig, ValidatableConfig};
 use aster_forge_logging::LoggingConfig;
 use aster_forge_metrics::ObservabilityConfig;
 use aster_forge_utils::numbers::{non_zero_u32, non_zero_u64};
+use aster_yggdrasil_texture_storage::TextureStorageConfig;
 use secrecy::SecretString;
 
-pub const DEFAULT_AUTH_CSRF_COOKIE_NAME: &str = "aster_yggdrasil_csrf";
-pub const DEFAULT_AUTH_CSRF_HEADER_NAME: &str = "X-Aster-Yggdrasil-CSRF";
+/// Fixed CSRF cookie name shared across Aster products (Drive uses the same
+/// name); cookies are host-only, so same-named cookies cannot collide across
+/// deployment hosts.
+pub const DEFAULT_AUTH_CSRF_COOKIE_NAME: &str = "aster_csrf";
+/// Fixed CSRF request header name aligned with AsterDrive and common backend
+/// framework conventions.
+pub const DEFAULT_AUTH_CSRF_HEADER_NAME: &str = "X-CSRF-Token";
 
 /// Default per-process limit for concurrent Argon2 password hash/verify jobs,
 /// sourced from `aster_forge_auth` so Aster product defaults stay coherent.
 pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: usize =
     aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
 
+/// Root of the static TOML configuration file. Every section defaults so a
+/// minimal file boots; only startup-time settings live here, while
+/// runtime-editable settings are served from the `system_config` table.
 #[derive(Debug, Deserialize, Serialize, Clone, Default, aster_forge_config::ValidateConfig)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// Deployment topology and its shared-dependency requirements.
     #[serde(default)]
     pub deployment: crate::config::deployment::DeploymentConfig,
+    /// HTTP bind address, worker count, and temp directory.
     #[serde(default)]
     pub server: ServerConfig,
+    /// Graceful shutdown budgets for background workers.
     #[serde(default)]
     pub worker: crate::config::worker::WorkerConfig,
+    /// Database URL, pool size, and connect retry count.
     #[serde(default)]
     pub database: DatabaseConfig,
+    /// JWT secrets, CSRF names, and password-hash concurrency.
     #[serde(default)]
     pub auth: AuthConfig,
+    /// Cache backend selection and connection settings.
     #[serde(default)]
     pub cache: CacheConfig,
+    /// Pub/sub backend used to propagate runtime config reloads between
+    /// instances; defaults to the `aster_yggdrasil.config_reload` topic.
     #[serde(default = "default_config_sync")]
     pub config_sync: ConfigSyncConfig,
+    /// Where texture files are stored (local disk or S3/MinIO).
     /// TOML/wire key remains `object_storage` for deployed configuration files.
     #[serde(default, rename = "object_storage", alias = "texture_storage")]
     pub texture_storage: TextureStorageConfig,
+    /// Log format, level, and output wiring.
     #[serde(default)]
     pub logging: LoggingConfig,
+    /// Metrics/observability exporter settings; loading tolerates a missing
+    /// or partially specified section.
     #[serde(
         default,
         deserialize_with = "crate::config::metrics::deserialize_observability"
     )]
     pub observability: ObservabilityConfig,
+    /// Trusted proxy ranges used to recover real client IPs.
     #[serde(default)]
     pub network_trust: NetworkTrustConfig,
+    /// Per-tier rate limit thresholds and global switch.
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
+    /// Where the app (`/app/**`) and the landing page are served from.
+    #[serde(default)]
+    pub frontend: crate::config::frontend::FrontendConfig,
 }
 
 impl ValidatableConfig for Config {
@@ -79,15 +105,22 @@ fn default_config_sync() -> ConfigSyncConfig {
     }
 }
 
+/// `[server]` section: HTTP listener and per-process scratch settings.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ServerConfig {
+    /// Bind address; defaults to `127.0.0.1` so a fresh install is not
+    /// exposed on all interfaces.
     #[serde(default = "ServerConfig::default_host")]
     pub host: String,
+    /// Bind port; defaults to 3000.
     #[serde(default = "ServerConfig::default_port")]
     pub port: u16,
     /// `0` means use the number of CPUs.
     #[serde(default)]
     pub workers: usize,
+    /// Scratch directory for uploads and other transient files; relative
+    /// values resolve against the instance root at load time. Defaults to
+    /// `<data>/.tmp`.
     #[serde(default = "ServerConfig::default_temp_dir")]
     pub temp_dir: String,
 }
@@ -121,12 +154,18 @@ impl ValidatableConfig for ServerConfig {
     }
 }
 
+/// `[database]` section: connection target and pool sizing.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct DatabaseConfig {
+    /// Database connection URL (SQLite by default, MySQL/PostgreSQL supported);
+    /// relative sqlite file paths resolve against the instance root. Defaults
+    /// to `sqlite://data/asteryggdrasil.db?mode=rwc`.
     #[serde(default = "DatabaseConfig::default_url")]
     pub url: aster_forge_db::DatabaseUrl,
+    /// Maximum connections in the pool; defaults to 10.
     #[serde(default = "DatabaseConfig::default_pool_size")]
     pub pool_size: u32,
+    /// Connection attempts before giving up at startup; defaults to 3.
     #[serde(default = "DatabaseConfig::default_retry_count")]
     pub retry_count: u32,
 }
@@ -159,16 +198,18 @@ impl ValidatableConfig for DatabaseConfig {
     }
 }
 
+/// `[auth]` section: secrets and auth-related naming set only at startup.
 #[derive(Debug, Deserialize, Clone)]
 pub struct AuthConfig {
+    /// HMAC secret for signing and verifying JWTs. Generated on first startup
+    /// and persisted into the config file; rotating it invalidates every
+    /// outstanding token.
     #[serde(default = "AuthConfig::default_jwt_secret")]
     pub jwt_secret: secrecy::SecretString,
+    /// Symmetric secret for MFA-related key derivation. Generated on first
+    /// startup and persisted into the config file.
     #[serde(default = "AuthConfig::default_mfa_secret_key")]
     pub mfa_secret_key: secrecy::SecretString,
-    #[serde(default = "AuthConfig::default_csrf_cookie_name")]
-    pub csrf_cookie_name: String,
-    #[serde(default = "AuthConfig::default_csrf_header_name")]
-    pub csrf_header_name: String,
     /// Per-process cap for concurrent Argon2 password hash/verify jobs.
     ///
     /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
@@ -185,8 +226,6 @@ impl Default for AuthConfig {
         Self {
             jwt_secret: Self::default_jwt_secret(),
             mfa_secret_key: Self::default_mfa_secret_key(),
-            csrf_cookie_name: Self::default_csrf_cookie_name(),
-            csrf_header_name: Self::default_csrf_header_name(),
             password_hash_max_concurrency: Self::default_password_hash_max_concurrency(),
             bootstrap_insecure_cookies: Self::default_bootstrap_insecure_cookies(),
         }
@@ -200,11 +239,9 @@ impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 6)?;
+        let mut state = serializer.serialize_struct("AuthConfig", 4)?;
         state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
         state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
-        state.serialize_field("csrf_cookie_name", &self.csrf_cookie_name)?;
-        state.serialize_field("csrf_header_name", &self.csrf_header_name)?;
         state.serialize_field(
             "password_hash_max_concurrency",
             &self.password_hash_max_concurrency,
@@ -231,12 +268,6 @@ impl AuthConfig {
     fn default_mfa_secret_key() -> SecretString {
         Self::random_hex_secret()
     }
-    fn default_csrf_cookie_name() -> String {
-        DEFAULT_AUTH_CSRF_COOKIE_NAME.to_string()
-    }
-    fn default_csrf_header_name() -> String {
-        DEFAULT_AUTH_CSRF_HEADER_NAME.to_string()
-    }
     fn default_password_hash_max_concurrency() -> usize {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
     }
@@ -253,84 +284,6 @@ impl ValidatableConfig for AuthConfig {
             ));
         }
         Ok(())
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct TextureStorageConfig {
-    #[serde(default = "TextureStorageConfig::default_backend")]
-    pub backend: String,
-    #[serde(default = "TextureStorageConfig::default_local_root")]
-    pub local_root: String,
-    #[serde(default)]
-    pub s3: S3TextureStorageConfig,
-}
-
-impl Default for TextureStorageConfig {
-    fn default() -> Self {
-        Self {
-            backend: Self::default_backend(),
-            local_root: Self::default_local_root(),
-            s3: S3TextureStorageConfig::default(),
-        }
-    }
-}
-
-impl TextureStorageConfig {
-    fn default_backend() -> String {
-        "local".to_string()
-    }
-
-    fn default_local_root() -> String {
-        "storage".to_string()
-    }
-
-    pub fn normalized_backend(&self) -> String {
-        self.backend.trim().to_ascii_lowercase()
-    }
-}
-
-impl ValidatableConfig for TextureStorageConfig {
-    fn validate(&self) -> aster_forge_config::Result<()> {
-        Ok(())
-    }
-}
-
-#[derive(Debug, Default, Deserialize, Clone)]
-pub struct S3TextureStorageConfig {
-    #[serde(default)]
-    pub endpoint: String,
-    #[serde(default)]
-    pub region: String,
-    #[serde(default)]
-    pub bucket: String,
-    /// Optional bucket prefix. Stored texture keys stay prefix-free in the
-    /// database; the S3 backend prepends this only for object-storage calls.
-    #[serde(default)]
-    pub base_path: String,
-    #[serde(default)]
-    pub access_key_id: String,
-    #[serde(default)]
-    pub secret_access_key: secrecy::SecretString,
-    #[serde(default)]
-    pub force_path_style: bool,
-}
-
-// Manual impl: same rationale as `AuthConfig` — the default `config.toml`
-// writer needs the real secret value, while `Debug` stays redacted.
-impl serde::Serialize for S3TextureStorageConfig {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use secrecy::ExposeSecret as _;
-        use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("S3TextureStorageConfig", 7)?;
-        state.serialize_field("endpoint", &self.endpoint)?;
-        state.serialize_field("region", &self.region)?;
-        state.serialize_field("bucket", &self.bucket)?;
-        state.serialize_field("base_path", &self.base_path)?;
-        state.serialize_field("access_key_id", &self.access_key_id)?;
-        state.serialize_field("secret_access_key", self.secret_access_key.expose_secret())?;
-        state.serialize_field("force_path_style", &self.force_path_style)?;
-        state.end()
     }
 }
 
@@ -360,15 +313,41 @@ impl ValidatableConfig for NetworkTrustConfig {
 /// - `write`: expensive write or administrative operations.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct RateLimitConfig {
+    /// Master switch; defaults to true so authentication endpoints are
+    /// protected out of the box.
     #[serde(default = "RateLimitConfig::default_enabled")]
     pub enabled: bool,
-    #[serde(default = "RateLimitConfig::default_auth")]
+    /// Per-client-IP tier for the credential and auth-flow endpoints (site
+    /// login, registration, password and email flows, passkey login,
+    /// external-auth flows, Yggdrasil `authenticate`/`signout`); defaults to
+    /// 2 seconds per request with a burst of 5. Yggdrasil `refresh`,
+    /// `validate` and `invalidate` are exempt, so launcher token traffic never
+    /// reaches it. Also the per-username Yggdrasil bucket's thresholds.
+    #[serde(
+        default = "RateLimitConfig::default_auth",
+        deserialize_with = "RateLimitConfig::deserialize_auth"
+    )]
     pub auth: RateLimitTier,
-    #[serde(default = "RateLimitConfig::default_public")]
+    /// Tier for unauthenticated public endpoints; defaults to 1 second per
+    /// request with a burst of 30.
+    #[serde(
+        default = "RateLimitConfig::default_public",
+        deserialize_with = "RateLimitConfig::deserialize_public"
+    )]
     pub public: RateLimitTier,
-    #[serde(default = "RateLimitConfig::default_api")]
+    /// Tier for general authenticated reads and writes; defaults to 1 second
+    /// per request with a burst of 120.
+    #[serde(
+        default = "RateLimitConfig::default_api",
+        deserialize_with = "RateLimitConfig::deserialize_api"
+    )]
     pub api: RateLimitTier,
-    #[serde(default = "RateLimitConfig::default_write")]
+    /// Tier for expensive write or administrative operations; defaults to 2
+    /// seconds per request with a burst of 10.
+    #[serde(
+        default = "RateLimitConfig::default_write",
+        deserialize_with = "RateLimitConfig::deserialize_write"
+    )]
     pub write: RateLimitTier,
 }
 
@@ -412,6 +391,46 @@ impl RateLimitConfig {
             burst_size: non_zero_u32(10),
         }
     }
+
+    // A tier section that sets only one field takes the other from that
+    // tier's own default, so `[rate_limit.auth]` with just
+    // `seconds_per_request` keeps the auth burst of 5 instead of a generic
+    // field default.
+    fn deserialize_auth<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_auth()))
+    }
+    fn deserialize_public<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_public()))
+    }
+    fn deserialize_api<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_api()))
+    }
+    fn deserialize_write<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<RateLimitTier, D::Error> {
+        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_write()))
+    }
+}
+
+/// A tier section as written in the config file; omitted fields fall back to
+/// the enclosing tier's default (see [`RateLimitConfig`]).
+#[derive(Deserialize)]
+struct PartialRateLimitTier {
+    seconds_per_request: Option<NonZeroU64>,
+    burst_size: Option<NonZeroU32>,
+}
+
+impl PartialRateLimitTier {
+    fn or(self, defaults: RateLimitTier) -> RateLimitTier {
+        RateLimitTier {
+            seconds_per_request: self
+                .seconds_per_request
+                .unwrap_or(defaults.seconds_per_request),
+            burst_size: self.burst_size.unwrap_or(defaults.burst_size),
+        }
+    }
 }
 
 impl ValidatableConfig for RateLimitConfig {
@@ -421,30 +440,18 @@ impl ValidatableConfig for RateLimitConfig {
     }
 }
 
+/// One rate limit tier: a refill interval plus a bucket depth.
+///
+/// Fields omitted in the config file take the enclosing tier's default, not a
+/// generic one; [`RateLimitConfig`] resolves them per tier.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct RateLimitTier {
-    #[serde(default = "RateLimitTier::default_seconds")]
+    /// Sustained rate: at least this many seconds must pass between requests
+    /// for the bucket to fully refill. Must be non-zero.
     pub seconds_per_request: NonZeroU64,
-    #[serde(default = "RateLimitTier::default_burst")]
+    /// Allowed short-term burst on top of the sustained rate, in requests.
+    /// Must be non-zero.
     pub burst_size: NonZeroU32,
-}
-
-impl Default for RateLimitTier {
-    fn default() -> Self {
-        Self {
-            seconds_per_request: Self::default_seconds(),
-            burst_size: Self::default_burst(),
-        }
-    }
-}
-
-impl RateLimitTier {
-    fn default_seconds() -> NonZeroU64 {
-        non_zero_u64(1)
-    }
-    fn default_burst() -> NonZeroU32 {
-        non_zero_u32(60)
-    }
 }
 
 #[cfg(test)]

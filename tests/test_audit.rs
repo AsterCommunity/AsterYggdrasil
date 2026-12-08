@@ -229,7 +229,10 @@ async fn audit_log_persists_external_auth_provider_entry() {
         .expect("audit log should persist");
 
     assert_eq!(entry.user_id, 42);
-    assert_eq!(entry.entity_type, "external_auth_provider");
+    assert_eq!(
+        entry.entity_type,
+        audit::AuditEntityType::ExternalAuthProvider
+    );
     assert_eq!(entry.entity_name.as_deref(), Some("draft"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["provider_kind"], "oidc");
@@ -259,6 +262,7 @@ async fn admin_audit_logs_are_admin_only() {
 #[actix_web::test]
 async fn account_audit_logs_are_limited_to_current_user() {
     let state = common::setup().await;
+    let audit_writer = state.audit_writer().clone();
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
     let alice_token = register_user!(
@@ -268,6 +272,11 @@ async fn account_audit_logs_are_limited_to_current_user() {
         "password1234"
     );
     let bob_token = register_user!(app, "audit-bob", "audit-bob@example.com", "password1234");
+
+    // Account audit queries rely on eventual visibility of the buffered
+    // writer; flush explicitly so this test exercises the permission
+    // boundary against already-committed records.
+    audit::flush_audit_writer(&audit_writer).await;
 
     let req = test::TestRequest::get()
         .uri("/api/v1/account/audit-logs")
@@ -567,6 +576,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
 #[actix_web::test]
 async fn account_overview_returns_recent_current_user_activity() {
     let state = common::setup().await;
+    let audit_writer = state.audit_writer().clone();
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
     let token = register_user!(
@@ -586,6 +596,11 @@ async fn account_overview_returns_recent_current_user_activity() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200, "profile {name} should be created");
     }
+
+    // Account overview activity relies on eventual visibility of the
+    // buffered writer; flush explicitly so the slice reflects the
+    // operations performed above.
+    audit::flush_audit_writer(&audit_writer).await;
 
     let req = test::TestRequest::get()
         .uri("/api/v1/account/overview")
@@ -890,7 +905,7 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(stats.sent, 1);
     let sent_entry = latest_audit_entry(&state, audit::AuditAction::MailSend).await;
     assert_eq!(sent_entry.user_id, 0);
-    assert_eq!(sent_entry.entity_type, "mail");
+    assert_eq!(sent_entry.entity_type, audit::AuditEntityType::Mail);
     assert_eq!(sent_entry.entity_id, Some(sent_row.id));
     assert_eq!(sent_entry.entity_name.as_deref(), Some("mail"));
     let sent_details: Value = serde_json::from_str(sent_entry.details.as_deref().unwrap()).unwrap();
@@ -920,7 +935,7 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     assert_eq!(stats.failed, 1);
     let failed_entry = latest_audit_entry(&state, audit::AuditAction::MailDeliveryFailed).await;
     assert_eq!(failed_entry.user_id, 0);
-    assert_eq!(failed_entry.entity_type, "mail");
+    assert_eq!(failed_entry.entity_type, audit::AuditEntityType::Mail);
     assert_eq!(failed_entry.entity_id, Some(failed_row.id));
     let failed_details: Value =
         serde_json::from_str(failed_entry.details.as_deref().unwrap()).unwrap();

@@ -472,10 +472,63 @@ pub async fn mysql_test_database_url() -> String {
     resolve_test_database_url_for(TestDatabaseBackend::MySql).await
 }
 
+/// Provisions an isolated PostgreSQL database with **no** migrations applied,
+/// for tests that replay partial migration sequences against legacy data.
+pub async fn empty_postgres_test_database_url() -> String {
+    let (admin_database_url, database_url) =
+        shared_test_database_urls(TestDatabaseBackend::Postgres).await;
+    provision_isolated_test_database_url(&admin_database_url, &database_url).await
+}
+
+/// Provisions an isolated MySQL database with **no** migrations applied.
+pub async fn empty_mysql_test_database_url() -> String {
+    let (admin_database_url, database_url) =
+        shared_test_database_urls(TestDatabaseBackend::MySql).await;
+    provision_isolated_test_database_url(&admin_database_url, &database_url).await
+}
+
 pub async fn setup() -> AppState {
     init_test_process_state();
     let database_url = resolve_test_database_url().await;
     setup_with_database_url(&database_url).await
+}
+
+/// Like [`setup`], but with storage and temp roots isolated to a fresh temp
+/// directory, so tests that touch preview caches never see objects written by
+/// other tests (or by a developer's local instance running in this directory).
+pub async fn setup_with_isolated_storage() -> (AppState, aster_forge_utils::raii::TempDirGuard) {
+    let base = setup().await;
+    let root = std::env::temp_dir().join(format!(
+        "asteryggdrasil-isolated-storage-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(root.join("tmp")).expect("isolated storage root should create");
+    // The guard cleans up even when an assertion panics mid-test.
+    let guard = aster_forge_utils::raii::TempDirGuard::new(root, "isolated storage test");
+
+    let mut config = (*base.config).clone();
+    let root = guard.path().to_path_buf();
+    config.texture_storage.local_root = root.join("storage").to_string_lossy().into_owned();
+    config.server.temp_dir = root.join("tmp").to_string_lossy().into_owned();
+    let config = std::sync::Arc::new(config);
+
+    let state = AppState::from_parts(AppStateParts {
+        db_handles: base.db_handles,
+        config: config.clone(),
+        runtime_config: base.runtime_config,
+        cache: base.cache,
+        texture_storage: aster_yggdrasil::texture_storage::create_texture_store(
+            &config.texture_storage,
+        )
+        .expect("isolated object storage should initialize"),
+        mail_sender: aster_forge_mail::memory_sender(),
+        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        metrics: base.metrics,
+        audit_writer: base.audit_writer,
+    })
+    .expect("isolated-storage test AppState should build");
+
+    (state, guard)
 }
 
 pub async fn setup_with_memory_cache() -> AppState {
@@ -594,11 +647,19 @@ async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
         .await
         .expect("mysql schema clone should disable foreign key checks");
 
+    // FULLTEXT indexes take the session's stopword setting when created;
+    // match the search migration, which creates them with stopwords off.
+    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = OFF")
+        .await
+        .expect("mysql schema clone should disable full-text stopwords");
     for ddl in &template.create_table_sql {
         db.execute_unprepared(ddl)
             .await
             .expect("mysql schema clone should create table");
     }
+    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = ON")
+        .await
+        .expect("mysql schema clone should restore full-text stopwords");
 
     db.execute_unprepared(&format!(
         "INSERT INTO seaql_migrations SELECT * FROM {}.seaql_migrations",
@@ -643,6 +704,52 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         .await
         .expect("yggdrasil signature key should initialize");
 
+    build_state_for_writer(db_cfg, writer).await
+}
+
+/// Builds another application instance against an already migrated and
+/// seeded database: its own connection pools, cache, and storage, as a
+/// second server process would have.
+pub async fn connect_peer_instance(database_url: &str) -> AppState {
+    init_test_process_state();
+    let db_cfg = aster_yggdrasil::config::DatabaseConfig {
+        url: database_url.into(),
+        pool_size: 1,
+        retry_count: 0,
+    };
+    let writer =
+        aster_yggdrasil::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("peer instance database should connect");
+    build_state_for_writer(db_cfg, writer).await
+}
+
+/// Two instances sharing one database. SQLite uses a file so both pools see
+/// the same data; the returned guard removes it.
+pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::raii::TempDirGuard) {
+    init_test_process_state();
+    let root = std::env::temp_dir().join(format!(
+        "asteryggdrasil-instance-pair-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&root).expect("instance pair root should create");
+    let guard = aster_forge_utils::raii::TempDirGuard::new(root, "instance pair test");
+    let database_url = match configured_test_database_backend() {
+        TestDatabaseBackend::Sqlite => format!(
+            "sqlite://{}?mode=rwc",
+            guard.path().join("shared.sqlite").display()
+        ),
+        _ => resolve_test_database_url().await,
+    };
+    let first = setup_with_database_url(&database_url).await;
+    let second = connect_peer_instance(&database_url).await;
+    (first, second, guard)
+}
+
+async fn build_state_for_writer(
+    db_cfg: aster_yggdrasil::config::DatabaseConfig,
+    writer: sea_orm::DatabaseConnection,
+) -> AppState {
     let test_dir = format!("/tmp/asteryggdrasil-test-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
     std::fs::create_dir_all(&temp_dir).expect("test temp dir should exist");
@@ -728,7 +835,7 @@ pub fn access_cookie_header(access_token: impl AsRef<str>) -> String {
     let access_token = access_token.as_ref();
     let csrf_token = csrf_token_for(access_token);
     pin_csrf_token_for_current_thread(access_token, &csrf_token);
-    format!("aster_access={access_token}; aster_yggdrasil_csrf={csrf_token}")
+    format!("aster_access={access_token}; aster_csrf={csrf_token}")
 }
 
 pub fn refresh_cookie_header(
@@ -738,7 +845,7 @@ pub fn refresh_cookie_header(
     let refresh_token = refresh_token.as_ref();
     let csrf_token = csrf_token.as_ref();
     pin_csrf_token_for_current_thread(refresh_token, csrf_token);
-    format!("aster_refresh={refresh_token}; aster_yggdrasil_csrf={csrf_token}")
+    format!("aster_refresh={refresh_token}; aster_csrf={csrf_token}")
 }
 
 pub fn access_and_refresh_cookie_header(
@@ -751,13 +858,11 @@ pub fn access_and_refresh_cookie_header(
     let csrf_token = csrf_token.as_ref();
     pin_csrf_token_for_current_thread(access_token, csrf_token);
     pin_csrf_token_for_current_thread(refresh_token, csrf_token);
-    format!(
-        "aster_access={access_token}; aster_refresh={refresh_token}; aster_yggdrasil_csrf={csrf_token}"
-    )
+    format!("aster_access={access_token}; aster_refresh={refresh_token}; aster_csrf={csrf_token}")
 }
 
 pub fn csrf_header(csrf_token: impl AsRef<str>) -> (&'static str, String) {
-    ("X-Aster-Yggdrasil-CSRF", csrf_token.as_ref().to_string())
+    ("X-CSRF-Token", csrf_token.as_ref().to_string())
 }
 
 fn csrf_tokens_by_session() -> &'static Mutex<HashMap<String, String>> {
@@ -820,7 +925,7 @@ pub fn extract_cookie<B>(resp: &actix_web::dev::ServiceResponse<B>, name: &str) 
             .find_map(|raw| {
                 raw.split(';')
                     .next()
-                    .and_then(|pair| pair.strip_prefix("aster_yggdrasil_csrf="))
+                    .and_then(|pair| pair.strip_prefix("aster_csrf="))
                     .map(str::to_string)
             })
     {
@@ -885,6 +990,7 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_con
     }
 }
 
+/// Test helper: Builds an actix test app wired to the given app state.
 #[macro_export]
 macro_rules! create_test_app {
     ($state:expr) => {{
@@ -892,6 +998,7 @@ macro_rules! create_test_app {
 
         let state = $state;
         let metrics = state.metrics.clone();
+        let rate_limits = state.ip_rate_limits.clone();
 
         test::init_service(
             App::new()
@@ -905,20 +1012,27 @@ macro_rules! create_test_app {
                 .app_data(web::Data::new(state))
                 .service(
                     web::scope(aster_yggdrasil::config::yggdrasil::DEFAULT_YGGDRASIL_API_ROOT)
-                        .configure(aster_yggdrasil::api::routes::yggdrasil::configure),
+                        .configure(|cfg| {
+                            aster_yggdrasil::api::routes::yggdrasil::configure(cfg, &rate_limits)
+                        }),
                 )
                 .service(aster_yggdrasil::api::routes::health::routes(
                     &aster_yggdrasil::config::Config::default().observability,
                 ))
-                .service(
-                    web::scope("/api/v1").configure(aster_yggdrasil::api::routes::configure_api),
-                )
-                .service(aster_yggdrasil::api::routes::frontend::routes()),
+                .service(web::scope("/api/v1").configure(|cfg| {
+                    aster_yggdrasil::api::routes::configure_api(cfg, &rate_limits)
+                }))
+                .service(aster_yggdrasil::api::routes::frontend::routes(
+                    web::Data::new(
+                        aster_yggdrasil::api::routes::frontend::FrontendSite::embedded(),
+                    ),
+                )),
         )
         .await
     }};
 }
 
+/// Test helper: Asserts an app call ends with the expected HTTP status, covering both success and error responses.
 #[macro_export]
 macro_rules! assert_service_status {
     ($app:expr, $req:expr, $status:expr) => {{
@@ -941,6 +1055,7 @@ macro_rules! assert_service_status {
     }};
 }
 
+/// Test helper: Completes first-run setup and returns the admin session token.
 #[macro_export]
 macro_rules! setup_admin {
     ($app:expr) => {{
@@ -966,6 +1081,7 @@ macro_rules! setup_admin {
     }};
 }
 
+/// Test helper: Registers a user account and returns the activation token response.
 #[macro_export]
 macro_rules! register_user {
     ($app:expr, $username:expr, $email:expr, $password:expr) => {{
@@ -991,6 +1107,7 @@ macro_rules! register_user {
     }};
 }
 
+/// Test helper: Logs a user in and returns the access token response.
 #[macro_export]
 macro_rules! login_user {
     ($app:expr, $identifier:expr, $password:expr) => {{
@@ -1015,6 +1132,7 @@ macro_rules! login_user {
     }};
 }
 
+/// Test helper: Registers and activates a fresh user, returning the login response.
 #[macro_export]
 macro_rules! register_and_login {
     ($app:expr) => {{
@@ -1050,6 +1168,7 @@ macro_rules! register_and_login {
     }};
 }
 
+/// Test helper: Creates a user as an admin and returns the admin API response.
 #[macro_export]
 macro_rules! admin_create_user {
     ($app:expr, $admin_token:expr, $username:expr, $email:expr, $password:expr) => {{
@@ -1076,4 +1195,31 @@ macro_rules! admin_create_user {
         let body: Value = test::read_body_json(resp).await;
         body["data"]["user"]["id"].as_i64().unwrap()
     }};
+}
+
+/// Drives one queue-consumer pass against the real claim/execute path: the
+/// fallback lane consumer claims up to `limit` due tasks and executes each to
+/// terminal state. Mirrors what a worker process does per poll tick.
+pub async fn run_pending_tasks_once(
+    state: &AppState,
+    limit: usize,
+) -> Result<Vec<aster_forge_tasks::TaskDispatchOutcome>, aster_yggdrasil::errors::AsterError> {
+    use aster_forge_tasks::TaskConsumer;
+
+    let consumer = aster_yggdrasil::services::ops::task::FallbackTaskConsumer::new(
+        actix_web::web::Data::new(state.clone()),
+    );
+    let claimed = TaskConsumer::claim(&consumer, limit).await?;
+    let mut outcomes = Vec::with_capacity(claimed.len());
+    for (task, lease) in claimed {
+        outcomes.push(
+            TaskConsumer::execute(
+                &consumer,
+                (task, lease),
+                tokio_util::sync::CancellationToken::new(),
+            )
+            .await?,
+        );
+    }
+    Ok(outcomes)
 }

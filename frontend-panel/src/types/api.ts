@@ -4,9 +4,9 @@
 import type {
 	operations as ApiOperations,
 	components,
-} from "@/types/api.generated";
+} from "@/services/api.generated";
 
-export type { operations, paths } from "@/types/api.generated";
+export type { operations, paths } from "@/services/api.generated";
 
 type OperationJsonContent<
 	Operation extends keyof ApiOperations,
@@ -120,7 +120,6 @@ export type UpdateUserBanRequest =
 export type UserBanEventInfo = components["schemas"]["UserBanEventInfo"];
 export type UserBanEventType = components["schemas"]["UserBanEventType"];
 export type UserBanInfo = components["schemas"]["UserBanInfo"];
-export type UserBanScope = components["schemas"]["UserBanScope"];
 export type UserBanStatus = components["schemas"]["UserBanStatus"];
 export type AdminUserInvitationInfo =
 	components["schemas"]["AdminUserInvitationInfo"];
@@ -145,7 +144,11 @@ export type AdminOverviewTrendPoint =
 	components["schemas"]["AdminOverviewTrendPoint"];
 export type UserInvitationStatus =
 	components["schemas"]["UserInvitationStatus"];
-export type OperatorScope = components["schemas"]["OperatorScope"];
+export type PermissionId = components["schemas"]["PermissionId"];
+export type PermissionKind = components["schemas"]["PermissionKind"];
+export type AdminPermissionInfo = components["schemas"]["AdminPermissionInfo"];
+export type PermissionLocalizationBundle =
+	OperationData<"list_permission_localizations">;
 export type PublicUserInvitationInfo =
 	components["schemas"]["PublicUserInvitationInfo"];
 export type AcceptUserInvitationRequest =
@@ -260,6 +263,7 @@ export type MinecraftTextureVisibility =
 export type TextureTagSearchMethod =
 	components["schemas"]["TextureTagSearchMethod"];
 export type DateTimeIdCursor = components["schemas"]["DateTimeIdCursor"];
+export type TextureListCursor = components["schemas"]["TextureListCursor"];
 export type IdCursor = components["schemas"]["IdCursor"];
 export type MinecraftWardrobeTextureMetadata =
 	components["schemas"]["MinecraftWardrobeTextureMetadata"];

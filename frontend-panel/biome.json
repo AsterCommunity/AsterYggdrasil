@@ -11,7 +11,7 @@
 			"./!!public/static/external-auth/**",
 			"!!**/dist",
 			"!!**/generated",
-			"!!**/src/types/api.generated.ts"
+			"!!**/src/services/api.generated.ts"
 		]
 	},
 	"formatter": {

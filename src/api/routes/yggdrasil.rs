@@ -4,10 +4,11 @@ pub(crate) mod minecraft_services;
 pub(crate) mod texture;
 
 use crate::api::dto::validate_request;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::runtime::AppState;
 use crate::services::{
     ops::audit::AuditRequestInfo,
-    yggdrasil::protocol::{self, YggdrasilError, YggdrasilErrorKind},
+    yggdrasil::session_flow::{self, YggdrasilError, YggdrasilErrorKind},
 };
 use actix_web::{HttpRequest, HttpResponse, web};
 use aster_yggdrasil_protocol::{
@@ -19,16 +20,48 @@ pub use texture::{delete_texture, forwarded_texture_by_hash, texture_by_hash, up
 
 const YGGDRASIL_METADATA_CACHE_CONTROL: &str = "no-cache, no-store, must-revalidate";
 
-pub fn configure(cfg: &mut web::ServiceConfig) {
+/// Registers the Yggdrasil/authlib-injector protocol endpoints: service
+/// metadata, authserver token lifecycle, sessionserver join/hasJoined/profile
+/// lookup, texture upload/read, and minecraftservices.
+///
+/// Per-IP `auth` tier on `authserver`: only `authenticate` and `signout`
+/// carry it, because only they take a password. `refresh`, `validate` and
+/// `invalidate` are exempt: they carry a server-issued random access token
+/// that cannot be guessed and reveals nothing about which accounts exist,
+/// while launchers (HMCL, PCL) call `validate`/`refresh` on every launch and
+/// account switch, often for several accounts at once and from addresses
+/// shared behind NAT. A `429` there would block a game launch for a player
+/// with a valid session, which the limit exists to protect.
+///
+/// Per-IP `api` thresholds (own bucket, protocol body) on the texture upload
+/// and delete API: a launcher calls it only when the player changes a skin
+/// or cape, and an upload decodes and stores an image.
+///
+/// No tier on the rest: metadata, sessionserver `join`/`hasJoined`, profile
+/// and bulk name lookups, `minecraftservices` and texture bytes are what game
+/// clients, launchers and game servers call on every launch, join and player
+/// render. A game server resolves every joining player and every visible skin
+/// from one address, and players behind NAT share theirs, so any per-IP
+/// budget sized for one person would reject normal play; these reads are
+/// token-authenticated or cheap, cacheable lookups.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.route("", web::get().to(metadata))
         .route("/", web::get().to(metadata))
         .service(
             web::scope("/authserver")
-                .route("/authenticate", web::post().to(authenticate))
+                .service(
+                    web::resource("/authenticate")
+                        .wrap(rate_limits.yggdrasil_auth())
+                        .route(web::post().to(authenticate)),
+                )
                 .route("/refresh", web::post().to(refresh))
                 .route("/validate", web::post().to(validate))
                 .route("/invalidate", web::post().to(invalidate))
-                .route("/signout", web::post().to(signout)),
+                .service(
+                    web::resource("/signout")
+                        .wrap(rate_limits.yggdrasil_auth())
+                        .route(web::post().to(signout)),
+                ),
         )
         .service(
             web::scope("/sessionserver/session/minecraft")
@@ -64,13 +97,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             "/sessionserver/blockedservers",
             web::get().to(minecraft_services::blocked_servers),
         )
-        .route(
-            "/api/user/profile/{uuid}/{texture_type}",
-            web::put().to(upload_texture),
-        )
-        .route(
-            "/api/user/profile/{uuid}/{texture_type}",
-            web::delete().to(delete_texture),
+        .service(
+            web::resource("/api/user/profile/{uuid}/{texture_type}")
+                .wrap(rate_limits.yggdrasil_api())
+                .route(web::put().to(upload_texture))
+                .route(web::delete().to(delete_texture)),
         )
         .route("/textures/{hash}", web::get().to(texture_by_hash))
         .default_service(web::to(yggdrasil_not_found));
@@ -89,11 +120,13 @@ async fn yggdrasil_not_found(req: HttpRequest) -> HttpResponse {
         (status = 200, description = "authlib-injector Yggdrasil service metadata", body = aster_yggdrasil_protocol::YggdrasilMetaResp),
     ),
 )]
+/// Serves the authlib-injector service metadata document describing this
+/// server's endpoint URLs and capabilities, marked must-revalidate.
 pub async fn metadata(state: web::Data<AppState>) -> HttpResponse {
     tracing::debug!("serving yggdrasil metadata");
     HttpResponse::Ok()
         .insert_header(("Cache-Control", YGGDRASIL_METADATA_CACHE_CONTROL))
-        .json(protocol::metadata(state.get_ref()))
+        .json(session_flow::metadata(state.get_ref()))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -106,8 +139,16 @@ pub async fn metadata(state: web::Data<AppState>) -> HttpResponse {
         (status = 200, description = "Yggdrasil access token and available profiles", body = aster_yggdrasil_protocol::YggdrasilAuthenticateResp),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials or forbidden profile", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP rate limit, per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
     ),
 )]
+/// Authenticates a player by name and password (`authserver/authenticate`),
+/// returning a Yggdrasil access token and the account's available profiles.
+///
+/// Order: per-IP limit (route middleware) -> per-username token bucket ->
+/// request validation -> per-account failure backoff -> credentials. A
+/// request the IP limit rejects never reaches the backoff, so it neither
+/// counts as a failure nor extends a running block.
 pub async fn authenticate(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -144,7 +185,20 @@ pub async fn authenticate(
             error.message(),
         ));
     }
-    match protocol::authenticate(state.get_ref(), body, &req).await {
+    // Per-account failure backoff runs after the per-username token bucket
+    // and request validation, before any account lookup or password hash.
+    if let Err(blocked) =
+        crate::services::auth::login_backoff::check(state.get_ref(), &body.username).await
+    {
+        tracing::warn!(
+            retry_after_seconds = blocked.retry_after_seconds,
+            "yggdrasil authenticate rejected by login failure backoff"
+        );
+        return crate::api::middleware::yggdrasil_rate_limit::too_many_requests_response(
+            blocked.retry_after_seconds,
+        );
+    }
+    match session_flow::authenticate(state.get_ref(), body, &req).await {
         Ok(response) => {
             tracing::debug!(
                 available_profile_count = response.available_profiles.len(),
@@ -170,6 +224,8 @@ pub async fn authenticate(
         (status = 403, description = "Invalid or forbidden token", body = YggdrasilErrorBody),
     ),
 )]
+/// Renews a Yggdrasil access token with its client token
+/// (`authserver/refresh`), optionally switching the selected profile.
 pub async fn refresh(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -195,7 +251,7 @@ pub async fn refresh(
             error.message(),
         ));
     }
-    match protocol::refresh(state.get_ref(), body, &req).await {
+    match session_flow::refresh(state.get_ref(), body, &req).await {
         Ok(response) => {
             tracing::debug!(
                 selected_profile = response.selected_profile.is_some(),
@@ -220,6 +276,8 @@ pub async fn refresh(
         (status = 403, description = "Invalid token", body = YggdrasilErrorBody),
     ),
 )]
+/// Checks whether a Yggdrasil access token is still usable
+/// (`authserver/validate`), answering 204 when it is.
 pub async fn validate(
     state: web::Data<AppState>,
     body: web::Json<YggdrasilTokenReq>,
@@ -242,7 +300,7 @@ pub async fn validate(
             error.message(),
         ));
     }
-    match protocol::validate(state.get_ref(), body).await {
+    match session_flow::validate(state.get_ref(), body).await {
         Ok(()) => {
             tracing::debug!("yggdrasil validate request completed");
             HttpResponse::NoContent().finish()
@@ -263,6 +321,8 @@ pub async fn validate(
         (status = 403, description = "Invalid token", body = YggdrasilErrorBody),
     ),
 )]
+/// Revokes one Yggdrasil access token (`authserver/invalidate`), succeeding
+/// even when the token is already unusable.
 pub async fn invalidate(
     state: web::Data<AppState>,
     body: web::Json<YggdrasilTokenReq>,
@@ -285,7 +345,7 @@ pub async fn invalidate(
             error.message(),
         ));
     }
-    match protocol::invalidate(state.get_ref(), body).await {
+    match session_flow::invalidate(state.get_ref(), body).await {
         Ok(()) => {
             tracing::debug!("yggdrasil invalidate request completed");
             HttpResponse::NoContent().finish()
@@ -304,8 +364,12 @@ pub async fn invalidate(
         (status = 204, description = "All tokens for the account were revoked"),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP or per-username rate limit", body = YggdrasilErrorBody),
     ),
 )]
+/// Revokes all Yggdrasil tokens for an account using name and password instead
+/// of a token (`authserver/signout`); per-IP limited (route middleware), then
+/// per-username rate limited.
 pub async fn signout(
     state: web::Data<AppState>,
     body: web::Json<YggdrasilSignoutReq>,
@@ -333,7 +397,7 @@ pub async fn signout(
             error.message(),
         ));
     }
-    match protocol::signout(state.get_ref(), &body.username, &body.password).await {
+    match session_flow::signout(state.get_ref(), &body.username, &body.password).await {
         Ok(()) => {
             tracing::debug!("yggdrasil signout request completed");
             HttpResponse::NoContent().finish()
@@ -353,6 +417,8 @@ pub async fn signout(
         (status = 400, description = "Invalid profile name or too many names", body = YggdrasilErrorBody),
     ),
 )]
+/// Resolves a batch of Minecraft profile names to their Yggdrasil profiles
+/// (`api/profiles/minecraft`), rejecting invalid or oversized batches.
 pub async fn profiles_by_names(
     state: web::Data<AppState>,
     body: web::Json<Vec<String>>,
@@ -369,7 +435,7 @@ pub async fn profiles_by_names(
         tracing::debug!("yggdrasil profiles by names request validation failed");
         return yggdrasil_error_response(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
     }
-    match protocol::profiles_by_names(state.get_ref(), &body).await {
+    match session_flow::profiles_by_names(state.get_ref(), &body).await {
         Ok(response) => {
             tracing::debug!(
                 returned_count = response.len(),
@@ -393,6 +459,8 @@ pub async fn profiles_by_names(
         (status = 403, description = "Invalid token or forbidden profile", body = YggdrasilErrorBody),
     ),
 )]
+/// Records a server join attempt for an access token and selected profile
+/// (`sessionserver/join`) so a later `hasJoined` check can verify it.
 pub async fn join(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -414,7 +482,7 @@ pub async fn join(
             error.message(),
         ));
     }
-    match protocol::join(state.get_ref(), body, &req).await {
+    match session_flow::join(state.get_ref(), body, &req).await {
         Ok(()) => {
             tracing::debug!("yggdrasil join request completed");
             HttpResponse::NoContent().finish()
@@ -439,6 +507,8 @@ pub async fn join(
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
     ),
 )]
+/// Verifies a client's join for a game server (`sessionserver/hasJoined`),
+/// returning the profile when a matching join record exists or 204 otherwise.
 pub async fn has_joined(
     state: web::Data<AppState>,
     req: actix_web::HttpRequest,
@@ -461,7 +531,7 @@ pub async fn has_joined(
             error.message(),
         ));
     }
-    match protocol::has_joined(
+    match session_flow::has_joined(
         state.get_ref(),
         &query.username,
         &query.server_id,
@@ -500,6 +570,9 @@ pub async fn has_joined(
         (status = 400, description = "Invalid UUID or query parameter", body = YggdrasilErrorBody),
     ),
 )]
+/// Returns a Minecraft profile with its texture properties by UUID
+/// (`sessionserver/profile/{uuid}`), omitting signatures when `unsigned=true`
+/// and answering 204 when the profile is unknown.
 pub async fn profile_by_uuid(
     state: web::Data<AppState>,
     path: web::Path<String>,
@@ -532,7 +605,9 @@ pub async fn profile_by_uuid(
             error.message(),
         ));
     }
-    match protocol::profile_by_uuid(state.get_ref(), &uuid, query.unsigned.unwrap_or(true)).await {
+    match session_flow::profile_by_uuid(state.get_ref(), &uuid, query.unsigned.unwrap_or(true))
+        .await
+    {
         Ok(Some(profile)) => {
             tracing::debug!(
                 profile_uuid = %profile.id,

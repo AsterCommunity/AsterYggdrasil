@@ -1,19 +1,24 @@
 //! Administrator user management service.
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{
-    minecraft_profile_repo, user_operator_scope_repo, user_repo, yggdrasil_token_repo,
+    minecraft_profile_repo, user_operator_scope_repo, user_profile_repo, user_repo,
+    yggdrasil_token_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
+    CacheRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState,
+    RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
+use crate::services::commit_effects::CommitEffects;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
-use crate::services::{auth::local, texture, yggdrasil::protocol};
+use crate::services::{auth::local, texture, yggdrasil::session_flow};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_utils::numbers::u64_to_usize;
+use aster_forge_db::transaction::with_effects;
 use aster_forge_validation::email::normalize_email;
-use aster_yggdrasil_model::entities::user;
-use aster_yggdrasil_model::types::user::{OperatorScope, UserRole, UserStatus};
+use aster_yggdrasil_model::entities::{user, user_profile};
+use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
+use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use rand::RngExt;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -30,72 +35,127 @@ const GENERATED_PASSWORD_CHARSET: &[u8] =
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Administrator-facing view of a user account with hydrated activity
+/// summaries.
 pub struct AdminUserInfo {
+    /// User identifier.
     pub id: i64,
+    /// Account username.
     pub username: String,
+    /// Normalized account email.
     pub email: String,
+    /// Email awaiting verification before replacing the current one.
     pub pending_email: Option<String>,
+    /// Account role (`user`, `operator` or `admin`).
     pub role: UserRole,
-    pub operator_scopes: Vec<OperatorScope>,
+    /// Scoped permissions; populated only for operators.
+    pub operator_scopes: Vec<PermissionId>,
+    /// Account status (`active` or `disabled`).
     pub status: UserStatus,
+    /// Whether the next login must set a new password.
     pub must_change_password: bool,
+    /// Monotonic counter bumped to invalidate previously issued sessions.
     pub session_version: i64,
+    /// Number of Minecraft profiles owned by the user.
     pub profile_count: u64,
+    /// Number of currently active auth sessions.
     pub active_session_count: u64,
+    /// Display profile summary including the avatar for admin viewing.
     pub profile: UserProfileInfo,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
+    /// Time the email address was verified, if it has been.
     pub email_verified_at: Option<chrono::DateTime<chrono::Utc>>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Account creation time.
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Account last-update time.
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Result of creating a user; carries the one-time temporary password when
+/// the server generated one, omitted from serialization otherwise.
 pub struct CreateAdminUserOutput {
+    /// The newly created account view.
     pub user: AdminUserInfo,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// Plaintext temporary password shown exactly once, only when no
+    /// password was supplied in the request.
     pub generated_password: Option<String>,
 }
 
 #[derive(Debug, Clone)]
+/// Payload for creating a user account from the admin panel.
 pub struct AdminCreateUserInput {
+    /// Username; trimmed and validated before insert.
     pub username: String,
+    /// Email; normalized before insert.
     pub email: String,
+    /// Initial password; when blank or omitted a temporary password is
+    /// generated and `must_change_password` is forced on.
     pub password: Option<String>,
+    /// Requested role; supplying operator scopes downgrades an `admin`
+    /// request to an operator with those scopes.
     pub role: UserRole,
-    pub operator_scopes: Option<Vec<OperatorScope>>,
+    /// Requested operator scopes; ignored (cleared) for plain users.
+    pub operator_scopes: Option<Vec<PermissionId>>,
+    /// Initial account status.
     pub status: UserStatus,
+    /// Force a password change at next login; forced on when the server
+    /// generated the password.
     pub must_change_password: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Summary of everything removed alongside a deleted user account.
 pub struct DeleteAdminUserOutput {
+    /// Snapshot of the account just before deletion.
     pub user: AdminUserInfo,
+    /// Number of Minecraft profiles removed.
     pub deleted_profile_count: usize,
+    /// Number of profile-bound texture records and blobs removed.
     pub deleted_profile_texture_count: usize,
+    /// Number of wardrobe texture records and blobs removed.
     pub deleted_wardrobe_texture_count: usize,
+    /// Number of auth sessions revoked.
     pub revoked_session_count: u64,
+    /// Number of Yggdrasil access tokens revoked.
     pub revoked_yggdrasil_token_count: u64,
 }
 
 #[derive(Debug, Clone)]
+/// Payload for partially updating a user account; omitted fields keep their
+/// current value. Role, status and operator scopes of the super administrator
+/// are immutable.
 pub struct AdminUpdateUserInput {
+    /// Replacement username.
     pub username: Option<String>,
+    /// Replacement email.
     pub email: Option<String>,
+    /// Replacement password; changing it invalidates existing sessions.
     pub password: Option<String>,
+    /// Replacement role; supplying operator scopes downgrades an `admin`
+    /// request to an operator with those scopes.
     pub role: Option<UserRole>,
-    pub operator_scopes: Option<Vec<OperatorScope>>,
+    /// Replacement operator scopes applied wholesale when provided.
+    pub operator_scopes: Option<Vec<PermissionId>>,
+    /// Replacement status; disabling the account invalidates its sessions.
     pub status: Option<UserStatus>,
+    /// Force a password change at next login.
     pub must_change_password: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
+/// Optional filters narrowing the admin user listing.
 pub struct AdminUserListFilters {
+    /// Keyword matched against account identity fields.
     pub keyword: Option<String>,
+    /// Restrict the listing to this role.
     pub role: Option<UserRole>,
+    /// Restrict the listing to this status.
     pub status: Option<UserStatus>,
 }
 
@@ -135,47 +195,78 @@ fn generate_temporary_password() -> String {
 }
 
 fn normalize_role_and_scopes(
+    registry: &PermissionRegistry,
     requested_role: UserRole,
-    requested_scopes: Option<Vec<OperatorScope>>,
-) -> (UserRole, Vec<OperatorScope>) {
+    requested_scopes: Option<Vec<PermissionId>>,
+) -> Result<(UserRole, Vec<PermissionId>)> {
     match requested_scopes {
-        Some(scopes) => match requested_role {
-            UserRole::Admin => (UserRole::Operator, scopes),
-            UserRole::Operator => (UserRole::Operator, scopes),
-            UserRole::User => (UserRole::User, Vec::new()),
-        },
+        Some(scopes) => {
+            validate_admin_area_permissions(registry, &scopes)?;
+            match requested_role {
+                UserRole::Admin => Ok((UserRole::Operator, scopes)),
+                UserRole::Operator => Ok((UserRole::Operator, scopes)),
+                UserRole::User => Ok((UserRole::User, Vec::new())),
+            }
+        }
         None => match requested_role {
-            UserRole::Admin => (UserRole::Admin, Vec::new()),
-            UserRole::User => (UserRole::User, Vec::new()),
-            UserRole::Operator => (UserRole::Operator, Vec::new()),
+            UserRole::Admin => Ok((UserRole::Admin, Vec::new())),
+            UserRole::User => Ok((UserRole::User, Vec::new())),
+            UserRole::Operator => Ok((UserRole::Operator, Vec::new())),
         },
     }
 }
 
+/// Rejects the grant unless every identifier is registered and names an
+/// admin-panel area; player capabilities cannot be granted to staff.
+fn validate_admin_area_permissions(
+    registry: &PermissionRegistry,
+    scopes: &[PermissionId],
+) -> Result<()> {
+    for scope in scopes {
+        let Some(descriptor) = registry.get(scope) else {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::PermissionNotRegistered,
+                format!("permission '{scope}' is not registered"),
+            ));
+        };
+        if descriptor.kind != PermissionKind::AdminArea {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::PermissionNotRegistered,
+                format!("permission '{scope}' is not an admin-panel permission"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn normalize_update_role_and_scopes(
+    registry: &PermissionRegistry,
     existing_role: UserRole,
     requested_role: Option<UserRole>,
-    requested_scopes: Option<Vec<OperatorScope>>,
-    existing_scopes: Vec<OperatorScope>,
-) -> (UserRole, Option<Vec<OperatorScope>>) {
+    requested_scopes: Option<Vec<PermissionId>>,
+    existing_scopes: Vec<PermissionId>,
+) -> Result<(UserRole, Option<Vec<PermissionId>>)> {
+    if let Some(scopes) = &requested_scopes {
+        validate_admin_area_permissions(registry, scopes)?;
+    }
     let base_role = requested_role.unwrap_or(existing_role);
     match requested_scopes {
         Some(scopes) => match base_role {
-            UserRole::Admin => (UserRole::Operator, Some(scopes)),
-            UserRole::Operator => (UserRole::Operator, Some(scopes)),
-            UserRole::User => (UserRole::User, Some(Vec::new())),
+            UserRole::Admin => Ok((UserRole::Operator, Some(scopes))),
+            UserRole::Operator => Ok((UserRole::Operator, Some(scopes))),
+            UserRole::User => Ok((UserRole::User, Some(Vec::new()))),
         },
         None => match base_role {
-            UserRole::Admin => (UserRole::Admin, Some(Vec::new())),
-            UserRole::User => (UserRole::User, Some(Vec::new())),
+            UserRole::Admin => Ok((UserRole::Admin, Some(Vec::new()))),
+            UserRole::User => Ok((UserRole::User, Some(Vec::new()))),
             UserRole::Operator => {
                 if requested_role == Some(UserRole::Operator) && existing_role != UserRole::Operator
                 {
-                    (UserRole::Operator, Some(Vec::new()))
+                    Ok((UserRole::Operator, Some(Vec::new())))
                 } else if existing_role == UserRole::Operator {
-                    (UserRole::Operator, Some(existing_scopes))
+                    Ok((UserRole::Operator, Some(existing_scopes)))
                 } else {
-                    (UserRole::Operator, Some(Vec::new()))
+                    Ok((UserRole::Operator, Some(Vec::new())))
                 }
             }
         },
@@ -189,6 +280,9 @@ fn validate_identity_input(username: &str, email: &str, password: &str) -> Resul
     Ok(email)
 }
 
+/// Returns a cursor-paged listing of accounts with optional keyword, role and
+/// status filters; each item is hydrated with profile counts, active session
+/// counts, operator scopes and profile summaries.
 pub async fn list_users<S>(
     state: &S,
     limit: u64,
@@ -238,6 +332,8 @@ where
     ))
 }
 
+/// Loads a single account by id with the same hydrated summaries as the
+/// listing.
 pub async fn get_user<S>(state: &S, id: i64) -> Result<AdminUserInfo>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -251,9 +347,24 @@ where
         .ok_or_else(|| AsterError::internal_error("admin user hydration returned no item"))
 }
 
+/// Guards user-scoped listings: fails with the standard record-not-found
+/// error when the account does not exist.
+pub async fn ensure_user_exists<S>(state: &S, user_id: i64) -> Result<()>
+where
+    S: DatabaseRuntimeState,
+{
+    user_repo::find_by_id(state.reader_db(), user_id)
+        .await
+        .map(|_| ())
+}
+
+/// Creates an account, generating and returning a temporary password when
+/// none is supplied (forcing a password change at next login), normalizing
+/// the role against the requested operator scopes, and persisting operator
+/// scopes transactionally.
 pub async fn create_user<S>(state: &S, input: AdminCreateUserInput) -> Result<CreateAdminUserOutput>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let AdminCreateUserInput {
         username,
@@ -286,8 +397,9 @@ where
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let must_change_password =
         generated_password.is_some() || must_change_password.unwrap_or(false);
-    let (role, operator_scopes) = normalize_role_and_scopes(role, operator_scopes);
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let (role, operator_scopes) =
+        normalize_role_and_scopes(state.permission_registry(), role, operator_scopes)?;
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let user = user_repo::create_with_options(
             txn,
             username.trim(),
@@ -301,7 +413,10 @@ where
         if role == UserRole::Operator {
             user_operator_scope_repo::replace_for_user(txn, user.id, &operator_scopes).await?;
         }
-        Ok(user)
+        // The typed binding anchors the closure's inferred error type
+        // (same shape as AsterDrive).
+        let created: Result<user::Model> = Ok(user);
+        created
     })
     .await?;
     let users = hydrate_users(state, vec![user]).await?;
@@ -315,13 +430,17 @@ where
     })
 }
 
+/// Applies a partial update to an account after rejecting protected changes
+/// to the super administrator; password changes, disabling and forced password
+/// resets bump the session version so previously issued sessions stop
+/// refreshing.
 pub async fn update_user<S>(
     state: &S,
     id: i64,
     input: AdminUpdateUserInput,
 ) -> Result<AdminUserInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let AdminUpdateUserInput {
         username,
@@ -342,22 +461,6 @@ where
         must_change_password_changed = must_change_password.is_some(),
         "updating admin user"
     );
-    let existing = user_repo::find_by_id(state.reader_db(), id).await?;
-    if id == SUPER_ADMIN_USER_ID
-        && (role.is_some() || status.is_some() || operator_scopes.is_some())
-    {
-        let role_changed = role.is_some_and(|next| next != existing.role);
-        let status_changed = status.is_some_and(|next| next != existing.status);
-        if role_changed || status_changed || operator_scopes.is_some() {
-            return Err(AsterError::auth_forbidden(
-                "super administrator role, status, and permissions cannot be changed",
-            ));
-        }
-    }
-    let existing_scopes = user_operator_scope_repo::list_for_user(state.reader_db(), id).await?;
-    let (normalized_role, normalized_operator_scopes) =
-        normalize_update_role_and_scopes(existing.role, role, operator_scopes, existing_scopes);
-
     let normalized_username = username
         .map(|value| {
             local::validate_username(&value)?;
@@ -375,7 +478,35 @@ where
     let bump_session_version = password_hash.is_some()
         || status == Some(UserStatus::Disabled)
         || must_change_password.is_some();
-    let user = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // The decision reads (current role/scopes) run on a **locked** user
+        // row inside the transaction: two concurrent admin writes to the
+        // same account serialize on the row instead of stacking lost
+        // updates — a plain read under READ COMMITTED would still let the
+        // second writer overwrite the first. The expensive Argon2 hashing
+        // stays outside the transaction.
+        let existing = user_repo::lock_by_id(txn, id)
+            .await?
+            .ok_or_else(|| AsterError::record_not_found(format!("admin user #{id}")))?;
+        if id == SUPER_ADMIN_USER_ID
+            && (role.is_some() || status.is_some() || operator_scopes.is_some())
+        {
+            let role_changed = role.is_some_and(|next| next != existing.role);
+            let status_changed = status.is_some_and(|next| next != existing.status);
+            if role_changed || status_changed || operator_scopes.is_some() {
+                return Err(AsterError::auth_forbidden(
+                    "super administrator role, status, and permissions cannot be changed",
+                ));
+            }
+        }
+        let existing_scopes = user_operator_scope_repo::list_for_user(txn, id).await?;
+        let (normalized_role, normalized_operator_scopes) = normalize_update_role_and_scopes(
+            state.permission_registry(),
+            existing.role,
+            role,
+            operator_scopes,
+            existing_scopes,
+        )?;
         let user = user_repo::update_admin(
             txn,
             id,
@@ -404,18 +535,36 @@ where
         .ok_or_else(|| AsterError::internal_error("updated admin user hydration returned no item"))
 }
 
+/// Revokes every active auth session for the account and bumps its session
+/// version, returning the number of sessions removed.
 pub async fn revoke_user_sessions<S>(state: &S, user_id: i64) -> Result<u64>
 where
     S: DatabaseRuntimeState,
 {
     tracing::debug!(user_id, "revoking admin user sessions");
     user_repo::find_by_id(state.reader_db(), user_id).await?;
-    user_repo::bump_session_version(state.writer_db(), user_id).await?;
-    let removed = user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
+    // The version bump and the revocation commit together: a partial
+    // failure must not leave sessions listing as active while every
+    // refresh is already rejected by the bumped version.
+    let removed = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        user_repo::bump_session_version(txn, user_id).await?;
+        user_repo::revoke_sessions_for_user(txn, user_id).await
+    })
+    .await?;
     tracing::debug!(user_id, removed, "admin user sessions revoked");
     Ok(removed)
 }
 
+/// Deletes an account together with all dependent state: Minecraft profiles
+/// and their textures, every asset the account owns, auth sessions, and
+/// Yggdrasil tokens. All database changes commit in **one** transaction: a
+/// failure that rolled back leaves the account intact. When the commit
+/// outcome is unknown the error is returned although the account may already
+/// be deleted; caches are invalidated in that case too. Stored objects are
+/// released only after a confirmed commit: unreferenced texture blobs are
+/// reclaimed later by the orphan sweep, but uploaded avatar objects are not
+/// (the sweep only covers texture keys) and need manual cleanup after an
+/// unknown outcome. The super administrator cannot be deleted.
 pub async fn delete_user<S>(state: &S, user_id: i64) -> Result<DeleteAdminUserOutput>
 where
     S: CacheRuntimeState
@@ -431,51 +580,71 @@ where
 
     tracing::debug!(user_id, "deleting admin user");
     let user = get_user(state, user_id).await?;
-    let deleted_profile_count = u64_to_usize(user.profile_count, "deleted profile count")?;
-    profile::delete_uploaded_avatar_for_user(state, user_id).await?;
-
-    let profiles = minecraft_profile_repo::list_by_user(state.reader_db(), user_id).await?;
-    let mut deleted_profile_texture_count = 0usize;
-    let mut revoked_yggdrasil_token_count = 0u64;
-    for profile in profiles {
-        if let Some(result) =
-            protocol::delete_profile_for_user(state, user_id, &profile.uuid).await?
-        {
-            deleted_profile_texture_count += result.deleted_texture_count;
-            revoked_yggdrasil_token_count += result.revoked_token_count;
-        }
+    let teardown = with_effects(
+        state.writer_db(),
+        CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            user_repo::lock_by_id(txn, user_id)
+                .await?
+                .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+            let avatar_profile = user_profile_repo::find_by_user_id(txn, user_id).await?;
+            let mut deleted_profile_count = 0usize;
+            let mut deleted_profile_texture_count = 0usize;
+            let mut revoked_yggdrasil_token_count = 0u64;
+            for profile in minecraft_profile_repo::list_by_user(txn, user_id).await? {
+                let deleted = session_flow::delete_profile_on(txn, effects, &profile).await?;
+                deleted_profile_count += 1;
+                deleted_profile_texture_count += deleted.deleted_texture_count;
+                revoked_yggdrasil_token_count += deleted.revoked_token_count;
+            }
+            let deleted_assets =
+                texture::delete_all_assets_for_user_on(txn, effects, user_id).await?;
+            let revoked_session_count = user_repo::revoke_sessions_for_user(txn, user_id).await?;
+            let (revoked_token_rows, token_hashes) =
+                yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, user_id).await?;
+            effects.invalidate_tokens(token_hashes);
+            user_repo::delete_by_id(txn, user_id).await?;
+            Ok(DeletedUserTeardown {
+                avatar_profile,
+                deleted_profile_count,
+                deleted_profile_texture_count,
+                deleted_wardrobe_texture_count: deleted_assets.wardrobe,
+                revoked_session_count,
+                revoked_yggdrasil_token_count: revoked_yggdrasil_token_count + revoked_token_rows,
+            })
+        },
+    )
+    .await?;
+    if let Some(avatar_profile) = teardown.avatar_profile.as_ref() {
+        profile::delete_upload_objects(state, avatar_profile).await;
     }
-
-    let deleted_wardrobe_texture_count =
-        texture::delete_all_wardrobe_textures_for_user(state, user_id)
-            .await
-            .map_err(|error| AsterError::internal_error(error.protocol_message()))?
-            .len();
-    let revoked_session_count =
-        user_repo::revoke_sessions_for_user(state.writer_db(), user_id).await?;
-    let token_hashes = protocol::invalidate_token_cache_for_user(state, user_id).await?;
-    revoked_yggdrasil_token_count +=
-        yggdrasil_token_repo::revoke_all_for_user(state.writer_db(), user_id).await?;
-    protocol::invalidate_token_cache_hashes(state, &token_hashes).await;
-    user_repo::delete_by_id(state.writer_db(), user_id).await?;
 
     tracing::debug!(
         user_id,
-        deleted_profile_count = user.profile_count,
-        deleted_profile_texture_count,
-        deleted_wardrobe_texture_count,
-        revoked_session_count,
-        revoked_yggdrasil_token_count,
+        deleted_profile_count = teardown.deleted_profile_count,
+        deleted_profile_texture_count = teardown.deleted_profile_texture_count,
+        deleted_wardrobe_texture_count = teardown.deleted_wardrobe_texture_count,
+        revoked_session_count = teardown.revoked_session_count,
+        revoked_yggdrasil_token_count = teardown.revoked_yggdrasil_token_count,
         "admin user deleted"
     );
     Ok(DeleteAdminUserOutput {
         user,
-        deleted_profile_count,
-        deleted_profile_texture_count,
-        deleted_wardrobe_texture_count,
-        revoked_session_count,
-        revoked_yggdrasil_token_count,
+        deleted_profile_count: teardown.deleted_profile_count,
+        deleted_profile_texture_count: teardown.deleted_profile_texture_count,
+        deleted_wardrobe_texture_count: teardown.deleted_wardrobe_texture_count,
+        revoked_session_count: teardown.revoked_session_count,
+        revoked_yggdrasil_token_count: teardown.revoked_yggdrasil_token_count,
     })
+}
+
+struct DeletedUserTeardown {
+    avatar_profile: Option<user_profile::Model>,
+    deleted_profile_count: usize,
+    deleted_profile_texture_count: usize,
+    deleted_wardrobe_texture_count: usize,
+    revoked_session_count: u64,
+    revoked_yggdrasil_token_count: u64,
 }
 
 async fn hydrate_users<S>(state: &S, users: Vec<user::Model>) -> Result<Vec<AdminUserInfo>>
@@ -487,6 +656,10 @@ where
     let profile_counts = user_repo::count_profiles_by_user_ids(state.reader_db(), &ids).await?;
     let active_session_counts =
         user_repo::count_active_sessions_by_user_ids(state.reader_db(), &ids).await?;
+    // Read from the same handle as the role on the user rows. The reader
+    // observes every committed write (it is the writer pool, or a read-only
+    // pool on the same SQLite file), so create/update responses still see
+    // the scopes they just stored.
     let operator_scope_map =
         user_operator_scope_repo::list_for_user_ids(state.reader_db(), &ids).await?;
     let profile_infos =
@@ -527,6 +700,7 @@ where
 mod tests {
     use std::sync::Arc;
 
+    use crate::db::repository::wardrobe_item_repo;
     use chrono::{Duration, Utc};
     use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 
@@ -539,6 +713,7 @@ mod tests {
     use aster_yggdrasil_model::entities::{
         auth_session, minecraft_profile, minecraft_texture, user_profile,
     };
+    use aster_yggdrasil_model::types::permission::permission;
     use aster_yggdrasil_model::types::{
         user::AvatarSource, yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
         yggdrasil::MinecraftTextureVisibility,
@@ -581,7 +756,7 @@ mod tests {
             .expect("admin user test auth runtimes should install");
         let config = Arc::new(crate::config::Config {
             database: db_cfg,
-            texture_storage: crate::config::TextureStorageConfig {
+            texture_storage: aster_yggdrasil_texture_storage::TextureStorageConfig {
                 backend: "local".to_string(),
                 local_root: texture_root.to_string_lossy().to_string(),
                 ..Default::default()
@@ -647,8 +822,8 @@ mod tests {
         state: &AppState,
         user_id: i64,
         storage_key: &str,
-        is_wardrobe_item: bool,
-    ) -> minecraft_texture::Model {
+        enters_wardrobe: bool,
+    ) -> minecraft_texture_repo::TextureAsset {
         let source = std::env::temp_dir().join(format!(
             "asteryggdrasil-texture-{}.png",
             uuid::Uuid::new_v4()
@@ -663,25 +838,41 @@ mod tests {
             .expect("admin user test texture blob should store");
         let _ = tokio::fs::remove_file(&source).await;
 
-        minecraft_texture_repo::create(
+        let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            minecraft_texture_repo::CreateMinecraftTexture {
-                user_id,
-                texture_type: MinecraftTextureType::Skin,
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash: storage_key,
                 storage_key,
                 mime_type: "image/png",
                 file_size: 4,
-                width: 64,
-                height: 64,
-                texture_model: MinecraftTextureModel::Default,
-                visibility: MinecraftTextureVisibility::Private,
-                is_wardrobe_item,
-                display_name: None,
             },
         )
         .await
-        .expect("admin user test texture should insert")
+        .expect("fixture blob should insert");
+        let texture =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                minecraft_texture_repo::create(
+                    txn,
+                    minecraft_texture_repo::CreateMinecraftTexture {
+                        blob_id: blob.id,
+                        user_id,
+                        texture_type: MinecraftTextureType::Skin,
+                        width: 64,
+                        height: 64,
+                        texture_model: MinecraftTextureModel::Default,
+                        visibility: MinecraftTextureVisibility::Private,
+                    },
+                )
+                .await
+            })
+            .await
+            .expect("admin user test texture should insert");
+        if enters_wardrobe {
+            wardrobe_item_repo::create(state.writer_db(), &texture, None)
+                .await
+                .expect("admin user test wardrobe entry should insert");
+        }
+        texture
     }
 
     async fn insert_active_session(state: &AppState, user_id: i64, id: &str) {
@@ -776,7 +967,7 @@ mod tests {
         email: &str,
         password: Option<&str>,
         role: UserRole,
-        operator_scopes: Option<Vec<OperatorScope>>,
+        operator_scopes: Option<Vec<PermissionId>>,
         status: UserStatus,
         must_change_password: Option<bool>,
     ) -> AdminCreateUserInput {
@@ -894,9 +1085,9 @@ mod tests {
                 Some("operator-password"),
                 UserRole::Operator,
                 Some(vec![
-                    OperatorScope::Users,
-                    OperatorScope::TextureLibrary,
-                    OperatorScope::Users,
+                    permission::admin::USERS,
+                    permission::admin::TEXTURE_LIBRARY,
+                    permission::admin::USERS,
                 ]),
                 UserStatus::Active,
                 None,
@@ -908,7 +1099,7 @@ mod tests {
         assert_eq!(operator.user.role, UserRole::Operator);
         assert_eq!(
             operator.user.operator_scopes,
-            vec![OperatorScope::TextureLibrary, OperatorScope::Users]
+            vec![permission::admin::TEXTURE_LIBRARY, permission::admin::USERS]
         );
 
         let admin_with_scopes = create_user(
@@ -918,7 +1109,7 @@ mod tests {
                 "scoped-admin@example.com",
                 Some("scoped-admin-password"),
                 UserRole::Admin,
-                Some(vec![OperatorScope::Audit]),
+                Some(vec![permission::admin::AUDIT]),
                 UserStatus::Active,
                 None,
             ),
@@ -929,7 +1120,7 @@ mod tests {
         assert_eq!(admin_with_scopes.user.role, UserRole::Operator);
         assert_eq!(
             admin_with_scopes.user.operator_scopes,
-            vec![OperatorScope::Audit]
+            vec![permission::admin::AUDIT]
         );
 
         let user_with_scopes = create_user(
@@ -939,7 +1130,7 @@ mod tests {
                 "scoped-user@example.com",
                 Some("scoped-user-password"),
                 UserRole::User,
-                Some(vec![OperatorScope::Tasks]),
+                Some(vec![permission::admin::TASKS]),
                 UserStatus::Active,
                 None,
             ),
@@ -988,7 +1179,7 @@ mod tests {
                 email: None,
                 password: None,
                 role: None,
-                operator_scopes: Some(vec![OperatorScope::TextureLibrary]),
+                operator_scopes: Some(vec![permission::admin::TEXTURE_LIBRARY]),
                 status: None,
                 must_change_password: None,
             },
@@ -999,7 +1190,7 @@ mod tests {
         assert_eq!(downgraded.role, UserRole::Operator);
         assert_eq!(
             downgraded.operator_scopes,
-            vec![OperatorScope::TextureLibrary]
+            vec![permission::admin::TEXTURE_LIBRARY]
         );
 
         let promoted = update_user(
@@ -1035,7 +1226,7 @@ mod tests {
                 email: None,
                 password: None,
                 role: Some(UserRole::Admin),
-                operator_scopes: Some(vec![OperatorScope::Audit]),
+                operator_scopes: Some(vec![permission::admin::AUDIT]),
                 status: None,
                 must_change_password: None,
             },
@@ -1044,7 +1235,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(downgraded_again.role, UserRole::Operator);
-        assert_eq!(downgraded_again.operator_scopes, vec![OperatorScope::Audit]);
+        assert_eq!(
+            downgraded_again.operator_scopes,
+            vec![permission::admin::AUDIT]
+        );
 
         let renamed_operator = update_user(
             &ctx.state,
@@ -1063,7 +1257,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(renamed_operator.role, UserRole::Operator);
-        assert_eq!(renamed_operator.operator_scopes, vec![OperatorScope::Audit]);
+        assert_eq!(
+            renamed_operator.operator_scopes,
+            vec![permission::admin::AUDIT]
+        );
 
         let demoted_user = update_user(
             &ctx.state,
@@ -1073,7 +1270,7 @@ mod tests {
                 email: None,
                 password: None,
                 role: Some(UserRole::User),
-                operator_scopes: Some(vec![OperatorScope::Tasks]),
+                operator_scopes: Some(vec![permission::admin::TASKS]),
                 status: None,
                 must_change_password: None,
             },
@@ -1127,7 +1324,7 @@ mod tests {
                 "auth-operator@example.com",
                 Some("auth-operator-password"),
                 UserRole::Operator,
-                Some(vec![OperatorScope::TextureLibrary]),
+                Some(vec![permission::admin::TEXTURE_LIBRARY]),
                 UserStatus::Active,
                 None,
             ),
@@ -1142,7 +1339,7 @@ mod tests {
                 "auth-user@example.com",
                 Some("auth-user-password"),
                 UserRole::User,
-                Some(vec![OperatorScope::Users]),
+                Some(vec![permission::admin::USERS]),
                 UserStatus::Active,
                 None,
             ),
@@ -1159,7 +1356,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             operator_info.operator_scopes,
-            vec![OperatorScope::TextureLibrary]
+            vec![permission::admin::TEXTURE_LIBRARY]
         );
 
         let user_model = user_repo::find_by_id(ctx.state.reader_db(), user.id)
@@ -1221,7 +1418,13 @@ mod tests {
         .await;
         insert_yggdrasil_token(&ctx.state, user.id, "user-token", None).await;
 
-        let output = delete_user(&ctx.state, user.id).await.unwrap();
+        let output = match delete_user(&ctx.state, user.id).await {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("DELETE_USER_ERR: {error:?}");
+                panic!("delete_user failed: {error:?}");
+            }
+        };
 
         assert_eq!(output.user.id, user.id);
         assert_eq!(
@@ -1288,12 +1491,120 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delete_user_releases_blobs_of_unbound_historical_assets() {
+        let ctx = test_context().await;
+        let _super_admin = insert_user(&ctx.state, "root-user").await;
+        let user = insert_user(&ctx.state, "history-target").await;
+        // A retained historical asset: neither collected nor equipped. The
+        // users FK cascade used to delete it without releasing its blob.
+        let historical =
+            insert_texture(&ctx.state, user.id, "history/unbound-skin.png", false).await;
+
+        let output = delete_user(&ctx.state, user.id).await.unwrap();
+
+        assert_eq!(output.deleted_wardrobe_texture_count, 0);
+        assert!(
+            crate::db::repository::texture_blob_repo::find_by_id(
+                ctx.state.writer_db(),
+                historical.blob_id
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            !ctx.state
+                .texture_storage()
+                .exists(&historical.storage_key)
+                .await
+                .unwrap()
+        );
+        let _ = tokio::fs::remove_dir_all(&ctx.texture_root).await;
+    }
+
+    #[tokio::test]
+    async fn delete_user_failure_keeps_the_whole_account() {
+        use sea_orm::ConnectionTrait;
+        let ctx = test_context().await;
+        let _super_admin = insert_user(&ctx.state, "root-user").await;
+        let user = insert_user(&ctx.state, "atomic-target").await;
+        let avatar_prefix = create_uploaded_avatar(&ctx, user.id).await;
+        let profile = insert_profile(&ctx.state, user.id, "AtomicTarget").await;
+        let wardrobe_texture =
+            insert_texture(&ctx.state, user.id, "wardrobe/atomic-skin.png", true).await;
+        insert_active_session(&ctx.state, user.id, "atomic-session").await;
+        insert_yggdrasil_token(&ctx.state, user.id, "atomic-token", Some(profile.id)).await;
+        // Fail the very last statement of the teardown.
+        ctx.state
+            .writer_db()
+            .execute_unprepared(
+                "CREATE TRIGGER fail_user_delete BEFORE DELETE ON users \
+                 BEGIN SELECT RAISE(ABORT, 'injected user delete failure'); END",
+            )
+            .await
+            .unwrap();
+
+        let error = delete_user(&ctx.state, user.id).await.unwrap_err();
+        // The failure must come from the injected last statement, not from an
+        // earlier step that would leave everything in place anyway.
+        assert!(
+            error.to_string().contains("injected user delete failure"),
+            "unexpected failure: {error}"
+        );
+
+        assert!(
+            minecraft_profile_repo::find_by_id(ctx.state.writer_db(), profile.id)
+                .await
+                .is_ok()
+        );
+        assert!(
+            minecraft_texture_repo::find_by_id(ctx.state.writer_db(), wardrobe_texture.id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            ctx.state
+                .texture_storage()
+                .exists(&wardrobe_texture.storage_key)
+                .await
+                .unwrap()
+        );
+        assert!(
+            ctx.state
+                .texture_storage()
+                .exists(&format!("{avatar_prefix}/512.webp"))
+                .await
+                .unwrap()
+        );
+        let active_sessions =
+            user_repo::count_active_sessions_by_user_ids(ctx.state.writer_db(), &[user.id])
+                .await
+                .unwrap();
+        assert_eq!(active_sessions.get(&user.id).copied(), Some(1));
+        assert_eq!(
+            yggdrasil_token_repo::list_active_hashes_for_user(ctx.state.writer_db(), user.id)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let _ = tokio::fs::remove_dir_all(&ctx.texture_root).await;
+    }
+
+    #[tokio::test]
     async fn delete_user_allows_user_without_related_records() {
         let ctx = test_context().await;
         let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "plain-target").await;
 
-        let output = delete_user(&ctx.state, user.id).await.unwrap();
+        let output = match delete_user(&ctx.state, user.id).await {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("DELETE_USER_ERR: {error:?}");
+                panic!("delete_user failed: {error:?}");
+            }
+        };
 
         assert_eq!(output.deleted_profile_count, 0);
         assert_eq!(output.deleted_profile_texture_count, 0);
@@ -1323,5 +1634,99 @@ mod tests {
 
         let missing_error = delete_user(&ctx.state, 404).await.unwrap_err();
         assert!(missing_error.message().contains("user #404"));
+    }
+
+    #[tokio::test]
+    async fn operator_scope_normalization_covers_transition_arms() {
+        let ctx = test_context().await;
+        let _super_admin = insert_user(&ctx.state, "root-user").await;
+
+        // Operator created without scopes: the (Operator, None) creation arm.
+        let bare = create_user(
+            &ctx.state,
+            create_input(
+                "bare-operator",
+                "bare-operator@example.com",
+                Some("bare-operator-password"),
+                UserRole::Operator,
+                None,
+                UserStatus::Active,
+                None,
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(bare.user.operator_scopes.is_empty());
+
+        // Update with a replacement set: (Operator, Some(scopes)).
+        let with_scopes = update_user(
+            &ctx.state,
+            bare.user.id,
+            AdminUpdateUserInput {
+                username: None,
+                email: None,
+                password: None,
+                role: None,
+                operator_scopes: Some(vec![permission::admin::AUDIT]),
+                status: None,
+                must_change_password: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(with_scopes.operator_scopes, vec![permission::admin::AUDIT]);
+
+        // Promoting a plain user to operator without scopes grants an empty
+        // set: requested Some(Operator), existing non-operator.
+        let plain = create_user(
+            &ctx.state,
+            create_input(
+                "promoted-user",
+                "promoted-user@example.com",
+                Some("promoted-user-password"),
+                UserRole::User,
+                None,
+                UserStatus::Active,
+                None,
+            ),
+        )
+        .await
+        .unwrap();
+        let promoted = update_user(
+            &ctx.state,
+            plain.user.id,
+            AdminUpdateUserInput {
+                username: None,
+                email: None,
+                password: None,
+                role: Some(UserRole::Operator),
+                operator_scopes: None,
+                status: None,
+                must_change_password: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(promoted.role, UserRole::Operator);
+        assert!(promoted.operator_scopes.is_empty());
+
+        // Requesting operator again on an existing operator without scopes
+        // keeps the stored grant set.
+        let kept = update_user(
+            &ctx.state,
+            bare.user.id,
+            AdminUpdateUserInput {
+                username: None,
+                email: None,
+                password: None,
+                role: Some(UserRole::Operator),
+                operator_scopes: None,
+                status: None,
+                must_change_password: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(kept.operator_scopes, vec![permission::admin::AUDIT]);
     }
 }

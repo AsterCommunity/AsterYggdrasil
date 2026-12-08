@@ -77,18 +77,20 @@ Point your authlib-injector launcher at `http://<host>:<port>/api/yggdrasil` (or
 
 ## Documentation
 
-- [Documentation site](https://yggdrasil.astercosm.com/) — Chinese-first, English under `docs/en/`
+- [Documentation site](https://yggdrasil.astercosm.com/) — Chinese-first, English source under `docs/src/content/docs/en/`
 - [Getting started](docs/src/content/docs/en/guide/getting-started.md) · [launcher setup](docs/src/content/docs/en/guide/launcher-setup.md) · [profiles](docs/src/content/docs/en/guide/profiles.md) · [configuration](docs/src/content/docs/en/guide/configuration.md)
 - [Admin guide](docs/src/content/docs/en/guide/admin-guide.md) · [background tasks](docs/src/content/docs/en/guide/audit-tasks.md) · [user bans](docs/src/content/docs/en/guide/user-bans.md)
 - [Docker deployment](docs/src/content/docs/en/deployment/docker.md) · [example config](config.example.toml)
-- [Developer docs](developer-docs/README.md) · [OpenAPI export](tests/generate_openapi.rs) (`cargo test --features openapi --test generate_openapi`)
+- [Developer docs](developer-docs/README.md) · [OpenAPI export](tests/generate_openapi.rs) (`cargo nextest run --profile ci --features openapi --test generate_openapi`)
 
 ## Development
+
+Test commands use [cargo-nextest](https://nexte.st/) (`cargo install cargo-nextest`); setup details are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 # backend
 cargo check
-cargo test --workspace --lib
+cargo nextest run --profile ci --workspace --lib
 cargo clippy --workspace --all-features
 
 # frontend

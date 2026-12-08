@@ -20,7 +20,7 @@ import {
 	emailSchema,
 	passwordSchema,
 } from "@/lib/validation";
-import { publicPaths } from "@/routes/routePaths";
+import { publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { ApiError, formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";

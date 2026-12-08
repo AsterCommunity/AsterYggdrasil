@@ -12,6 +12,14 @@ use actix_web::HttpRequest;
 use aster_yggdrasil_model::types::auth::TokenType;
 use chrono::Utc;
 
+/// Password login with a username or email identifier. Unknown identifiers
+/// burn a dummy Argon2 verification so timing does not reveal account
+/// existence; on success issues a fresh session and writes a login audit.
+///
+/// Unknown identifiers and wrong passwords are recorded in the per-identifier
+/// failure backoff ([`login_backoff`](crate::services::auth::login_backoff));
+/// a successful password check clears it. The route checks the backoff
+/// before calling this.
 pub async fn login<S>(
     state: &S,
     identifier: &str,
@@ -26,15 +34,40 @@ where
         identifier_has_at = identifier.contains('@'),
         "starting local login"
     );
-    let Some(user) = user_repo::find_by_identifier(state.reader_db(), identifier).await? else {
+    // Login target resolution feeds the credential check and session
+    // issuance; per the writer-for-security-decisions rule it reads the
+    // writer so a just-committed disable/ban applies immediately.
+    let Some(user) = user_repo::find_by_identifier(state.writer_db(), identifier).await? else {
         tracing::debug!(
             identifier_len = identifier.len(),
             identifier_has_at = identifier.contains('@'),
             "local login rejected because identifier was not found"
         );
         super::tokens::burn_dummy_password(state).await;
+        // Unknown identifiers count like wrong passwords: the backoff must
+        // not reveal which identifiers exist.
+        crate::services::auth::login_backoff::record_failure(state, identifier).await;
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
+    let runtimes = state.runtime_config().auth_runtimes()?;
+    let password_matches = runtimes
+        .password_hash_runtime()
+        .verify_password(password, &user.password_hash)
+        .await
+        .map(|verification| verification.is_valid)
+        .unwrap_or(false);
+    if !password_matches {
+        tracing::debug!(
+            user_id = user.id,
+            "local login rejected because password did not match"
+        );
+        crate::services::auth::login_backoff::record_failure(state, identifier).await;
+        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+    }
+    crate::services::auth::login_backoff::clear(state, identifier).await;
+    // Account state is revealed only to callers holding the password, so a
+    // disabled or unactivated account is indistinguishable from a wrong
+    // password (and from an unknown identifier) to everyone else.
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,
@@ -55,20 +88,6 @@ where
             "account email activation is pending",
         ));
     }
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let password_matches = runtimes
-        .password_hash_runtime()
-        .verify_password(password, &user.password_hash)
-        .await
-        .map(|verification| verification.is_valid)
-        .unwrap_or(false);
-    if !password_matches {
-        tracing::debug!(
-            user_id = user.id,
-            "local login rejected because password did not match"
-        );
-        return Err(AsterError::auth_invalid_credentials("invalid credentials"));
-    }
     let response = issue_tokens(state, user.clone(), req).await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(
@@ -85,6 +104,10 @@ where
     Ok(response)
 }
 
+/// Rotates a refresh token into a new token pair. Detects reuse of an
+/// already-rotated token, enforces session liveness, expiry, user status,
+/// session version, and the password-change restriction, then rotates the
+/// session's refresh jti and writes a refresh audit entry.
 pub async fn refresh<S>(
     state: &S,
     refresh_token: &str,
@@ -141,7 +164,9 @@ where
         return Err(AsterError::auth_token_invalid("invalid refresh token"));
     }
 
-    let user = user_repo::find_by_id(state.reader_db(), claims.user_id).await?;
+    // Authorization decision (status + session_version): read the writer so
+    // a just-committed disable or version bump takes effect immediately.
+    let user = user_repo::find_by_id(state.writer_db(), claims.user_id).await?;
     if !user.status.is_active() {
         tracing::debug!(
             user_id = user.id,
@@ -186,6 +211,9 @@ where
     Ok(response)
 }
 
+/// Revokes the session identified by the presented refresh token and writes
+/// a logout audit entry. Invalid or expired tokens are tolerated and simply
+/// report `false` instead of failing the request.
 pub async fn logout<S>(state: &S, refresh_token: &str, req: &HttpRequest) -> Result<bool>
 where
     S: SharedRuntimeState,

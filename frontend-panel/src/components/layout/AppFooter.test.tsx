@@ -30,13 +30,13 @@ describe("AppFooter", () => {
 		).not.toBeInTheDocument();
 		expect(
 			within(navigation).getByRole("link", { name: /nav\.account/ }),
-		).toHaveAttribute("href", "/account");
+		).toHaveAttribute("href", "/app/account");
 		expect(
 			within(navigation).getByRole("link", { name: /nav\.tos/ }),
-		).toHaveAttribute("href", "/tos");
+		).toHaveAttribute("href", "/app/tos");
 		expect(
 			within(navigation).getByRole("link", { name: /nav\.privacy/ }),
-		).toHaveAttribute("href", "/privacy");
+		).toHaveAttribute("href", "/app/privacy");
 	});
 
 	it("resets scroll when a footer navigation link is opened", () => {

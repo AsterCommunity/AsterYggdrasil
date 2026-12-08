@@ -4,23 +4,29 @@ on:
   push:
     paths:
       - '**/*.rs'
+      - 'tests/fixtures/cli_terminal.py'
+      - 'tests/fixtures/database_migration.sql'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - '.config/nextest.toml'
       - 'frontend-panel/package.json'
-      - 'frontend-panel/generated/openapi.json'
-      - 'frontend-panel/src/types/api.generated.ts'
+      - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
+      - 'scripts/check-texture-deletion-gateway.py'
       - '.github/workflows/rust.yml'
     branches: [master]
   pull_request:
     paths:
       - '**/*.rs'
+      - 'tests/fixtures/cli_terminal.py'
+      - 'tests/fixtures/database_migration.sql'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - '.config/nextest.toml'
       - 'frontend-panel/package.json'
-      - 'frontend-panel/generated/openapi.json'
-      - 'frontend-panel/src/types/api.generated.ts'
+      - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
+      - 'scripts/check-texture-deletion-gateway.py'
       - '.github/workflows/rust.yml'
     branches: [master, develop]
 
@@ -65,6 +71,42 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      - name: Guard texture deletion gateway
+        run: |
+          python3 scripts/check-texture-deletion-gateway.py --self-test
+          python3 scripts/check-texture-deletion-gateway.py
+
+  cli-feature-matrix:
+    name: CLI (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            args: ''
+            operations-cli: 'true'
+          - name: server-only
+            args: --no-default-features --features server
+            operations-cli: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.143
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cli-${{ matrix.name }}-v1
+      - name: Test CLI and build identity
+        env:
+          ASTER_TEST_EXPECT_OPERATIONS_CLI: ${{ matrix.operations-cli }}
+        run: >-
+          cargo nextest run --locked --profile ci ${{ matrix.args }}
+          --lib --test test_cli --test test_build_identity
+          -E 'binary(test_cli) | binary(test_build_identity) | test(cli::) | test(operations_cli_tests::)'
+
   openapi-sdk-drift:
     name: OpenAPI and generated SDK drift
     runs-on: ubuntu-latest
@@ -75,13 +117,18 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.143
+
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: openapi-v1
 
       - name: Generate OpenAPI specification
-        run: cargo test --features openapi --test generate_openapi
+        run: cargo nextest run --profile ci --features openapi --test generate_openapi
 
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
@@ -98,7 +145,7 @@ jobs:
         run: |
           git diff --exit-code -- \
             frontend-panel/generated/openapi.json \
-            frontend-panel/src/types/api.generated.ts
+            frontend-panel/src/services/api.generated.ts
 
   coverage:
     name: Tests and coverage
@@ -116,6 +163,11 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.143
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -139,7 +191,9 @@ jobs:
 
       # Single feature-complete run, matching AsterDrive's coverage job.
       - name: Run tests with coverage
-        run: cargo llvm-cov --workspace --features metrics,otlp-metrics,openapi --no-fail-fast --lcov --output-path coverage/rust/lcov.info
+        env:
+          NEXTEST_PROFILE: ci
+        run: cargo llvm-cov nextest --workspace --no-fail-fast --no-default-features --features full --lcov --output-path coverage/rust/lcov.info
 
       - name: Generate HTML coverage report
         if: success()
@@ -186,6 +240,11 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.143
+
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -195,7 +254,7 @@ jobs:
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
 
-      # cargo test --tests 会连 lib 单元测试一起执行，而 lib 内嵌的
+      # cargo nextest run --tests 会连 lib 单元测试一起执行，而 lib 内嵌的
       # frontend-panel/dist 需要构建产物（frontend asset 相关断言）
       - name: Install frontend dependencies
         working-directory: frontend-panel
@@ -209,6 +268,6 @@ jobs:
       - name: Verify Docker availability
         run: docker version
 
-      # 只跑集成测试（tests/ 下的），单元测试已在 coverage job 中覆盖
-      - name: Run integration tests against ${{ matrix.backend }}
-        run: cargo test --tests --no-fail-fast --verbose
+      # 覆盖 tests/ 下的集成测试和 lib 单元测试（进程隔离），数据库后端由 ASTER_TEST_DATABASE_BACKEND 选择
+      - name: Run tests against ${{ matrix.backend }}
+        run: cargo nextest run --profile database --tests

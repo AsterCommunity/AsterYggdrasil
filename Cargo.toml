@@ -1,8 +1,8 @@
 [workspace]
-members = [".", "crates/aster_yggdrasil_migration", "crates/aster_yggdrasil_render", "crates/aster_yggdrasil_model", "crates/aster_yggdrasil_protocol", "crates/aster_yggdrasil_outbound"]
+members = [".", "crates/aster_yggdrasil_migration", "crates/aster_yggdrasil_render", "crates/aster_yggdrasil_model", "crates/aster_yggdrasil_protocol", "crates/aster_yggdrasil_outbound", "crates/aster_yggdrasil_texture_storage"]
 
 [workspace.package]
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 authors = [
     "AptS-1547 <apts-1547@esaps.net>",
     "AptS-1548 <apts-1548@esaps.net>",
@@ -16,6 +16,8 @@ aster_yggdrasil_model = { path = "crates/aster_yggdrasil_model" }
 aster_yggdrasil_migration = { path = "crates/aster_yggdrasil_migration" }
 aster_yggdrasil_protocol = { path = "crates/aster_yggdrasil_protocol" }
 aster_yggdrasil_outbound = { path = "crates/aster_yggdrasil_outbound" }
+aster_yggdrasil_texture_storage = { path = "crates/aster_yggdrasil_texture_storage" }
+moka = "0.12.16"
 # Pin all Forge mechanisms together to the exact published crates.io versions;
 # members add only their required features.
 aster_forge_middleware = { version = "=0.1.0-alpha.6" }
@@ -23,12 +25,12 @@ aster_forge_observability = { version = "=0.1.0-alpha.5" }
 aster_forge_alloc = { version = "=0.1.0-alpha.2" }
 aster_forge_api = { version = "=0.1.0-alpha.2" }
 aster_forge_api_docs_macros = { version = "=0.1.0-alpha.1" }
-aster_forge_audit = { version = "=0.1.0-alpha.5" }
+aster_forge_audit = { version = "=0.1.0-alpha.6" }
 aster_forge_auth = { version = "=0.1.0-alpha.5" }
 aster_forge_cache = { version = "=0.1.0-alpha.4", default-features = false }
 aster_forge_config = { version = "=0.1.0-alpha.4" }
 aster_forge_crypto = { version = "=0.1.0-alpha.4" }
-aster_forge_db = { version = "=0.1.0-alpha.5", default-features = false }
+aster_forge_db = { version = "=0.1.0-alpha.6", default-features = false }
 aster_forge_db_migration = { version = "=0.1.0-alpha.3" }
 aster_forge_external_auth = { version = "=0.1.0-alpha.5" }
 aster_forge_http = { version = "=0.1.0-alpha.4" }
@@ -52,6 +54,7 @@ base64 = "0.23"
 criterion = "0.8"
 captcha-rs = "0.5"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
+clap = "4"
 config = { version = "0.15", default-features = false, features = ["toml"] }
 dotenvy = "0.15"
 fs2 = "0.4"
@@ -60,6 +63,7 @@ getrandom = "0.4"
 hex = "0.4"
 http = "0.2.12"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+inquire = { version = "0.9.5", default-features = false }
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 num_cpus = "1.17.0"
 parking_lot = "0.13"
@@ -154,6 +158,11 @@ panic = "abort"
 strip = true
 
 [workspace.lints.rust]
+# Workspace-wide floor only. Library crates upgrade this to `forbid(unsafe_code)`
+# in their own `lib.rs`; the bin (`src/main.rs`) cannot because its jemalloc
+# `malloc_conf` symbols require a scoped, reasoned suppression.
+unsafe_code = "deny"
+missing_docs = "warn"
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
@@ -168,8 +177,9 @@ undocumented_unsafe_blocks = "deny"
 [lints]
 workspace = true
 [features]
-default = ["server"]
+default = ["server", "operations-cli"]
 server = []
+operations-cli = ["server", "dep:inquire", "serde_json/raw_value"]
 metrics = [
     "server",
     "dep:aster_forge_observability",
@@ -197,7 +207,7 @@ openapi = [
     "aster_forge_runtime/openapi",
     "aster_forge_tasks/openapi",
 ]
-full = ["server", "metrics", "otlp-metrics", "openapi"]
+full = ["server", "operations-cli", "metrics", "otlp-metrics", "openapi"]
 benchmarks = ["dep:criterion"]
 jemalloc = ["dep:tikv-jemallocator", "aster_forge_alloc/jemalloc"]
 jemalloc-stats = [
@@ -212,6 +222,8 @@ aster_yggdrasil_model = { workspace = true }
 aster_yggdrasil_migration = { workspace = true }
 aster_yggdrasil_protocol = { workspace = true }
 aster_yggdrasil_outbound = { workspace = true }
+aster_yggdrasil_texture_storage = { workspace = true }
+moka = { workspace = true, features = ["sync"] }
 aster_forge_middleware = { workspace = true, features = ["metrics"] }
 aster_forge_observability = { workspace = true, optional = true }
 aster_forge_alloc = { workspace = true }
@@ -243,11 +255,13 @@ aws-sdk-s3 = { workspace = true }
 base64 = { workspace = true }
 captcha-rs = { workspace = true }
 chrono = { workspace = true }
+clap = { workspace = true, features = ["derive", "env"] }
 config = { workspace = true }
 dotenvy = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }
 image = { workspace = true }
+inquire = { workspace = true, features = ["crossterm"], optional = true }
 jsonwebtoken = { workspace = true }
 num_cpus = { workspace = true }
 parking_lot = { workspace = true }
@@ -281,8 +295,10 @@ webauthn-rs-proto = { workspace = true }
 chrono = { workspace = true, default-features = false, features = ["clock"] }
 
 [dev-dependencies]
+sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
-aster_forge_test = { workspace = true, features = ["mysql", "postgres", "logs"] }
+aster_forge_db = { workspace = true, features = ["test-support"] }
+aster_forge_test = { workspace = true, features = ["mysql", "postgres", "logs", "process"] }
 fs2 = { workspace = true }
 rand_08 = { workspace = true }
 getrandom = { workspace = true }
@@ -298,3 +314,8 @@ name = "render_skin_preview"
 path = "tests/benchmarks/render_skin_preview.rs"
 harness = false
 required-features = ["benchmarks"]
+
+[[test]]
+name = "test_database_migration_cli"
+path = "tests/test_database_migration_cli.rs"
+required-features = ["operations-cli"]

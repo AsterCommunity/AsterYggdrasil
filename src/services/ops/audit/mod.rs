@@ -27,4 +27,4 @@ pub use manager::{
     should_record_with_config,
 };
 pub use models::{AuditLogEntry, AuditPresentation, AuditPresentationMessage, AuditUserSummary};
-pub use query::{cleanup_expired, query, recent};
+pub use query::{cleanup_expired, flush_audit_writer, query, recent};

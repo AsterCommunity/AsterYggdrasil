@@ -17,6 +17,10 @@ use super::{
 
 const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRmb3JkdW1teQ$uLpdZ2ciOQUUMGrye7Tyvz/vZ/saqtJiqQBvovmG6ms";
 
+/// Links the pending external identity carried by `input.flow_token` to an
+/// existing local account, authenticated by identifier + password. Uses a
+/// dummy Argon2 hash for unknown identifiers so response timing does not
+/// reveal account existence. Consumes the flow and returns the resolved login.
 pub async fn link_with_password(
     state: &impl SharedRuntimeState,
     input: ExternalAuthPasswordLinkRequest,
@@ -73,7 +77,7 @@ pub async fn link_with_password(
     }
 
     let claims = claims_without_provider_email(&flow);
-    let txn = crate::db::transaction::begin(state.writer_db()).await?;
+    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
     let result = async {
         let consumed =
             external_auth_email_verification_flow_repo::mark_consumed_if_unused(&txn, flow.id, now)
@@ -89,7 +93,7 @@ pub async fn link_with_password(
 
     let resolved = match result {
         Ok(resolved) => {
-            crate::db::transaction::commit(txn).await?;
+            aster_forge_db::transaction::commit(txn).await?;
             resolved
         }
         Err(error) => return Err(error),
@@ -97,7 +101,9 @@ pub async fn link_with_password(
     Ok(ExternalAuthPasswordLinkResult {
         primary_login: ExternalAuthPrimaryLogin {
             user: resolved.user,
-            return_path: flow.return_path.unwrap_or_else(|| "/".to_string()),
+            return_path: flow
+                .return_path
+                .unwrap_or_else(super::normalize::default_return_path),
             provider_key: provider.key,
             issuer: claims.identity_namespace,
             subject: claims.subject,

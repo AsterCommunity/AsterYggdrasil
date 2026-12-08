@@ -6,8 +6,9 @@ import type {
 } from "axios";
 import axios, { AxiosHeaders } from "axios";
 import { config } from "@/config/app";
+import { skipTokenRefreshApiPaths } from "@/router/routePaths";
 import type { ApiResponse, AsterErrorCode } from "@/types/api";
-import { getCsrfHeaderName, getCsrfToken } from "./csrf";
+import { CSRF_HEADER_NAME, getCsrfToken } from "./csrf";
 
 type FrontendTransportErrorCode = "network_error" | "request_timeout";
 export type ApiClientErrorCode = AsterErrorCode | FrontendTransportErrorCode;
@@ -102,6 +103,42 @@ export function isApiConnectionError(error: unknown): boolean {
 	);
 }
 
+/**
+ * The single transport-level classification of raw (non-ApiError) failures.
+ * Both the ApiError extraction in this module and the user-facing message
+ * chain in useApiError.ts consume this; there must be no second copy of the
+ * timeout/network heuristics.
+ */
+export function transportErrorKind(
+	error: unknown,
+): FrontendTransportErrorCode | null {
+	if (typeof error !== "object" || error === null) {
+		return null;
+	}
+	if (isRequestCanceled(error)) {
+		return null;
+	}
+	if (isRequestTimeout(error)) {
+		return "request_timeout";
+	}
+	if (isNetworkError(error)) {
+		return "network_error";
+	}
+	return null;
+}
+
+/**
+ * A failure worth retrying with the same credentials: the server was not
+ * reached, or it answered with a retryable error (rate limited, temporarily
+ * unavailable). Anything else is a definitive answer.
+ */
+export function isTransientApiFailure(error: unknown) {
+	return (
+		isApiConnectionError(error) ||
+		(error instanceof ApiError && error.retryable === true)
+	);
+}
+
 function isTokenAuthError(error: unknown) {
 	return (
 		error instanceof ApiError &&
@@ -161,20 +198,8 @@ function isNetworkError(error: object): boolean {
 	);
 }
 
-const SKIP_REFRESH_PATHS = [
-	"/auth/refresh",
-	"/auth/login",
-	"/auth/register",
-	"/auth/logout",
-	"/auth/check",
-	"/auth/setup",
-	"/auth/passkeys/login/start",
-	"/auth/passkeys/login/finish",
-	"/auth/external-auth/providers",
-];
-
 function shouldSkipRefresh(url: string) {
-	return SKIP_REFRESH_PATHS.some((path) => url.endsWith(path));
+	return skipTokenRefreshApiPaths.some((path) => url.endsWith(path));
 }
 
 function isUnsafeMethod(method?: string) {
@@ -297,7 +322,7 @@ function createApi(axiosClient: AxiosInstance) {
 function attachCsrfHeader(request: InternalAxiosRequestConfig) {
 	const csrfToken = getCsrfToken();
 	if (!csrfToken || !isUnsafeMethod(request.method)) return request;
-	const csrfHeaderName = getCsrfHeaderName();
+	const csrfHeaderName = CSRF_HEADER_NAME;
 	if (!hasHeader(request.headers, csrfHeaderName)) {
 		setHeader(request, csrfHeaderName, csrfToken);
 	}
@@ -350,7 +375,10 @@ client.interceptors.response.use(
 				return client(original);
 			} catch (refreshError) {
 				const apiRefreshError = extractApiError(refreshError) ?? refreshError;
-				if (!isApiConnectionError(apiRefreshError)) {
+				// Only a refresh the server rejected ends the session. A transient
+				// failure (offline, timeout, rate limited, temporarily unavailable)
+				// keeps the still-valid refresh cookie for the next attempt.
+				if (!isTransientApiFailure(apiRefreshError)) {
 					const { useAuthStore } = await import("@/stores/authStore");
 					useAuthStore.getState().clear();
 				}

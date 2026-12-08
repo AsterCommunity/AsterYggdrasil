@@ -6,20 +6,23 @@ use crate::api::dto::{
     RenameMinecraftProfileReq, validate_request,
 };
 use crate::api::error_code::AsterErrorCode;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
-use crate::db::repository::minecraft_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
-use crate::services::{auth::local, ops::audit, texture, yggdrasil::protocol};
+use crate::services::{auth::local, ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_api::{CursorPage, IdCursor, LimitQuery, parse_id_cursor};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilProfile;
 
-pub fn configure(cfg: &mut web::ServiceConfig) {
+/// Registers the authenticated `/profiles` scope where the logged-in user manages
+/// their Minecraft profiles, names, and per-profile skin/cape bindings.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/profiles")
+            .wrap(rate_limits.api())
             .route("/minecraft", web::get().to(list_minecraft_profiles))
             .route("/minecraft", web::post().to(create_minecraft_profile))
             .route(
@@ -61,9 +64,12 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Texture slot is not uploadable"),
         (status = 404, description = "Profile or wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Binds one wardrobe texture (by ID) to the given profile's skin or cape slot and
+/// records a bind audit event.
 pub async fn bind_minecraft_profile_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -94,20 +100,8 @@ pub async fn bind_minecraft_profile_texture(
     }
     let texture_type = parse_profile_texture_type(&texture_type_raw)?;
     let user = local::current_user(state.get_ref(), &req).await?;
-    let Some(profile) =
-        minecraft_profile_repo::find_by_uuid_for_user(state.get_ref().reader_db(), &uuid, user.id)
-            .await?
-    else {
-        tracing::debug!(
-            user_id = user.id,
-            profile_uuid = %uuid,
-            "minecraft profile texture bind rejected missing profile"
-        );
-        return Err(AsterError::record_not_found_code(
-            AsterErrorCode::MinecraftProfileNotFound,
-            format!("minecraft profile '{uuid}'"),
-        ));
-    };
+    let profile =
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id).await?;
     let stored = texture::bind_wardrobe_texture_to_profile(
         state.get_ref(),
         user.id,
@@ -135,11 +129,14 @@ pub async fn bind_minecraft_profile_texture(
         texture_type = ?texture_type,
         "current user minecraft profile texture bound"
     );
+    let wardrobe_display_name =
+        texture::wardrobe_texture_display_name(state.get_ref(), stored.texture.texture.id).await?;
     Ok(
         HttpResponse::Ok().json(ApiResponse::ok(texture::texture_metadata(
             state.get_ref(),
             &stored.profile,
             &stored.texture,
+            wardrobe_display_name.as_deref(),
         ))),
     )
 }
@@ -159,9 +156,12 @@ pub async fn bind_minecraft_profile_texture(
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Texture slot is not uploadable"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Removes the skin or cape binding from the given profile and records an audit
+/// event; responds 204 whether or not a texture was bound.
 pub async fn unbind_minecraft_profile_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -185,20 +185,8 @@ pub async fn unbind_minecraft_profile_texture(
     }
     let texture_type = parse_profile_texture_type(&texture_type_raw)?;
     let user = local::current_user(state.get_ref(), &req).await?;
-    let Some(profile) =
-        minecraft_profile_repo::find_by_uuid_for_user(state.get_ref().reader_db(), &uuid, user.id)
-            .await?
-    else {
-        tracing::debug!(
-            user_id = user.id,
-            profile_uuid = %uuid,
-            "minecraft profile texture unbind rejected missing profile"
-        );
-        return Err(AsterError::record_not_found_code(
-            AsterErrorCode::MinecraftProfileNotFound,
-            format!("minecraft profile '{uuid}'"),
-        ));
-    };
+    let profile =
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id).await?;
     let deleted = texture::delete_texture_for_profile(state.get_ref(), &profile, texture_type)
         .await
         .map_err(texture_error_to_api_error)?;
@@ -251,9 +239,12 @@ pub async fn unbind_minecraft_profile_texture(
     responses(
         (status = 200, description = "Current user's Minecraft profiles", body = inline(ApiResponse<CursorPage<YggdrasilProfile, IdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Lists the current user's Minecraft profiles with ID cursor pagination and an
+/// optional name query filter, returned as Yggdrasil profile summaries.
 pub async fn list_minecraft_profiles(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -271,13 +262,10 @@ pub async fn list_minecraft_profiles(
         has_query = query.query.is_some(),
         "listing current user minecraft profiles"
     );
-    let slice = minecraft_profile_repo::list_cursor(
-        state.get_ref().reader_db(),
-        minecraft_profile_repo::MinecraftProfileFilters {
-            user_id: Some(user.id),
-            query: query.query.clone(),
-            ..Default::default()
-        },
+    let slice = crate::services::user::profile::list_profiles_for_user(
+        state.get_ref(),
+        user.id,
+        query.query.clone(),
         limit,
         after_id,
     )
@@ -293,7 +281,7 @@ pub async fn list_minecraft_profiles(
     let profiles = slice
         .items
         .iter()
-        .map(protocol::profile_summary)
+        .map(session_flow::profile_summary)
         .collect::<Vec<_>>();
     tracing::debug!(
         user_id = user.id,
@@ -320,9 +308,12 @@ pub async fn list_minecraft_profiles(
         (status = 200, description = "Created Minecraft profile", body = inline(ApiResponse<YggdrasilProfile>)),
         (status = 400, description = "Invalid profile name or duplicate profile"),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Creates a Minecraft profile with the requested name for the current user and
+/// records a create audit event.
 pub async fn create_minecraft_profile(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -334,7 +325,7 @@ pub async fn create_minecraft_profile(
     );
     validate_request(&*body)?;
     let user = local::current_user(state.get_ref(), &req).await?;
-    let profile = protocol::create_profile(state.get_ref(), user.id, &body.name).await?;
+    let profile = session_flow::create_profile(state.get_ref(), user.id, &body.name).await?;
     let ctx = audit::AuditContext::from_request(&req, user.id);
     audit::log_with_details(
         state.get_ref(),
@@ -359,7 +350,7 @@ pub async fn create_minecraft_profile(
         profile_uuid = %profile.uuid,
         "current user minecraft profile created"
     );
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(protocol::profile_summary(&profile))))
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(session_flow::profile_summary(&profile))))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -374,9 +365,12 @@ pub async fn create_minecraft_profile(
         (status = 400, description = "Invalid profile UUID/name or duplicate profile"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Renames the given profile, keeping UUID, texture bindings, and audit history intact
+/// while temporarily invalidating Yggdrasil tokens bound to it, and records a rename audit event.
 pub async fn rename_minecraft_profile(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -401,7 +395,7 @@ pub async fn rename_minecraft_profile(
     }
     let user = local::current_user(state.get_ref(), &req).await?;
     let Some(renamed) =
-        protocol::rename_profile_for_user(state.get_ref(), user.id, &uuid, &body.name).await?
+        session_flow::rename_profile_for_user(state.get_ref(), user.id, &uuid, &body.name).await?
     else {
         tracing::debug!(
             user_id = user.id,
@@ -424,7 +418,11 @@ pub async fn rename_minecraft_profile(
         temporarily_invalidated_token_count = renamed.temporarily_invalidated_token_count,
         "current user minecraft profile renamed"
     );
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(protocol::profile_summary(&renamed.profile))))
+    Ok(
+        HttpResponse::Ok().json(ApiResponse::ok(session_flow::profile_summary(
+            &renamed.profile,
+        ))),
+    )
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -438,9 +436,11 @@ pub async fn rename_minecraft_profile(
         (status = 400, description = "Invalid profile UUID"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Lists the skin and cape textures currently bound to the given profile.
 pub async fn list_minecraft_profile_textures(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -462,20 +462,8 @@ pub async fn list_minecraft_profile_textures(
         ));
     }
     let user = local::current_user(state.get_ref(), &req).await?;
-    let Some(profile) =
-        minecraft_profile_repo::find_by_uuid_for_user(state.get_ref().reader_db(), &uuid, user.id)
-            .await?
-    else {
-        tracing::debug!(
-            user_id = user.id,
-            profile_uuid = %uuid,
-            "minecraft profile texture list rejected missing profile"
-        );
-        return Err(AsterError::record_not_found_code(
-            AsterErrorCode::MinecraftProfileNotFound,
-            format!("minecraft profile '{uuid}'"),
-        ));
-    };
+    let profile =
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id).await?;
     let textures = texture::texture_metadata_for_profile(state.get_ref(), &profile).await?;
     tracing::debug!(
         user_id = user.id,
@@ -497,9 +485,12 @@ pub async fn list_minecraft_profile_textures(
         (status = 400, description = "Invalid profile UUID"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Profile not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Deletes the given profile along with its bound textures and revoked Yggdrasil
+/// tokens, and records a delete audit event; responds 204 on success.
 pub async fn delete_minecraft_profile(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -521,7 +512,8 @@ pub async fn delete_minecraft_profile(
         ));
     }
     let user = local::current_user(state.get_ref(), &req).await?;
-    let Some(deleted) = protocol::delete_profile_for_user(state.get_ref(), user.id, &uuid).await?
+    let Some(deleted) =
+        session_flow::delete_profile_for_user(state.get_ref(), user.id, &uuid).await?
     else {
         tracing::debug!(
             user_id = user.id,
@@ -551,7 +543,7 @@ pub async fn delete_minecraft_profile(
 pub(crate) async fn log_profile_delete_audit(
     state: &AppState,
     ctx: &audit::AuditContext,
-    deleted: &protocol::DeleteMinecraftProfileResult,
+    deleted: &session_flow::DeleteMinecraftProfileResult,
 ) {
     audit::log_with_details(
         state,
@@ -575,7 +567,7 @@ pub(crate) async fn log_profile_delete_audit(
 pub(crate) async fn log_profile_rename_audit(
     state: &AppState,
     ctx: &audit::AuditContext,
-    renamed: &protocol::RenameMinecraftProfileResult,
+    renamed: &session_flow::RenameMinecraftProfileResult,
 ) {
     audit::log_with_details(
         state,
@@ -661,10 +653,17 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::MinecraftTextureNotFound,
             error.protocol_message(),
         ),
+        texture::TextureErrorKind::InvalidDisplayName => AsterError::validation_error_code(
+            AsterErrorCode::WardrobeTextureNameInvalid,
+            error.protocol_message(),
+        ),
         texture::TextureErrorKind::Storage => AsterError::internal_error_code(
             AsterErrorCode::MinecraftTextureStoreFailed,
             error.protocol_message(),
         ),
+        // Database and other internal failures are not object storage failures;
+        // the response stays generic and the original error is logged server-side.
+        texture::TextureErrorKind::Internal => AsterError::internal_error(error.protocol_message()),
         texture::TextureErrorKind::InvalidTextureType => AsterError::validation_error_code(
             AsterErrorCode::MinecraftTextureInvalidType,
             error.protocol_message(),

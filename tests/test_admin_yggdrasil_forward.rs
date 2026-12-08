@@ -181,7 +181,10 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
         "Backup Session",
     )
     .await;
-    assert_eq!(create_entry.entity_type, "yggdrasil_session");
+    assert_eq!(
+        create_entry.entity_type,
+        audit::AuditEntityType::YggdrasilSession
+    );
     assert_eq!(create_entry.entity_name.as_deref(), Some("Backup Session"));
     let details: Value = serde_json::from_str(create_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["provider_kind"], "remote");

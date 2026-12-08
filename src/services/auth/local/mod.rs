@@ -21,7 +21,9 @@ pub use contact_verification::{
 };
 pub use login::{login, logout, refresh};
 pub use password_change::{change_password, change_password_with_audit};
-pub use registration::{RegisterOutcome, RegisterResponse, register, setup_first_admin};
+pub use registration::{
+    RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,
+};
 pub use session::{
     AuthSessionInfo, AuthTokenBundle, AuthTokenResponse, AuthTokenStatus,
     cleanup_expired_auth_sessions, current_user, current_user_from_token,
@@ -33,4 +35,4 @@ pub use shared::{
     is_email_verified, validate_email, validate_password, validate_username, verify_user_password,
 };
 pub use tokens::{AuthenticatedClaims, verify_token, verify_typed_token};
-pub(crate) use tokens::{peer_ip, user_agent};
+pub(crate) use tokens::{burn_dummy_password, peer_ip, user_agent};

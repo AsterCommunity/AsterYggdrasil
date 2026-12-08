@@ -1,5 +1,6 @@
 //! Current-user Minecraft wardrobe texture routes.
 
+use crate::api::middleware::rate_limit::IpRateLimits;
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::{DateTime, Utc};
@@ -11,20 +12,19 @@ use crate::api::dto::textures::{ReplaceWardrobeTextureTagsReq, UpdateWardrobeTex
 use crate::api::dto::validate_request;
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
-use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::services::texture::WardrobeTextureListFilter;
 use crate::services::{auth::local, ops::audit, texture, user};
-use aster_forge_api::{
-    LimitQuery, NullablePatch, parse_datetime_id_cursor, parse_sort_order_name_id_cursor,
-};
+use aster_forge_api::{LimitQuery, parse_sort_order_name_id_cursor};
+use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
-    user::UserBanScope, yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
+    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
     yggdrasil::MinecraftTextureVisibility, yggdrasil::TextureTagSearchMethod,
 };
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
-use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrderNameIdCursor};
+use aster_forge_api::{CursorPage, SortOrderNameIdCursor};
 
 const TEXTURE_TAG_FILTER_LIMIT: usize = 16;
 const DEFAULT_TEXTURE_TAG_PAGE_SIZE: u64 = 30;
@@ -34,17 +34,33 @@ const DEFAULT_TEXTURE_TAG_PAGE_SIZE: u64 = 30;
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
+/// Query parameters for listing the current user's wardrobe textures with cursor pagination.
 pub struct WardrobeTextureListQuery {
+    /// Text search over the texture's display name, tag names, and uploader's
+    /// username and display name, matched as one case-insensitive substring.
+    /// When set, results are ordered by relevance (display name, then tag,
+    /// then uploader match), then newest first; blank means no search.
+    #[validate(length(max = 96, message = "q must not exceed 96 characters"))]
+    pub q: Option<String>,
+    /// Substring matched against the texture's display name, hash, or MIME type.
     #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
     pub keyword: Option<String>,
+    /// Restricts results to one texture type (skin or cape).
     pub texture_type: Option<MinecraftTextureType>,
+    /// Comma-separated texture tag IDs to filter by; at most 16 positive IDs.
     #[serde(default, deserialize_with = "deserialize_tag_id_sequence")]
     #[validate(length(max = 16, message = "tag_ids must not contain more than 16 items"))]
     pub tag_ids: Vec<i64>,
+    /// Whether a texture must carry all of the given tags or any of them; defaults to all.
     #[serde(default)]
     pub tag_search_method: TextureTagSearchMethod,
+    /// Updated-at timestamp of the last item on the previous page.
     pub after_updated_at: Option<DateTime<Utc>>,
+    /// ID of the last item on the previous page, paired with `after_updated_at` as the cursor.
     pub after_id: Option<i64>,
+    /// Relevance rank of the last item on the previous page (`next_cursor.rank`);
+    /// required with `q` when paginating, rejected without it.
+    pub after_rank: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Validate)]
@@ -52,11 +68,16 @@ pub struct WardrobeTextureListQuery {
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
+/// Query parameters for listing administrator-managed texture library tags.
 pub struct TextureLibraryTagListQuery {
+    /// Case-insensitive substring matched against tag names.
     #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
     pub keyword: Option<String>,
+    /// Sort order value of the last tag on the previous page, for cursor pagination.
     pub after_sort_order: Option<i32>,
+    /// Name of the last tag on the previous page, paired with `after_sort_order`.
     pub after_name: Option<String>,
+    /// ID of the last tag on the previous page, completing the sort-order cursor.
     pub after_id: Option<i64>,
 }
 
@@ -79,9 +100,12 @@ where
         .collect()
 }
 
-pub fn configure(cfg: &mut web::ServiceConfig) {
+/// Registers the authenticated `/wardrobe` scope where the logged-in user manages
+/// their own skins and capes, their tags, and their texture library submissions.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/wardrobe")
+            .wrap(rate_limits.api())
             .route("/tags", web::get().to(list_texture_library_tags))
             .route("/textures", web::get().to(list_wardrobe_textures))
             .route(
@@ -118,11 +142,14 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     operation_id = "list_current_user_wardrobe_textures",
     params(LimitQuery, WardrobeTextureListQuery),
     responses(
-        (status = 200, description = "Current user's wardrobe textures", body = inline(ApiResponse<CursorPage<texture::MinecraftWardrobeTextureMetadata, DateTimeIdCursor>>)),
+        (status = 200, description = "Current user's wardrobe textures", body = inline(ApiResponse<CursorPage<texture::MinecraftWardrobeTextureMetadata, texture::TextureListCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Lists the current user's wardrobe textures with cursor pagination and optional
+/// texture type, tag, keyword filters and text search `q` (relevance-ranked).
 pub async fn list_wardrobe_textures(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -132,8 +159,18 @@ pub async fn list_wardrobe_textures(
     validate_request(&*query)?;
     let user = local::current_user(state.get_ref(), &req).await?;
     let limit = page.limit_or(50, 100);
-    let cursor =
-        parse_datetime_id_cursor(query.after_updated_at, query.after_id, "wardrobe texture")?;
+    let search = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let cursor = texture::TextureListCursor::parse_after(
+        search.is_some(),
+        query.after_updated_at,
+        query.after_id,
+        query.after_rank,
+    )?;
     let texture_type = query.texture_type;
     let tag_ids = normalize_tag_filter_ids(&query.tag_ids)?;
     let keyword = query
@@ -157,6 +194,7 @@ pub async fn list_wardrobe_textures(
         tag_ids,
         tag_search_method: query.tag_search_method,
         keyword,
+        search,
     };
     let page =
         texture::list_wardrobe_textures_cursor(state.get_ref(), user.id, limit, cursor, filter)
@@ -203,9 +241,12 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
     responses(
         (status = 200, description = "Administrator-managed texture library tags", body = inline(ApiResponse<CursorPage<texture::MinecraftTextureTagInfo, SortOrderNameIdCursor>>)),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Lists the administrator-managed texture library tags so users can discover
+/// available labels before tagging their wardrobe textures.
 pub async fn list_texture_library_tags(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -251,9 +292,12 @@ pub async fn list_texture_library_tags(
         (status = 400, description = "Invalid texture metadata"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Updates metadata (display name, skin model, visibility) of one wardrobe texture
+/// owned by the current user.
 pub async fn update_wardrobe_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -295,9 +339,11 @@ pub async fn update_wardrobe_texture(
         (status = 400, description = "Invalid tag list"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture or tag not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Replaces the full tag set on one of the current user's wardrobe textures.
 pub async fn replace_wardrobe_texture_tags(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -330,9 +376,13 @@ pub async fn replace_wardrobe_texture_tags(
         (status = 400, description = "Invalid texture state"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Submits one of the user's wardrobe textures for texture library review, moving it
+/// into the pending state (or publishing directly when review is not required), and
+/// records a submit audit event.
 pub async fn submit_texture_library_review(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -379,9 +429,12 @@ pub async fn submit_texture_library_review(
         (status = 200, description = "Withdrawn wardrobe texture library submission", body = inline(ApiResponse<texture::MinecraftWardrobeTextureMetadata>)),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Withdraws one of the user's pending texture library submissions, returning the
+/// texture to private, and records a withdraw audit event.
 pub async fn withdraw_texture_library_submission(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -433,9 +486,13 @@ pub async fn withdraw_texture_library_submission(
         (status = 200, description = "Wardrobe texture uploaded", body = inline(ApiResponse<texture::MinecraftWardrobeTextureMetadata>)),
         (status = 400, description = "Invalid upload or texture"),
         (status = 401, description = "Unauthorized"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Uploads a PNG skin or cape into the current user's wardrobe from a multipart form.
+/// Enforces the texture-upload ban scope and runtime upload policy, stores the texture
+/// by content hash, and records an upload audit event.
 pub async fn upload_wardrobe_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -454,7 +511,7 @@ pub async fn upload_wardrobe_texture(
         texture_type = ?texture_type,
         "receiving wardrobe texture upload"
     );
-    user::ban::ensure_user_not_banned(state.get_ref(), user.id, UserBanScope::TextureUpload)
+    user::ban::ensure_user_not_banned(state.get_ref(), user.id, capability::texture::UPLOAD)
         .await?;
     let upload = receive_texture_upload(&state, payload, texture_type)
         .await
@@ -465,25 +522,17 @@ pub async fn upload_wardrobe_texture(
         texture_type,
         upload.texture_model,
         upload.visibility,
+        upload.display_name.as_deref(),
         upload.file_path.clone(),
     )
     .await
     .map_err(texture_error_to_api_error);
     cleanup_upload_file(&upload.file_path).await;
     let stored = stored?;
-    let response_texture = if let Some(display_name) = upload.display_name {
-        texture::update_wardrobe_texture_metadata(
-            state.get_ref(),
-            user.id,
-            stored.texture.id,
-            Some(NullablePatch::Value(display_name)),
-            None,
-            None,
-        )
-        .await?
-    } else {
-        texture::wardrobe_texture_metadata(state.get_ref(), &stored.texture)
-    };
+    // The label was normalized and persisted inside the store transaction;
+    // the response is projected after that commit.
+    let response_texture =
+        texture::wardrobe_texture_metadata_from_writer(state.get_ref(), &stored.texture).await?;
     tracing::debug!(
         user_id = user.id,
         texture_id = stored.texture.id,
@@ -531,9 +580,12 @@ pub async fn upload_wardrobe_texture(
         (status = 400, description = "Invalid wardrobe texture ID"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Deletes one of the current user's wardrobe textures (detaching it from profiles
+/// that use it) and records a delete audit event; responds 204 on success.
 pub async fn delete_wardrobe_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -819,10 +871,17 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::WardrobeTextureNotFound,
             error.protocol_message(),
         ),
+        texture::TextureErrorKind::InvalidDisplayName => AsterError::validation_error_code(
+            AsterErrorCode::WardrobeTextureNameInvalid,
+            error.protocol_message(),
+        ),
         texture::TextureErrorKind::Storage => AsterError::internal_error_code(
             AsterErrorCode::MinecraftTextureStoreFailed,
             error.protocol_message(),
         ),
+        // Database and other internal failures are not object storage failures;
+        // the response stays generic and the original error is logged server-side.
+        texture::TextureErrorKind::Internal => AsterError::internal_error(error.protocol_message()),
         texture::TextureErrorKind::InvalidTextureType => AsterError::validation_error_code(
             AsterErrorCode::MinecraftTextureInvalidType,
             error.protocol_message(),

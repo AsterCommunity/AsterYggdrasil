@@ -1,5 +1,5 @@
-#![cfg(all(debug_assertions, feature = "openapi"))]
 //! OpenAPI 生成测试。
+#![cfg(all(debug_assertions, feature = "openapi"))]
 
 use aster_yggdrasil::api::openapi::ApiDoc;
 use std::fs;

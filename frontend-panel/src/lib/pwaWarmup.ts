@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import {
 	adminRouteWarmupLoaders,
 	loginSuccessPathWarmupLoaders,
@@ -7,6 +8,10 @@ import {
 
 const IDLE_TIMEOUT_MS = 3000;
 const CHUNK_DELAY_MS = 900;
+
+function logWarmup(message: string, extra?: Record<string, unknown>) {
+	logger.debug(`[pwa-warmup] ${message}`, extra);
+}
 
 function scheduleIdle(task: () => void) {
 	if (typeof window === "undefined") return;
@@ -24,12 +29,27 @@ function warmSequentially(loaders: WarmupLoaderEntry[]) {
 
 	const runNext = () => {
 		const loader = loaders[index];
-		if (!loader) return;
+		if (!loader) {
+			logWarmup("queue completed");
+			return;
+		}
 
 		index += 1;
+		logWarmup(`loading ${loader.label}`, {
+			key: loader.key,
+			index,
+			total: loaders.length,
+		});
 		void loader
 			.load()
-			.catch(() => undefined)
+			.then(
+				() => {
+					logWarmup(`loaded ${loader.label}`, { key: loader.key });
+				},
+				(error: unknown) => {
+					logWarmup(`failed ${loader.label}`, { key: loader.key, error });
+				},
+			)
 			.finally(() => {
 				scheduleIdle(runNext);
 			});

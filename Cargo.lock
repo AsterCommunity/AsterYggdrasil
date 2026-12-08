@@ -765,9 +765,9 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_audit"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "780cf335316935d2b6d58ec4dbd1fc6296b64d7b28a1e9b09c1edae8d200f196"
+checksum = "aa67a2bf86764e7308e663d05178cb7771343a4cb4dae6d328dc2f88572dbaba"
 dependencies = [
  "aster_forge_db",
  "aster_forge_mail",
@@ -862,9 +862,9 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_db"
-version = "0.1.0-alpha.5"
+version = "0.1.0-alpha.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a283a29dc9d2a6ffd96e64a81e75b4f16b5eb42b995044d4253d73e823c9d796"
+checksum = "70f5305365b0bd640981ce99eb4126fa98f778ccb8fc965be39f2ff0657451c2"
 dependencies = [
  "aster_forge_api",
  "aster_forge_config",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "aster_yggdrasil"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "actix-http",
  "actix-multipart",
@@ -1183,12 +1183,14 @@ dependencies = [
  "aster_yggdrasil_outbound",
  "aster_yggdrasil_protocol",
  "aster_yggdrasil_render",
+ "aster_yggdrasil_texture_storage",
  "async-trait",
  "aws-credential-types",
  "aws-sdk-s3",
  "base64 0.23.1",
  "captcha-rs",
  "chrono",
+ "clap",
  "config",
  "criterion",
  "dotenvy",
@@ -1197,7 +1199,9 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "image",
+ "inquire",
  "jsonwebtoken",
+ "moka",
  "num_cpus",
  "parking_lot 0.13.0",
  "rand 0.10.4",
@@ -1232,18 +1236,19 @@ dependencies = [
 
 [[package]]
 name = "aster_yggdrasil_migration"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "aster_forge_db",
  "aster_forge_db_migration",
  "async-trait",
  "sea-orm-migration",
+ "serde_json",
  "tokio",
 ]
 
 [[package]]
 name = "aster_yggdrasil_model"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "aster_forge_api",
  "aster_forge_db",
@@ -1251,16 +1256,18 @@ dependencies = [
  "aster_forge_mail",
  "aster_forge_tasks",
  "chrono",
+ "hex",
  "sea-orm",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tracing",
  "utoipa",
 ]
 
 [[package]]
 name = "aster_yggdrasil_outbound"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 dependencies = [
  "aster_forge_http",
  "reqwest",
@@ -1286,6 +1293,18 @@ dependencies = [
  "image",
  "sysinfo 0.39.6",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "aster_yggdrasil_texture_storage"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "aster_forge_config",
+ "aster_forge_storage_core",
+ "async-trait",
+ "secrecy",
+ "serde",
+ "tokio",
 ]
 
 [[package]]
@@ -2574,6 +2593,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "crossterm"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
+dependencies = [
+ "bitflags 2.13.2",
+ "crossterm_winapi",
+ "derive_more",
+ "document-features",
+ "mio",
+ "parking_lot 0.12.5",
+ "rustix",
+ "signal-hook",
+ "signal-hook-mio",
+ "winapi",
+]
+
+[[package]]
+name = "crossterm_winapi"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
+dependencies = [
+ "winapi",
+]
+
+[[package]]
 name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2703,9 +2749,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -2986,6 +3032,15 @@ dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "document-features"
+version = "0.2.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
+dependencies = [
+ "litrs",
 ]
 
 [[package]]
@@ -4224,6 +4279,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "inquire"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8740906750ed5eebb24721bc5261928ed39ac9fb3b7ac78d2d2486f8037c8ab"
+dependencies = [
+ "bitflags 2.13.2",
+ "crossterm",
+ "dyn-clone",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "interpolate_name"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4638,6 +4706,12 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+
+[[package]]
+name = "litrs"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "local-channel"
@@ -7205,6 +7279,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-mio"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b75a19a7a740b25bc7944bdee6172368f988763b744e3d4dfe753f6b4ece40cc"
+dependencies = [
+ "libc",
+ "mio",
+ "signal-hook",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8328,6 +8423,12 @@ name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unicode-xid"

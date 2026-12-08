@@ -1,6 +1,6 @@
 //! Administrator shared avatar media routes.
 
-use crate::api::cache::conditional_bytes_response;
+use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::user;
@@ -23,6 +23,8 @@ use actix_web::{HttpRequest, HttpResponse, web};
     ),
     security(("bearer" = [])),
 )]
+/// Serves a user's avatar image (WebP) at the requested size with
+/// conditional-request caching, for administrative inspection.
 pub async fn get_user_avatar(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -37,9 +39,11 @@ pub async fn get_user_avatar(
         bytes = bytes.len(),
         "admin loaded user avatar"
     );
-    Ok(conditional_bytes_response(
+    let etag = weak_etag_for_bytes(&bytes);
+    Ok(conditional_response(
         &req,
-        bytes,
+        bytes.into(),
+        &etag,
         user::profile::AVATAR_CONTENT_TYPE,
         user::profile::AVATAR_CACHE_CONTROL,
     ))

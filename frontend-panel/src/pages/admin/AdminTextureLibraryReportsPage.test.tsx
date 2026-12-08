@@ -171,7 +171,7 @@ describe("AdminTextureLibraryReportsPage", () => {
 			screen.getByRole("link", {
 				name: /admin.textureLibraryReportsPage.reports/,
 			}),
-		).toHaveAttribute("href", "/admin/texture-library/reports");
+		).toHaveAttribute("href", "/app/admin/texture-library/reports");
 		expect(
 			screen.getByText("admin.textureLibraryReportsPage.reason.copyright"),
 		).toBeInTheDocument();

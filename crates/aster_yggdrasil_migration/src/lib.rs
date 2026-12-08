@@ -1,5 +1,5 @@
 //! AsterYggdrasil database migrations.
-#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#![forbid(unsafe_code)]
 #![cfg_attr(
     not(test),
     deny(
@@ -14,6 +14,7 @@
 
 pub use sea_orm_migration::prelude::*;
 
+mod coordination;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
 mod m20260615_000002_minecraft_textures;
@@ -33,18 +34,15 @@ mod m20260626_000001_runtime_leases;
 mod m20260626_000002_background_task_dedupe_key;
 mod m20260626_000003_scheduled_tasks;
 mod m20260626_000004_widen_mail_outbox_template_code;
+mod m20261126_000001_namespace_permission_ids;
+mod m20261129_000001_texture_assets_and_blobs;
+mod m20261130_000001_wardrobe_item_fingerprints;
+mod m20261201_000001_texture_search_indexes;
+pub mod texture_search;
 mod time;
 
+/// Entry point for running the Yggdrasil schema migrations.
 pub struct Migrator;
-
-impl Migrator {
-    pub async fn up(
-        db: &sea_orm_migration::sea_orm::DatabaseConnection,
-        steps: Option<u32>,
-    ) -> Result<(), DbErr> {
-        <Self as MigratorTrait>::up(db, steps).await
-    }
-}
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
@@ -69,6 +67,10 @@ impl MigratorTrait for Migrator {
             Box::new(m20260626_000002_background_task_dedupe_key::Migration),
             Box::new(m20260626_000003_scheduled_tasks::Migration),
             Box::new(m20260626_000004_widen_mail_outbox_template_code::Migration),
+            Box::new(m20261126_000001_namespace_permission_ids::Migration),
+            Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
+            Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
+            Box::new(m20261201_000001_texture_search_indexes::Migration),
         ]
     }
 }

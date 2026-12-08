@@ -16,6 +16,7 @@ import type {
 } from "@/components/admin/admin-minecraft-profile-page/types";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { RefreshButton } from "@/components/common/RefreshButton";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AdminPageShell } from "@/components/layout/AdminPageShell";
@@ -37,8 +38,9 @@ import { CopyField } from "@/components/yggdrasil/CopyField";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { logger } from "@/lib/logger";
 import { getUserDisplayName } from "@/lib/user";
-import { adminPaths, adminUserPath } from "@/routes/routePaths";
+import { adminPaths, adminUserPath } from "@/router/routePaths";
 import {
 	adminMinecraftProfileService,
 	adminUserService,
@@ -61,7 +63,7 @@ function readReturnTo(value: unknown) {
 	}
 
 	const returnTo = value.returnTo.trim();
-	return /^\/admin\/users\/[^/?#]+$/.test(returnTo) ? returnTo : null;
+	return /^\/app\/admin\/users\/[^/?#]+$/.test(returnTo) ? returnTo : null;
 }
 
 type PageState = {
@@ -187,7 +189,7 @@ export default function AdminMinecraftProfilePage() {
 			const [nextTextures, nextOwnerUser] = await Promise.all([
 				adminMinecraftProfileService.listTextures(uuid),
 				adminUserService.get(nextProfile.user_id).catch((error) => {
-					console.warn("Failed to load Minecraft profile owner user", error);
+					logger.warn("Failed to load Minecraft profile owner user", error);
 					return null;
 				}),
 			]);
@@ -297,19 +299,7 @@ export default function AdminMinecraftProfilePage() {
 							: "admin.minecraftProfilePage.backToUsers",
 					)}
 				</Button>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={() => void load()}
-					disabled={loading}
-				>
-					<Icon
-						name={loading ? "Spinner" : "ArrowsClockwise"}
-						className={loading ? "mr-2 size-4 animate-spin" : "mr-2 size-4"}
-					/>
-					{t("common.refresh")}
-				</Button>
+				<RefreshButton loading={loading} onClick={() => void load()} />
 			</>
 		),
 		[backPath, load, loading, returnTo, t],

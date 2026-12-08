@@ -5,7 +5,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FRONTEND_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$FRONTEND_DIR/.." && pwd)
 PORT="${ASTER_E2E_PORT:-3310}"
-RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/asterdrive-e2e.XXXXXX")
+RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/asteryggdrasil-e2e.XXXXXX")
 
 cleanup() {
 	rm -rf "$RUNTIME_DIR"
@@ -18,19 +18,28 @@ if [ ! -f "$FRONTEND_DIR/dist/index.html" ]; then
 	exit 1
 fi
 
-ln -s "$FRONTEND_DIR/dist" "$RUNTIME_DIR/frontend-override"
+# Serve the fresh build from disk instead of the copy embedded at compile time.
+export ASTER__FRONTEND__APP_DIR="$FRONTEND_DIR/dist"
 
 printf '[e2e] runtime dir: %s\n' "$RUNTIME_DIR"
-printf '[e2e] serving AsterDrive at http://127.0.0.1:%s\n' "$PORT"
+printf '[e2e] serving AsterYggdrasil at http://127.0.0.1:%s\n' "$PORT"
 
 export ASTER__SERVER__HOST=127.0.0.1
 export ASTER__SERVER__PORT="$PORT"
 export ASTER__AUTH__BOOTSTRAP_INSECURE_COOKIES=true
 export ASTER__LOGGING__LEVEL=warn
 export CARGO_TARGET_DIR="${ASTER_E2E_TARGET_DIR:-$REPO_ROOT/target/e2e}"
-SERVER_BIN="$CARGO_TARGET_DIR/debug/aster_drive"
+SERVER_BIN="$CARGO_TARGET_DIR/debug/aster_yggdrasil"
 
 cd "$RUNTIME_DIR"
+# A pinned executable avoids another worktree replacing target/debug/aster_yggdrasil mid-run.
+if [ -n "${ASTER_E2E_SERVER_BIN:-}" ]; then
+    if [ ! -x "$ASTER_E2E_SERVER_BIN" ]; then
+        echo "ASTER_E2E_SERVER_BIN must name an executable file" >&2
+        exit 1
+    fi
+    exec "$ASTER_E2E_SERVER_BIN"
+fi
 if [ "${ASTER_E2E_SKIP_BUILD:-}" = "1" ] && [ -x "$SERVER_BIN" ]; then
 	exec "$SERVER_BIN"
 fi

@@ -1,5 +1,6 @@
 //! Shared product runtime state.
 
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
@@ -12,7 +13,6 @@ use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
 
 const YGGDRASIL_SESSION_FORWARD_USER_AGENT: &str = concat!(
     "AsterYggdrasil/",
@@ -20,38 +20,81 @@ const YGGDRASIL_SESSION_FORWARD_USER_AGENT: &str = concat!(
     " yggdrasil-session-forward"
 );
 
+/// Shared per-process runtime state handed to HTTP handlers, services, and
+/// background workers. Built once during startup and cloned cheaply via `Arc`
+/// members; capability access goes through the [`super::state_traits`] traits.
 #[derive(Clone)]
 pub struct AppState {
+    /// Writer/reader database connections resolved at startup.
     pub db_handles: DbHandles,
+    /// Static, file/CLI-loaded configuration; immutable for the process lifetime.
     pub config: Arc<Config>,
+    /// Database-backed runtime configuration with cross-process hot reload.
     pub runtime_config: Arc<RuntimeConfig>,
+    /// Selected cache backend (memory, noop, or Redis per static config).
     pub cache: Arc<dyn CacheBackend>,
+    /// Object storage handle for Minecraft texture files.
     pub texture_storage: Arc<dyn TextureStore>,
+    /// Outbound mail client driven by the current runtime SMTP configuration.
     pub mail_sender: Arc<dyn MailSender>,
+    /// Cross-process runtime configuration change propagation runtime.
     pub config_sync: ConfigSyncRuntime,
+    /// Shared metrics recorder used by every instrumented component.
     pub metrics: SharedMetricsRecorder,
+    /// Buffered asynchronous audit log writer; admission is best-effort and
+    /// overflow records fall back to direct writes.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// Monotonic instant the process state was assembled, used for uptime.
     pub started_at: Instant,
+    /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
     pub yggdrasil_rate_limiter: YggdrasilRateLimiter,
+    /// Per-IP rate limit tiers installed by route registration; built once so
+    /// every HTTP worker shares one quota state.
+    pub ip_rate_limits: IpRateLimits,
+    /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub yggdrasil_session_forward_http_client: aster_forge_http::HttpClient,
-    pub background_task_dispatch_wakeup: Arc<Notify>,
+    /// Coalescing broadcast signal woken when a task is enqueued or task
+    /// configuration changes; every queue consumer subscribes independently.
+    pub background_task_dispatch_wakeup: aster_forge_tasks::TaskWakeup,
+    /// Registry of valid permission identifiers used at authorization
+    /// boundaries; built-in table plus any injected extras.
+    pub permission_registry: Arc<aster_yggdrasil_model::types::permission::PermissionRegistry>,
 }
 
+/// Injectable subset of [`AppState`]: the components built during startup
+/// phases that must be supplied rather than derived in-process. Consumed by
+/// [`AppState::from_parts`], which constructs everything not listed here.
 pub struct AppStateParts {
+    /// Writer/reader database connections resolved at startup.
     pub db_handles: DbHandles,
+    /// Static, file/CLI-loaded configuration.
     pub config: Arc<Config>,
+    /// Database-backed runtime configuration.
     pub runtime_config: Arc<RuntimeConfig>,
+    /// Selected cache backend.
     pub cache: Arc<dyn CacheBackend>,
+    /// Object storage handle for Minecraft texture files.
     pub texture_storage: Arc<dyn TextureStore>,
+    /// Outbound mail client built from runtime SMTP configuration.
     pub mail_sender: Arc<dyn MailSender>,
+    /// Cross-process runtime configuration change propagation runtime.
     pub config_sync: ConfigSyncRuntime,
+    /// Shared metrics recorder.
     pub metrics: SharedMetricsRecorder,
+    /// Buffered asynchronous audit log writer.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
 }
 
 impl AppState {
+    /// Assembles [`AppState`] from injectable parts, constructing the
+    /// process-derived members (uptime instant, rate limiter, session
+    /// forward HTTP client, dispatch wakeup) that cannot be injected.
     pub fn from_parts(parts: AppStateParts) -> Result<Self> {
         let yggdrasil_rate_limiter = Self::new_yggdrasil_rate_limiter(&parts.config);
+        let ip_rate_limits = IpRateLimits::from_config(
+            &parts.config.rate_limit,
+            &parts.config.network_trust.trusted_proxies,
+        );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
 
@@ -67,23 +110,37 @@ impl AppState {
             audit_writer: parts.audit_writer,
             started_at: Self::new_started_at(),
             yggdrasil_rate_limiter,
+            ip_rate_limits,
             yggdrasil_session_forward_http_client,
             background_task_dispatch_wakeup: Self::new_background_task_dispatch_wakeup(),
+            permission_registry: Arc::new(
+                aster_yggdrasil_model::types::permission::PermissionRegistry::builtin().map_err(
+                    |error| {
+                        AsterError::internal_error(format!("build permission registry: {error}"))
+                    },
+                )?,
+            ),
         })
     }
 
+    /// Captures the monotonic instant used as the process start time.
     pub fn new_started_at() -> Instant {
         Instant::now()
     }
 
-    pub fn new_background_task_dispatch_wakeup() -> Arc<Notify> {
-        Arc::new(Notify::new())
+    /// Creates a fresh dispatcher wakeup handle; tests use this to build
+    /// isolated states without sharing wake signals.
+    pub fn new_background_task_dispatch_wakeup() -> aster_forge_tasks::TaskWakeup {
+        aster_forge_tasks::TaskWakeup::default()
     }
 
+    /// Builds the Yggdrasil rate limiter from the static rate-limit config.
     pub fn new_yggdrasil_rate_limiter(config: &Config) -> YggdrasilRateLimiter {
         YggdrasilRateLimiter::from_config(&config.rate_limit)
     }
 
+    /// Builds the outbound HTTP client used for Yggdrasil session forwarding,
+    /// pinned to the session-forward outbound profile and user agent.
     pub fn new_yggdrasil_session_forward_http_client() -> Result<aster_forge_http::HttpClient> {
         aster_yggdrasil_outbound::ClientConfig::new(
             aster_yggdrasil_outbound::Profile::SessionForward,
@@ -97,59 +154,88 @@ impl AppState {
         })
     }
 
+    /// Primary database connection used for writes.
     pub fn writer_db(&self) -> &DatabaseConnection {
         self.db_handles.writer()
     }
 
+    /// Connection for reads outside a write transaction: the writer pool, or
+    /// a `query_only` pool on the same file SQLite database. It observes
+    /// every committed write; see [`DatabaseRuntimeState::reader_db`].
     pub fn reader_db(&self) -> &DatabaseConnection {
         self.db_handles.reader()
     }
 
+    /// Static, file/CLI-loaded configuration.
     pub fn config(&self) -> &Arc<Config> {
         &self.config
     }
 
+    /// Database-backed runtime configuration with hot reload.
     pub fn runtime_config(&self) -> &Arc<RuntimeConfig> {
         &self.runtime_config
     }
 
+    /// Selected cache backend.
     pub fn cache(&self) -> &Arc<dyn CacheBackend> {
         &self.cache
     }
 
+    /// Object storage handle for Minecraft texture files.
     pub fn texture_storage(&self) -> &Arc<dyn TextureStore> {
         &self.texture_storage
     }
 
+    /// Outbound mail client built from runtime SMTP configuration.
     pub fn mail_sender(&self) -> &Arc<dyn MailSender> {
         &self.mail_sender
     }
 
+    /// Cross-process runtime configuration change propagation runtime.
     pub fn config_sync(&self) -> &ConfigSyncRuntime {
         &self.config_sync
     }
 
+    /// Shared metrics recorder.
     pub fn metrics(&self) -> &SharedMetricsRecorder {
         &self.metrics
     }
 
+    /// Buffered asynchronous audit log writer.
     pub fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter> {
         &self.audit_writer
     }
 
+    /// Time elapsed since the process state was assembled.
     pub fn uptime(&self) -> Duration {
         self.started_at.elapsed()
     }
 
+    /// Rate limiter shared by Yggdrasil protocol endpoints.
     pub fn yggdrasil_rate_limiter(&self) -> &YggdrasilRateLimiter {
         &self.yggdrasil_rate_limiter
     }
 
+    /// Per-IP rate limit tiers for route registration.
+    pub fn ip_rate_limits(&self) -> &IpRateLimits {
+        &self.ip_rate_limits
+    }
+
+    /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub fn yggdrasil_session_forward_http_client(&self) -> &aster_forge_http::HttpClient {
         &self.yggdrasil_session_forward_http_client
     }
 
-    pub fn background_task_dispatch_wakeup(&self) -> &Arc<Notify> {
+    /// Wake signal broadcast to all background task queue consumers.
+    pub fn background_task_dispatch_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
         &self.background_task_dispatch_wakeup
+    }
+
+    /// Registry of valid permission identifiers used at authorization
+    /// boundaries.
+    pub fn permission_registry(
+        &self,
+    ) -> &aster_yggdrasil_model::types::permission::PermissionRegistry {
+        &self.permission_registry
     }
 }

@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInstance } from "i18next";
 import { describe, expect, it } from "vitest";
-import { resources } from "@/i18n/resources";
+import {
+	ALL_LOCALE_FILES,
+	type BundledLocale,
+	loadLocaleParts,
+	mergeLocaleFiles,
+	SUPPORTED_LANGUAGES,
+} from "@/i18n/resources";
 import {
 	formatAuditAction,
 	formatAuditDetail,
@@ -11,14 +17,25 @@ import {
 	formatAuditTarget,
 	getAuditActionBadgeClass,
 } from "@/lib/audit";
-import type { AuditLogEntry } from "@/types/api";
+import { createAuditEntry } from "@/test/fixtures";
 
-type AuditEntrySample = Pick<
-	AuditLogEntry,
-	"action" | "entity_id" | "entity_name" | "entity_type" | "presentation"
->;
+// Same construction path as the runtime bundle (lazy loaders + collision
+// guard), materialized eagerly so the helper tests get a full snapshot for
+// both languages.
+const resources = Object.fromEntries(
+	await Promise.all(
+		SUPPORTED_LANGUAGES.map(async (language) => [
+			language,
+			{
+				frontend: mergeLocaleFiles(
+					await loadLocaleParts(language, ALL_LOCALE_FILES),
+				),
+			},
+		]),
+	),
+);
 
-async function tFor(language: keyof typeof resources) {
+async function tFor(language: BundledLocale) {
 	const i18n = createInstance();
 	await i18n.init({
 		defaultNS: "frontend",
@@ -33,7 +50,7 @@ async function tFor(language: keyof typeof resources) {
 }
 
 function renameAuditEntry() {
-	return {
+	return createAuditEntry({
 		action: "minecraft_profile_rename",
 		entity_id: 7,
 		entity_name: "RenameNew",
@@ -63,13 +80,13 @@ function renameAuditEntry() {
 				},
 			},
 		},
-	} satisfies AuditEntrySample;
+	});
 }
 
 function generatedSchemaValues(schemaName: "AuditAction" | "AuditEntityType") {
 	const generatedTypesPath = resolve(
 		process.cwd(),
-		"src/types/api.generated.ts",
+		"src/services/api.generated.ts",
 	);
 	const generatedTypes = readFileSync(generatedTypesPath, "utf8");
 	const match = generatedTypes.match(new RegExp(`${schemaName}: ([^;]+);`));
@@ -127,7 +144,7 @@ describe("audit i18n helpers", () => {
 	it("formats Yggdrasil session forwarding audit entries", async () => {
 		const en = await tFor("en-US");
 		const zh = await tFor("zh-CN");
-		const entry = {
+		const entry = createAuditEntry({
 			action: "yggdrasil_session_forward_check",
 			entity_id: 3,
 			entity_name: "Yggdrasil compatible upstream",
@@ -143,7 +160,7 @@ describe("audit i18n helpers", () => {
 					},
 				},
 			},
-		} satisfies AuditEntrySample;
+		});
 
 		expect(
 			formatAuditAction(en, "admin_update_yggdrasil_session_forward_server"),
@@ -195,7 +212,7 @@ describe("audit i18n helpers", () => {
 				detail: { code: "unknown_profile_detail" },
 				summary: { code: "unknown_profile_action" },
 			},
-		} satisfies AuditEntrySample;
+		};
 
 		expect(formatAuditSummary(t, entry)).toBe("重命名 Minecraft 角色档案");
 		expect(formatAuditDetail(t, entry)).toBeUndefined();
@@ -203,7 +220,7 @@ describe("audit i18n helpers", () => {
 
 	it("does not render unresolved audit presentation placeholders", async () => {
 		const t = await tFor("zh-CN");
-		const entry = {
+		const entry = createAuditEntry({
 			action: "admin_update_external_auth_provider",
 			entity_id: 9,
 			entity_name: "example",
@@ -217,7 +234,7 @@ describe("audit i18n helpers", () => {
 					},
 				},
 			},
-		} satisfies AuditEntrySample;
+		});
 
 		expect(formatAuditDetail(t, entry)).toBe("example，启用 true");
 	});

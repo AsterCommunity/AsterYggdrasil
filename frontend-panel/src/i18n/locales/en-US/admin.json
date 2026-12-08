@@ -115,15 +115,6 @@
 		"hideFilters": "Hide filters",
 		"filtersActive": "Filters active",
 		"clearFilters": "Clear",
-		"pagination": {
-			"entriesPage": "{{total}} entries · Page {{current}} / {{pages}}",
-			"next": "Next page",
-			"nextDisabled": "Already on the last page",
-			"pageSize": "Page size",
-			"pageSizeOption": "{{count}} / page",
-			"previous": "Previous page",
-			"previousDisabled": "Already on the first page"
-		},
 		"common": {
 			"any": "Any",
 			"asc": "Ascending",
@@ -298,6 +289,8 @@
 			"reviewNoteHint": "Optional. The uploader can see this note.",
 			"rejectNoteHint": "Rejecting requires a clear reason. The uploader will see this note in their wardrobe.",
 			"reviewNoteRequired": "A review note is required when rejecting a texture.",
+			"reviewUnavailable": "This texture has no review entry to act on right now. Refresh and try again.",
+			"reviewOutdated": "This texture has moved to a new review round since this dialog was opened. Close it and refresh to review the current round.",
 			"approveAction": "Approve",
 			"rejectAction": "Reject",
 			"unpublishAction": "Unpublish",

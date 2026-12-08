@@ -1,0 +1,91 @@
+---
+title: Custom Frontend
+description: Configuration, path rules, cache and CSP behaviour for replacing the built-in app or landing page, disabling the landing page or pointing it at an external site, plus the public API a custom frontend can rely on.
+---
+
+AsterYggdrasil splits the site by the **first path segment**:
+
+| Path | Owner |
+| --- | --- |
+| `/app`, `/app/**` | The player and admin app (single-page app) |
+| `/api/**`, `/health/**`, the Yggdrasil protocol, external-login callbacks and other backend routes | The backend; the frontend never answers them |
+| `/static/**`, `/favicon.svg` | App public files (login provider logos, brand icon) |
+| `/sw.js`, `/registerSW.js` | Reserved: retire the service worker that older releases registered at `/` |
+| Every other path (`/`, `/robots.txt`, ...) | The landing page; by default the app's own public entry page |
+
+Both halves can be replaced without recompiling the binary.
+
+## Configuration
+
+In `config.toml`:
+
+```toml
+[frontend]
+app_dir = ""                # directory replacing /app; empty = embedded app
+landing_mode = "builtin"    # builtin | dir | disabled | redirect
+landing_dir = ""            # static site for landing_mode = "dir"
+landing_redirect_url = ""   # external landing page for landing_mode = "redirect"
+landing_csp = ""            # CSP for a dir landing or the redirect bridge page; empty = built-in policy
+```
+
+Environment overrides work as usual, e.g. `ASTER__FRONTEND__LANDING_MODE=disabled`. Relative paths resolve against the config file's directory. Configured directories must exist and contain `index.html`, otherwise the server refuses to start.
+
+### Landing modes
+
+| Mode | `/` | Other landing paths |
+| --- | --- | --- |
+| `builtin` | The app's `index.html`, which renders the public entry page | Pages 302 to `/`; files 404 |
+| `dir` | `landing_dir/index.html` | Exact file, then `path/index.html` (a request without the trailing slash first gets a 302 to `path/`); otherwise as above |
+| `disabled` | 302 to `/app` | 302 to `/app`; files 404 |
+| `redirect` | 200 bridge page (`meta refresh` to the external URL) | 302 to the external URL; files 404 |
+
+In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such as HMCL and PCL follow redirects and only read `X-Authlib-Injector-API-Location` from the **final** response, so a redirect to another site would hide the Yggdrasil API. `/` therefore returns a 200 page carrying that header and lets the browser move on.
+
+### Replacing the app
+
+`app_dir` holds a complete app build made with `/app/` as its public base (Vite `base: "/app/"`). Rules:
+
+- A configured directory is the only source; files are **not** filled in from the embedded build, so two builds' hashed assets never mix.
+- Missing `/app/assets/**` files answer 404; every other `/app/**` path gets `index.html` and the app's router decides what to render (unknown routes go back to `/app`).
+- Its `static/` subdirectory is served at `/static/**`.
+
+## Caching, security headers and ALI
+
+| Content | Cache-Control |
+| --- | --- |
+| All HTML | `no-cache` |
+| `/app/assets/**` | `public, max-age=31536000, immutable` |
+| Non-HTML files from `landing_dir` | `public, max-age=3600`, with ETag |
+| `/static/**`, `/favicon.svg` | `public, max-age=86400`, with ETag |
+| PWA files (`sw.js`, `manifest.webmanifest`, ...) | `no-cache` |
+
+- App HTML (including what `/` returns in `builtin` mode) always uses the built-in CSP and cannot be relaxed. A `dir` landing page and the `redirect` bridge page can set their own with `landing_csp` (for example for external fonts or analytics); setting it in any other mode fails startup.
+- `/static/**`, `/favicon.svg`, `/sw.js` and `/registerSW.js` always come from the app side; same-named files in `landing_dir` are not served.
+- Every frontend HTML response and every landing redirect carries `X-Authlib-Injector-API-Location: /api/yggdrasil/`, so players can paste the bare site URL into a launcher. `/` answers both `GET` and `HEAD` (some launchers probe with `HEAD`).
+- `%ASTERYGGDRASIL_TITLE%`, `%ASTERYGGDRASIL_DESCRIPTION%`, `%ASTERYGGDRASIL_FAVICON_URL%`, `%ASTERYGGDRASIL_WORDMARK_DARK_URL%`, `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%`, `%ASTERYGGDRASIL_VERSION%` and `%ASTERYGGDRASIL_CSP%` in HTML are replaced with site settings when served.
+
+## Path safety
+
+- Segments that are `.`/`..`, contain backslashes or drive separators, or start with `.` (except `.well-known`) answer 404; files such as `.env` or `.git` are never served.
+- The root directory itself may be a symlink; symlinks inside it that resolve outside the root are refused, and links to dot-files are not served either. Only regular files are served.
+
+## Public API a custom landing page can rely on
+
+These anonymous endpoints are a stable contract:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/public/frontend-config` | Site title, description, icons, registration switch, texture library switch, Yggdrasil settings |
+| `GET /api/v1/auth/check` | Whether the site has been initialized |
+| `GET /api/v1/texture-library/textures`, `/tags`, `/textures/{id}` | Public texture library |
+| `GET /api/v1/texture-previews/{hash}/{file}` | Server-rendered texture previews |
+| `/api/yggdrasil/**` | The Yggdrasil / authlib-injector protocol |
+
+Other `/api/v1/**` endpoints serve the built-in app; they can be called but carry no compatibility promise. The full OpenAPI description is attached to every release.
+
+## Migrating from `./frontend-override`
+
+Older releases read the whole frontend from `./frontend-override` in the process working directory. That directory is deprecated and will be removed in the next release:
+
+- In this release, when `app_dir` is unset and `./frontend-override/index.html` is a regular file inside the directory whose module entry `<script src>` points at `/app/assets/` (that is, it was built for `/app/`), it is used as `app_dir` with a warning in the log. Otherwise, for example for an old build that still uses `/` as its base, the server logs a warning and uses the embedded app; rebuild for `/app/`.
+- To migrate, put the build anywhere and set `app_dir` (or `landing_dir`) under `[frontend]`. In Docker, mount a read-only volume and point `ASTER__FRONTEND__APP_DIR` at it.

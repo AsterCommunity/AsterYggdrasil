@@ -7,9 +7,13 @@ These docs describe the current implementation and extension contracts. New work
 ## Architecture
 
 - [Architecture overview](./architecture/index.md) — workspace crates, runtime model, config tracks, response envelope
+- [Logging conventions](./architecture/logging.md) — log/audit split, level semantics, field discipline, redaction regressions
 - [Service module ownership](./architecture/service-ownership.md) — subdomain layout, state traits, Forge delegation
 - [Config model](./architecture/config-model.md) — three tracks and their owners
 - [Auth model](./architecture/auth-model.md) — identity chain, roles, operator area grants, capability bans
+- [Caching and invalidation](./architecture/caching.md) — cache inventory, write-path invalidation checklist, deletion gateway guardrail
+- [Texture lifecycle](./architecture/texture-lifecycle.md) — wardrobe flag, library moderation states, deletion rules
+- [Texture search](./architecture/texture-search.md) — database-maintained search indexes, per-backend matching, ranked pagination
 
 ## Core Principles
 
@@ -53,6 +57,12 @@ The frontend currently includes:
 
 ## Backend Extension Path
 
+Offline migration lives in `src/cli/commands/database_migration/`, following Drive's `Args → execute → Report → render` and plan/apply/verify/checkpoint structure. The product owns the complete ordered table list in `plan.rs`, migration history, CLI confirmation, and presentation. The shared copy engine is tracked in [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104). When adding a table, update `plan.rs`, `tests/fixtures/database_migration.sql`, and `tests/test_database_migration_cli.rs`'s `TABLES`; real-binary tests require nonempty fixtures for every table and compare all persisted columns.
+
+Like Drive, apply lazily creates `aster_cli_database_migrations` in the target. This CLI-private checkpoint table stays outside the product entity/migration set; ordinary server startup and read-only preview must not create it. MySQL uses InnoDB so rows and checkpoint progress commit atomically.
+
+Run `cargo nextest run --locked --profile database --test test_database_migration_cli` for real PostgreSQL/MySQL containers, all six cross-backend directions, and interruption/resume. Nextest serializes this test target. Run different Cargo feature configurations sequentially, or use separate `CARGO_TARGET_DIR` directories: these E2Es launch `target/debug/aster_yggdrasil`, which another feature build can replace while tests are running. Run `cargo nextest run --locked --profile ci --workspace` for the workspace regression suite. Operator steps are in the [deployment guide](https://yggdrasil.astercosm.com/en/deployment/).
+
 Use this shape for new backend functionality:
 
 ```text
@@ -85,7 +95,7 @@ The process entrypoint lives in `src/runtime/entrypoint.rs`, with concrete assem
 3. `src/runtime/components.rs` builds the product runtime bundle and registers background task, mail outbox, audit, and database components.
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` runs the service, waits for shutdown, and closes components through the dependency graph.
 
-Yggdrasil no longer maintains primary/follower startup branches. Multi-instance deployments still need an external guarantee that the full background task set does not run more than once. Future cross-process task leases or config synchronization should be carried by Forge/shared mechanisms, not by bringing back a local start-mode branch.
+Yggdrasil no longer maintains primary/follower startup branches. Multi-instance deployments coordinate through Forge: the scheduled maintenance group runs only on the instance holding the `aster_yggdrasil.background_tasks` runtime lease (other instances stand by and retry), and queue consumers claim individual tasks with token-fenced leases. `tests/test_scheduled_lease_takeover.rs` pins this with two application instances (separate pools and caches over one database): exactly one becomes primary while both run, a graceful stop releases the lease to the standby, and a crashed holder is replaced after the TTL. Leadership is not fenced: a primary whose renewal stalls past the TTL keeps running until the renewal returns, so keep instance clocks synchronized and the database reachable within the TTL. Do not bring back a local start-mode branch.
 
 ## Graceful Shutdown
 
@@ -198,7 +208,7 @@ When changing API contracts:
 Commands:
 
 ```bash
-cargo test --features openapi --test generate_openapi
+cargo nextest run --profile ci --features openapi --test generate_openapi
 cd frontend-panel
 bun run generate-api
 ```
@@ -210,7 +220,7 @@ The frontend lives in `frontend-panel/`. It is not a marketing site or a templat
 Use:
 
 - `src/services/` for API wrappers.
-- `src/types/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
+- `src/services/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
 - `src/lib/presentation.ts` for stable audit/task display formatting.
 - `src/pages/account/` for signed-in account pages.
 - `src/pages/admin/` for administrator pages.
@@ -222,13 +232,13 @@ Admin screens should stay dense, predictable, and operational. Profile and wardr
 
 ## Testing
 
-Useful commands:
+Useful commands (tests need [cargo-nextest](https://nexte.st/); see [CONTRIBUTING.md](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CONTRIBUTING.md)):
 
 ```bash
 cargo fmt
 cargo check
-cargo test
-cargo test --features openapi --test generate_openapi
+cargo nextest run --profile ci
+cargo nextest run --profile ci --features openapi --test generate_openapi
 
 cd frontend-panel
 bun run check
@@ -239,19 +249,28 @@ bun run build
 Targeted commands used often:
 
 ```bash
-cargo test --test test_yggdrasil
-cargo test --test test_admin_tasks
-cargo test --test test_audit
-cargo test --test test_auth
-cargo test --test test_external_auth
-cargo test --test test_database_backends
-cargo test mail_template
-cargo test texture_service
-cargo test task_service::presentation
-cargo test shutdown_release_returns_processing_task_to_retry_without_failure_update
+cargo nextest run --profile ci --test test_yggdrasil
+cargo nextest run --profile ci --test test_admin_tasks
+cargo nextest run --profile ci --test test_audit
+cargo nextest run --profile ci --test test_auth
+cargo nextest run --profile ci --test test_external_auth
+cargo nextest run --profile ci --test test_database_backends
+cargo nextest run --profile ci mail_template
+cargo nextest run --profile ci services::texture::
+cargo nextest run --profile ci task::presentation
+cargo nextest run --profile ci shutdown_release_returns_processing_task_to_retry_without_failure_update
 ```
 
-When changing migrations, repositories, or SQL, at least run the SQLite coverage; for cross-database semantics, run `ASTER_TEST_DATABASE_BACKEND=postgres|mysql cargo test --test test_database_backends`. When changing frontend services or key pages, run `bun run test`; for page workflows, run the relevant Playwright tests.
+When changing migrations, repositories, or SQL, at least run the SQLite coverage. For cross-database semantics, run the same target once per container:
+
+```bash
+ASTER_TEST_DATABASE_BACKEND=postgres cargo nextest run --profile database --test test_database_backends
+ASTER_TEST_DATABASE_BACKEND=mysql cargo nextest run --profile database --test test_database_backends
+```
+
+When changing frontend services or key pages, run `bun run test`; for page workflows, run the relevant Playwright tests.
+
+`.config/nextest.toml` defines the profiles named above. `ci` is what the OpenAPI and coverage jobs run: failures and slow tests only, no retries, no fail-fast. `database` is the integration-job profile: 4 test threads, and a slow-test timeout that leaves room for testcontainers bootstrap — a test still running after four 120 s periods is terminated and reported as `TIMEOUT`.
 
 Render benchmark baselines, the reference environment, and the comparability rules are recorded in [Render benchmark baseline](./render-benchmarks.md).
 

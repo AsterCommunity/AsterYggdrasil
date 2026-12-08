@@ -3,18 +3,24 @@ import { useEffect } from "react";
 import { RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { usePwaUpdate } from "@/hooks/usePwaUpdate";
-import { i18next } from "@/i18n";
+import { i18next, scheduleLocaleWarmup } from "@/i18n";
 import { router } from "@/router";
 import { useAuthStore } from "@/stores/authStore";
 import {
 	initFrontendConfigRuntime,
 	useFrontendConfigStore,
 } from "@/stores/frontendConfigStore";
+import { useInitStatusStore } from "@/stores/initStatusStore";
 import { initThemeRuntime } from "@/stores/themeStore";
 
 initThemeRuntime();
 initFrontendConfigRuntime();
 void useFrontendConfigStore.getState().load();
+scheduleLocaleWarmup();
+// Boot the two independent session probes in parallel with the first route
+// render instead of letting the gate cascade serialize them.
+void useInitStatusStore.getState().check();
+void useAuthStore.getState().bootstrap();
 
 const toasterStyle = {
 	zIndex: "var(--z-toast)",

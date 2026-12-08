@@ -68,12 +68,14 @@
 				"canceled": "Canceled"
 			},
 			"kind": {
-				"system_runtime": "System runtime task"
+				"system_runtime": "System runtime task",
+				"texture_preview_generate": "Texture preview generation"
 			},
 			"presentation": {
 				"runtime_task_audit_cleanup": "Audit log cleanup",
 				"runtime_task_auth_session_cleanup": "Auth session cleanup",
 				"runtime_task_background_task_dispatch": "Background task dispatch",
+				"runtime_task_contact_verification_token_cleanup": "Contact verification token cleanup",
 				"runtime_task_external_auth_flow_cleanup": "External auth flow cleanup",
 				"runtime_task_mail_outbox_dispatch": "Mail outbox dispatch",
 				"runtime_task_system_health_check": "System health check",
@@ -81,6 +83,7 @@
 				"runtime_task_yggdrasil_storage_consistency_check": "Yggdrasil storage consistency check",
 				"runtime_task_yggdrasil_token_cleanup": "Yggdrasil token cleanup",
 				"runtime_task_yggdrasil_texture_cleanup": "Yggdrasil texture cleanup",
+				"texture_preview_generate_hash": "Texture preview generation",
 				"status_text_failed": "Failed: {{error}}",
 				"status_text_quiet": "No changes",
 				"status_text_succeeded": "Succeeded",

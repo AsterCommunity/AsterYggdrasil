@@ -4,6 +4,8 @@ pub(crate) mod cache;
 mod common;
 pub mod dto;
 pub mod error_code;
+/// Alias surface re-exporting [`error_code`] under the `ApiErrorCode` name
+/// alongside the original path.
 pub mod api_error_code {
     pub use super::error_code::AsterErrorCode as ApiErrorCode;
     pub use super::error_code::*;
@@ -12,26 +14,34 @@ pub mod http;
 pub mod middleware;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 pub mod openapi;
-pub mod request_auth;
 pub mod response;
 pub mod routes;
 
 use crate::config::yggdrasil::DEFAULT_YGGDRASIL_API_ROOT;
 use actix_web::web;
 
+/// Registers every HTTP service: the Yggdrasil protocol scope, the `/api/v1`
+/// project scope, health routes, and (in debug openapi builds) the API docs
+/// and embedded frontend. `rate_limits` is the process-wide per-IP limiter
+/// set (`AppState::ip_rate_limits`), so every worker shares its quota state.
 pub fn configure(
     cfg: &mut web::ServiceConfig,
     observability: &aster_forge_metrics::ObservabilityConfig,
+    frontend: &web::Data<routes::frontend::FrontendSite>,
+    rate_limits: &middleware::rate_limit::IpRateLimits,
 ) {
-    cfg.service(web::scope(DEFAULT_YGGDRASIL_API_ROOT).configure(routes::yggdrasil::configure));
+    cfg.service(
+        web::scope(DEFAULT_YGGDRASIL_API_ROOT)
+            .configure(|cfg| routes::yggdrasil::configure(cfg, rate_limits)),
+    );
 
-    cfg.service(web::scope("/api/v1").configure(routes::configure_api))
+    cfg.service(web::scope("/api/v1").configure(|cfg| routes::configure_api(cfg, rate_limits)))
         .service(routes::health::routes(observability));
 
     #[cfg(all(debug_assertions, feature = "openapi"))]
     configure_openapi(cfg);
 
-    cfg.service(routes::frontend::routes());
+    cfg.service(routes::frontend::routes(frontend.clone()));
 }
 
 #[cfg(all(debug_assertions, feature = "openapi"))]

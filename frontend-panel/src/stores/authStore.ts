@@ -1,5 +1,9 @@
 import { create } from "zustand";
-import { firstAdminPathForScopes, OPERATOR_SCOPES } from "@/lib/operatorScopes";
+import {
+	firstAdminPathForScopes,
+	LEGACY_OPERATOR_SCOPE_IDS,
+	OPERATOR_SCOPES,
+} from "@/lib/operatorScopes";
 import {
 	readStorageItem,
 	removeStorageItem,
@@ -13,12 +17,13 @@ import {
 	ApiError,
 	formatUnknownError,
 	isApiConnectionError,
+	isTransientApiFailure,
 } from "@/services/http";
 import type {
 	AdminUserInfo,
 	AuthTokenResponse,
 	AuthUserInfo,
-	OperatorScope,
+	PermissionId,
 	RegisterResponse,
 	UpdateAvatarSourceRequest,
 	UpdateProfileRequest,
@@ -46,14 +51,22 @@ type AuthState = {
 	errorCode: ApiClientErrorCode | null;
 	expiresAt: number | null;
 	isAuthStale: boolean;
+	// The server could not be reached at boot and no cached user exists, so
+	// there is no session to fall back on; the guards render the dedicated
+	// unreachable-server state instead of the misleading stale-session one.
+	bootOffline: boolean;
 	isAuthenticated: boolean;
 	isAdmin: boolean;
 	isOperator: boolean;
-	operatorScopes: OperatorScope[];
+	operatorScopes: PermissionId[];
 	canAccessAdminShell: boolean;
-	hasOperatorScope: (scope: OperatorScope) => boolean;
-	checkPublicSession: () => Promise<void>;
-	hydrate: () => Promise<void>;
+	hasPermissionId: (scope: PermissionId) => boolean;
+	/**
+	 * Single shared session recovery: resolves /auth/me once per in-flight
+	 * window and commits the authenticated or degraded state. Guards and the
+	 * public shell read the store; only boot and explicit retries call this.
+	 */
+	bootstrap: () => Promise<void>;
 	setup: (
 		username: string,
 		email: string,
@@ -99,8 +112,7 @@ type CaptchaSubmission = {
 	answer: string;
 };
 
-let inFlightHydrate: Promise<void> | null = null;
-let inFlightPublicSessionCheck: Promise<void> | null = null;
+let inFlightBootstrap: Promise<void> | null = null;
 
 function defaultUserProfile(): UserProfileInfo {
 	return {
@@ -139,11 +151,19 @@ function sanitizeCachedUser(value: unknown): CachedAuthUser | null {
 		pending_email:
 			typeof source.pending_email === "string" ? source.pending_email : null,
 		operator_scopes: Array.isArray(source.operator_scopes)
-			? (source.operator_scopes.filter(
-					(value): value is OperatorScope =>
-						typeof value === "string" &&
-						OPERATOR_SCOPES.includes(value as OperatorScope),
-				) as OperatorScope[])
+			? (source.operator_scopes
+					.map((value) =>
+						typeof value === "string"
+							? (LEGACY_OPERATOR_SCOPE_IDS[value] ?? value)
+							: value,
+					)
+					.filter(
+						(value): value is PermissionId =>
+							typeof value === "string" &&
+							OPERATOR_SCOPES.includes(
+								value as (typeof OPERATOR_SCOPES)[number],
+							),
+					) as PermissionId[])
 			: [],
 		profile: source.profile ?? defaultUserProfile(),
 		username: source.username,
@@ -259,6 +279,7 @@ function setAuthenticatedState(
 	user: AuthUserInfo,
 	expiresAt: number | null,
 ) {
+	sessionGeneration += 1;
 	persistUser(user);
 	if (expiresAt !== null) {
 		persistExpiresAt(expiresAt);
@@ -270,6 +291,7 @@ function setAuthenticatedState(
 		errorCode: null,
 		expiresAt,
 		isAuthStale: false,
+		bootOffline: false,
 	});
 }
 
@@ -349,6 +371,53 @@ function apiErrorCode(error: unknown): ApiClientErrorCode | null {
 	return error instanceof ApiError ? error.code : null;
 }
 
+/** Back-off between `/auth/me` re-checks after a refresh; the last repeats. */
+const IDENTITY_RECHECK_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const;
+
+/**
+ * Bumped by every session change (sign-in, refresh, clear), so a background
+ * identity re-check that outlived its session can never write over a newer
+ * one.
+ */
+let sessionGeneration = 0;
+
+function delay(ms: number) {
+	return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Re-reads `/auth/me` until it answers after a refresh whose identity read
+ * failed transiently. Until then the store holds no user (`checking`), so no
+ * screen can show the previous account's data under the new cookie.
+ */
+async function recheckIdentityAfterRefresh(
+	set: (state: Partial<AuthState>) => void,
+	get: () => AuthState,
+	expiresAt: number | null,
+	generation: number,
+): Promise<void> {
+	for (let attempt = 0; ; attempt += 1) {
+		await delay(
+			IDENTITY_RECHECK_DELAYS_MS[
+				Math.min(attempt, IDENTITY_RECHECK_DELAYS_MS.length - 1)
+			],
+		);
+		if (generation !== sessionGeneration) return;
+		try {
+			const user = await authService.me();
+			if (generation !== sessionGeneration) return;
+			setAuthenticatedState(set, user, expiresAt);
+			return;
+		} catch (error) {
+			if (generation !== sessionGeneration) return;
+			if (!isTransientApiFailure(error)) {
+				get().clear();
+				return;
+			}
+		}
+	}
+}
+
 const initialUser = readStoredUser();
 const initialFlags = deriveAuthFlags(initialUser);
 const initialExpiresAt = readStoredExpiresAt();
@@ -361,19 +430,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	errorCode: null,
 	expiresAt: initialExpiresAt,
 	isAuthStale: Boolean(initialUser),
+	bootOffline: false,
 	isAuthenticated: initialFlags.isAuthenticated,
 	isAdmin: initialFlags.isAdmin,
 	isOperator: initialFlags.isOperator,
 	operatorScopes: initialFlags.operatorScopes,
 	canAccessAdminShell: initialFlags.canAccessAdminShell,
-	hasOperatorScope(scope) {
+	hasPermissionId(scope) {
 		const state = get();
 		return state.isAdmin || state.operatorScopes.includes(scope);
 	},
-	async checkPublicSession() {
-		if (inFlightPublicSessionCheck) return inFlightPublicSessionCheck;
+	async bootstrap() {
+		if (inFlightBootstrap) return inFlightBootstrap;
 
-		inFlightPublicSessionCheck = (async () => {
+		inFlightBootstrap = (async () => {
+			set({ checking: true, error: null, errorCode: null, bootOffline: false });
 			try {
 				const user = await authService.me();
 				setAuthenticatedState(
@@ -385,13 +456,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 				const errorCode = apiErrorCode(error);
 				if (isApiConnectionError(error)) {
 					const currentUser = get().user;
+					if (currentUser) {
+						set({
+							...authStateFromUser(currentUser),
+							checking: false,
+							error: formatUnknownError(error),
+							errorCode,
+							expiresAt: get().expiresAt ?? readStoredExpiresAt(),
+							isAuthStale: true,
+						});
+						return;
+					}
 					set({
-						...authStateFromUser(currentUser),
+						...authStateFromUser(null),
 						checking: false,
 						error: formatUnknownError(error),
 						errorCode,
-						expiresAt: get().expiresAt ?? readStoredExpiresAt(),
-						isAuthStale: Boolean(currentUser),
+						expiresAt: null,
+						isAuthStale: false,
+						bootOffline: true,
 					});
 					return;
 				}
@@ -404,56 +487,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 					errorCode,
 					expiresAt: null,
 					isAuthStale: false,
+					bootOffline: false,
 				});
 			} finally {
-				inFlightPublicSessionCheck = null;
+				inFlightBootstrap = null;
 			}
 		})();
 
-		return inFlightPublicSessionCheck;
-	},
-	async hydrate() {
-		if (inFlightHydrate) return inFlightHydrate;
-
-		inFlightHydrate = (async () => {
-			set({ checking: true, error: null, errorCode: null });
-			try {
-				const user = await authService.me();
-				setAuthenticatedState(
-					set,
-					user,
-					get().expiresAt ?? readStoredExpiresAt(),
-				);
-			} catch (error) {
-				const errorCode = apiErrorCode(error);
-				if (isApiConnectionError(error)) {
-					const currentUser = get().user;
-					set({
-						...authStateFromUser(currentUser),
-						checking: false,
-						error: formatUnknownError(error),
-						errorCode,
-						expiresAt: get().expiresAt ?? readStoredExpiresAt(),
-						isAuthStale: true,
-					});
-					return;
-				}
-
-				clearPersistedAuth();
-				set({
-					...authStateFromUser(null),
-					checking: false,
-					error: formatUnknownError(error),
-					errorCode,
-					expiresAt: null,
-					isAuthStale: false,
-				});
-			} finally {
-				inFlightHydrate = null;
-			}
-		})();
-
-		return inFlightHydrate;
+		return inFlightBootstrap;
 	},
 	async setup(username, email, password, publicSiteUrl) {
 		const response = await authService.setup({
@@ -538,9 +579,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		syncAdminUser(set, get, user);
 	},
 	async refresh() {
+		sessionGeneration += 1;
 		const response = await authService.refresh();
 		const expiresAt = persistSession(response);
-		const user = await authService.me();
+		// Another tab may have re-authenticated as a different account and
+		// replaced the shared refresh cookie, so the cached profile cannot be
+		// trusted across a refresh: always re-read the identity the new cookie
+		// actually belongs to.
+		let user: AuthUserInfo;
+		try {
+			user = await authService.me();
+		} catch (error) {
+			// The session is valid but its owner is unknown: drop the old
+			// identity and hold the guards in the checking state instead of
+			// showing it. A transient failure re-checks in the background; a
+			// definitive one ends the session through the caller.
+			persistUser(null);
+			set({
+				...authStateFromUser(null),
+				checking: true,
+				error: formatUnknownError(error),
+				errorCode: apiErrorCode(error),
+				expiresAt,
+				isAuthStale: true,
+				bootOffline: false,
+			});
+			if (isTransientApiFailure(error)) {
+				void recheckIdentityAfterRefresh(
+					set,
+					get,
+					expiresAt,
+					sessionGeneration,
+				);
+			}
+			throw error;
+		}
 		setAuthenticatedState(set, user, expiresAt);
 	},
 	async logout() {
@@ -551,6 +624,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		}
 	},
 	clear() {
+		sessionGeneration += 1;
 		clearPersistedAuth();
 		set({
 			...authStateFromUser(null),

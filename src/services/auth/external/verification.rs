@@ -77,10 +77,13 @@ pub(super) async fn create_pending_email_verification_flow(
 
     Ok(PendingExternalAuthEmailVerification {
         flow_token,
-        return_path: return_path.unwrap_or_else(|| "/".to_string()),
+        return_path: return_path.unwrap_or_else(super::normalize::default_return_path),
     })
 }
 
+/// Attaches an email address to a pending external auth verification flow,
+/// validates provider/domain/registration policy, and enqueues the
+/// verification email. The flow can only request one email; repeat calls fail.
 pub async fn start_email_verification(
     state: &impl SharedRuntimeState,
     input: ExternalAuthEmailVerificationStartRequest,
@@ -143,7 +146,7 @@ pub async fn start_email_verification(
     let provider_name = provider.display_name.clone();
     let site_name = branding::title_or_default(state.runtime_config());
     let expires_in = format_mail_duration_seconds((flow.expires_at - now).num_seconds());
-    let txn = crate::db::transaction::begin(state.writer_db()).await?;
+    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
     let result = async {
         external_auth_email_verification_flow_repo::update_email_request(
             &txn,
@@ -178,7 +181,7 @@ pub async fn start_email_verification(
 
     match result {
         Ok(()) => {
-            crate::db::transaction::commit(txn).await?;
+            aster_forge_db::transaction::commit(txn).await?;
             Ok(ExternalAuthEmailVerificationStartResponse {
                 message: "external auth email verification email sent".to_string(),
             })
@@ -187,6 +190,9 @@ pub async fn start_email_verification(
     }
 }
 
+/// Consumes the emailed verification token, marks the flow used exactly once,
+/// and resolves the login as if the provider email were verified (link,
+/// auto-link by verified email, or auto-provision).
 pub async fn confirm_email_verification(
     state: &impl SharedRuntimeState,
     token: &str,
@@ -223,7 +229,7 @@ pub async fn confirm_email_verification(
     }
 
     let claims = claims_with_verified_local_email(&flow, &email);
-    let txn = crate::db::transaction::begin(state.writer_db()).await?;
+    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
     let result = async {
         let consumed =
             external_auth_email_verification_flow_repo::mark_consumed_if_unused(&txn, flow.id, now)
@@ -239,7 +245,7 @@ pub async fn confirm_email_verification(
 
     let resolved = match result {
         Ok(resolved) => {
-            crate::db::transaction::commit(txn).await?;
+            aster_forge_db::transaction::commit(txn).await?;
             resolved
         }
         Err(error) => return Err(error),
@@ -247,7 +253,9 @@ pub async fn confirm_email_verification(
     Ok(ExternalAuthEmailVerificationConfirmResult {
         primary_login: ExternalAuthPrimaryLogin {
             user: resolved.user,
-            return_path: flow.return_path.unwrap_or_else(|| "/".to_string()),
+            return_path: flow
+                .return_path
+                .unwrap_or_else(super::normalize::default_return_path),
             provider_key: provider.key,
             issuer: claims.identity_namespace,
             subject: claims.subject,

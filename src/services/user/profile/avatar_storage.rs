@@ -49,7 +49,7 @@ pub(super) async fn delete_avatar_variant_objects<S: TextureStorageRuntimeState>
     }
 }
 
-pub(super) async fn delete_upload_objects<S: TextureStorageRuntimeState>(
+pub(crate) async fn delete_upload_objects<S: TextureStorageRuntimeState>(
     state: &S,
     profile: &user_profile::Model,
 ) {

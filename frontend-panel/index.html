@@ -9,14 +9,131 @@
 		<meta name="asteryggdrasil-version" content="%ASTERYGGDRASIL_VERSION%" />
 		<meta name="asteryggdrasil-wordmark-dark" content="%ASTERYGGDRASIL_WORDMARK_DARK_URL%" />
 		<meta name="asteryggdrasil-wordmark-light" content="%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%" />
-		<meta name="asteryggdrasil-csrf-cookie-name" content="%ASTERYGGDRASIL_CSRF_COOKIE_NAME%" />
-		<meta name="asteryggdrasil-csrf-header-name" content="%ASTERYGGDRASIL_CSRF_HEADER_NAME%" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<meta name="theme-color" content="#0F172A" />
 		<title>%ASTERYGGDRASIL_TITLE%</title>
+		<style>
+			:root {
+				color-scheme: light;
+				--aster-boot-bg: oklch(0.986 0.002 255);
+				--aster-boot-block: oklch(0.44 0.02 255 / 0.12);
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					color-scheme: dark;
+					--aster-boot-bg: oklch(0.17 0.018 255);
+					--aster-boot-block: oklch(0.88 0.012 255 / 0.14);
+				}
+			}
+			html,
+			body,
+			#root {
+				min-height: 100%;
+			}
+			body {
+				margin: 0;
+			}
+			.aster-boot-loading {
+				align-items: center;
+				animation: aster-boot-fade-in 500ms ease-out both;
+				background: var(--aster-boot-bg);
+				box-sizing: border-box;
+				display: flex;
+				justify-content: center;
+				min-height: 100vh;
+			}
+			.aster-boot-card {
+				background: var(--aster-boot-block);
+				border-radius: 16px;
+				box-sizing: border-box;
+				display: flex;
+				flex-direction: column;
+				gap: 12px;
+				padding: 20px;
+				width: min(360px, calc(100vw - 48px));
+			}
+			.aster-boot-line {
+				animation: aster-boot-pulse 1.6s ease-in-out infinite;
+				background: var(--aster-boot-block);
+				border-radius: 8px;
+				height: 14px;
+			}
+			.aster-boot-line:nth-child(2) {
+				animation-delay: 200ms;
+				width: 82%;
+			}
+			.aster-boot-line:nth-child(3) {
+				animation-delay: 400ms;
+				width: 64%;
+			}
+			.aster-boot-block-hero {
+				border-radius: 12px;
+				height: 120px;
+			}
+			@keyframes aster-boot-fade-in {
+				from {
+					opacity: 0;
+				}
+				to {
+					opacity: 1;
+				}
+			}
+			@keyframes aster-boot-pulse {
+				0%,
+				100% {
+					opacity: 1;
+				}
+				50% {
+					opacity: 0.45;
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				.aster-boot-loading,
+				.aster-boot-line {
+					animation: none;
+				}
+			}
+		</style>
 	</head>
 	<body>
-		<div id="root"></div>
+		<div id="root">
+			<div
+				class="aster-boot-loading"
+				data-asteryggdrasil-boot-loading
+				role="status"
+				aria-label="Loading"
+			>
+				<div aria-hidden="true" class="aster-boot-card">
+					<div class="aster-boot-line aster-boot-block-hero"></div>
+					<div class="aster-boot-line"></div>
+					<div class="aster-boot-line"></div>
+				</div>
+			</div>
+			<script>
+				// The boot placeholder renders before the app bundle and its i18n
+				// runtime, so the status name follows the stored or browser
+				// language directly.
+				(() => {
+					var stored = null;
+					try {
+						stored = window.localStorage.getItem(
+							"asteryggdrasil-language-preference",
+						);
+					} catch {
+						stored = null;
+					}
+					var language = stored || navigator.language || "en-US";
+					var label =
+						language && language.toLowerCase().indexOf("zh") === 0
+							? "加载中"
+							: "Loading";
+					var status = document.querySelector("[data-asteryggdrasil-boot-loading]");
+					if (status) {
+						status.setAttribute("aria-label", label);
+					}
+				})();
+			</script>
+		</div>
 		<script type="module" src="/src/main.tsx"></script>
 	</body>
 </html>

@@ -23,35 +23,56 @@ use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole, UserSta
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Administrator-facing view of an invitation.
 pub struct AdminUserInvitationInfo {
+    /// Invitation record identifier.
     pub id: i64,
+    /// Invited email address.
     pub email: String,
+    /// Lifecycle status (`pending`, `accepted`, `expired` or `revoked`).
     pub status: UserInvitationStatus,
+    /// Administrator who issued the invitation.
     pub invited_by: i64,
+    /// Account created by accepting the invitation, once accepted.
     pub accepted_user_id: Option<i64>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Time the invitation stops being usable.
     pub expires_at: DateTime<Utc>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Invitation creation time.
     pub created_at: DateTime<Utc>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Invitation last-update time.
     pub updated_at: DateTime<Utc>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
+    /// Time the invitation was accepted, if accepted.
     pub accepted_at: Option<DateTime<Utc>>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
+    /// Time the invitation was revoked, if revoked.
     pub revoked_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// Registration URL embedding the plaintext token; returned only by the
+    /// create call, never from listings.
     pub invitation_url: Option<String>,
+    /// Whether the invitation mail was enqueued for delivery.
     pub mail_queued: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Minimal invitation details shown to the token holder before registering.
 pub struct PublicUserInvitationInfo {
+    /// Email address the invitation was issued for; fixed at registration.
     pub email: String,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Time the invitation stops being usable.
     pub expires_at: DateTime<Utc>,
 }
 
+/// Issues an invitation for an email address after local email policy
+/// checks: revokes any still-pending invitations for the same address,
+/// stores a new pending invitation whose TTL comes from the runtime config,
+/// and enqueues the invitation mail, returning the one-time invitation URL.
 pub async fn create_invitation<S>(
     state: &S,
     email: &str,
@@ -75,45 +96,57 @@ where
     let expires_in = format_mail_duration_seconds(ttl_secs);
     let site_name = branding::title_or_default(state.runtime_config());
 
-    let invitation = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
-        ensure_email_available(txn, &email).await?;
-        for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
-            user_invitation_repo::mark_revoked_if_pending(txn, existing.id).await?;
-        }
+    let invitation =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            ensure_email_available(txn, &email).await?;
+            for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
+                user_invitation_repo::mark_revoked_if_pending(txn, existing.id).await?;
+            }
 
-        let invitation = user_invitation_repo::create(
-            txn,
-            user_invitation::ActiveModel {
-                email: Set(email.clone()),
-                token_hash: Set(token_hash),
-                status: Set(UserInvitationStatus::Pending),
-                invited_by: Set(invited_by),
-                accepted_user_id: Set(None),
-                expires_at: Set(expires_at),
-                created_at: Set(now),
-                updated_at: Set(now),
-                accepted_at: Set(None),
-                revoked_at: Set(None),
-                ..Default::default()
-            },
-        )
+            let invitation = user_invitation_repo::create(
+                txn,
+                user_invitation::ActiveModel {
+                    email: Set(email.clone()),
+                    token_hash: Set(token_hash),
+                    status: Set(UserInvitationStatus::Pending),
+                    invited_by: Set(invited_by),
+                    accepted_user_id: Set(None),
+                    expires_at: Set(expires_at),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    accepted_at: Set(None),
+                    revoked_at: Set(None),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+            crate::services::mail::outbox::enqueue(
+                txn,
+                &email,
+                None,
+                MailTemplatePayload::user_invitation(
+                    &email,
+                    &invitation_url,
+                    &site_name,
+                    &expires_in,
+                ),
+            )
+            .await?;
+
+            // The typed binding anchors the closure's inferred error type
+            // without a bare `Ok(...)` tail (same shape as AsterDrive).
+            let created: Result<user_invitation::Model> = Ok(invitation);
+            created
+        })
         .await?;
-
-        crate::services::mail::outbox::enqueue(
-            txn,
-            &email,
-            None,
-            MailTemplatePayload::user_invitation(&email, &invitation_url, &site_name, &expires_in),
-        )
-        .await?;
-
-        Ok(invitation)
-    })
-    .await?;
 
     Ok(to_admin_info(invitation, Some(invitation_url), true))
 }
 
+/// Returns a cursor-paged listing of invitations, newest first, with pending
+/// invitations past their expiry displayed as expired; the listing never
+/// carries invitation URLs.
 pub async fn list_invitations<S>(
     state: &S,
     limit: u64,
@@ -141,6 +174,9 @@ where
     Ok(CursorPage::new(items, page.total, limit, next_cursor))
 }
 
+/// Revokes a still-pending invitation so its token can no longer register an
+/// account; invitations that were already accepted, expired or revoked are
+/// rejected with their current status.
 pub async fn revoke_invitation<S>(state: &S, id: i64) -> Result<AdminUserInvitationInfo>
 where
     S: DatabaseRuntimeState,
@@ -159,6 +195,9 @@ where
     Ok(to_admin_info(invitation, None, false))
 }
 
+/// Validates an invitation token and returns the invited email and expiry so
+/// the registration page can preview the invitation; errors for invalid,
+/// non-pending or expired tokens.
 pub async fn verify_public_invitation<S>(state: &S, token: &str) -> Result<PublicUserInvitationInfo>
 where
     S: DatabaseRuntimeState,
@@ -170,6 +209,11 @@ where
     })
 }
 
+/// Consumes a valid pending invitation to create the invited account: the
+/// token must resolve to a pending, unexpired invitation whose email still
+/// passes policy and is not registered; the created user starts active with
+/// the email pre-verified, and the invitation is marked accepted in the same
+/// transaction.
 pub async fn accept_invitation<S>(
     state: &S,
     token: &str,
@@ -180,7 +224,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let token_hash = invitation_token_hash(token)?;
-    crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         let Some(invitation) = user_invitation_repo::find_by_token_hash(txn, &token_hash).await?
         else {
             return Err(invitation_invalid_error());
@@ -196,6 +240,7 @@ where
             state,
             CreateUserWithRoleInput {
                 username,
+                password_hash: None,
                 email: &invitation.email,
                 password,
                 role: UserRole::User,
@@ -288,7 +333,10 @@ fn invitation_token_hash(token: &str) -> Result<String> {
 }
 
 fn invitation_url(runtime_config: &crate::config::RuntimeConfig, token: &str) -> String {
-    site_url::public_app_url_or_path(runtime_config, &format!("/invite/{token}"))
+    site_url::public_app_url_or_path(
+        runtime_config,
+        &crate::config::frontend::app_path(&format!("/invite/{token}")),
+    )
 }
 
 fn format_mail_duration_seconds(total_secs: i64) -> String {
@@ -360,5 +408,17 @@ async fn current_invitation_status_error<C: ConnectionTrait>(db: &C, id: i64) ->
     match user_invitation_repo::find_by_id(db, id).await {
         Ok(invitation) => invitation_status_error(invitation.status),
         Err(error) => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::invitation_url;
+    use crate::config::RuntimeConfig;
+
+    #[test]
+    fn invitation_url_points_into_the_app() {
+        let runtime_config = RuntimeConfig::new();
+        assert_eq!(invitation_url(&runtime_config, "tok"), "/app/invite/tok");
     }
 }

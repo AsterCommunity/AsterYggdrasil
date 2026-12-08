@@ -140,17 +140,20 @@ function renderPage(
 		| {
 				pathname: string;
 				state?: Record<string, unknown>;
-		  } = "/admin/minecraft-profiles/profile-uuid",
+		  } = "/app/admin/minecraft-profiles/profile-uuid",
 ) {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
 				<Route
-					path="/admin/minecraft-profiles/:uuid"
+					path="/app/admin/minecraft-profiles/:uuid"
 					element={<AdminMinecraftProfilePage />}
 				/>
-				<Route path="/admin/users" element={<div>users page</div>} />
-				<Route path="/admin/users/:id" element={<div>user detail page</div>} />
+				<Route path="/app/admin/users" element={<div>users page</div>} />
+				<Route
+					path="/app/admin/users/:id"
+					element={<div>user detail page</div>}
+				/>
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -175,19 +178,15 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "admin.minecraftProfilePage.renameAction",
+				name: "Rename profile",
 			}),
 		);
 
 		const dialog = screen.getByRole("dialog");
-		const input = within(dialog).getByLabelText(
-			"admin.minecraftProfilePage.profileName",
-		);
+		const input = within(dialog).getByLabelText("Profile name");
 		expect(input).toHaveValue("AdminOld");
 		fireEvent.change(input, { target: { value: " AdminNew " } });
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "common.save" }),
-		);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 		await waitFor(() => {
 			expect(adminMinecraftProfileServiceMock.rename).toHaveBeenCalledWith(
@@ -198,9 +197,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(
 			await screen.findByRole("heading", { level: 1, name: "AdminNew" }),
 		).toBeInTheDocument();
-		expect(toastMock.success).toHaveBeenCalledWith(
-			"admin.minecraftProfilePage.renameSuccess",
-		);
+		expect(toastMock.success).toHaveBeenCalledWith("Profile renamed");
 	});
 
 	it("uses the shared preview panel with bound skin and cape textures", async () => {
@@ -220,24 +217,20 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		renderPage();
 
 		const preview = await screen.findByTestId("minecraft-preview");
-		expect(preview).toHaveTextContent("admin.minecraftProfilePage.preview");
+		expect(preview).toHaveTextContent("Profile preview");
 		expect(preview).toHaveAttribute("data-player-name", "AdminOld");
 		expect(preview).toHaveAttribute("data-skin-url", "/textures/skin.png");
 		expect(preview).toHaveAttribute("data-cape-url", "/textures/cape.png");
 		expect(preview).toHaveAttribute("data-model", "default");
-		expect(
-			screen.getByText("admin.minecraftProfilePage.recordTitle"),
-		).toBeInTheDocument();
-		expect(
-			screen.getByText("admin.minecraftProfilePage.textureList"),
-		).toBeInTheDocument();
+		expect(screen.getByText("Profile record")).toBeInTheDocument();
+		expect(screen.getByText("Bound textures")).toBeInTheDocument();
 		expect(screen.getByText("Bound Skin")).toBeInTheDocument();
 		expect(screen.getByText("Bound Cape")).toBeInTheDocument();
 		expect(
 			screen.getAllByRole("link", {
-				name: "admin.minecraftProfilePage.openTexture",
+				name: "Open",
 			})[0],
-		).toHaveAttribute("href", "/admin/texture-library/107");
+		).toHaveAttribute("href", "/app/admin/texture-library/107");
 	});
 
 	it("shows the owner user like the admin users table identity cell", async () => {
@@ -252,7 +245,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(screen.getByText("@owner · #1")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /Owner Display/ })).toHaveAttribute(
 			"href",
-			"/admin/users/1",
+			"/app/admin/users/1",
 		);
 	});
 
@@ -290,27 +283,27 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "admin.minecraftProfilePage.deleteProfileAction",
+				name: "Delete profile",
 			}),
 		);
 
 		expect(
 			screen.getByRole("dialog", {
-				name: "admin.minecraftProfilePage.deleteTitle",
+				name: "Delete this Minecraft profile?",
 			}),
 		).toBeInTheDocument();
 	});
 
 	it("returns to the owner user detail page when opened from a user", async () => {
 		renderPage({
-			pathname: "/admin/minecraft-profiles/profile-uuid",
-			state: { returnTo: "/admin/users/1" },
+			pathname: "/app/admin/minecraft-profiles/profile-uuid",
+			state: { returnTo: "/app/admin/users/1" },
 		});
 
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("link", {
-				name: "admin.minecraftProfilePage.backToOwnerUser",
+				name: "Back to owner",
 			}),
 		);
 
@@ -339,7 +332,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		}
 		expect(
 			screen.getByRole("button", {
-				name: "admin.minecraftProfilePage.renameAction",
+				name: "Rename profile",
 			}),
 		).toHaveClass("w-full", "sm:w-auto");
 	});
@@ -350,23 +343,16 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "admin.minecraftProfilePage.renameAction",
+				name: "Rename profile",
 			}),
 		);
 
 		let dialog = screen.getByRole("dialog");
-		fireEvent.change(
-			within(dialog).getByLabelText("admin.minecraftProfilePage.profileName"),
-			{
-				target: { value: "" },
-			},
-		);
-		expect(
-			within(dialog).getByRole("button", { name: "common.save" }),
-		).toBeDisabled();
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "common.cancel" }),
-		);
+		fireEvent.change(within(dialog).getByLabelText("Profile name"), {
+			target: { value: "" },
+		});
+		expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 		await waitFor(() => {
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -375,13 +361,11 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "admin.minecraftProfilePage.renameAction",
+				name: "Rename profile",
 			}),
 		);
 		dialog = screen.getByRole("dialog");
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "common.cancel" }),
-		);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 		expect(adminMinecraftProfileServiceMock.rename).not.toHaveBeenCalled();
 	});
@@ -395,19 +379,14 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "admin.minecraftProfilePage.renameAction",
+				name: "Rename profile",
 			}),
 		);
 		const dialog = screen.getByRole("dialog");
-		fireEvent.change(
-			within(dialog).getByLabelText("admin.minecraftProfilePage.profileName"),
-			{
-				target: { value: "TakenName" },
-			},
-		);
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "common.save" }),
-		);
+		fireEvent.change(within(dialog).getByLabelText("Profile name"), {
+			target: { value: "TakenName" },
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 		await waitFor(() => {
 			expect(toastMock.error).toHaveBeenCalledWith(

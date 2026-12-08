@@ -15,7 +15,7 @@ use aster_yggdrasil::entities::{
     external_auth_login_flow, external_auth_provider, user,
 };
 use aster_yggdrasil::services::auth::external;
-use aster_yggdrasil::types::audit::AuditAction;
+use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use chrono::{Duration, Utc};
 use external_auth::oidc::*;
 use sea_orm::{
@@ -625,7 +625,10 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
         .expect("audit log should query")
         .expect("draft test should write an audit log");
     assert_eq!(audit_entry.user_id, 1);
-    assert_eq!(audit_entry.entity_type, "external_auth_provider");
+    assert_eq!(
+        audit_entry.entity_type,
+        AuditEntityType::ExternalAuthProvider
+    );
     assert_eq!(audit_entry.entity_name.as_deref(), Some("draft"));
     let details: Value = serde_json::from_str(
         audit_entry
@@ -875,7 +878,7 @@ async fn finish_callback_verifies_jwks_and_issues_asterdrive_cookies() {
     );
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
     assert!(common::extract_cookie(&resp, "aster_refresh").is_some());
-    assert!(common::extract_cookie(&resp, "aster_yggdrasil_csrf").is_some());
+    assert!(common::extract_cookie(&resp, "aster_csrf").is_some());
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())
@@ -1737,7 +1740,7 @@ async fn no_email_claim_can_link_after_local_password_login() {
     assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
     assert!(common::extract_cookie(&resp, "aster_refresh").is_some());
-    assert!(common::extract_cookie(&resp, "aster_yggdrasil_csrf").is_some());
+    assert!(common::extract_cookie(&resp, "aster_csrf").is_some());
     let body: Value = test::read_body_json(resp).await;
     assert!(body["data"]["expires_in"].as_u64().is_some());
 
@@ -1924,7 +1927,7 @@ async fn oidc_email_verification_rejects_replay() {
         .expect("replay redirect should have location");
     assert_eq!(
         location,
-        "http://localhost:8080/login?external_auth=email_verification_invalid"
+        "http://localhost:8080/app/login?external_auth=email_verification_invalid"
     );
     assert!(common::extract_cookie(&resp, "aster_access").is_none());
     let identities = external_auth_identity::Entity::find()
@@ -2267,7 +2270,7 @@ async fn finish_callback_rejects_issuer_mismatch_after_id_token_verification() {
         .get("Location")
         .and_then(|value| value.to_str().ok())
         .unwrap();
-    assert!(location.starts_with("http://localhost:8080/login?external_auth=error"));
+    assert!(location.starts_with("http://localhost:8080/app/login?external_auth=error"));
     assert!(common::extract_cookie(&resp, "aster_access").is_none());
 
     let identities = external_auth_identity::Entity::find()
@@ -2500,7 +2503,7 @@ async fn dex_container_authorization_code_login_e2e() {
     );
     assert!(common::extract_cookie(&resp, "aster_access").is_some());
     assert!(common::extract_cookie(&resp, "aster_refresh").is_some());
-    assert!(common::extract_cookie(&resp, "aster_yggdrasil_csrf").is_some());
+    assert!(common::extract_cookie(&resp, "aster_csrf").is_some());
 
     let identities = external_auth_identity::Entity::find()
         .all(state.writer_db())

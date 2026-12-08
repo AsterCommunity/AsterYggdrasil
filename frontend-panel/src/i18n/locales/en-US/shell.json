@@ -58,6 +58,7 @@
 		"openNavigation": "Open navigation",
 		"expandNavigation": "Expand navigation",
 		"collapseNavigation": "Collapse navigation",
+		"logoutIncomplete": "Signed out locally, but the server session may not have been revoked and could still be active",
 		"logoutSuccess": "Logged out",
 		"navigationTitle": "App navigation",
 		"sections": {
@@ -77,6 +78,10 @@
 			"networkErrorTitle": "Connection lost",
 			"networkErrorDescription": "The server could not be reached, so your login state has not been verified. Check the backend service or network connection and try again.",
 			"networkErrorAction": "Retry connection",
+			"serverUnreachableTitle": "Cannot reach the server",
+			"serverUnreachableDescription": "The server could not be reached while starting up, and there is no local session to fall back on. Check the network or backend service and retry; the login page remains reachable.",
+			"serverUnreachableAction": "Retry connection",
+			"serverUnreachableLogin": "Go to login anyway",
 			"alreadySignedInTitle": "Already signed in",
 			"alreadySignedInDescription": "You are already signed in. Open the workbench to continue managing profiles and textures.",
 			"alreadySignedInAction": "Open workbench",
@@ -85,12 +90,26 @@
 			"forcePasswordChangeAction": "Change password",
 			"adminRequiredTitle": "Admin access required",
 			"adminRequiredDescription": "This area requires administrator access. Use the workbench for account, profile, and texture tasks.",
-			"adminRequiredAction": "Back to workbench"
+			"adminRequiredAction": "Back to workbench",
+			"localeLoadFailedTitle": "Content failed to load",
+			"localeLoadFailedDescription": "The language assets for this area could not be loaded. Retry, or come back later.",
+			"localeLoadFailedRetryAction": "Retry"
 		}
 	},
 	"footer": {
 		"description": "Self-hosted Minecraft identity, profile, and texture management.",
 		"navigation": "Navigation",
 		"copyright": "© {{year}} {{name}}. All rights reserved."
+	},
+	"admin": {
+		"pagination": {
+			"entriesPage": "{{total}} entries · Page {{current}} / {{pages}}",
+			"next": "Next page",
+			"nextDisabled": "Already on the last page",
+			"pageSize": "Page size",
+			"pageSizeOption": "{{count}} / page",
+			"previous": "Previous page",
+			"previousDisabled": "Already on the first page"
+		}
 	}
 }

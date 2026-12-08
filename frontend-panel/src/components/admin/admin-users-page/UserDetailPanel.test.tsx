@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserDetailPanel } from "@/components/admin/admin-users-page/UserDetailPanel";
 import { i18next } from "@/i18n";
+import { createAdminUser, createUserBanPage } from "@/test/fixtures";
 import type { AdminUserInfo } from "@/types/api";
 
 const adminMinecraftProfileServiceMock = vi.hoisted(() => ({
@@ -27,25 +28,30 @@ vi.mock("@/services/adminService", async (importOriginal) => {
 	};
 });
 
-const user = {
+vi.mock("@/services/permissionService", () => ({
+	permissionService: {
+		list: vi.fn().mockImplementation(async () => {
+			const { REGISTRY_PERMISSIONS } = await import("@/test/permissions");
+			return { permissions: REGISTRY_PERMISSIONS };
+		}),
+		localizations: vi.fn().mockImplementation(async (locale: string) => {
+			const { permissionLocalizationBundle } = await import(
+				"@/test/permissions"
+			);
+			return permissionLocalizationBundle(locale);
+		}),
+	},
+}));
+
+const user = createAdminUser({
 	active_session_count: 2,
-	created_at: "2026-06-15T00:00:00.000Z",
-	email: "alex@example.com",
 	email_verified_at: null,
-	id: 7,
-	must_change_password: false,
-	operator_scopes: [],
+	profile_count: 3,
 	profile: {
 		avatar: { source: "none", url_1024: null, url_512: null, version: 0 },
 		display_name: "Alex",
 	},
-	profile_count: 3,
-	role: "user",
-	session_version: 1,
-	status: "active",
-	updated_at: "2026-06-15T01:00:00.000Z",
-	username: "alex",
-} satisfies AdminUserInfo;
+});
 
 function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	const onBack = vi.fn();
@@ -86,12 +92,7 @@ describe("UserDetailPanel", () => {
 			total: 0,
 		});
 		adminMinecraftProfileServiceMock.listTextures.mockResolvedValue([]);
-		adminUserServiceMock.listBans.mockResolvedValue({
-			items: [],
-			limit: 50,
-			next_cursor: null,
-			total: 0,
-		});
+		adminUserServiceMock.listBans.mockResolvedValue(createUserBanPage([]));
 	});
 
 	it("renders page detail sections without internal session version", () => {
@@ -259,10 +260,10 @@ describe("UserDetailPanel", () => {
 		const onRevokeSessions = vi.fn().mockResolvedValue(0);
 		const onUpdate = vi.fn().mockResolvedValue(undefined);
 		render(
-			<MemoryRouter initialEntries={["/admin/users/7"]}>
+			<MemoryRouter initialEntries={["/app/admin/users/7"]}>
 				<Routes>
 					<Route
-						path="/admin/users/:id"
+						path="/app/admin/users/:id"
 						element={
 							<UserDetailPanel
 								user={user}
@@ -272,7 +273,7 @@ describe("UserDetailPanel", () => {
 						}
 					/>
 					<Route
-						path="/admin/minecraft-profiles/:uuid"
+						path="/app/admin/minecraft-profiles/:uuid"
 						element={<LocationStateProbe />}
 					/>
 				</Routes>
@@ -283,7 +284,7 @@ describe("UserDetailPanel", () => {
 		fireEvent.click(screen.getByRole("link", { name: "打开档案" }));
 
 		expect(
-			await screen.findByText('{"returnTo":"/admin/users/7"}'),
+			await screen.findByText('{"returnTo":"/app/admin/users/7"}'),
 		).toBeInTheDocument();
 	});
 
@@ -339,14 +340,17 @@ describe("UserDetailPanel", () => {
 	it("saves operator scope changes without rewriting unchanged profile fields", async () => {
 		const { onUpdate } = renderPanel({
 			role: "operator",
-			operator_scopes: ["users"],
+			operator_scopes: ["com.astercosm.yggdrasil.permission.admin.users"],
 		});
 
-		fireEvent.click(screen.getByRole("switch", { name: "材质库" }));
+		fireEvent.click(await screen.findByRole("switch", { name: "材质库" }));
 		fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
 
 		expect(onUpdate).toHaveBeenCalledWith(7, {
-			operator_scopes: ["users", "texture_library"],
+			operator_scopes: [
+				"com.astercosm.yggdrasil.permission.admin.users",
+				"com.astercosm.yggdrasil.permission.admin.texture_library",
+			],
 		});
 	});
 

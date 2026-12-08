@@ -15,24 +15,18 @@ use aster_forge_middleware::actix::csrf::{
 };
 
 use crate::config::{
-    AuthConfig, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME, RuntimeConfig,
-    site_url,
+    DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME, RuntimeConfig, site_url,
 };
 use crate::errors::{AsterError, Result};
 
 static CSRF_TOKEN_NAMES: OnceLock<CsrfTokenNames> = OnceLock::new();
 
-/// Initializes process-wide CSRF token names from static startup configuration.
+/// Initializes process-wide CSRF token names.
 ///
 /// CSRF token names are intentionally initialized once instead of being read
 /// from runtime configuration on every request. Changing the cookie or header
 /// name while a process is serving traffic would desynchronize browser cookies,
 /// frontend request headers, and backend validation.
-pub fn init_token_names_from_auth_config(config: &AuthConfig) -> Result<()> {
-    init_token_names(&config.csrf_cookie_name, &config.csrf_header_name)
-}
-
-/// Initializes process-wide CSRF token names.
 ///
 /// Calling this more than once with the same values is accepted so tests and
 /// startup paths can be idempotent. Calling it with different values after
@@ -92,11 +86,15 @@ fn map_csrf_error(error: CsrfError) -> AsterError {
     }
 }
 
+/// Validates the CSRF double-submit cookie/header pair on a plain request,
+/// mapping Forge CSRF failures to `AsterError` with stable API error codes.
 pub fn ensure_double_submit_token(req: &HttpRequest) -> Result<()> {
     aster_forge_middleware::actix::csrf::ensure_double_submit_token_with_names(req, token_names())
         .map_err(map_csrf_error)
 }
 
+/// Service-request variant of [`ensure_double_submit_token`] for middleware
+/// call chains.
 pub fn ensure_service_double_submit_token(req: &ServiceRequest) -> Result<()> {
     aster_forge_middleware::actix::csrf::ensure_service_double_submit_token_with_names(
         req,
@@ -105,6 +103,8 @@ pub fn ensure_service_double_submit_token(req: &ServiceRequest) -> Result<()> {
     .map_err(map_csrf_error)
 }
 
+/// Validates the request source (`Origin`/`Referer`/`Sec-Fetch-Site`) against
+/// the runtime public site URLs, mapping Forge CSRF failures to `AsterError`.
 pub fn ensure_request_source_allowed(
     req: &HttpRequest,
     runtime_config: &RuntimeConfig,
@@ -118,6 +118,8 @@ pub fn ensure_request_source_allowed(
     .map_err(map_csrf_error)
 }
 
+/// Service-request variant of [`ensure_request_source_allowed`] for middleware
+/// call chains.
 pub fn ensure_service_request_source_allowed(
     req: &ServiceRequest,
     runtime_config: &RuntimeConfig,

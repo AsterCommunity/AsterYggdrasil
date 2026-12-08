@@ -103,18 +103,44 @@ trusted_proxies = []
 [rate_limit]
 enabled = true
 
+# Per client IP on login, registration, password/email flows, passkey login,
+# external-auth flows and Yggdrasil authenticate/signout. Launcher token
+# traffic (Yggdrasil refresh/validate/invalidate) is exempt. Behind a reverse
+# proxy, list it in network_trust.trusted_proxies or all players share its IP.
 [rate_limit.auth]
 seconds_per_request = 2
 burst_size = 5
 
+# Per client IP on anonymous site reads: texture library browsing, the
+# frontend bootstrap config, session check, captcha and external-auth provider
+# discovery. Launcher and game-server protocol traffic and texture previews
+# are exempt.
 [rate_limit.public]
 seconds_per_request = 1
 burst_size = 30
 
+# Per client IP on the signed-in site API outside /admin (account, profiles,
+# wardrobe, profile and session management), plus the Yggdrasil texture
+# upload/delete API in its own bucket.
 [rate_limit.api]
 seconds_per_request = 1
 burst_size = 120
 
+# Per client IP on the admin API.
 [rate_limit.write]
 seconds_per_request = 2
 burst_size = 10
+
+[frontend]
+# Directory replacing the embedded app served under /app/ (build it with the
+# /app/ base path). Empty uses the embedded app.
+app_dir = ""
+# builtin | dir | disabled | redirect
+landing_mode = "builtin"
+# Static site served for / and every non-/app path when landing_mode = "dir".
+landing_dir = ""
+# External landing page when landing_mode = "redirect".
+landing_redirect_url = ""
+# Content-Security-Policy for a dir landing or the redirect bridge page;
+# empty keeps the built-in policy. Rejected in the other modes.
+landing_csp = ""

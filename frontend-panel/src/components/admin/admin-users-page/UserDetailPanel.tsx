@@ -3,13 +3,14 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { handleApiError } from "@/hooks/useApiError";
+import { logger } from "@/lib/logger";
 import { passwordSchema } from "@/lib/validation";
 import { adminMinecraftProfileService } from "@/services/adminService";
 import type {
 	AdminUserInfo,
 	IdCursor,
 	MinecraftTextureMetadata,
-	OperatorScope,
+	PermissionId,
 	UpdateAdminUserRequest,
 	UserRole,
 	UserStatus,
@@ -42,7 +43,7 @@ type UserDetailDraftState = {
 	confirmPasswordError?: string;
 	revokingSessions: boolean;
 	savingForcePasswordChange: boolean;
-	operatorScopes: OperatorScope[];
+	operatorScopes: PermissionId[];
 	role: UserRole;
 	savingPassword: boolean;
 	savingProfile: boolean;
@@ -62,7 +63,7 @@ type UserDetailDraftAction =
 			errors: { confirmPassword?: string; password?: string };
 	  }
 	| { type: "set_role"; value: UserRole }
-	| { type: "set_operator_scopes"; value: OperatorScope[] }
+	| { type: "set_operator_scopes"; value: PermissionId[] }
 	| { type: "set_status"; value: UserStatus }
 	| { type: "set_username"; value: string };
 
@@ -185,7 +186,7 @@ async function attachMinecraftProfileSkinUrls(
 					skinUrl: findBoundSkinTexture(textures)?.url ?? null,
 				};
 			} catch (error) {
-				console.warn("Failed to load Minecraft profile skin avatar", error);
+				logger.warn("Failed to load Minecraft profile skin avatar", error);
 				return { ...profile, skinUrl: null };
 			}
 		}),
@@ -424,7 +425,7 @@ export function UserDetailPanel({
 								onEmailChange={(value) =>
 									dispatch({ type: "set_email", value })
 								}
-								onOperatorScopesChange={(value) =>
+								onPermissionIdsChange={(value) =>
 									dispatch({ type: "set_operator_scopes", value })
 								}
 								onRoleChange={(value) => dispatch({ type: "set_role", value })}

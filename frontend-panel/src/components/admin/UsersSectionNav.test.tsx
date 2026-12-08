@@ -23,10 +23,10 @@ describe("UsersSectionNav", () => {
 
 		expect(
 			screen.getByRole("link", { name: /admin.users.userList/ }),
-		).toHaveAttribute("href", "/admin/users");
+		).toHaveAttribute("href", "/app/admin/users");
 		expect(
 			screen.getByRole("link", { name: /admin.users.invitationRecords/ }),
-		).toHaveAttribute("href", "/admin/users/invitations");
+		).toHaveAttribute("href", "/app/admin/users/invitations");
 	});
 
 	it("keeps section controls visually aligned with the compact header action size", () => {

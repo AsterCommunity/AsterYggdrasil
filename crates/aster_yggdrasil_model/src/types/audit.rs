@@ -1,52 +1,82 @@
+//! Audit trail domain types: actions and audited entity kinds.
+
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-macro_rules! define_audit_actions {
-    ($($variant:ident => $name:literal),+ $(,)?) => {
+/// Defines one audit wire enum whose variant names double as stable
+/// snake_case database values. The literal listed per variant is the single
+/// source of truth for SeaORM storage, serde serialization, and the
+/// `as_str`/`from_str_name` pair.
+macro_rules! define_audit_wire_enum {
+    (
+        $(#[$enum_meta:meta])*
+        $enum_name:ident, $kind:literal {
+            $($variant:ident => $wire_value:literal),+ $(,)?
+        }
+    ) => {
+        $(#[$enum_meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
         #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
         #[sea_orm(rs_type = "String", db_type = "String(StringLen::N(64))")]
         #[serde(rename_all = "snake_case")]
-        pub enum AuditAction {
+        pub enum $enum_name {
             $(
-                #[sea_orm(string_value = $name)]
-                #[serde(rename = $name)]
+                #[doc = concat!("Audit ", $kind, " stored and serialized as `", $wire_value, "`.")]
+                #[sea_orm(string_value = $wire_value)]
+                #[serde(rename = $wire_value)]
                 $variant,
             )+
         }
 
-        impl AuditAction {
-            pub const COUNT: usize = <[()]>::len(&[$(define_audit_actions!(@unit $variant)),+]);
+        impl $enum_name {
+            /// Number of distinct audit values; grows with the enum.
+            pub const COUNT: usize = <[()]>::len(&[$(define_audit_wire_enum!(@unit $variant)),+]);
+            /// Every value in declaration order, the canonical iteration order.
             pub const ALL: [Self; Self::COUNT] = [$(Self::$variant,)+];
 
+            /// Stable snake_case storage and serialization name.
             pub const fn as_str(self) -> &'static str {
                 match self {
-                    $(Self::$variant => $name,)+
+                    $(Self::$variant => $wire_value,)+
                 }
             }
 
+            /// Parses back a name produced by [`$enum_name::as_str`].
             pub fn from_str_name(value: &str) -> Option<Self> {
                 match value {
-                    $($name => Some(Self::$variant),)+
+                    $($wire_value => Some(Self::$variant),)+
                     _ => None,
                 }
             }
 
+            /// Zero-based position in [`$enum_name::ALL`], used as a dense
+            /// index for per-value aggregation.
             pub fn index(self) -> usize {
                 Self::ALL
                     .iter()
-                    .position(|action| *action == self)
-                    .expect("audit action should be present in AuditAction::ALL")
+                    .position(|value| *value == self)
+                    .expect(concat!(
+                        "audit ",
+                        $kind,
+                        " should be present in ",
+                        stringify!($enum_name),
+                        "::ALL"
+                    ))
             }
         }
     };
     (@unit $variant:ident) => { () };
 }
 
-define_audit_actions! {
+define_audit_wire_enum! {
+    /// One auditable operation, persisted with its stable snake_case name.
+    ///
+    /// The name doubles as the database value and the wire value served to
+    /// the admin audit view; never rename an existing entry.
+    AuditAction, "action" {
     SystemSetup => "system_setup",
     ServerStart => "server_start",
     ServerShutdown => "server_shutdown",
@@ -119,6 +149,7 @@ define_audit_actions! {
     YggdrasilSignout => "yggdrasil_signout",
     YggdrasilJoinServer => "yggdrasil_join_server",
     YggdrasilSessionForwardCheck => "yggdrasil_session_forward_check",
+    }
 }
 
 impl AsRef<str> for AuditAction {
@@ -128,6 +159,8 @@ impl AsRef<str> for AuditAction {
 }
 
 impl AuditAction {
+    /// Coarse category shown in the admin audit view (`system`, `config`,
+    /// `task`, `user`, `yggdrasil`, `admin`, `mail`, `external_auth`).
     pub const fn group(self) -> &'static str {
         match self {
             Self::SystemSetup | Self::ServerStart | Self::ServerShutdown => "system",
@@ -208,70 +241,29 @@ impl fmt::Display for AuditAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum AuditEntityType {
-    System,
-    SystemConfig,
-    User,
-    Invitation,
-    AuthSession,
-    Passkey,
-    ExternalAuthProvider,
-    ExternalAuthIdentity,
-    ApiToken,
-    Mail,
-    Task,
-    UserBan,
-    MinecraftProfile,
-    MinecraftTexture,
-    YggdrasilToken,
-    YggdrasilSession,
-}
-
-impl AuditEntityType {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::System => "system",
-            Self::SystemConfig => "system_config",
-            Self::User => "user",
-            Self::Invitation => "invitation",
-            Self::AuthSession => "auth_session",
-            Self::Passkey => "passkey",
-            Self::ExternalAuthProvider => "external_auth_provider",
-            Self::ExternalAuthIdentity => "external_auth_identity",
-            Self::ApiToken => "api_token",
-            Self::Mail => "mail",
-            Self::Task => "task",
-            Self::UserBan => "user_ban",
-            Self::MinecraftProfile => "minecraft_profile",
-            Self::MinecraftTexture => "minecraft_texture",
-            Self::YggdrasilToken => "yggdrasil_token",
-            Self::YggdrasilSession => "yggdrasil_session",
-        }
-    }
-
-    pub fn from_str_name(value: &str) -> Option<Self> {
-        match value {
-            "system" => Some(Self::System),
-            "system_config" => Some(Self::SystemConfig),
-            "user" => Some(Self::User),
-            "invitation" => Some(Self::Invitation),
-            "auth_session" => Some(Self::AuthSession),
-            "passkey" => Some(Self::Passkey),
-            "external_auth_provider" => Some(Self::ExternalAuthProvider),
-            "external_auth_identity" => Some(Self::ExternalAuthIdentity),
-            "api_token" => Some(Self::ApiToken),
-            "mail" => Some(Self::Mail),
-            "task" => Some(Self::Task),
-            "user_ban" => Some(Self::UserBan),
-            "minecraft_profile" => Some(Self::MinecraftProfile),
-            "minecraft_texture" => Some(Self::MinecraftTexture),
-            "yggdrasil_token" => Some(Self::YggdrasilToken),
-            "yggdrasil_session" => Some(Self::YggdrasilSession),
-            _ => None,
-        }
+define_audit_wire_enum! {
+    /// Kind of the entity an audit entry points at, paired with the entry's
+    /// entity id.
+    ///
+    /// The name doubles as the database value and the wire value served to
+    /// the admin audit view; never rename an existing entry.
+    AuditEntityType, "entity type" {
+        System => "system",
+        SystemConfig => "system_config",
+        User => "user",
+        Invitation => "invitation",
+        AuthSession => "auth_session",
+        Passkey => "passkey",
+        ExternalAuthProvider => "external_auth_provider",
+        ExternalAuthIdentity => "external_auth_identity",
+        ApiToken => "api_token",
+        Mail => "mail",
+        Task => "task",
+        UserBan => "user_ban",
+        MinecraftProfile => "minecraft_profile",
+        MinecraftTexture => "minecraft_texture",
+        YggdrasilToken => "yggdrasil_token",
+        YggdrasilSession => "yggdrasil_session",
     }
 }
 

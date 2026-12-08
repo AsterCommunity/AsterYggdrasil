@@ -5,6 +5,10 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{AppState, AppStateParts};
 use crate::texture_storage;
 
+/// Builds the [`AppState`] shared by every serve role: prepares the runtime
+/// temp dir, re-runs config validation at the runtime entry, then wires
+/// database handles, runtime config, cache, texture storage, mail, audit,
+/// metrics, and config sync into one assembled state.
 pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
     aster_forge_runtime::ensure_runtime_temp_dir(&config.server.temp_dir)
         .await
@@ -45,18 +49,17 @@ async fn prepare_state(
     let db_handles =
         crate::db::runtime::prepare_database_handles(&config.database, metrics.clone()).await?;
 
-    let runtime_config = crate::config::runtime::prepare_runtime_config(
+    crate::services::ops::config::bootstrap_insecure_cookies(
         db_handles.writer(),
-        db_handles.reader(),
-        &config.auth,
+        config.auth.bootstrap_insecure_cookies,
     )
     .await?;
-    crate::services::yggdrasil::session_forward::prepare_runtime_session_forward_servers(
-        db_handles.writer(),
-    )
-    .await?;
-    crate::services::yggdrasil::signature::prepare_runtime_signature_key(db_handles.writer())
+    crate::services::ops::config::ensure_defaults(db_handles.writer()).await?;
+    let runtime_config =
+        crate::config::runtime::prepare_runtime_config(db_handles.reader(), &config.auth).await?;
+    crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
+    crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
     let cache = create_runtime_cache(config.as_ref()).await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 

@@ -4,8 +4,6 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::api::response::SystemInfoResponse;
-use crate::api::routes::health;
 use crate::db::repository::{
     audit_log_repo, auth_session_repo, background_task_repo, minecraft_profile_repo,
     minecraft_texture_repo, user_repo, yggdrasil_token_repo,
@@ -13,6 +11,7 @@ use crate::db::repository::{
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::ops::audit::{self, AuditLogEntry};
+use crate::services::ops::health::{self, SystemInfoResponse};
 use crate::services::ops::task;
 use crate::services::ops::task::types::{RuntimeSystemHealthStatus, RuntimeTaskResult};
 use aster_yggdrasil_model::types::audit::AuditAction;
@@ -63,40 +62,62 @@ const YGGDRASIL_ACTIVITY_ACTIONS: &[AuditAction] = &[
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Platform-wide counts for the admin overview cards.
 pub struct AdminOverviewSummary {
+    /// All registered user accounts.
     pub total_users: u64,
+    /// All live Minecraft profiles.
     pub minecraft_profile_count: u64,
+    /// All stored texture records.
     pub texture_count: u64,
+    /// Currently unrevoked auth sessions.
     pub active_session_count: u64,
+    /// Currently valid Yggdrasil access tokens.
     pub active_yggdrasil_token_count: u64,
+    /// Background tasks currently being executed.
     pub processing_task_count: u64,
+    /// Background tasks waiting to run, including retry-scheduled ones.
     pub pending_task_count: u64,
 }
 
+/// Verdict for one platform service shown in the overview service grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub enum AdminOverviewServiceStatusKind {
+    /// Service is operating normally.
     Ok,
+    /// Service needs attention (e.g. a queue is backing up).
     Warning,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// One platform service's status line for the admin overview service grid.
 pub struct AdminOverviewServiceStatus {
+    /// Stable service identifier (e.g. `database`, `background_tasks`).
     pub key: String,
+    /// Verdict for this service.
     pub status: AdminOverviewServiceStatusKind,
+    /// Primary measurement shown for the service, preformatted.
     pub metric: Option<String>,
+    /// Secondary explanatory text, when the service has more to say.
     pub detail: Option<String>,
 }
 
+/// System health verdict shown in the overview; `Unknown` when no health
+/// check has run yet or the report is missing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub enum AdminOverviewSystemHealthStatus {
+    /// No health report available.
     Unknown,
+    /// All checked components operational.
     Healthy,
+    /// Operational with fallbacks in effect.
     Degraded,
+    /// Some components not operational.
     Unhealthy,
 }
 
@@ -112,46 +133,77 @@ impl From<RuntimeSystemHealthStatus> for AdminOverviewSystemHealthStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// One runtime component's health verdict for the overview health panel.
 pub struct AdminOverviewSystemHealthComponent {
+    /// Stable component identifier (e.g. `database`, `cache`).
     pub name: String,
+    /// Verdict for this component.
     pub status: AdminOverviewSystemHealthStatus,
+    /// Human-readable explanation of the verdict.
     pub message: String,
+    /// Structured key/value details for diagnostics; omitted when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<aster_forge_runtime::HealthComponentDetail>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Latest known system health for the overview panel, sourced from the most
+/// recent health-check and storage-consistency tasks rather than a live
+/// probe.
 pub struct AdminOverviewSystemHealthSummary {
+    /// Worst verdict across all reported components.
     pub status: AdminOverviewSystemHealthStatus,
+    /// Per-component verdicts.
     pub components: Vec<AdminOverviewSystemHealthComponent>,
+    /// When the sourced report was produced (UTC); absent when no check has
+    /// run yet.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Background task record the report came from, when one exists.
     pub task_id: Option<i64>,
+    /// Report summary line, falling back to the task's status text.
     pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// One day of platform activity counts for the overview trend chart.
 pub struct AdminOverviewTrendPoint {
+    /// UTC calendar day this point covers, formatted `YYYY-MM-DD`.
     pub date: String,
+    /// Distinct users with a user-scope audit action that day.
     pub active_users: u64,
+    /// Distinct profiles with a Yggdrasil audit action that day.
     pub active_players: u64,
+    /// Texture uploads recorded that day.
     pub new_textures: u64,
+    /// Yggdrasil protocol audit records created that day.
     pub yggdrasil_api_calls: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Aggregate admin dashboard response: counters, service statuses, system
+/// health, activity trend, and the latest audit entries.
 pub struct AdminOverviewResp {
+    /// Platform-wide counts.
     pub summary: AdminOverviewSummary,
+    /// Per-service status lines for the service grid.
     pub services: Vec<AdminOverviewServiceStatus>,
+    /// Latest known system health.
     pub system_health: AdminOverviewSystemHealthSummary,
+    /// Daily activity counts for the trend chart.
     pub activity_trend: Vec<AdminOverviewTrendPoint>,
+    /// Most recent audit entries for the activity feed.
     pub recent_activity: Vec<AuditLogEntry>,
+    /// Process/system metadata (version, uptime, backend choices).
     pub system_info: SystemInfoResponse,
 }
 
+/// Aggregates everything the admin dashboard needs: platform counters,
+/// per-service statuses, latest system health, the 7-day activity trend, and
+/// the most recent audit entries.
 pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
     let total_users = user_repo::count_all(state.reader_db()).await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
@@ -237,6 +289,8 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
     })
 }
 
+/// Builds the last [`ACTIVITY_TREND_DAYS`] days of per-day activity counts
+/// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
     let today = chrono::Utc::now().date_naive();
     let mut points = Vec::new();
@@ -511,15 +565,12 @@ mod tests {
     use crate::services::ops::task::{
         RuntimeTaskRunOutcome, SystemRuntimeTaskKind, record_runtime_task_run,
     };
-    use aster_yggdrasil_model::entities::{
-        auth_session, background_task, minecraft_profile, minecraft_texture, user,
-    };
+    use aster_yggdrasil_model::entities::{auth_session, background_task, minecraft_profile, user};
     use aster_yggdrasil_model::types::{
         audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
         task::BackgroundTaskStatus, task::StoredTaskPayload, task::StoredTaskResult,
-        user::UserRole, user::UserStatus, yggdrasil::MinecraftTextureLibraryStatus,
-        yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-        yggdrasil::MinecraftTextureVisibility,
+        user::UserRole, user::UserStatus, yggdrasil::MinecraftTextureModel,
+        yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
     };
     async fn test_state() -> AppState {
         let texture_root = std::env::temp_dir().join(format!(
@@ -548,7 +599,7 @@ mod tests {
             .expect("admin overview test runtime config should reload");
         let config = Arc::new(crate::config::Config {
             database: db_cfg,
-            texture_storage: crate::config::TextureStorageConfig {
+            texture_storage: aster_yggdrasil_texture_storage::TextureStorageConfig {
                 backend: "local".to_string(),
                 local_root: texture_root.to_string_lossy().to_string(),
                 ..Default::default()
@@ -657,25 +708,38 @@ mod tests {
     }
 
     async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
-        minecraft_texture_repo::create(
+        let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            minecraft_texture_repo::CreateMinecraftTexture {
-                user_id,
-                texture_type: MinecraftTextureType::Skin,
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: hash,
                 mime_type: "image/png",
                 file_size: 1,
-                width: 64,
-                height: 64,
-                texture_model: MinecraftTextureModel::Default,
-                visibility: MinecraftTextureVisibility::Private,
-                is_wardrobe_item: true,
-                display_name: None,
             },
         )
         .await
-        .expect("admin overview test texture should insert");
+        .expect("fixture blob should insert");
+        let texture =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                minecraft_texture_repo::create(
+                    txn,
+                    minecraft_texture_repo::CreateMinecraftTexture {
+                        blob_id: blob.id,
+                        user_id,
+                        texture_type: MinecraftTextureType::Skin,
+                        width: 64,
+                        height: 64,
+                        texture_model: MinecraftTextureModel::Default,
+                        visibility: MinecraftTextureVisibility::Private,
+                    },
+                )
+                .await
+            })
+            .await
+            .expect("admin overview test texture should insert");
+        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
+            .await
+            .expect("admin overview test wardrobe entry should insert");
     }
 
     async fn insert_texture_at(
@@ -684,27 +748,42 @@ mod tests {
         hash: &str,
         created_at: chrono::DateTime<Utc>,
     ) {
-        minecraft_texture::ActiveModel {
-            user_id: Set(user_id),
-            texture_type: Set(MinecraftTextureType::Skin),
-            hash: Set(hash.to_string()),
-            storage_key: Set(hash.to_string()),
-            mime_type: Set("image/png".to_string()),
-            file_size: Set(1),
-            width: Set(64),
-            height: Set(64),
-            texture_model: Set(MinecraftTextureModel::Default),
-            visibility: Set(MinecraftTextureVisibility::Private),
-            is_wardrobe_item: Set(true),
-            display_name: Set(None),
-            library_status: Set(MinecraftTextureLibraryStatus::Private),
-            created_at: Set(created_at),
-            updated_at: Set(created_at),
-            ..Default::default()
-        }
-        .insert(state.writer_db())
+        let blob = crate::db::repository::texture_blob_repo::create(
+            state.writer_db(),
+            crate::db::repository::texture_blob_repo::CreateTextureBlob {
+                hash,
+                storage_key: hash,
+                mime_type: "image/png",
+                file_size: 1,
+            },
+        )
         .await
-        .expect("admin overview test dated texture should insert");
+        .expect("fixture blob should insert");
+        let texture =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                minecraft_texture_repo::create(
+                    txn,
+                    minecraft_texture_repo::CreateMinecraftTexture {
+                        blob_id: blob.id,
+                        user_id,
+                        texture_type: MinecraftTextureType::Skin,
+                        width: 64,
+                        height: 64,
+                        texture_model: MinecraftTextureModel::Default,
+                        visibility: MinecraftTextureVisibility::Private,
+                    },
+                )
+                .await
+            })
+            .await
+            .expect("admin overview test dated texture should insert");
+        minecraft_texture_repo::set_created_and_updated_at(
+            state.writer_db(),
+            texture.id,
+            created_at,
+        )
+        .await
+        .expect("admin overview test dated texture timestamp should update");
     }
 
     async fn insert_session(

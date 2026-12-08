@@ -6,113 +6,170 @@ use serde::Serialize;
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{user_ban_repo, user_repo};
 use crate::errors::{AsterError, Result};
-use crate::runtime::DatabaseRuntimeState;
+use crate::runtime::{DatabaseRuntimeState, PermissionRegistryRuntimeState};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
 use aster_forge_utils::text::char_count;
 use aster_yggdrasil_model::entities::{user_ban, user_ban_event};
+use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
 use aster_yggdrasil_model::types::{
-    user::UserBanEventType, user::UserBanScope, user::UserBanScopes, user::UserBanScopesError,
-    user::UserBanStatus,
+    user::UserBanEventType, user::UserBanScopes, user::UserBanScopesError, user::UserBanStatus,
 };
 
 const REASON_MAX_CHARS: usize = 128;
 const NOTE_MAX_CHARS: usize = 1000;
 
 #[derive(Debug, Clone)]
+/// Payload for creating a user capability ban.
 pub struct CreateUserBanInput {
+    /// User that will be banned.
     pub target_user_id: i64,
-    pub scopes: Vec<UserBanScope>,
+    /// Capability scopes the ban applies to; must be non-empty and must not
+    /// overlap any other effective ban on the same user.
+    pub scopes: Vec<PermissionId>,
+    /// Internal justification recorded in the audit trail (1-128 chars).
     pub reason: String,
+    /// Optional reason shown to the affected user.
     pub public_reason: Option<String>,
+    /// Optional note visible only to administrators.
     pub admin_note: Option<String>,
+    /// Ban start time; defaults to the current time when omitted.
     pub starts_at: Option<DateTime<Utc>>,
+    /// Ban expiry time; `None` means the ban never expires.
     pub expires_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Default)]
+/// Payload for patching an existing ban; omitted fields keep their value.
 pub struct UpdateUserBanInput {
-    pub scopes: Option<Vec<UserBanScope>>,
+    /// Replacement scope set applied wholesale when provided.
+    pub scopes: Option<Vec<PermissionId>>,
+    /// Replacement internal reason.
     pub reason: Option<String>,
+    /// Nullable patch for the user-facing reason.
     pub public_reason: Option<NullablePatch<String>>,
+    /// Nullable patch for the administrator note.
     pub admin_note: Option<NullablePatch<String>>,
+    /// Replacement start time.
     pub starts_at: Option<DateTime<Utc>>,
+    /// Nullable patch for the expiry time; clearing it makes the ban permanent.
     pub expires_at: Option<NullablePatch<DateTime<Utc>>>,
 }
 
 #[derive(Debug, Clone, Default)]
+/// Filter and pagination parameters for the cursor-paged ban listing.
 pub struct ListUserBansInput {
+    /// Page size; clamped to at most 100 items.
     pub limit: u64,
+    /// `(created_at, id)` continuation cursor from the previous page.
     pub cursor: Option<(DateTime<Utc>, i64)>,
+    /// Restrict the page to bans against this user.
     pub user_id: Option<i64>,
-    pub scope: Option<UserBanScope>,
+    /// Restrict the page to bans containing this scope (applied in memory).
+    pub scope: Option<PermissionId>,
+    /// Restrict the page to bans with this stored status.
     pub status: Option<UserBanStatus>,
+    /// When true, only bans effective at the current time are returned.
     pub effective_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+/// Serializable view of a ban record for API responses.
 pub struct UserBanInfo {
+    /// Ban record identifier.
     pub id: i64,
+    /// Banned user identifier.
     pub user_id: i64,
-    pub scopes: Vec<UserBanScope>,
+    /// Capability scopes the ban covers.
+    pub scopes: Vec<PermissionId>,
+    /// Status stored on the record (`active` or `revoked`).
     pub status: UserBanStatus,
+    /// Stored status folded with the time window, so an unrevoked ban past
+    /// its expiry reads as `expired`.
     pub effective_status: UserBanStatus,
+    /// Whether the ban currently blocks the user's scopes.
     pub effective: bool,
+    /// Internal justification recorded when the ban was created or updated.
     pub reason: String,
+    /// Reason surfaced to the affected user, if any.
     pub public_reason: Option<String>,
+    /// Administrator-only note, if any.
     pub admin_note: Option<String>,
+    /// Administrator who created the ban, when known.
     pub created_by_user_id: Option<i64>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Time the ban takes effect.
     pub starts_at: DateTime<Utc>,
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
+    /// Expiry time; `None` marks a permanent ban.
     pub expires_at: Option<DateTime<Utc>>,
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
+    /// Time the ban was lifted early, when revoked.
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Administrator who revoked the ban, when revoked by a user account.
     pub revoked_by_user_id: Option<i64>,
+    /// Note recorded when the ban was revoked.
     pub revoke_note: Option<String>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Record creation time.
     pub created_at: DateTime<Utc>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Record last-update time.
     pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+/// Serializable audit entry describing one lifecycle transition of a ban.
 pub struct UserBanEventInfo {
+    /// Event record identifier.
     pub id: i64,
+    /// Ban the event belongs to.
     pub ban_id: i64,
+    /// Administrator who performed the transition, when known.
     pub actor_user_id: Option<i64>,
+    /// Transition kind (`created`, `updated` or `revoked`).
     pub event_type: UserBanEventType,
+    /// Status before the transition; `None` on creation.
     pub previous_status: Option<UserBanStatus>,
+    /// Status after the transition.
     pub next_status: Option<UserBanStatus>,
-    pub previous_scopes: Option<Vec<UserBanScope>>,
-    pub next_scopes: Option<Vec<UserBanScope>>,
+    /// Scope set before the transition; `None` on creation.
+    pub previous_scopes: Option<Vec<PermissionId>>,
+    /// Scope set after the transition.
+    pub next_scopes: Option<Vec<PermissionId>>,
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
+    /// Expiry time before the transition.
     pub previous_expires_at: Option<DateTime<Utc>>,
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
+    /// Expiry time after the transition.
     pub next_expires_at: Option<DateTime<Utc>>,
+    /// Free-form note recorded with the transition.
     pub note: Option<String>,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    /// Time the transition was recorded.
     pub created_at: DateTime<Utc>,
 }
 
-pub async fn ensure_user_not_banned<S>(state: &S, user_id: i64, scope: UserBanScope) -> Result<()>
+/// Guard rejecting the request with a 403 when the user carries an effective
+/// ban covering the given capability scope.
+pub async fn ensure_user_not_banned<S>(state: &S, user_id: i64, scope: PermissionId) -> Result<()>
 where
     S: DatabaseRuntimeState,
 {
-    if let Some(ban) = active_user_ban_for_scope(state, user_id, scope).await? {
+    if let Some(ban) = active_user_ban_for_scope(state, user_id, &scope).await? {
         tracing::debug!(
             user_id,
             ban_id = ban.id,
@@ -127,26 +184,34 @@ where
     Ok(())
 }
 
-pub async fn is_user_banned<S>(state: &S, user_id: i64, scope: UserBanScope) -> Result<bool>
+/// Returns whether the user currently has an effective ban on the scope,
+/// without raising an error.
+pub async fn is_user_banned<S>(state: &S, user_id: i64, scope: PermissionId) -> Result<bool>
 where
     S: DatabaseRuntimeState,
 {
-    Ok(active_user_ban_for_scope(state, user_id, scope)
+    Ok(active_user_ban_for_scope(state, user_id, &scope)
         .await?
         .is_some())
 }
 
+/// Returns the ban record currently effective on the scope, if any; a record
+/// is effective while it is active, unrevoked, started and not expired.
+/// Reads the writer handle: this is an authorization decision on the latest
+/// committed state.
 pub async fn active_user_ban_for_scope<S>(
     state: &S,
     user_id: i64,
-    scope: UserBanScope,
+    scope: &PermissionId,
 ) -> Result<Option<user_ban::Model>>
 where
     S: DatabaseRuntimeState,
 {
-    user_ban_repo::find_effective_for_scope(state.reader_db(), user_id, scope, Utc::now()).await
+    user_ban_repo::find_effective_for_scope(state.writer_db(), user_id, scope, Utc::now()).await
 }
 
+/// Lists every ban currently effective for the user, each carrying its
+/// folded effective status.
 pub async fn active_user_bans<S>(state: &S, user_id: i64) -> Result<Vec<UserBanInfo>>
 where
     S: DatabaseRuntimeState,
@@ -156,6 +221,9 @@ where
     Ok(bans.iter().map(|ban| ban_info_at(ban, now)).collect())
 }
 
+/// Returns a cursor-paged listing of bans with optional user, status and
+/// scope filtering; scope filtering happens in memory, so the reported total
+/// reflects the filtered page only.
 pub async fn list_user_bans<S>(
     state: &S,
     input: ListUserBansInput,
@@ -163,7 +231,7 @@ pub async fn list_user_bans<S>(
 where
     S: DatabaseRuntimeState,
 {
-    let scope_filter = input.scope;
+    let scope_filter = input.scope.as_ref();
     let page = user_ban_repo::list_cursor(
         state.reader_db(),
         input.limit,
@@ -188,7 +256,7 @@ where
         .items
         .iter()
         .map(|ban| ban_info_at(ban, now))
-        .filter(|ban| scope_filter.is_none_or(|scope| ban.scopes.contains(&scope)))
+        .filter(|ban| scope_filter.is_none_or(|scope| ban.scopes.contains(scope)))
         .collect::<Vec<_>>();
     let total = if scope_filter.is_some() {
         aster_forge_utils::numbers::usize_to_u64(items.len(), "filtered user ban total")?
@@ -203,23 +271,27 @@ where
     ))
 }
 
+/// Loads a single ban by id, mapped to its API view.
 pub async fn get_user_ban<S>(state: &S, ban_id: i64) -> Result<UserBanInfo>
 where
     S: DatabaseRuntimeState,
 {
-    let ban = user_ban(state, ban_id).await?;
+    let ban = user_ban(state.reader_db(), ban_id).await?;
     Ok(ban_info(&ban))
 }
 
+/// Creates a ban for the target user after validating the target exists, the
+/// time range is ordered, the texts fit their limits and no other effective
+/// ban overlaps the requested scopes; records a `Created` event inside the
+/// same transaction.
 pub async fn create_user_ban<S>(
     state: &S,
     actor_user_id: i64,
     input: CreateUserBanInput,
 ) -> Result<UserBanInfo>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    user_repo::find_by_id(state.reader_db(), input.target_user_id).await?;
     let starts_at = input.starts_at.unwrap_or_else(Utc::now);
     validate_time_range(starts_at, input.expires_at)?;
     let reason = normalize_required_text(
@@ -241,10 +313,20 @@ where
         "ban admin note",
     )?;
 
-    let scopes = normalize_scopes(input.scopes)?;
-    reject_duplicate_effective_scopes(state, input.target_user_id, scopes.as_slice(), None).await?;
-
-    let ban = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let ban = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Decision reads run on the writer inside the insert transaction,
+        // on a **locked** target row: two concurrent bans covering the same
+        // scope serialize here instead of both passing the duplicate-scope
+        // check and stacking two effective bans the revoke path cannot
+        // fully lift.
+        user_repo::lock_by_id(txn, input.target_user_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found(format!("user #{}", input.target_user_id))
+            })?;
+        let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
+        reject_duplicate_effective_scopes(txn, input.target_user_id, scopes.as_slice(), None)
+            .await?;
         let ban = user_ban_repo::create(
             txn,
             user_ban_repo::CreateUserBan {
@@ -274,14 +356,17 @@ where
                 note: Some(ban.reason.clone()),
             },
         )
-        .await?;
-        Ok(ban)
+        .await
+        .map(|_| ban)
     })
     .await?;
 
     Ok(ban_info(&ban))
 }
 
+/// Patches an existing ban while it is still effective, replacing scopes
+/// wholesale and applying nullable patches to the optional texts and expiry;
+/// records an `Updated` event with the previous and next state.
 pub async fn update_user_ban<S>(
     state: &S,
     actor_user_id: i64,
@@ -289,61 +374,81 @@ pub async fn update_user_ban<S>(
     input: UpdateUserBanInput,
 ) -> Result<UserBanInfo>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    let ban = user_ban(state, ban_id).await?;
-    if !is_effective(&ban, Utc::now()) {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::UserBanNotActive,
-            "only active user bans can be updated",
-        ));
-    }
+    let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Lock the target user first (same order as revoke), then re-read
+        // the ban so the patch decision serializes against concurrent
+        // revokes/patches instead of racing them.
+        let stale = user_ban(txn, ban_id).await?;
+        user_repo::lock_by_id(txn, stale.user_id).await?;
+        let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found_code(
+                    AsterErrorCode::UserBanNotFound,
+                    format!("user ban {ban_id}"),
+                )
+            })?;
+        if !is_effective(&ban, Utc::now()) {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "only active user bans can be updated",
+            ));
+        }
 
-    let previous_scopes = ban_scopes(&ban)?;
-    let next_scopes = match input.scopes {
-        Some(scopes) => normalize_scopes(scopes)?,
-        None => previous_scopes.clone(),
-    };
-    let next_starts_at = input.starts_at.unwrap_or(ban.starts_at);
-    let next_expires_at = match input.expires_at {
-        Some(NullablePatch::Null) => None,
-        Some(NullablePatch::Value(value)) => Some(value),
-        Some(NullablePatch::Absent) | None => ban.expires_at,
-    };
-    validate_time_range(next_starts_at, next_expires_at)?;
-    if next_scopes != previous_scopes {
-        reject_duplicate_effective_scopes(state, ban.user_id, next_scopes.as_slice(), Some(ban.id))
-            .await?;
-    }
-
-    let reason = input
-        .reason
-        .map(|value| {
-            normalize_required_text(
-                value,
-                REASON_MAX_CHARS,
-                AsterErrorCode::UserBanReasonInvalid,
-                "ban reason",
+        // Lock the target user before the duplicate-scope recheck so two
+        // concurrent patches serialize (same invariant as the create path).
+        user_repo::lock_by_id(txn, ban.user_id).await?;
+        let previous_scopes = ban_scopes(&ban)?;
+        let next_scopes = match input.scopes {
+            Some(scopes) => normalize_scopes(state.permission_registry(), scopes)?,
+            None => previous_scopes.clone(),
+        };
+        let next_starts_at = input.starts_at.unwrap_or(ban.starts_at);
+        let next_expires_at = match input.expires_at {
+            Some(NullablePatch::Null) => None,
+            Some(NullablePatch::Value(value)) => Some(value),
+            Some(NullablePatch::Absent) | None => ban.expires_at,
+        };
+        validate_time_range(next_starts_at, next_expires_at)?;
+        if next_scopes != previous_scopes {
+            reject_duplicate_effective_scopes(
+                txn,
+                ban.user_id,
+                next_scopes.as_slice(),
+                Some(ban.id),
             )
-        })
-        .transpose()?;
-    let public_reason = normalize_nullable_text_patch(
-        input.public_reason,
-        NOTE_MAX_CHARS,
-        AsterErrorCode::UserBanReasonInvalid,
-        "public ban reason",
-    )?;
-    let admin_note = normalize_nullable_text_patch(
-        input.admin_note,
-        NOTE_MAX_CHARS,
-        AsterErrorCode::UserBanReasonInvalid,
-        "ban admin note",
-    )?;
+            .await?;
+        }
 
-    let previous_status = ban.status;
-    let previous_expires_at = ban.expires_at;
-    let next_scopes_value = UserBanScopes::new(next_scopes.clone()).map_err(scope_error)?;
-    let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+        let reason = input
+            .reason
+            .map(|value| {
+                normalize_required_text(
+                    value,
+                    REASON_MAX_CHARS,
+                    AsterErrorCode::UserBanReasonInvalid,
+                    "ban reason",
+                )
+            })
+            .transpose()?;
+        let public_reason = normalize_nullable_text_patch(
+            input.public_reason,
+            NOTE_MAX_CHARS,
+            AsterErrorCode::UserBanReasonInvalid,
+            "public ban reason",
+        )?;
+        let admin_note = normalize_nullable_text_patch(
+            input.admin_note,
+            NOTE_MAX_CHARS,
+            AsterErrorCode::UserBanReasonInvalid,
+            "ban admin note",
+        )?;
+
+        let previous_status = ban.status;
+        let previous_expires_at = ban.expires_at;
+        let next_scopes_value = UserBanScopes::new(next_scopes.clone()).map_err(scope_error)?;
         let updated = user_ban_repo::update(
             txn,
             ban,
@@ -356,7 +461,13 @@ where
                 expires_at: (next_expires_at != previous_expires_at).then_some(next_expires_at),
             },
         )
-        .await?;
+        .await?
+        .ok_or_else(|| {
+            AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "user ban was concurrently revoked or is no longer active",
+            )
+        })?;
         user_ban_repo::create_event(
             txn,
             user_ban_repo::CreateUserBanEvent {
@@ -373,12 +484,27 @@ where
             },
         )
         .await?;
+        // Interval re-validation on the **post-write** row: the effective
+        // window can race with a concurrent patch of the other timestamp
+        // field, and the stale-snapshot validation above cannot see that.
+        // A violation fails the transaction, rolling the patch back.
+        if updated
+            .expires_at
+            .is_some_and(|expires| expires <= updated.starts_at)
+        {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserBanDurationInvalid,
+                "ban expiry must be after its start",
+            ));
+        }
         Ok(updated)
     })
     .await?;
     Ok(ban_info(&updated))
 }
 
+/// Lifts a still-effective ban early, stamping the revocation time, actor
+/// and optional note; records a `Revoked` event in the same transaction.
 pub async fn revoke_user_ban<S>(
     state: &S,
     actor_user_id: i64,
@@ -388,24 +514,37 @@ pub async fn revoke_user_ban<S>(
 where
     S: DatabaseRuntimeState,
 {
-    let ban = user_ban(state, ban_id).await?;
-    if !is_effective(&ban, Utc::now()) {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::UserBanNotActive,
-            "only active user bans can be revoked",
-        ));
-    }
     let revoke_note = normalize_optional_text(
         revoke_note,
         NOTE_MAX_CHARS,
         AsterErrorCode::UserBanReasonInvalid,
         "ban revoke note",
     )?;
-    let previous_status = ban.status;
-    let previous_scopes = ban_scopes(&ban)?;
-    let previous_expires_at = ban.expires_at;
     let revoked_at = Utc::now();
-    let updated = crate::db::transaction::with_transaction(state.writer_db(), async |txn| {
+    let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        // Lock the target user first (same order as patch), then re-read
+        // the ban: both paths serialize on the same two rows in the same
+        // order, so a patch racing a revoke either completes before it or
+        // sees the revoked row.
+        let stale = user_ban(txn, ban_id).await?;
+        user_repo::lock_by_id(txn, stale.user_id).await?;
+        let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found_code(
+                    AsterErrorCode::UserBanNotFound,
+                    format!("user ban {ban_id}"),
+                )
+            })?;
+        if !is_effective(&ban, Utc::now()) {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "only active user bans can be revoked",
+            ));
+        }
+        let previous_status = ban.status;
+        let previous_scopes = ban_scopes(&ban)?;
+        let previous_expires_at = ban.expires_at;
         let updated = user_ban_repo::revoke(
             txn,
             ban,
@@ -413,7 +552,13 @@ where
             revoke_note.clone(),
             revoked_at,
         )
-        .await?;
+        .await?
+        .ok_or_else(|| {
+            AsterError::validation_error_code(
+                AsterErrorCode::UserBanNotActive,
+                "user ban was concurrently revoked or is no longer active",
+            )
+        })?;
         user_ban_repo::create_event(
             txn,
             user_ban_repo::CreateUserBanEvent {
@@ -436,46 +581,48 @@ where
     Ok(ban_info(&updated))
 }
 
+/// Lists the audit trail of lifecycle events recorded for a ban, ordered by
+/// the repository; errors when the ban itself does not exist.
 pub async fn list_user_ban_events<S>(state: &S, ban_id: i64) -> Result<Vec<UserBanEventInfo>>
 where
     S: DatabaseRuntimeState,
 {
-    user_ban(state, ban_id).await?;
+    user_ban(state.reader_db(), ban_id).await?;
     let events = user_ban_repo::list_events(state.reader_db(), ban_id).await?;
     Ok(events.iter().map(event_info).collect())
 }
 
-async fn user_ban<S>(state: &S, ban_id: i64) -> Result<user_ban::Model>
-where
-    S: DatabaseRuntimeState,
-{
+/// Loads one ban row on the given connection. Callers pass `writer_db()` /
+/// a transaction when the read feeds a write decision, `reader_db()` for
+/// display-only listings.
+async fn user_ban<C: sea_orm::ConnectionTrait>(db: &C, ban_id: i64) -> Result<user_ban::Model> {
     if ban_id <= 0 {
         return Err(AsterError::record_not_found_code(
             AsterErrorCode::UserBanNotFound,
             "invalid user ban id",
         ));
     }
-    user_ban_repo::find_by_id(state.reader_db(), ban_id)
-        .await?
-        .ok_or_else(|| {
-            AsterError::record_not_found_code(
-                AsterErrorCode::UserBanNotFound,
-                format!("user ban '{ban_id}'"),
-            )
-        })
+    user_ban_repo::find_by_id(db, ban_id).await?.ok_or_else(|| {
+        AsterError::record_not_found_code(
+            AsterErrorCode::UserBanNotFound,
+            format!("user ban '{ban_id}'"),
+        )
+    })
 }
 
-async fn reject_duplicate_effective_scopes<S>(
-    state: &S,
+/// Rejects when any scope is already covered by a different effective ban.
+/// Takes a connection so callers run it on the writer inside the insert /
+/// update transaction — the check is a write-decision input, and a read
+/// outside that transaction would let two concurrent bans on the same scope
+/// both pass.
+async fn reject_duplicate_effective_scopes<C: sea_orm::ConnectionTrait>(
+    db: &C,
     user_id: i64,
-    scopes: &[UserBanScope],
+    scopes: &[PermissionId],
     excluding_ban_id: Option<i64>,
-) -> Result<()>
-where
-    S: DatabaseRuntimeState,
-{
+) -> Result<()> {
     for scope in scopes {
-        if user_ban_repo::find_effective_for_scope(state.reader_db(), user_id, *scope, Utc::now())
+        if user_ban_repo::find_effective_for_scope(db, user_id, scope, Utc::now())
             .await?
             .is_some_and(|ban| Some(ban.id) != excluding_ban_id)
         {
@@ -543,13 +690,40 @@ fn event_info(event: &user_ban_event::Model) -> UserBanEventInfo {
     }
 }
 
-fn normalize_scopes(scopes: Vec<UserBanScope>) -> Result<Vec<UserBanScope>> {
+fn normalize_scopes(
+    registry: &PermissionRegistry,
+    scopes: Vec<PermissionId>,
+) -> Result<Vec<PermissionId>> {
+    validate_capability_permissions(registry, &scopes)?;
     UserBanScopes::new(scopes)
         .and_then(|scopes| scopes.as_vec())
         .map_err(scope_error)
 }
 
-fn ban_scopes(ban: &user_ban::Model) -> Result<Vec<UserBanScope>> {
+/// Rejects the ban unless every identifier is registered and names a player
+/// capability; admin-panel areas cannot be banned.
+fn validate_capability_permissions(
+    registry: &PermissionRegistry,
+    scopes: &[PermissionId],
+) -> Result<()> {
+    for scope in scopes {
+        let Some(descriptor) = registry.get(scope) else {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::PermissionNotRegistered,
+                format!("capability '{scope}' is not registered"),
+            ));
+        };
+        if descriptor.kind != PermissionKind::Capability {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::PermissionNotRegistered,
+                format!("capability '{scope}' is not a player capability"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn ban_scopes(ban: &user_ban::Model) -> Result<Vec<PermissionId>> {
     ban.scopes.as_vec().map_err(scope_error)
 }
 

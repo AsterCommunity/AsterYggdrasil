@@ -81,6 +81,7 @@ const sidebar = assertUniqueSidebarLinks([
 			{ label: "能力封禁", translations: { "en-US": "Capability Bans" }, link: "/guide/user-bans/" },
 			{ label: "配置和密钥", translations: { "en-US": "Config and Keys" }, link: "/guide/configuration/" },
 			{ label: "对象存储", translations: { "en-US": "Object Storage" }, link: "/guide/storage/" },
+			{ label: "自定义前端", translations: { "en-US": "Custom Frontend" }, link: "/guide/custom-frontend/" },
 			{ label: "审计与后台任务", translations: { "en-US": "Audit and Tasks" }, link: "/guide/audit-tasks/" },
 		],
 	},

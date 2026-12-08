@@ -9,6 +9,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { LoadingButton } from "@/components/common/LoadingButton";
+import { RefreshButton } from "@/components/common/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,24 +27,23 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { handleApiError } from "@/hooks/useApiError";
+import {
+	permissionLabel,
+	permissionLabels,
+	useRegistryPermissions,
+} from "@/lib/permissionRegistry";
 import { cn } from "@/lib/utils";
+import { banFormSchema } from "@/lib/validation";
 import { adminUserService } from "@/services/adminService";
 import type {
+	AdminPermissionInfo,
 	CreateUserBanRequest,
+	PermissionId,
 	UpdateUserBanRequest,
 	UserBanEventInfo,
 	UserBanInfo,
-	UserBanScope,
 	UserBanStatus,
 } from "@/types/api";
-
-const USER_BAN_SCOPES = [
-	"yggdrasil_access",
-	"yggdrasil_join",
-	"minecraft_profile_manage",
-	"texture_upload",
-	"texture_library_interact",
-] as const satisfies readonly UserBanScope[];
 
 type BanDialogState =
 	| { mode: "create"; ban?: undefined }
@@ -53,7 +54,7 @@ type BanFormState = {
 	expiresAt: string;
 	publicReason: string;
 	reason: string;
-	scopes: UserBanScope[];
+	scopes: PermissionId[];
 	startsAt: string;
 };
 
@@ -69,7 +70,9 @@ function createBanFormState(ban?: UserBanInfo): BanFormState {
 		expiresAt: toDateTimeLocal(ban?.expires_at),
 		publicReason: ban?.public_reason ?? "",
 		reason: ban?.reason ?? "",
-		scopes: ban?.scopes?.length ? [...ban.scopes] : ["yggdrasil_access"],
+		scopes: ban?.scopes?.length
+			? [...ban.scopes]
+			: ["com.astercosm.yggdrasil.capability.yggdrasil.access"],
 		startsAt: toDateTimeLocal(ban?.starts_at),
 	};
 }
@@ -152,15 +155,15 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 		event.preventDefault();
 		if (!dialog) return;
 
-		const reason = form.reason.trim();
-		if (!reason) {
-			setFormError(t("admin.users.bans.reasonRequired"));
+		const parsed = banFormSchema.safeParse({
+			reason: form.reason,
+			scopes: form.scopes,
+		});
+		if (!parsed.success) {
+			setFormError(t(parsed.error.issues[0]?.message ?? ""));
 			return;
 		}
-		if (form.scopes.length === 0) {
-			setFormError(t("admin.users.bans.scopeRequired"));
-			return;
-		}
+		const reason = parsed.data.reason;
 
 		const startsAt = fromDateTimeLocal(form.startsAt);
 		const expiresAt = fromDateTimeLocal(form.expiresAt);
@@ -247,19 +250,7 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 					</p>
 				</div>
 				<div className="flex shrink-0 gap-2">
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={loading}
-						onClick={() => void reload()}
-					>
-						<Icon
-							name={loading ? "Spinner" : "RefreshCw"}
-							className={cn("size-4", loading && "animate-spin")}
-						/>
-						{t("common.refresh")}
-					</Button>
+					<RefreshButton loading={loading} onClick={() => void reload()} />
 					<Button type="button" size="sm" onClick={openCreateDialog}>
 						<Icon name="Plus" className="size-4" />
 						{t("admin.users.bans.create")}
@@ -336,6 +327,10 @@ function BanRow({
 	onRevoke: () => void;
 }) {
 	const { t } = useTranslation();
+	const registry = useRegistryPermissions("capability");
+	const capabilityLabels = permissionLabels(
+		registry.status === "ready" ? registry.permissions : [],
+	);
 	const active = ban.effective;
 	return (
 		<div className="grid gap-3 p-4 lg:grid-cols-[minmax(13rem,1.1fr)_minmax(0,1.4fr)_minmax(15rem,1fr)_auto] lg:items-center">
@@ -348,7 +343,7 @@ function BanRow({
 						{t(`admin.users.bans.status.${ban.effective_status}`)}
 					</Badge>
 					<span className="font-medium text-sm">
-						{formatScopes(t, ban.scopes)}
+						{formatScopes(t, ban.scopes, capabilityLabels)}
 					</span>
 				</div>
 				<p className="mt-1 text-xs text-muted-foreground">#{ban.id}</p>
@@ -421,7 +416,12 @@ function BanFormDialog({
 	submitting: boolean;
 }) {
 	const { t } = useTranslation();
+	const registry = useRegistryPermissions("capability");
 	const mode = dialog?.mode ?? "create";
+	// A failing or in-flight registry must not let an unshown default
+	// capability get submitted silently.
+	const capabilities = registry.status === "ready" ? registry.permissions : [];
+	const registryReady = registry.status === "ready" && capabilities.length > 0;
 	return (
 		<Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
 			<DialogContent
@@ -443,32 +443,53 @@ function BanFormDialog({
 					<div className="grid gap-4 md:grid-cols-2">
 						<div className="grid gap-2">
 							<Label>{t("admin.users.bans.scopeLabel")}</Label>
+							{registry.status !== "ready" ? (
+								<div className="flex items-center justify-between gap-3 rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-sm dark:border-white/10 dark:bg-white/[0.03]">
+									<span className="text-muted-foreground">
+										{registry.status === "loading"
+											? t("admin.users.bans.registryLoading")
+											: t("admin.users.bans.registryFailed")}
+									</span>
+									{registry.status === "error" ? (
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={registry.retry}
+										>
+											{t("admin.users.retryPermissionsLoad")}
+										</Button>
+									) : null}
+								</div>
+							) : null}
 							<div className="grid gap-2 rounded-md border border-border/70 bg-muted/20 p-2 dark:border-white/10 dark:bg-white/[0.03]">
-								{USER_BAN_SCOPES.map((scope) => (
+								{capabilities.map((permission) => (
 									<label
-										key={scope}
-										htmlFor={`user-ban-scope-${scope}`}
+										key={permission.id}
+										htmlFor={`user-ban-scope-${permission.id}`}
 										className={cn(
 											"flex cursor-pointer items-center gap-2 rounded-md border border-transparent px-2.5 py-2 text-sm transition-colors hover:bg-background/70 dark:hover:bg-white/[0.04]",
-											form.scopes.includes(scope)
+											form.scopes.includes(permission.id)
 												? "border-primary/25 bg-primary/8 text-foreground"
 												: "text-muted-foreground",
 											submitting && "cursor-not-allowed opacity-60",
 										)}
 									>
 										<Checkbox
-											id={`user-ban-scope-${scope}`}
-											checked={form.scopes.includes(scope)}
+											id={`user-ban-scope-${permission.id}`}
+											checked={form.scopes.includes(permission.id)}
 											disabled={submitting}
 											onCheckedChange={(checked) => {
 												const nextScopes = checked
-													? [...form.scopes, scope]
-													: form.scopes.filter((item) => item !== scope);
+													? [...form.scopes, permission.id]
+													: form.scopes.filter(
+															(item) => item !== permission.id,
+														);
 												onFormChange({ ...form, scopes: nextScopes });
 											}}
 										/>
 										<span className="min-w-0 flex-1">
-											{t(`admin.users.bans.scope.${scope}`)}
+											{permissionLabel(permission, t)}
 										</span>
 									</label>
 								))}
@@ -565,12 +586,15 @@ function BanFormDialog({
 					>
 						{t("common.cancel")}
 					</Button>
-					<Button type="submit" form="user-ban-form" disabled={submitting}>
-						{submitting ? (
-							<Icon name="Spinner" className="size-4 animate-spin" />
-						) : null}
+					<LoadingButton
+						type="submit"
+						form="user-ban-form"
+						loading={submitting}
+						disabled={!registryReady}
+						iconClassName="size-4"
+					>
 						{t(mode === "create" ? "admin.users.bans.create" : "common.save")}
-					</Button>
+					</LoadingButton>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
@@ -595,7 +619,13 @@ function RevokeBanDialog({
 	submitting: boolean;
 }) {
 	const { t } = useTranslation();
-	const descriptionScope = ban ? formatScopes(t, ban.scopes) : "";
+	const registry = useRegistryPermissions("capability");
+	const capabilityLabels = permissionLabels(
+		registry.status === "ready" ? registry.permissions : [],
+	);
+	const descriptionScope = ban
+		? formatScopes(t, ban.scopes, capabilityLabels)
+		: "";
 	return (
 		<Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
 			<DialogContent keepMounted className="sm:max-w-lg">
@@ -630,17 +660,16 @@ function RevokeBanDialog({
 					>
 						{t("common.cancel")}
 					</Button>
-					<Button
+					<LoadingButton
 						type="button"
 						variant="destructive"
-						disabled={!ban || submitting}
+						loading={submitting}
+						disabled={!ban}
+						iconClassName="size-4"
 						onClick={onSubmit}
 					>
-						{submitting ? (
-							<Icon name="Spinner" className="size-4 animate-spin" />
-						) : null}
 						{t("admin.users.bans.revoke")}
-					</Button>
+					</LoadingButton>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
@@ -657,6 +686,10 @@ function BanEventsDialog({
 	state: EventDialogState | null;
 }) {
 	const { t } = useTranslation();
+	const registry = useRegistryPermissions("capability");
+	const capabilityLabels = permissionLabels(
+		registry.status === "ready" ? registry.permissions : [],
+	);
 	return (
 		<Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
 			<DialogContent
@@ -709,7 +742,9 @@ function BanEventsDialog({
 											label={t("admin.users.bans.scopeLabel")}
 											next={event.next_scopes}
 											previous={event.previous_scopes}
-											translate={(value) => formatScopes(t, value)}
+											translate={(value) =>
+												formatScopes(t, value, capabilityLabels)
+											}
 										/>
 										<EventTransition
 											label={t("admin.users.bans.expiresAt")}
@@ -769,7 +804,13 @@ function EventTransition<T extends string | string[] | null | undefined>({
 
 function formatScopes(
 	t: ReturnType<typeof useTranslation>["t"],
-	scopes: readonly UserBanScope[],
+	scopes: readonly PermissionId[],
+	labels: Map<PermissionId, AdminPermissionInfo>,
 ) {
-	return scopes.map((scope) => t(`admin.users.bans.scope.${scope}`)).join(", ");
+	return scopes
+		.map((scope) => {
+			const descriptor = labels.get(scope);
+			return descriptor ? permissionLabel(descriptor, t) : scope;
+		})
+		.join(", ");
 }

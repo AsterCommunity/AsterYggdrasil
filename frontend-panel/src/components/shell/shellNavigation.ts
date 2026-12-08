@@ -1,7 +1,7 @@
 import type { IconName } from "@/components/ui/icon";
 import { hasOperatorScope } from "@/lib/operatorScopes";
-import { accountPaths, adminPaths, publicPaths } from "@/routes/routePaths";
-import type { OperatorScope } from "@/types/api";
+import { accountPaths, adminPaths, publicPaths } from "@/router/routePaths";
+import type { PermissionId } from "@/types/api";
 
 export type ShellScope = "account" | "admin";
 
@@ -10,7 +10,7 @@ export type ShellNavItem = {
 	labelKey: string;
 	icon: IconName;
 	end?: boolean;
-	operatorScope?: OperatorScope;
+	operatorScope?: PermissionId;
 	preload?: () => Promise<unknown>;
 };
 
@@ -38,13 +38,15 @@ export const accountNavItems: ShellNavItem[] = [
 		to: accountPaths.wardrobe,
 		labelKey: "nav.wardrobe",
 		icon: "FileImage",
-		preload: () => import("@/pages/account/TextureWardrobePage"),
+		preload: () =>
+			import("@/pages/account/texture-wardrobe-page/TextureWardrobePage"),
 	},
 	{
 		to: publicPaths.textureLibrary,
 		labelKey: "nav.textureLibrary",
 		icon: "Images",
-		preload: () => import("@/pages/PublicTextureLibraryPage"),
+		preload: () =>
+			import("@/pages/public-texture-library/PublicTextureLibraryPage"),
 	},
 	{
 		to: accountPaths.audit,
@@ -67,63 +69,71 @@ export const adminNavItems: ShellNavItem[] = [
 		labelKey: "admin.nav.overview",
 		icon: "Gauge",
 		end: true,
-		operatorScope: "overview",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.overview",
 		preload: () => import("@/pages/admin/AdminOverviewPage"),
 	},
 	{
 		to: adminPaths.users,
 		labelKey: "admin.nav.users",
 		icon: "User",
-		operatorScope: "users",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.users",
 		preload: () => import("@/pages/admin/AdminUsersPage"),
 	},
 	{
 		to: adminPaths.externalAuth,
 		labelKey: "admin.nav.externalAuth",
 		icon: "SignIn",
-		operatorScope: "external_auth",
-		preload: () => import("@/pages/admin/AdminExternalAuthPage"),
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.external_auth",
+		preload: () =>
+			import("@/pages/admin/admin-external-auth-page/AdminExternalAuthPage"),
 	},
 	{
 		to: adminPaths.yggdrasilForwarding,
 		labelKey: "admin.nav.yggdrasilForwarding",
 		icon: "Shuffle",
-		operatorScope: "settings",
-		preload: () => import("@/pages/admin/AdminYggdrasilForwardingPage"),
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.settings",
+		preload: () =>
+			import(
+				"@/pages/admin/admin-yggdrasil-forwarding-page/AdminYggdrasilForwardingPage"
+			),
 	},
 	{
 		to: adminPaths.textureLibrary,
 		labelKey: "admin.nav.textureLibrary",
 		icon: "Images",
-		operatorScope: "texture_library",
-		preload: () => import("@/pages/admin/AdminTextureLibraryTexturesPage"),
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.texture_library",
+		preload: () =>
+			import(
+				"@/pages/admin/admin-texture-library-textures-page/AdminTextureLibraryTexturesPage"
+			),
 	},
 	{
 		to: adminPaths.audit,
 		labelKey: "admin.nav.audit",
 		icon: "ClipboardText",
-		operatorScope: "audit",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.audit",
 		preload: () => import("@/pages/admin/AdminAuditPage"),
 	},
 	{
 		to: adminPaths.tasks,
 		labelKey: "admin.nav.tasks",
 		icon: "Queue",
-		operatorScope: "tasks",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.tasks",
 		preload: () => import("@/pages/admin/AdminTasksPage"),
 	},
 	{
 		to: adminPaths.settings,
 		labelKey: "admin.nav.settings",
 		icon: "Gear",
-		operatorScope: "settings",
-		preload: () => import("@/pages/admin/AdminSettingsPage"),
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.settings",
+		preload: () =>
+			import("@/pages/admin/admin-settings-page/AdminSettingsPage"),
 	},
 	{
 		to: adminPaths.about,
 		labelKey: "admin.nav.about",
 		icon: "Info",
-		operatorScope: "overview",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.overview",
 		preload: () => import("@/pages/admin/AdminAboutPage"),
 	},
 ];
@@ -134,7 +144,7 @@ export function getShellNavSections({
 	textureLibraryEnabled = true,
 }: {
 	isAdmin: boolean;
-	operatorScopes: readonly OperatorScope[];
+	operatorScopes: readonly PermissionId[];
 	textureLibraryEnabled?: boolean;
 }): ShellNavSection[] {
 	const visibleAccountItems = accountNavItems.filter(

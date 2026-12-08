@@ -3,32 +3,51 @@
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{user_operator_scope_repo, user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{
+    DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
+};
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
 use aster_forge_validation::email::normalize_email;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::{
-    user::AvatarSource, user::OperatorScope, user::UserRole, user::UserStatus,
+    permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
 };
 use chrono::Utc;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait, IntoActiveModel};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter,
+};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// Authenticated-user view returned by login, registration, and `/me`
+/// endpoints. Never includes credential material.
 pub struct AuthUserInfo {
+    /// Local user id.
     pub id: i64,
+    /// Unique login username (4-16 ASCII letters/digits/`_`/`-`).
     pub username: String,
+    /// Normalized account email.
     pub email: String,
+    /// Whether the account email has been verified.
     pub email_verified: bool,
+    /// New email awaiting verification during an email change; `None` when no
+    /// change is in flight.
     pub pending_email: Option<String>,
+    /// Account role (User, Operator, Admin).
     pub role: UserRole,
-    pub operator_scopes: Vec<OperatorScope>,
+    /// Operator-only scope grants; empty for non-operator accounts unless
+    /// explicitly loaded.
+    pub operator_scopes: Vec<PermissionId>,
+    /// Account status (active, disabled, pending activation).
     pub status: UserStatus,
+    /// Whether the account must change its password before normal use.
     pub must_change_password: bool,
+    /// Display name and avatar for the self audience; left at defaults by
+    /// constructors that skip the profile lookup.
     pub profile: UserProfileInfo,
 }
 
@@ -61,9 +80,11 @@ fn default_user_profile_info() -> UserProfileInfo {
     }
 }
 
+/// Builds the full auth user view: profile info for the self audience
+/// (display name + avatar) and operator scopes when the user is an operator.
 pub async fn auth_user_info<S>(state: &S, user: user::Model) -> Result<AuthUserInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let profile = profile::get_profile_info(state, &user, AvatarAudience::SelfUser).await?;
     let operator_scopes = auth_user_operator_scopes(state, &user).await?;
@@ -81,9 +102,11 @@ where
     })
 }
 
+/// Builds the auth user view without the profile lookup; `profile` stays at
+/// its default placeholder. Only operator scopes are loaded.
 pub async fn auth_request_user_info<S>(state: &S, user: user::Model) -> Result<AuthUserInfo>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
     let operator_scopes = auth_user_operator_scopes(state, &user).await?;
     Ok(AuthUserInfo {
@@ -92,22 +115,42 @@ where
     })
 }
 
-async fn auth_user_operator_scopes<S>(state: &S, user: &user::Model) -> Result<Vec<OperatorScope>>
+async fn auth_user_operator_scopes<S>(state: &S, user: &user::Model) -> Result<Vec<PermissionId>>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
     if user.role != UserRole::Operator {
         return Ok(Vec::new());
     }
-    user_operator_scope_repo::list_for_user(state.reader_db(), user.id).await
+    let stored = user_operator_scope_repo::list_for_user(state.reader_db(), user.id).await?;
+    // Only registry-recognized identifiers may participate in authorization
+    // gates; stray rows (manual SQL, future deprecations) never match.
+    let registry = state.permission_registry();
+    let mut scopes = Vec::with_capacity(stored.len());
+    for scope in stored {
+        if registry.contains(&scope) {
+            scopes.push(scope);
+        } else {
+            tracing::warn!(
+                user_id = user.id,
+                permission = %scope,
+                "dropping unregistered operator scope from stored grants"
+            );
+        }
+    }
+    Ok(scopes)
 }
 
-pub(super) async fn create_user<C, S>(
+/// Creates a user with a pre-computed Argon2 hash so the
+/// expensive hashing can run before the caller acquires a transaction or a
+/// lock (registration/bootstrap hold a sentinel row lock across creation).
+pub(super) async fn create_user_prehashed<C, S>(
     state: &S,
     db: &C,
     username: &str,
     email: &str,
     password: &str,
+    password_hash: String,
     role: UserRole,
 ) -> Result<user::Model>
 where
@@ -121,6 +164,7 @@ where
             username,
             email,
             password,
+            password_hash: Some(password_hash),
             role,
             status: UserStatus::Active,
             must_change_password: false,
@@ -133,6 +177,10 @@ struct CreateUserInput<'a> {
     username: &'a str,
     email: &'a str,
     password: &'a str,
+    /// Pre-computed Argon2 hash of `password`; when `Some`, it is stored
+    /// as-is and the expensive hashing runs outside any transaction/lock the
+    /// caller holds. `password` is still policy-validated either way.
+    password_hash: Option<String>,
     role: UserRole,
     status: UserStatus,
     must_change_password: bool,
@@ -151,18 +199,26 @@ where
         username,
         email,
         password,
+        password_hash: precomputed_hash,
         role,
         status,
         must_change_password,
     } = input;
     tracing::debug!(username, role = ?role, "creating user record");
     let email = validate_identity_input(username, email, password)?;
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let password_hash = runtimes
-        .password_hash_runtime()
-        .hash_password(password)
-        .await
-        .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))?;
+    let password_hash = match precomputed_hash {
+        Some(hash) => hash,
+        None => {
+            let runtimes = state.runtime_config().auth_runtimes()?;
+            runtimes
+                .password_hash_runtime()
+                .hash_password(password)
+                .await
+                .map_err(|error| {
+                    AsterError::internal_error(format!("password hashing failed: {error}"))
+                })?
+        }
+    };
     let user = user_repo::create_with_options(
         db,
         username,
@@ -177,6 +233,8 @@ where
     Ok(user)
 }
 
+/// Validates the username policy: 4-16 characters from ASCII letters,
+/// digits, `_`, and `-`.
 pub fn validate_username(username: &str) -> Result<()> {
     let username = username.trim();
     if username.len() < 4 {
@@ -200,10 +258,13 @@ pub fn validate_username(username: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validates the email syntax through the shared normalizer (which also
+/// lower-cases the domain); does not check availability.
 pub fn validate_email(email: &str) -> Result<()> {
     Ok(aster_forge_validation::email::normalize_email(email).map(|_| ())?)
 }
 
+/// Validates the password policy: 8-128 characters; no composition rules.
 pub fn validate_password(password: &str) -> Result<()> {
     if password.len() < 8 {
         return Err(AsterError::validation_error_code(
@@ -220,22 +281,39 @@ pub fn validate_password(password: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether the account's current email has a verification timestamp.
 pub fn is_email_verified(user: &user::Model) -> bool {
     user.email_verified_at.is_some()
 }
 
-/// Verifies a password against a known identifier's stored hash; failure keeps
-/// the invalid-credentials response. Public for the shared password flows.
+/// Fully validated inputs for [`create_user_with_role`].
 pub struct CreateUserWithRoleInput<'a> {
+    /// Username; checked against the username policy and uniqueness.
     pub username: &'a str,
+    /// Email; normalized and checked against active and pending uniqueness.
     pub email: &'a str,
+    /// Plaintext password; always checked against the password policy, and
+    /// hashed through the runtime Argon2 worker unless a
+    /// [`Self::password_hash`] is supplied.
     pub password: &'a str,
+    /// Pre-computed Argon2 hash of [`Self::password`]; when `Some`, it is
+    /// stored as-is so no hashing runs inside the caller's transaction or
+    /// lock. The plaintext is still policy-validated, so callers must pass
+    /// the password the hash was derived from.
+    pub password_hash: Option<String>,
+    /// Role assigned to the new account.
     pub role: UserRole,
+    /// Initial account status.
     pub status: UserStatus,
+    /// Whether the account must change its password before normal use.
     pub must_change_password: bool,
+    /// Verification timestamp to seed; `Some` marks the email as
+    /// pre-verified (e.g. asserted by an external auth provider).
     pub email_verified_at: Option<chrono::DateTime<Utc>>,
 }
 
+/// Looks up a user by username or email (exact match); used to resolve
+/// login identifiers. Returns `None` when no account matches.
 pub async fn find_user_by_identifier<C: ConnectionTrait>(
     db: &C,
     identifier: &str,
@@ -243,6 +321,10 @@ pub async fn find_user_by_identifier<C: ConnectionTrait>(
     user_repo::find_by_identifier(db, identifier).await
 }
 
+/// Creates a user with explicit role/status options: validates username,
+/// email, and password, enforces username/email uniqueness (including pending
+/// emails), generates a public UUID, and hashes the password through the
+/// runtime Argon2 worker. Session version starts at 1.
 pub async fn create_user_with_role<C, S>(
     db: &C,
     state: &S,
@@ -271,10 +353,7 @@ where
             .await?
             .is_some()
     {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
+        return Err(email_already_exists_error());
     }
 
     let now = Utc::now();
@@ -283,15 +362,18 @@ where
         public_uuid: Set(public_uuid),
         username: Set(input.username.to_string()),
         email: Set(email),
-        password_hash: Set(state
-            .runtime_config()
-            .auth_runtimes()?
-            .password_hash_runtime()
-            .hash_password(input.password)
-            .await
-            .map_err(|error| {
-                AsterError::internal_error(format!("password hashing failed: {error}"))
-            })?),
+        password_hash: Set(match input.password_hash {
+            Some(hash) => hash,
+            None => state
+                .runtime_config()
+                .auth_runtimes()?
+                .password_hash_runtime()
+                .hash_password(input.password)
+                .await
+                .map_err(|error| {
+                    AsterError::internal_error(format!("password hashing failed: {error}"))
+                })?,
+        }),
         role: Set(input.role),
         status: Set(input.status),
         must_change_password: Set(input.must_change_password),
@@ -318,34 +400,54 @@ pub(super) fn validate_identity_input(
     Ok(email)
 }
 
-/// Verifies a password against a known identifier's stored hash; failure keeps
-/// the invalid-credentials response. Public for the shared password flows.
-pub(super) async fn update_password_in_connection<C, S>(
-    state: &S,
+/// Stores an already computed Argon2 hash inside the caller's transaction,
+/// clears `must_change_password`, and bumps the session version so previously
+/// issued tokens become stale.
+///
+/// Callers hash (and verify) before opening the transaction: Argon2 is
+/// deliberately slow, and running it here would hold the user-row lock
+/// (`FOR UPDATE` on PostgreSQL/MySQL) for its whole duration. The write is a
+/// targeted UPDATE with an **atomic** version increment: a full-row
+/// write-back from a snapshot would revert concurrent admin changes
+/// (role/status/email), and a snapshot-based increment would let two
+/// concurrent bumps stomp each other back to a stale value.
+pub(super) async fn store_password_hash_in_connection<C>(
     db: &C,
-    user: user::Model,
-    new_password: &str,
-) -> Result<user::Model>
+    user_id: i64,
+    new_hash: String,
+) -> Result<()>
 where
     C: ConnectionTrait,
-    S: RuntimeConfigRuntimeState + ?Sized,
 {
-    validate_password(new_password)?;
-    let mut active = user.into_active_model();
-    let runtimes = state.runtime_config().auth_runtimes()?;
-    let new_hash = runtimes
-        .password_hash_runtime()
-        .hash_password(new_password)
+    use sea_orm::sea_query::Expr;
+    use sea_orm::sea_query::ExprTrait;
+    let outcome = user::Entity::update_many()
+        .col_expr(user::Column::PasswordHash, Expr::value(new_hash))
+        .col_expr(user::Column::MustChangePassword, Expr::value(false))
+        .col_expr(
+            user::Column::SessionVersion,
+            Expr::col(user::Column::SessionVersion).add(1),
+        )
+        .col_expr(user::Column::UpdatedAt, Expr::value(Utc::now()))
+        .filter(user::Column::Id.eq(user_id))
+        .filter(user::Column::SessionVersion.gte(0))
+        .filter(user::Column::SessionVersion.lt(i64::MAX))
+        .exec(db)
         .await
-        .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))?;
-    active.password_hash = Set(new_hash);
-    active.must_change_password = Set(false);
-    active.session_version = Set(active.session_version.unwrap().saturating_add(1));
-    active.updated_at = Set(Utc::now());
-    active
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    if outcome.rows_affected == 0 {
+        return Err(AsterError::record_not_found(format!("user #{user_id}")));
+    }
+    Ok(())
+}
+
+/// Rejects an email that another account already uses as its address or as a
+/// pending change; `exclude_user_id` exempts that account (the owner).
+/// The single response for an address another account owns or has claimed;
+/// every local-auth path that detects the conflict uses it, so the paths stay
+/// indistinguishable to the client.
+pub(super) fn email_already_exists_error() -> AsterError {
+    AsterError::validation_error_code(AsterErrorCode::AuthEmailExists, "email already exists")
 }
 
 pub(super) async fn ensure_email_available<C: ConnectionTrait>(
@@ -356,22 +458,19 @@ pub(super) async fn ensure_email_available<C: ConnectionTrait>(
     if let Some(existing) = user_repo::find_by_email(db, email).await?
         && Some(existing.id) != exclude_user_id
     {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
+        return Err(email_already_exists_error());
     }
     if let Some(existing) = user_repo::find_by_pending_email(db, email).await?
         && Some(existing.id) != exclude_user_id
     {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
+        return Err(email_already_exists_error());
     }
     Ok(())
 }
 
+/// Verifies a plaintext password against a stored Argon2 hash through the
+/// runtime worker pool; returns `false` on any verification failure instead
+/// of erroring. Public for the shared password flows.
 pub async fn verify_user_password<S>(state: &S, password: &str, stored_hash: &str) -> Result<bool>
 where
     S: RuntimeConfigRuntimeState,

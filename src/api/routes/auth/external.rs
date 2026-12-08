@@ -4,7 +4,9 @@ use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_
 use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
 use crate::api::middleware::csrf;
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
+use crate::config::frontend::app_path;
 use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -24,28 +26,63 @@ use serde::{Deserialize, Serialize};
 const AUTH_REDIRECT_PARAM: &str = "auth_redirect";
 const AUTH_REDIRECT_LOGIN_SUCCESS: &str = "login_success";
 
-pub fn configure(cfg: &mut web::ServiceConfig) {
+/// Configures the external identity endpoints under `/auth/external-auth`:
+/// provider discovery, browser login flows, email verification, and
+/// link management for the signed-in user.
+///
+/// The per-IP `auth` tier (shared with the `/auth` credential endpoints)
+/// wraps the flow endpoints: login start and the provider callback (it
+/// carries the authorization code and state), the password link (it takes a
+/// local password) and the email verification start and confirm (they send
+/// mail and consume a single-use token). Provider discovery carries the
+/// `public` tier and the session-authenticated link management the `api`
+/// tier, which runs before `JwtAuth` so an over-limit client is rejected
+/// before its token is verified.
+pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/auth/external-auth")
-            .route("/providers", web::get().to(list_providers))
-            .route("/{kind}/providers", web::get().to(list_providers_by_kind))
-            .route(
-                "/email-verification/start",
-                web::post().to(start_email_verification),
+            .service(
+                web::resource("/providers")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(list_providers)),
             )
-            .route(
-                "/email-verification/confirm",
-                web::get().to(confirm_email_verification),
+            .service(
+                web::resource("/{kind}/providers")
+                    .wrap(rate_limits.public())
+                    .route(web::get().to(list_providers_by_kind)),
             )
-            .route("/password-link", web::post().to(link_with_password))
+            .service(
+                web::resource("/email-verification/start")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(start_email_verification)),
+            )
+            .service(
+                web::resource("/email-verification/confirm")
+                    .wrap(rate_limits.auth())
+                    .route(web::get().to(confirm_email_verification)),
+            )
+            .service(
+                web::resource("/password-link")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(link_with_password)),
+            )
             .service(
                 web::scope("/links")
                     .wrap(JwtAuth)
+                    .wrap(rate_limits.api())
                     .route("", web::get().to(list_links))
                     .route("/{id}", web::delete().to(delete_link)),
             )
-            .route("/{kind}/{provider}/start", web::post().to(start_login))
-            .route("/{kind}/{provider}/callback", web::get().to(finish_login)),
+            .service(
+                web::resource("/{kind}/{provider}/start")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(start_login)),
+            )
+            .service(
+                web::resource("/{kind}/{provider}/callback")
+                    .wrap(rate_limits.auth())
+                    .route(web::get().to(finish_login)),
+            ),
     );
 }
 
@@ -60,8 +97,11 @@ fn parse_kind(value: &str) -> Result<ExternalAuthProviderKind> {
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
+/// Cursor query for paginating public external auth providers.
 pub struct ExternalAuthProviderCursorQuery {
+    /// Resume listing after providers ordered at or after this display name.
     pub after_display_name: Option<String>,
+    /// Tiebreaker provider ID for entries sharing the same display name.
     pub after_id: Option<i64>,
 }
 
@@ -73,8 +113,11 @@ pub struct ExternalAuthProviderCursorQuery {
     params(LimitQuery, ExternalAuthProviderCursorQuery),
     responses(
         (status = 200, description = "Enabled external auth providers", body = inline(ApiResponse<CursorPage<external::ExternalAuthPublicProvider, StringIdCursor>>)),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
+/// Lists enabled external auth providers so unauthenticated clients can
+/// discover the available login options.
 pub async fn list_providers(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
@@ -100,8 +143,10 @@ pub async fn list_providers(
     responses(
         (status = 200, description = "Enabled external auth providers for kind", body = inline(ApiResponse<CursorPage<external::ExternalAuthPublicProvider, StringIdCursor>>)),
         (status = 404, description = "Provider kind not found"),
+        (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
+/// Lists enabled external auth providers filtered to one provider kind.
 pub async fn list_providers_by_kind(
     state: web::Data<AppState>,
     path: web::Path<String>,
@@ -138,8 +183,11 @@ pub async fn list_providers_by_kind(
         (status = 200, description = "External auth authorization start response", body = inline(ApiResponse<external::ExternalAuthStartLoginResponse>)),
         (status = 400, description = "Provider is misconfigured or request is invalid"),
         (status = 404, description = "Provider not found"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
+/// Starts an external login for the given provider, returning the provider's
+/// authorization target with the flow state carried through the callback.
 pub async fn start_login(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -163,10 +211,16 @@ pub async fn start_login(
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+/// Response body describing the session state after an external-auth flow
+/// completes without a browser redirect.
 pub struct ExternalAuthFinishLoginResponse {
+    /// Login outcome, e.g. `authenticated` or `password_change_required`.
     pub status: &'static str,
+    /// Access token lifetime in seconds, when a session was established.
     pub expires_in: Option<u64>,
+    /// Pending email-verification flow token, when verification is required.
     pub flow_token: Option<String>,
+    /// Frontend path to return the user to once login completes.
     pub return_path: Option<String>,
 }
 
@@ -182,8 +236,12 @@ pub struct ExternalAuthFinishLoginResponse {
     ),
     responses(
         (status = 302, description = "External auth callback completed and redirected"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
+/// Completes an external login from the provider callback: issues session
+/// cookies on success or redirects into email verification / a status-bearing
+/// login URL when the flow requires it.
 pub async fn finish_login(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -233,7 +291,7 @@ pub async fn finish_login(
                 session.status,
                 local::AuthTokenStatus::PasswordChangeRequired
             ) {
-                "/force-password-change"
+                &app_path("/force-password-change")
             } else {
                 &result.primary_login.return_path
             };
@@ -267,8 +325,11 @@ pub async fn finish_login(
         (status = 200, description = "External auth email verification email queued", body = inline(ApiResponse<external::ExternalAuthEmailVerificationStartResponse>)),
         (status = 400, description = "Invalid flow or email"),
         (status = 403, description = "External auth linking or registration is not allowed"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
+/// Queues the verification email for a pending external login so the address
+/// can be confirmed before the session is issued.
 pub async fn start_email_verification(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -289,8 +350,13 @@ pub async fn start_email_verification(
     tag = "external-auth",
     operation_id = "auth_external_auth_confirm_email_verification",
     params(external::ExternalAuthEmailVerificationConfirmQuery),
-    responses((status = 302, description = "External auth email verification completed and redirected")),
+    responses(
+        (status = 302, description = "External auth email verification completed and redirected"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
 )]
+/// Consumes an external-login email verification token, completing the login
+/// with session cookies or redirecting to a status-bearing login URL.
 pub async fn confirm_email_verification(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -336,7 +402,7 @@ pub async fn confirm_email_verification(
         session.status,
         local::AuthTokenStatus::PasswordChangeRequired
     ) {
-        "/force-password-change"
+        &app_path("/force-password-change")
     } else {
         &result.primary_login.return_path
     };
@@ -357,8 +423,11 @@ pub async fn confirm_email_verification(
         (status = 200, description = "External auth identity linked", body = inline(ApiResponse<ExternalAuthFinishLoginResponse>)),
         (status = 400, description = "Invalid flow or request"),
         (status = 401, description = "Invalid credentials"),
+        (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
+/// Links an external identity from a pending login flow to an existing account
+/// by password confirmation, issuing session cookies on success.
 pub async fn link_with_password(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -403,9 +472,12 @@ pub async fn link_with_password(
     responses(
         (status = 200, description = "Linked external auth identities", body = inline(ApiResponse<CursorPage<external::ExternalAuthLinkInfo, DateTimeIdCursor>>)),
         (status = 401, description = "Not authenticated"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Lists the external identities linked to the current user's account with
+/// cursor pagination.
 pub async fn list_links(
     state: web::Data<AppState>,
     user: web::ReqData<AuthUserInfo>,
@@ -433,9 +505,11 @@ pub async fn list_links(
         (status = 200, description = "External auth identity unlinked"),
         (status = 401, description = "Not authenticated"),
         (status = 404, description = "External auth identity link not found"),
+        (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
+/// Unlinks one external identity from the current user's account.
 pub async fn delete_link(
     state: web::Data<AppState>,
     user: web::ReqData<AuthUserInfo>,
@@ -453,10 +527,11 @@ pub async fn delete_link(
 fn external_auth_error_redirect_response(state: &AppState, error: &AsterError) -> HttpResponse {
     tracing::warn!(error = %error, "external auth callback failed");
     let path = if error.status_code().is_server_error() {
-        "/login?external_auth=error".to_string()
+        app_path("/login?external_auth=error")
     } else {
         format!(
-            "/login?external_auth=error&code={}",
+            "{}?external_auth=error&code={}",
+            app_path("/login"),
             error.api_error_code().as_str()
         )
     };
@@ -472,7 +547,8 @@ fn external_auth_email_required_redirect_response(
     return_path: &str,
 ) -> HttpResponse {
     let path = format!(
-        "/login?external_auth=email_required&flow={}&return_path={}",
+        "{}?external_auth=email_required&flow={}&return_path={}",
+        app_path("/login"),
         urlencoding::encode(flow_token),
         urlencoding::encode(return_path)
     );
@@ -483,7 +559,11 @@ fn external_auth_email_required_redirect_response(
 }
 
 fn external_auth_status_redirect_response(state: &AppState, status: &str) -> HttpResponse {
-    let path = format!("/login?external_auth={}", urlencoding::encode(status));
+    let path = format!(
+        "{}?external_auth={}",
+        app_path("/login"),
+        urlencoding::encode(status)
+    );
     let redirect_url = site_url::public_app_url_or_path(state.runtime_config(), &path);
     HttpResponse::Found()
         .append_header((header::LOCATION, redirect_url))

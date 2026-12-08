@@ -6,10 +6,11 @@ import { ShellSidebar } from "@/components/shell/ShellSidebar";
 import { ShellTopbar } from "@/components/shell/ShellTopbar";
 import type { ShellScope } from "@/components/shell/shellNavigation";
 import { useAuthRedirectToast } from "@/hooks/useAuthRedirectToast";
+import { goToLanding } from "@/lib/landing";
 import { readStorageItem, STORAGE_KEYS, writeStorageItem } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AdminRouteFallback, AppRouteFallback } from "@/router/RouteFallback";
-import { adminPaths, publicPaths } from "@/routes/routePaths";
+import { adminPaths, publicPaths } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -98,9 +99,17 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 	}, []);
 
 	const handleLogout = useCallback(async () => {
-		await logout();
+		try {
+			await logout();
+		} catch {
+			// 本地会话已被 store 清理；服务端撤销未确认时如实提示。整页跳转会丢掉
+			// toast，所以失败时留在 app 内的登录页，让警告保持可见。
+			toast.warning(t("shell.logoutIncomplete"));
+			navigate(publicPaths.login, { replace: true });
+			return;
+		}
 		toast.success(t("shell.logoutSuccess"));
-		navigate(publicPaths.home, { replace: true });
+		goToLanding();
 	}, [logout, navigate, t]);
 
 	useEffect(() => {

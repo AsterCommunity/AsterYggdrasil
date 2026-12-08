@@ -4,7 +4,7 @@ import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination"
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
-import { adminMinecraftProfilePath, adminUserPath } from "@/routes/routePaths";
+import { adminMinecraftProfilePath, adminUserPath } from "@/router/routePaths";
 
 export type UserMinecraftProfileItem = {
 	id: string;

@@ -4,8 +4,8 @@ use futures::StreamExt;
 
 use crate::api::cache::{not_modified_response, request_etag_matches, weak_etag_for_sha256_hash};
 use crate::runtime::AppState;
-use crate::services::yggdrasil::protocol::{YggdrasilError, YggdrasilErrorKind};
-use crate::services::{ops::audit, texture, yggdrasil::protocol};
+use crate::services::yggdrasil::session_flow::{YggdrasilError, YggdrasilErrorKind};
+use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
 
 use super::yggdrasil_error_response;
@@ -29,9 +29,13 @@ use super::yggdrasil_error_response;
         (status = 400, description = "Invalid upload or texture", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 401, description = "Invalid token", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 403, description = "Forbidden profile", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
+        (status = 429, description = "Per-IP api rate limit", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
     ),
     security(("bearer" = [])),
 )]
+/// Stores an uploaded skin or cape for the profile named by the bearer token
+/// (`api/user/profile/{uuid}/{texture_type}`), answering 401 for a missing
+/// token as authlib-injector requires.
 pub async fn upload_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -61,7 +65,7 @@ pub async fn upload_texture(
     // authlib-injector explicitly requires 401 for missing Authorization on
     // texture upload/delete, even though other Yggdrasil invalid-token cases
     // in this codebase still use 403.
-    let Some(access_token) = crate::api::request_auth::bearer_token(&req) else {
+    let Some(access_token) = crate::services::auth::request::bearer_token(&req) else {
         tracing::debug!(
             profile_uuid = %uuid,
             texture_type = ?texture_type,
@@ -156,9 +160,12 @@ pub async fn upload_texture(
         (status = 400, description = "Invalid request", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 401, description = "Invalid token", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
         (status = 403, description = "Forbidden profile", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
+        (status = 429, description = "Per-IP api rate limit", body = aster_yggdrasil_protocol::YggdrasilErrorBody),
     ),
     security(("bearer" = [])),
 )]
+/// Removes the skin or cape bound to the token-authenticated profile,
+/// succeeding idempotently when no texture is present.
 pub async fn delete_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -186,7 +193,7 @@ pub async fn delete_texture(
     };
     // See upload_texture above: authlib-injector expects 401 here for missing
     // Authorization or invalid accessToken.
-    let Some(access_token) = crate::api::request_auth::bearer_token(&req) else {
+    let Some(access_token) = crate::services::auth::request::bearer_token(&req) else {
         tracing::debug!(
             profile_uuid = %uuid,
             texture_type = ?texture_type,
@@ -264,6 +271,8 @@ pub async fn delete_texture(
         (status = 404, description = "Texture not found"),
     ),
 )]
+/// Serves a stored texture PNG by its SHA-256 hash with ETag-based conditional
+/// requests, falling back to the embedded default skin when the hash matches it.
 pub async fn texture_by_hash(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -304,28 +313,28 @@ pub async fn texture_by_hash(
     if request_etag_matches(&req, &etag) {
         return not_modified_response(etag, texture::TEXTURE_CACHE_CONTROL);
     }
-    let download = match texture::download_texture_blob(state.get_ref(), &texture).await {
-        Ok(download) => download,
+    let blob = match texture::read_texture_blob_bytes(state.get_ref(), &hash, &texture).await {
+        Ok(blob) => blob,
         Err(error) => return error.error_response(),
     };
     tracing::debug!(
         hash,
-        content_type = %download.content_type,
-        size = download.size,
-        "yggdrasil texture by hash opened download"
+        content_type = %blob.content_type,
+        size = blob.bytes.len(),
+        "yggdrasil texture by hash served"
     );
     HttpResponse::Ok()
-        .content_type(download.content_type)
+        .insert_header((actix_web::http::header::CONTENT_TYPE, blob.content_type))
         .insert_header((
             actix_web::http::header::CACHE_CONTROL,
-            download.cache_control,
+            texture::TEXTURE_CACHE_CONTROL,
         ))
         .insert_header((actix_web::http::header::ETAG, etag))
         .insert_header((
             actix_web::http::header::CONTENT_LENGTH,
-            download.size.to_string(),
+            blob.bytes.len().to_string(),
         ))
-        .streaming(download.stream)
+        .body(blob.bytes)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -344,6 +353,8 @@ pub async fn texture_by_hash(
         (status = 502, description = "Forwarded texture upstream failed"),
     ),
 )]
+/// Validates a signed forwarded-texture ticket and proxies the PNG bytes from
+/// the upstream server, mapping failures to 404 or 502.
 pub async fn forwarded_texture_by_hash(
     state: web::Data<AppState>,
     path: web::Path<(i64, String, String)>,
@@ -354,7 +365,7 @@ pub async fn forwarded_texture_by_hash(
         texture_hash = %texture_hash,
         "received forwarded yggdrasil texture request by hash"
     );
-    let Some(url) = (match protocol::forwarded_texture_url(
+    let Some(url) = (match session_flow::forwarded_texture_url(
         state.get_ref(),
         upstream_id,
         &texture_hash,

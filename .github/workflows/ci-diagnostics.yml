@@ -15,6 +15,7 @@ on:
       - E2E
       - Security Audit
       - Docker Image
+      - Performance Benchmarks
       - Release
       - Deploy Documentation
     types: [completed]
@@ -54,7 +55,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Reconcile diagnostics
-        uses: AsterCommunity/aster-automation@f12ece993b91aadc1fe91433581b808fc44a389b # v0.1.0 candidate
+        uses: AsterCommunity/aster-automation@v0.1
         with:
           mode: ci-diagnostics
           token: ${{ steps.app-token.outputs.token }}

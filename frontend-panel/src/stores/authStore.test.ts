@@ -69,6 +69,126 @@ describe("authStore persistence", () => {
 		authServiceMock.uploadAvatar.mockResolvedValue(fullUser.profile);
 	});
 
+	it("drops the previous identity when /auth/me is rate limited after a refresh", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			expect(useAuthStore.getState().user?.username).toBe("steve");
+
+			// Another tab switched accounts: the refreshed cookie belongs to
+			// alex, but the identity read is rate limited.
+			const rateLimited = new ApiError("rate_limited", "Too Many Requests", {
+				retryable: true,
+			});
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+			const unverified = useAuthStore.getState();
+			expect(unverified.user).toBeNull();
+			expect(unverified.isAuthenticated).toBe(false);
+			expect(unverified.isAdmin).toBe(false);
+			expect(unverified.checking).toBe(true);
+			expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
+
+			// The background re-check keeps retrying transient failures and
+			// then adopts the identity the cookie actually belongs to.
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			authServiceMock.me.mockResolvedValueOnce({
+				...fullUser,
+				id: 8,
+				username: "alex",
+			});
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(useAuthStore.getState().user).toBeNull();
+			expect(useAuthStore.getState().checking).toBe(true);
+			await vi.advanceTimersByTimeAsync(2000);
+			const verified = useAuthStore.getState();
+			expect(verified.user?.username).toBe("alex");
+			expect(verified.checking).toBe(false);
+			expect(verified.isAuthStale).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("ends the session when the post-refresh re-check gets a definitive answer", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			authServiceMock.me.mockRejectedValueOnce(
+				new ApiError("rate_limited", "Too Many Requests", { retryable: true }),
+			);
+			await expect(useAuthStore.getState().refresh()).rejects.toBeInstanceOf(
+				ApiError,
+			);
+			authServiceMock.me.mockRejectedValueOnce(
+				new ApiError("auth.token_invalid", "token invalid"),
+			);
+			await vi.advanceTimersByTimeAsync(1000);
+			const state = useAuthStore.getState();
+			expect(state.user).toBeNull();
+			expect(state.checking).toBe(false);
+			expect(state.isAuthenticated).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("never lets a stale identity re-check overwrite a later sign-out or sign-in", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			const rateLimited = new ApiError("rate_limited", "Too Many Requests", {
+				retryable: true,
+			});
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+
+			// The user signs out before the re-check fires.
+			useAuthStore.getState().clear();
+			authServiceMock.me.mockResolvedValue({ ...fullUser, username: "alex" });
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(useAuthStore.getState().user).toBeNull();
+			expect(useAuthStore.getState().checking).toBe(false);
+
+			// A new sign-in while another re-check is pending is not replaced.
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+			authServiceMock.me.mockResolvedValue(fullUser);
+			await useAuthStore.getState().login("steve", "password");
+			authServiceMock.me.mockResolvedValue({ ...fullUser, username: "alex" });
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(useAuthStore.getState().user?.username).toBe("steve");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps the current identity when the refresh itself is rate limited", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+		await useAuthStore.getState().login("steve", "password");
+		authServiceMock.me.mockClear();
+		authServiceMock.refresh.mockRejectedValueOnce(
+			new ApiError("rate_limited", "Too Many Requests", { retryable: true }),
+		);
+
+		await expect(useAuthStore.getState().refresh()).rejects.toBeInstanceOf(
+			ApiError,
+		);
+		const state = useAuthStore.getState();
+		expect(state.user?.username).toBe("steve");
+		expect(state.isAuthenticated).toBe(true);
+		expect(state.checking).toBe(false);
+		expect(authServiceMock.me).not.toHaveBeenCalled();
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).not.toBeNull();
+	});
+
 	it("persists only non-sensitive display fields after login", async () => {
 		const { useAuthStore } = await loadStore();
 
@@ -225,7 +345,7 @@ describe("authStore persistence", () => {
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
@@ -251,16 +371,68 @@ describe("authStore persistence", () => {
 			new ApiError("network_error", "Network error", { retryable: true }),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
 			error: "Network error",
 			errorCode: "network_error",
 			isAuthenticated: false,
-			isAuthStale: true,
+			// Without a cached user there is no session to fall back on, so
+			// booting offline is the honest state instead of a stale session.
+			isAuthStale: false,
+			bootOffline: true,
 			user: null,
 		});
+	});
+
+	it("drops the boot-offline flag when a later hydration succeeds", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+		authServiceMock.me.mockRejectedValueOnce(
+			new ApiError("network_error", "Network error", { retryable: true }),
+		);
+
+		await useAuthStore.getState().bootstrap();
+		expect(useAuthStore.getState().bootOffline).toBe(true);
+
+		await useAuthStore.getState().bootstrap();
+		expect(useAuthStore.getState()).toMatchObject({
+			bootOffline: false,
+			isAuthenticated: true,
+			isAuthStale: false,
+		});
+	});
+
+	it("marks boot offline when the public session check cannot reach the server without a cached user", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+		authServiceMock.me.mockRejectedValue(
+			new ApiError("network_error", "Network error", { retryable: true }),
+		);
+
+		await useAuthStore.getState().bootstrap();
+
+		expect(useAuthStore.getState()).toMatchObject({
+			bootOffline: true,
+			isAuthStale: false,
+			isAuthenticated: false,
+		});
+	});
+
+	it("clears boot offline after a successful login", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+		authServiceMock.me.mockRejectedValueOnce(
+			new ApiError("network_error", "Network error", { retryable: true }),
+		);
+		await useAuthStore.getState().bootstrap();
+		expect(useAuthStore.getState().bootOffline).toBe(true);
+
+		await useAuthStore.getState().login("steve", "password");
+
+		expect(useAuthStore.getState().bootOffline).toBe(false);
+		expect(useAuthStore.getState().isAuthenticated).toBe(true);
 	});
 
 	it("checks public sessions without keeping public pages in a blocking state", async () => {
@@ -272,7 +444,7 @@ describe("authStore persistence", () => {
 			user: null,
 		});
 
-		await useAuthStore.getState().checkPublicSession();
+		await useAuthStore.getState().bootstrap();
 
 		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
 		expect(useAuthStore.getState()).toMatchObject({
@@ -299,7 +471,7 @@ describe("authStore persistence", () => {
 			new ApiError("auth.token_invalid", "token invalid"),
 		);
 
-		await useAuthStore.getState().hydrate();
+		await useAuthStore.getState().bootstrap();
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
@@ -307,6 +479,7 @@ describe("authStore persistence", () => {
 			errorCode: "auth.token_invalid",
 			isAuthenticated: false,
 			isAuthStale: false,
+			bootOffline: false,
 			user: null,
 		});
 		expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
@@ -325,6 +498,46 @@ describe("authStore persistence", () => {
 		expect(localStorage.getItem("asteryggdrasil-refresh-token")).toBeNull();
 		expect(sessionStorage.getItem("asteryggdrasil-auth-expires-at")).toBeNull();
 		expect(useAuthStore.getState().isAuthenticated).toBe(false);
+	});
+
+	it("clears the local session even when logout fails with a CSRF rejection", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+
+		await useAuthStore.getState().login("steve", "password");
+		authServiceMock.logout.mockRejectedValueOnce(
+			new ApiError("auth.csrf_missing", "missing CSRF header"),
+		);
+
+		await expect(useAuthStore.getState().logout()).rejects.toMatchObject({
+			code: "auth.csrf_missing",
+		});
+
+		expect(useAuthStore.getState()).toMatchObject({
+			isAuthenticated: false,
+			user: null,
+		});
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
+	});
+
+	it("clears the local session even when logout fails with a network error", async () => {
+		const { useAuthStore } = await loadStore();
+		const { ApiError } = await import("@/services/http");
+
+		await useAuthStore.getState().login("steve", "password");
+		authServiceMock.logout.mockRejectedValueOnce(
+			new ApiError("network_error", "Network error"),
+		);
+
+		await expect(useAuthStore.getState().logout()).rejects.toMatchObject({
+			code: "network_error",
+		});
+
+		expect(useAuthStore.getState()).toMatchObject({
+			isAuthenticated: false,
+			user: null,
+		});
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
 	});
 
 	it("persists the authenticated user after passkey login", async () => {
@@ -430,7 +643,9 @@ describe("authStore persistence", () => {
 		authServiceMock.me.mockResolvedValue({
 			...fullUser,
 			role: "operator",
-			operator_scopes: ["texture_library"],
+			operator_scopes: [
+				"com.astercosm.yggdrasil.permission.admin.texture_library",
+			],
 		});
 		const { useAuthStore } = await loadStore();
 
@@ -440,12 +655,22 @@ describe("authStore persistence", () => {
 			isAdmin: false,
 			isOperator: true,
 			canAccessAdminShell: true,
-			operatorScopes: ["texture_library"],
+			operatorScopes: [
+				"com.astercosm.yggdrasil.permission.admin.texture_library",
+			],
 		});
-		expect(useAuthStore.getState().hasOperatorScope("texture_library")).toBe(
-			true,
-		);
-		expect(useAuthStore.getState().hasOperatorScope("users")).toBe(false);
+		expect(
+			useAuthStore
+				.getState()
+				.hasPermissionId(
+					"com.astercosm.yggdrasil.permission.admin.texture_library",
+				),
+		).toBe(true);
+		expect(
+			useAuthStore
+				.getState()
+				.hasPermissionId("com.astercosm.yggdrasil.permission.admin.users"),
+		).toBe(false);
 	});
 
 	it("drops unknown operator scopes from cached users", async () => {
@@ -456,14 +681,41 @@ describe("authStore persistence", () => {
 				username: "steve",
 				role: "operator",
 				status: "active",
-				operator_scopes: ["texture_library", "not_real"],
+				operator_scopes: [
+					"com.astercosm.yggdrasil.permission.admin.texture_library",
+					"not_real",
+				],
 				profile: fullUser.profile,
 			}),
 		);
 
 		const { useAuthStore } = await loadStore();
 
-		expect(useAuthStore.getState().operatorScopes).toEqual(["texture_library"]);
+		expect(useAuthStore.getState().operatorScopes).toEqual([
+			"com.astercosm.yggdrasil.permission.admin.texture_library",
+		]);
+		expect(useAuthStore.getState().canAccessAdminShell).toBe(true);
+	});
+
+	it("upgrades legacy short-name scopes from cached users", async () => {
+		localStorage.setItem(
+			"asteryggdrasil-cached-user",
+			JSON.stringify({
+				id: 7,
+				username: "steve",
+				role: "operator",
+				status: "active",
+				operator_scopes: ["texture_library", "audit"],
+				profile: fullUser.profile,
+			}),
+		);
+
+		const { useAuthStore } = await loadStore();
+
+		expect(useAuthStore.getState().operatorScopes).toEqual([
+			"com.astercosm.yggdrasil.permission.admin.texture_library",
+			"com.astercosm.yggdrasil.permission.admin.audit",
+		]);
 		expect(useAuthStore.getState().canAccessAdminShell).toBe(true);
 	});
 

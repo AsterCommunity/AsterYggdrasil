@@ -43,6 +43,21 @@ Forge 直接拥有共享段的 schema 类型（`aster_forge_cache::CacheConfig`�
 
 `RuntimeConfig` 还承载进程运行时：`AuthRuntimes`（Forge `JwtSigner`/`JwtVerifier` 加有上限的 `PasswordHashRuntime` 和 dummy-hash 凭据）以及 config-sync 运行时。TTL key 热更；JWT secret 仅启动期。
 
+## 数据库句柄与事务
+
+运行时状态通过 Forge 的 `DbHandles` 暴露两个句柄:
+
+- `writer_db()` 是写句柄。事务、写入以及所有决定写入的读取都在这里执行。
+- `reader_db()` 是写事务之外的读取入口,用于列表、详情和响应投影。PostgreSQL、MySQL 与内存 SQLite 下它就是写连接池本身;文件 SQLite 下是同一文件上独立的 `query_only` WAL 连接池。**不存在副本**:读开始前已提交的写入一定可见。不要用复制延迟来论证句柄选择。
+
+需要防范的是「检查与使用之间的时间差」(TOCTOU),而不是延迟:
+
+- 写入的前置条件(存在性、归属、状态、唯一性、冷却、待定值)在该写入的事务**内部**、对行加锁(`lock_by_id`)后读取并复查。事务外的读取只是廉价的提前拒绝。repo 通过 Forge 的 `aster_forge_db::lock::LockingSelect`(`one_for_update`、`all_for_update`)加锁:PostgreSQL/MySQL 生成 `SELECT ... FOR UPDATE`,SQLite 保持普通读取,由单连接写池串行化写事务。不要在调用点 `match` 后端。
+- 多步变更在**同一个**事务中提交。参与更大操作的代码提供 `*_on(txn, effects, ..)` 形式,而不是自己开事务(档案删除与账号删除就是这样组合材质删除网关的)。
+- 数据库之外的副作用经由 Forge 的 `aster_forge_db::transaction::with_effects(state.writer_db(), CommitEffects::new(state), ..)`。事务边界和 `TransactionOutcome` 由 Forge 负责;副作用本身由 Yggdrasil 的 `services::commit_effects::CommitEffects` 负责:事务中登记的缓存失效在提交**确认成功或结果未知**后执行,物理 blob 清理只在确认提交后执行,已确认回滚两者都不执行。结果未知(`DatabaseCommitOutcomeUnknown`)绝不能跳过失效。测试用 Forge 的 `transaction::test_support::fail_commit`(`test-support` feature,支持 SQLite 与 PostgreSQL)注入结果未知。
+- 一个响应由多条必须彼此一致的查询拼成时(选择与投影,例如公开材质库目录),在 `aster_forge_db::transaction::with_read_snapshot(state.reader_db(), ..)` 内读取。
+- 唯一冲突通过分类后的数据库错误类型识别,不解析错误消息;具体是哪个约束冲突,在事务结束后通过重新查询判断(PostgreSQL 会拒绝已中止事务里的语句)。
+
 ## 响应信封
 
 序列化通过 transparent adapter（`src/api/response.rs`）委托给 Forge 的校验信封：`AsterErrorCode` 实现 `aster_forge_api::response::ApiResponseCode`，包装器把产品 code 注入 `ForgeApiResponse<T, AsterErrorCode>`。构造器在编译期拒绝状态错配（成功码不能带 error 元数据、失败码不能带 data）。
@@ -60,8 +75,23 @@ wire 形状：
 
 身份链、角色、operator 区域授权和玩家能力封禁见 [auth-model.md](auth-model.md)。
 
+## 材质生命周期
+
+材质生命周期状态机(`is_wardrobe_item`、`library_status`、profile 绑定)与转移规则见 [texture-lifecycle.md](texture-lifecycle.md)。
+
+## 材质搜索
+
+数据库维护的搜索索引、各后端匹配语义与按相关度分页见 [texture-search.md](texture-search.md)。
+
+## 缓存与失效
+
+进程内缓存的清单、键、TTL 与写路径失效清单见 [caching.md](caching.md)。
+
 ## 相关文档
 
 - [服务模块所有权](service-ownership.md)
 - [配置模型](config-model.md)
 - [认证模型](auth-model.md)
+- [缓存与失效](caching.md)
+- [材质生命周期](texture-lifecycle.md)
+- [材质搜索](texture-search.md)

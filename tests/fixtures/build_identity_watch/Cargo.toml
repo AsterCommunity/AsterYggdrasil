@@ -1,0 +1,15 @@
+[package]
+name = "build_identity_watch"
+version = "0.0.0"
+edition = "2024"
+build = "build.rs"
+
+[workspace]
+
+[features]
+default = ["server", "operations-cli"]
+server = []
+operations-cli = ["server"]
+
+[build-dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }

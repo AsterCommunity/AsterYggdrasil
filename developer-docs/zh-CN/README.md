@@ -8,9 +8,13 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 ## 架构
 
 - [架构总览](./architecture/index.md) —— workspace crate、运行时模型、配置三轨、响应信封
+- [日志规范](./architecture/logging.md) —— 日志/审计分工、级别语义、字段纪律、禁记清单、脱敏回归
 - [服务模块所有权](./architecture/service-ownership.md) —— 子域布局、state trait、Forge 委托
 - [配置模型](./architecture/config-model.md) —— 三轨及其归属
 - [认证模型](./architecture/auth-model.md) —— 身份链、角色、operator 区域授权、玩家能力封禁
+- [缓存与失效](./architecture/caching.md) —— 缓存清单、写路径失效清单、删除网关护栏
+- [材质生命周期](./architecture/texture-lifecycle.md) —— 衣柜成员关系、公开库审核轮次、删除规则
+- [材质搜索](./architecture/texture-search.md) —— 数据库维护的搜索索引、各后端匹配语义、按相关度分页
 
 ## 核心原则
 
@@ -54,6 +58,12 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 
 ## 后端扩展路径
 
+离线数据库迁移入口是 `src/cli/commands/database_migration/`，沿用 Drive 的 `Args → execute → Report → render` 与 plan/apply/verify/checkpoint 分层。产品保留 `plan.rs` 的完整表清单和依赖顺序、migration history、CLI 确认与呈现；共享复制内核下沉跟踪 [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104)。增加数据库表时同时更新 `plan.rs`、`tests/fixtures/database_migration.sql` 和 `tests/test_database_migration_cli.rs` 中的 `TABLES`；真实 CLI 测试会检查全部表非空并逐列比较迁移结果。
+
+与 Drive 一致，apply 在目标库懒创建 `aster_cli_database_migrations`。此 CLI 私有检查点表不进入产品 entity/migration 集合，普通服务启动和只读预览不会创建它；MySQL 使用 InnoDB，保证数据与检查点进度一起提交。
+
+迁移测试使用 `cargo nextest run --locked --profile database --test test_database_migration_cli`，包含真实 PostgreSQL/MySQL 容器、六个跨库方向及其中断恢复；完整测试目标在 nextest 中串行执行。不同 Cargo feature 构建必须串行执行，或分别设置 `CARGO_TARGET_DIR`；这些 E2E 会启动 `target/debug/aster_yggdrasil`，其他 feature 构建可能在测试期间覆盖该二进制。日常全量回归使用 `cargo nextest run --locked --profile ci --workspace`。运维步骤见[部署总览](https://yggdrasil.astercosm.com/deployment/)。
+
 新增后端能力时按这个形状走：
 
 ```text
@@ -86,7 +96,7 @@ frontend-panel/src/pages/      需要时增加页面
 3. `src/runtime/components.rs` 构建产品 runtime bundle，并注册后台任务、mail outbox、audit 和 database component。
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` 运行服务，等待退出信号并按 component dependency graph 关闭。
 
-当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务，配置同步断线重连后会从 writer DB 全量 reconcile。
+当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务：定时维护任务组只在持有 `aster_yggdrasil.background_tasks` runtime lease 的实例上运行（其他实例 standby 重试），队列消费者以带 token 栅栏的租约认领单个任务。`tests/test_scheduled_lease_takeover.rs` 用两个应用实例（各自的连接池与缓存、共享一个数据库）钉住这一点：同时运行时只有一个主实例，主实例优雅停止会把 lease 交给 standby，崩溃的持有者在 TTL 过期后被接管。lease 没有 fencing：续租卡住超过 TTL 的主实例会一直运行到续租返回，因此需要保持实例时钟同步，且数据库在 TTL 内可达。配置同步断线重连后会从 writer DB 全量 reconcile。
 
 ## 优雅退出
 
@@ -199,7 +209,7 @@ API contract 改动流程：
 命令：
 
 ```bash
-cargo test --features openapi --test generate_openapi
+cargo nextest run --profile ci --features openapi --test generate_openapi
 cd frontend-panel
 bun run generate-api
 ```
@@ -211,7 +221,7 @@ bun run generate-api
 约定：
 
 - `src/services/` 放 API wrapper。
-- `src/types/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
+- `src/services/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
 - `src/lib/presentation.ts` 放稳定 audit/task 展示格式化。
 - `src/pages/account/` 放登录后账号页面。
 - `src/pages/admin/` 放管理员页面。
@@ -223,13 +233,13 @@ Admin screen 应该保持信息密度适中、可扫描、可重复操作。Prof
 
 ## 测试
 
-常用命令：
+常用命令（测试需要先安装 [cargo-nextest](https://nexte.st/)，见 [CONTRIBUTING.md](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CONTRIBUTING.md)）：
 
 ```bash
 cargo fmt
 cargo check
-cargo test
-cargo test --features openapi --test generate_openapi
+cargo nextest run --profile ci
+cargo nextest run --profile ci --features openapi --test generate_openapi
 
 cd frontend-panel
 bun run check
@@ -240,19 +250,28 @@ bun run build
 常用目标测试：
 
 ```bash
-cargo test --test test_yggdrasil
-cargo test --test test_admin_tasks
-cargo test --test test_audit
-cargo test --test test_auth
-cargo test --test test_external_auth
-cargo test --test test_database_backends
-cargo test mail_template
-cargo test texture_service
-cargo test task_service::presentation
-cargo test shutdown_release_returns_processing_task_to_retry_without_failure_update
+cargo nextest run --profile ci --test test_yggdrasil
+cargo nextest run --profile ci --test test_admin_tasks
+cargo nextest run --profile ci --test test_audit
+cargo nextest run --profile ci --test test_auth
+cargo nextest run --profile ci --test test_external_auth
+cargo nextest run --profile ci --test test_database_backends
+cargo nextest run --profile ci mail_template
+cargo nextest run --profile ci services::texture::
+cargo nextest run --profile ci task::presentation
+cargo nextest run --profile ci shutdown_release_returns_processing_task_to_retry_without_failure_update
 ```
 
-改 migration、repository 或 SQL 时至少跑 SQLite 相关测试；涉及跨库语义时再跑 `ASTER_TEST_DATABASE_BACKEND=postgres|mysql cargo test --test test_database_backends`。改前端 service 或关键页面流程时跑 `bun run test`，涉及页面交互再跑对应 Playwright。
+改 migration、repository 或 SQL 时至少跑 SQLite 相关测试；涉及跨库语义时，对两个容器各跑一遍同一目标：
+
+```bash
+ASTER_TEST_DATABASE_BACKEND=postgres cargo nextest run --profile database --test test_database_backends
+ASTER_TEST_DATABASE_BACKEND=mysql cargo nextest run --profile database --test test_database_backends
+```
+
+改前端 service 或关键页面流程时跑 `bun run test`，涉及页面交互再跑对应 Playwright。
+
+`.config/nextest.toml` 定义了上面命令使用的 profile。`ci` 是 OpenAPI 与 coverage job 使用的 profile：只输出失败与慢测试、不重试、不 fail-fast。`database` 是集成 job 使用的 profile：固定 4 个测试线程，并为 testcontainers 启动保留慢测试超时窗口——单个测试跑满 4 个 120 s 周期仍未结束时会被终止并记为 `TIMEOUT`。
 
 渲染基准基线、参考环境和可比性规则见 [渲染基准基线](./render-benchmarks.md)。
 

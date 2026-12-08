@@ -1,8 +1,9 @@
 //! User-owned Minecraft texture asset entity.
 
+use crate::entities::texture_blob;
 use crate::types::{
-    yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
-    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
+    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
+    yggdrasil::MinecraftTextureVisibility,
 };
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -16,46 +17,57 @@ use utoipa::ToSchema;
     schema(as = MinecraftTextureModelEntity)
 )]
 #[sea_orm(table_name = "minecraft_textures")]
+/// User-uploaded texture asset (skin or cape), stored by content hash, with the
+/// metadata used by the owner's wardrobe and the public texture library.
 pub struct Model {
+    /// Auto-incrementing primary key.
     #[sea_orm(primary_key)]
     pub id: i64,
+    /// Owning user account.
     pub user_id: i64,
+    /// Asset kind (`skin` or `cape`).
     pub texture_type: MinecraftTextureType,
-    pub hash: String,
-    pub storage_key: String,
-    pub mime_type: String,
-    pub file_size: i64,
+    /// First-class physical blob referenced by this logical asset.
+    pub blob_id: i64,
+    /// Image width in pixels.
     pub width: i32,
+    /// Image height in pixels.
     pub height: i32,
+    /// Arm model this skin is drawn with (`default` wide or `slim`).
     pub texture_model: MinecraftTextureModel,
+    /// Owner-selected listing mode (`private` or `public`).
     pub visibility: MinecraftTextureVisibility,
-    pub is_wardrobe_item: bool,
-    pub display_name: Option<String>,
-    pub library_status: MinecraftTextureLibraryStatus,
-    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
-    pub library_submitted_at: Option<DateTimeUtc>,
-    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
-    pub library_reviewed_at: Option<DateTimeUtc>,
-    pub library_reviewer_user_id: Option<i64>,
-    pub library_review_note: Option<String>,
+    /// When the texture was uploaded.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: DateTimeUtc,
+    /// When the texture record was last modified.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub updated_at: DateTimeUtc,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+/// Relations from a texture to its owner, equipped slots, and tags.
 pub enum Relation {
+    /// Owning user account.
     #[sea_orm(
         belongs_to = "super::user::Entity",
         from = "Column::UserId",
         to = "super::user::Column::Id"
     )]
     User,
+    /// Profiles that currently have this texture equipped.
     #[sea_orm(has_many = "super::minecraft_profile_texture::Entity")]
     MinecraftProfileTextures,
+    /// Library tags attached to this texture.
     #[sea_orm(has_many = "super::minecraft_texture_tag_binding::Entity")]
     MinecraftTextureTagBindings,
+    /// Physical blob backing this logical asset.
+    #[sea_orm(
+        belongs_to = "super::texture_blob::Entity",
+        from = "Column::BlobId",
+        to = "super::texture_blob::Column::Id"
+    )]
+    TextureBlob,
 }
 
 impl Related<super::user::Entity> for Entity {
@@ -73,6 +85,12 @@ impl Related<super::minecraft_profile_texture::Entity> for Entity {
 impl Related<super::minecraft_texture_tag_binding::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::MinecraftTextureTagBindings.def()
+    }
+}
+
+impl Related<texture_blob::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TextureBlob.def()
     }
 }
 

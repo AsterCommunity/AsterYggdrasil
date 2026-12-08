@@ -22,6 +22,8 @@ use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
     ),
     security(("bearer" = [])),
 )]
+/// Lists audit log entries with optional filters (actor, action, entity type)
+/// and datetime-id cursor pagination.
 pub async fn list_audit_logs(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
@@ -29,6 +31,9 @@ pub async fn list_audit_logs(
 ) -> Result<HttpResponse> {
     let filters = audit::AuditLogFilters::from_query(&query);
     let cursor = parse_datetime_id_cursor(query.after_created_at, query.after_id, "audit log")?;
+    // Admin views must see just-admitted records; the shared query skips the
+    // flush so self-service views do not pay it.
+    audit::flush_audit_writer(state.audit_writer()).await;
     let page = audit::query(state.get_ref(), filters, page.limit_or(50, 200), cursor).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(page)))
 }

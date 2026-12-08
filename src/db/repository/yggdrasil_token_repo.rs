@@ -9,17 +9,27 @@ use sea_orm::{
 };
 use std::collections::HashSet;
 
+/// Input for issuing a new Yggdrasil access token record.
 pub struct CreateYggdrasilToken<'a> {
+    /// Owning user account.
     pub user_id: i64,
+    /// SHA-style digest of the access token; the plaintext token is never stored.
     pub access_token_hash: &'a str,
+    /// Client token presented by the launcher for this session.
     pub client_token: &'a str,
+    /// Profile currently selected by the token, when one was chosen at authentication.
     pub selected_profile_id: Option<i64>,
+    /// Issue instant.
     pub issued_at: DateTime<Utc>,
+    /// Expiry instant after which the token is unusable.
     pub expires_at: DateTime<Utc>,
+    /// Launcher User-Agent recorded for auditing.
     pub user_agent: Option<String>,
+    /// Client IP recorded for auditing.
     pub ip_address: Option<String>,
 }
 
+/// Inserts a new Yggdrasil token row in fully valid state.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
     input: CreateYggdrasilToken<'_>,
@@ -42,6 +52,10 @@ pub async fn create<C: ConnectionTrait>(
     .map_aster_err(AsterError::database_operation)
 }
 
+/// Looks up a token by its access token hash.
+///
+/// Returns `None` when no token with that hash exists; revocation and expiry are not filtered
+/// here and must be checked by the caller.
 pub async fn find_by_access_hash<C: ConnectionTrait>(
     db: &C,
     access_token_hash: &str,
@@ -53,6 +67,10 @@ pub async fn find_by_access_hash<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Lists access token hashes of a user's unrevoked tokens, including temporarily invalidated
+/// and expired-but-not-pruned ones.
+///
+/// Used for cache invalidation when tokens are revoked en masse.
 pub async fn list_active_hashes_for_user<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
@@ -69,6 +87,9 @@ pub async fn list_active_hashes_for_user<C: ConnectionTrait>(
         .collect())
 }
 
+/// Lists access token hashes of unrevoked tokens currently selecting a given profile.
+///
+/// Used to invalidate cached profile data bound to those tokens.
 pub async fn list_active_hashes_for_selected_profile<C: ConnectionTrait>(
     db: &C,
     selected_profile_id: i64,
@@ -85,6 +106,7 @@ pub async fn list_active_hashes_for_selected_profile<C: ConnectionTrait>(
         .collect())
 }
 
+/// Counts fully usable tokens: not revoked, not temporarily invalidated, and unexpired.
 pub async fn count_active<C: ConnectionTrait>(db: &C) -> Result<u64> {
     YggdrasilToken::find()
         .filter(yggdrasil_token::Column::RevokedAt.is_null())
@@ -95,31 +117,45 @@ pub async fn count_active<C: ConnectionTrait>(db: &C) -> Result<u64> {
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Revokes the token with the given access hash.
+///
+/// The transition is a conditional UPDATE (`revoked_at IS NULL`), so two
+/// concurrent consumers of the same token — e.g. two refreshes racing on
+/// the same access token — serialize on the row: exactly one of them wins
+/// the revocation and proceeds, and the first revocation's timestamp can
+/// never be overwritten. Returns `true` on transition, `false` when the
+/// hash is unknown or the token was already revoked (idempotent).
 pub async fn revoke_by_access_hash<C: ConnectionTrait>(
     db: &C,
     access_token_hash: &str,
 ) -> Result<bool> {
-    let Some(token) = find_by_access_hash(db, access_token_hash).await? else {
-        return Ok(false);
-    };
-    if token.revoked_at.is_some() {
-        return Ok(false);
-    }
-
-    let mut active: yggdrasil_token::ActiveModel = token.into();
-    active.revoked_at = Set(Some(Utc::now()));
-    active
-        .update(db)
+    use sea_orm::sea_query::Expr;
+    let outcome = YggdrasilToken::update_many()
+        .col_expr(
+            yggdrasil_token::Column::RevokedAt,
+            Expr::value(Some(Utc::now())),
+        )
+        .filter(yggdrasil_token::Column::AccessTokenHash.eq(access_token_hash))
+        .filter(yggdrasil_token::Column::RevokedAt.is_null())
+        .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(true)
+    Ok(outcome.rows_affected > 0)
 }
 
+/// Revokes every unrevoked token of a user, returning how many were revoked.
+///
+/// See [`revoke_all_for_user_returning_hashes`] for the hash-collecting variant.
 pub async fn revoke_all_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<u64> {
     let (rows_affected, _) = revoke_all_for_user_returning_hashes(db, user_id).await?;
     Ok(rows_affected)
 }
 
+/// Revokes every unrevoked token of a user and collects the affected access token hashes.
+///
+/// Returns the revoked row count plus the hashes of tokens invalidated by this call and
+/// within the preceding ten seconds, deduplicated — enough for cache eviction to cover
+/// concurrent logouts without racing.
 pub async fn revoke_all_for_user_returning_hashes<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
@@ -170,6 +206,26 @@ async fn list_recent_revoked_hashes_for_user<C: ConnectionTrait>(
         .collect())
 }
 
+async fn list_recent_revoked_hashes_for_selected_profile<C: ConnectionTrait>(
+    db: &C,
+    selected_profile_id: i64,
+    revoked_since: DateTime<Utc>,
+) -> Result<Vec<String>> {
+    let tokens = YggdrasilToken::find()
+        .filter(yggdrasil_token::Column::SelectedProfileId.eq(selected_profile_id))
+        .filter(yggdrasil_token::Column::RevokedAt.gte(revoked_since))
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(tokens
+        .into_iter()
+        .map(|token| token.access_token_hash)
+        .collect())
+}
+
+/// Revokes every unrevoked token currently selecting the given profile.
+///
+/// Returns the number of tokens revoked.
 pub async fn revoke_all_for_selected_profile<C: ConnectionTrait>(
     db: &C,
     selected_profile_id: i64,
@@ -188,6 +244,48 @@ pub async fn revoke_all_for_selected_profile<C: ConnectionTrait>(
     Ok(result.rows_affected)
 }
 
+/// Revokes every unrevoked token bound to a profile and collects the
+/// affected access token hashes (same dedup semantics as the per-user
+/// variant).
+///
+/// Returns the revoked row count plus the hashes invalidated by this call,
+/// for post-commit cache eviction.
+pub async fn revoke_all_for_selected_profile_returning_hashes<C: ConnectionTrait>(
+    db: &C,
+    selected_profile_id: i64,
+) -> Result<(u64, Vec<String>)> {
+    let before_hashes = list_active_hashes_for_selected_profile(db, selected_profile_id).await?;
+    let revoked_since = Utc::now() - chrono::Duration::seconds(10);
+    let revoked_at = Utc::now();
+    let result = YggdrasilToken::update_many()
+        .col_expr(
+            yggdrasil_token::Column::RevokedAt,
+            sea_orm::sea_query::Expr::value(revoked_at),
+        )
+        .filter(yggdrasil_token::Column::SelectedProfileId.eq(selected_profile_id))
+        .filter(yggdrasil_token::Column::RevokedAt.is_null())
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    // The UPDATE is a current read: on PostgreSQL READ COMMITTED and MySQL
+    // REPEATABLE READ it also revokes tokens committed after the snapshot
+    // above. Re-read what was revoked recently so those hashes are evicted
+    // too; including tokens revoked concurrently by someone else is harmless.
+    let mut hashes = before_hashes;
+    hashes.extend(
+        list_recent_revoked_hashes_for_selected_profile(db, selected_profile_id, revoked_since)
+            .await?,
+    );
+    hashes.sort();
+    hashes.dedup();
+    Ok((result.rows_affected, hashes))
+}
+
+/// Temporarily invalidates tokens selecting a profile without revoking them.
+///
+/// Used during controlled renames: launchers must refresh to pick up the new name. Tokens
+/// already temporarily invalidated or revoked are skipped. Returns the number of tokens
+/// touched.
 pub async fn temporarily_invalidate_all_for_selected_profile<C: ConnectionTrait>(
     db: &C,
     selected_profile_id: i64,
@@ -207,6 +305,7 @@ pub async fn temporarily_invalidate_all_for_selected_profile<C: ConnectionTrait>
     Ok(result.rows_affected)
 }
 
+/// Deletes tokens that expired before `now`, returning the number of rows removed.
 pub async fn delete_expired<C: ConnectionTrait>(db: &C, now: DateTime<Utc>) -> Result<u64> {
     let result = YggdrasilToken::delete_many()
         .filter(yggdrasil_token::Column::ExpiresAt.lt(now))
@@ -216,6 +315,9 @@ pub async fn delete_expired<C: ConnectionTrait>(db: &C, now: DateTime<Utc>) -> R
     Ok(result.rows_affected)
 }
 
+/// Deletes tokens that either expired before `now` or were revoked at any time.
+///
+/// Revoked tokens are removed regardless of expiry since they can never be reused.
 pub async fn delete_expired_or_revoked<C: ConnectionTrait>(
     db: &C,
     now: DateTime<Utc>,
@@ -232,6 +334,10 @@ pub async fn delete_expired_or_revoked<C: ConnectionTrait>(
     Ok(result.rows_affected)
 }
 
+/// Enforces a per-user token cap by revoking the oldest unrevoked tokens beyond `keep_count`.
+///
+/// Tokens are ranked by `issued_at` descending; the surplus is revoked (not deleted) and its
+/// hashes returned for cache invalidation. An empty list means nothing needed pruning.
 pub async fn prune_oldest_for_user<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
@@ -249,13 +355,25 @@ pub async fn prune_oldest_for_user<C: ConnectionTrait>(
 
     let mut pruned_hashes = Vec::new();
     for token in tokens.into_iter().skip(keep_count) {
-        pruned_hashes.push(token.access_token_hash.clone());
-        let mut active: yggdrasil_token::ActiveModel = token.into();
-        active.revoked_at = Set(Some(Utc::now()));
-        active
-            .update(db)
+        // Conditional UPDATE: a concurrent logout or expiry sweep may have
+        // revoked the token since the listing — the prune must not overwrite
+        // that revocation's audit timestamp, and the hash is only collected
+        // when this call actually did the revoking (so the returned cache
+        // invalidation list stays truthful).
+        use sea_orm::sea_query::Expr;
+        let outcome = YggdrasilToken::update_many()
+            .col_expr(
+                yggdrasil_token::Column::RevokedAt,
+                Expr::value(Some(Utc::now())),
+            )
+            .filter(yggdrasil_token::Column::Id.eq(token.id))
+            .filter(yggdrasil_token::Column::RevokedAt.is_null())
+            .exec(db)
             .await
             .map_aster_err(AsterError::database_operation)?;
+        if outcome.rows_affected > 0 {
+            pruned_hashes.push(token.access_token_hash);
+        }
     }
 
     Ok(pruned_hashes)

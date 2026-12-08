@@ -2,11 +2,17 @@
 
 use actix_web::{HttpRequest, HttpResponse, web};
 
-use crate::api::cache::conditional_bytes_response;
+use crate::api::cache::{conditional_response, weak_etag_for_sha256_hash};
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::texture;
 
+/// Registers the public `/texture-previews` scope serving rendered preview PNGs by texture hash.
+///
+/// No per-IP tier: previews are content-addressed images the library and wardrobe grids
+/// request in bulk (one page shows more of them than the `public` burst), browsers revalidate
+/// them with `ETag`, and the render work behind a miss is bounded by the deduplicated preview
+/// task queue (`202` + `Retry-After` while it runs), not by request rate.
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(web::scope("/texture-previews").route(
         "/{hash}/{file_name}",
@@ -24,21 +30,37 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         ("file_name" = String, Path, description = "Generated preview variant filename"),
     ),
     responses(
-        (status = 200, description = "Generated texture preview PNG bytes", content_type = "image/png"),
-        (status = 404, description = "Texture or preview variant not found"),
+        (status = 200, description = "Cached texture preview PNG bytes", content_type = "image/png"),
+        (status = 202, description = "Preview generation is queued or running; retry after the indicated delay"),
+        (status = 404, description = "Texture or preview variant not found, or generation previously failed"),
     ),
 )]
+/// Returns the cached PNG preview for the given texture hash and variant, with conditional
+/// request support; responds 202 with `Retry-After` while the preview render is still queued or running.
 pub async fn texture_preview_by_hash(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<(String, String)>,
 ) -> Result<HttpResponse> {
     let (hash, file_name) = path.into_inner();
-    let preview = texture::texture_preview_by_hash(state.get_ref(), &hash, &file_name).await?;
-    Ok(conditional_bytes_response(
-        &req,
-        preview.bytes,
-        "image/png",
-        texture::TEXTURE_PREVIEW_CACHE_CONTROL,
-    ))
+    match texture::texture_preview_by_hash(state.get_ref(), &hash, &file_name).await? {
+        texture::TexturePreviewLookup::Ready(preview) => {
+            // The preview is a deterministic render of the content-addressed
+            // texture, so the URL's texture hash doubles as the ETag and no
+            // per-request digest pass over the PNG is needed.
+            let etag = weak_etag_for_sha256_hash(&hash);
+            Ok(conditional_response(
+                &req,
+                preview.bytes,
+                &etag,
+                "image/png",
+                texture::TEXTURE_PREVIEW_CACHE_CONTROL,
+            ))
+        }
+        // AsterDrive thumbnail parity: the render runs in the worker process's
+        // background task lane, so a cache miss asks the client to come back.
+        texture::TexturePreviewLookup::Accepted => Ok(HttpResponse::Accepted()
+            .insert_header(("Retry-After", "2"))
+            .finish()),
+    }
 }

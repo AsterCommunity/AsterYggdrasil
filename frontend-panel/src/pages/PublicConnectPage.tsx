@@ -9,7 +9,7 @@ import { Icon } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
 import { cn } from "@/lib/utils";
-import { accountPaths, publicPaths } from "@/routes/routePaths";
+import { accountPaths, publicPaths } from "@/router/routePaths";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 const featureKeys = [

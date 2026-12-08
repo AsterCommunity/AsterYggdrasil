@@ -115,6 +115,7 @@ export function ShellTopbar({
 				</Button>
 				{isAdminScope ? (
 					<Link
+						reloadDocument
 						to="/"
 						className="group flex min-w-0 items-center gap-3 lg:hidden"
 					>

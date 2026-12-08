@@ -55,6 +55,52 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 在 `[deployment]` 中选择运行策略：默认 `profile = "single"`，允许 cache 失败后回退到 memory；`profile = "cluster"` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO，Redis degraded/unhealthy 时 readiness 返回 503。Forge runtime lease/claim 会协调周期任务、邮件 outbox、审计清理和材质一致性任务，不需要产品级 primary/follower 分支。
 
+## 离线数据库迁移
+
+默认构建提供 `aster_yggdrasil database-migrate`，可在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
+
+发生中断后也必须保持源库不变，直到续跑和验证结束。checkpoint 校验表结构和行数，不是数据快照或逐字段指纹；若中断期间恢复过源库写入，应使用新的空目标库重新迁移，而不是续跑旧 checkpoint。
+
+源库必须已经完成当前构建的全部 schema migration。升级旧实例时，先停止其他实例和写入方，用当前版本和原实例配置启动，例如 `aster_yggdrasil --config-file /path/to/existing/config.toml serve api`。使用 `ASTER_CLI_DATA_DIR` 或 `--data-dir` 定位实例的部署应沿用原设置，不要额外添加与之冲突的 `--config-file`。该启动流程会先完成 schema migration；确认服务成功监听且没有 migration 错误后停止此进程，重新备份源库，再执行数据库迁移。Docker 部署使用同样的当前版本二进制、原 `/data` 挂载与原配置。
+
+通过现有密钥管理工具注入 `ASTER_CLI_SOURCE_DATABASE_URL` 和 `ASTER_CLI_TARGET_DATABASE_URL`，或在 Bash 中使用静默读取：
+
+```bash
+read -r -s -p "Source database URL: " ASTER_CLI_SOURCE_DATABASE_URL; printf '\n'
+read -r -s -p "Target database URL: " ASTER_CLI_TARGET_DATABASE_URL; printf '\n'
+export ASTER_CLI_SOURCE_DATABASE_URL ASTER_CLI_TARGET_DATABASE_URL
+```
+
+直接输入带完整 URL 的 `export` 命令仍可能把密码写进 shell 历史。先预览，再执行：
+
+```bash
+aster_yggdrasil database-migrate --dry-run --output-format pretty-json
+```
+
+确认预览成功并核对报告后，再单独执行写入：
+
+```bash
+aster_yggdrasil database-migrate --yes --output-format pretty-json
+```
+
+写入成功后，执行只读验证：
+
+```bash
+aster_yggdrasil database-migrate --verify-only --output-format pretty-json
+```
+
+也可显式传入 `--source-database-url` / `--target-database-url`。SQLite 预览要求目标文件已存在；空文件即可，预览不会创建表。执行时允许创建目标 SQLite 文件。SQLite 两端必须使用持久化文件，内存模式及嵌套 URL 前缀会被拒绝。失败后以相同连接地址重跑，命令会从目标库 checkpoint 恢复；若 SQLite URL 使用相对路径，续跑必须回到首次迁移时的工作目录，建议从首次迁移开始使用绝对路径。仅在报告 `ready_to_cutover = true` 且核对结果后，更新部署数据库配置并启动服务。验证覆盖行数、唯一约束和外键定义（含删除/更新动作）及其完整性，不比较全部字段内容。
+
+此命令面向产品 migration 创建的 schema，不保证手工定制排序规则或 SQLite 延迟外键的语义等价。MySQL 源库和目标库均要求 MySQL 8.0.13 或更新版本，连接后即拒绝 MariaDB 和旧版 MySQL，不会先写入目标库。自定义部分/表达式唯一索引、MySQL 前缀唯一索引、跨库/跨 schema 外键、PostgreSQL 非 MATCH SIMPLE 或可延迟外键、PostgreSQL NULLS NOT DISTINCT 唯一索引和精确 decimal 源列会被明确拒绝。MySQL JSON 转换会核对数据库实际解析结果，数值发生改变或对象含重复键时拒绝该批次。
+
+PostgreSQL 目标必须直连数据库或使用 session pooling；不支持 PgBouncer transaction/statement pooling。迁移互斥锁依赖同一数据库会话，命令不会猜测代理部署方式。SQLite 只读连接不执行产品表、检查点或 schema 写入，但 SQLite 在 WAL 模式下可能创建 `-wal` / `-shm` 辅助文件；不要把只读预览视为目录级零写入保证。跨后端排序规则等价认证、代理检测和 WAL 快照策略统一由 [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104) 后续处理；当前沿用 Drive 的产品 schema 迁移边界。同后端 MySQL 校验会比较唯一键列的实际排序规则。
+
+此命令只迁移数据库；材质对象不移动，`storage_key` 原样保留。
+
+结构初始化失败且尚未创建 checkpoint 时，先确认目标库专用于本次迁移，再重建空目标库。只要本次迁移有有效且未完成的 checkpoint，就使用相同连接地址和首次迁移的工作目录重跑 apply；相对 SQLite URL 会随工作目录解析，也可从首次迁移开始始终使用绝对路径。这也包括数据已复制完成、序列重置或最终 checkpoint 写入前中断的情况。如果 apply 报错后重跑提示 checkpoint 已完成，说明最终提交可能已成功但确认响应丢失；不要重建目标库，改用 `--verify-only` 检查。
+
+同一目标库同时只允许一个 apply。SQLite 在数据库文件旁保留 `.migration.lock` 锁文件，由操作系统在进程退出时释放锁；不要在迁移期间删除它。Unix 下拒绝具有多个硬链接的 SQLite 目标，避免不同路径绕过该锁。复制表必须具有主键，保证分批及续跑顺序稳定。
+
 ## 备份对象
 
 至少备份三类数据：

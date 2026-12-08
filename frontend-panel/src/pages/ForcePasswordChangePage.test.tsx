@@ -41,17 +41,17 @@ const forcedUser: AuthUserInfo = {
 	username: "alex",
 };
 
-function renderPage(initialEntry = "/force-password-change") {
+function renderPage(initialEntry = "/app/force-password-change") {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<LocationProbe />
 			<Routes>
 				<Route
-					path="/force-password-change"
+					path="/app/force-password-change"
 					element={<ForcePasswordChangePage />}
 				/>
-				<Route path="/login" element={<div>login route</div>} />
-				<Route path="/account" element={<div>account route</div>} />
+				<Route path="/app/login" element={<div>login route</div>} />
+				<Route path="/app/account" element={<div>account route</div>} />
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -173,7 +173,7 @@ describe("ForcePasswordChangePage", () => {
 	it("shows and clears external auth redirect toast on the forced password change page", async () => {
 		setAuthState(forcedUser);
 		renderPage(
-			"/force-password-change?auth_redirect=external_auth_linked&kept=1#required",
+			"/app/force-password-change?auth_redirect=external_auth_linked&kept=1#required",
 		);
 
 		expect(await screen.findByText("Change password")).toBeInTheDocument();
@@ -181,7 +181,7 @@ describe("ForcePasswordChangePage", () => {
 			expect(toastMock.success).toHaveBeenCalledWith("External account linked"),
 		);
 		expect(screen.getByTestId("location")).toHaveTextContent(
-			"/force-password-change?kept=1#required",
+			"/app/force-password-change?kept=1#required",
 		);
 	});
 

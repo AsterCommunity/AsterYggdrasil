@@ -9,6 +9,9 @@ use aster_forge_runtime::{
     RuntimeComponentRegistry, SystemHealthReport,
 };
 
+/// Readiness gate: checks database and cache and fails closed on unhealthy
+/// components. A degraded cache is tolerated only for single deployments
+/// that run their own runtime and can fall back to memory.
 pub async fn check_ready<S>(state: &S) -> Result<()>
 where
     S: DatabaseRuntimeState + AppConfigRuntimeState + CacheRuntimeState + MetricsRuntimeState,
@@ -49,6 +52,8 @@ where
     Ok(())
 }
 
+/// Runs the full diagnostics health scope over every registered component
+/// and records the report as metrics; backs health-check runtime tasks.
 pub async fn run_system_health_checks<S>(state: &S) -> SystemHealthReport
 where
     S: DatabaseRuntimeState + AppConfigRuntimeState + CacheRuntimeState + MetricsRuntimeState,
@@ -74,6 +79,9 @@ where
     report
 }
 
+/// Bundles the core component checks (database, cache) into one registration
+/// for the runtime health registry; callers can compose it with their own
+/// extra components.
 pub fn core_health_component<S>(
     state: &S,
 ) -> RuntimeComponentBundleRegistration<impl RuntimeComponentBundle + use<S>>
@@ -105,7 +113,38 @@ fn record_health_metrics(
     scope: HealthCheckScope,
     report: &SystemHealthReport,
 ) {
-    crate::metrics::record_health_report(metrics, scope, report);
+    #[cfg(any(feature = "metrics", feature = "otlp-metrics"))]
+    metrics.record_health(scope.as_str(), report);
+
+    #[cfg(not(any(feature = "metrics", feature = "otlp-metrics")))]
+    let _ = (metrics, scope, report);
+}
+
+/// System information shown to authenticated admin clients.
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+pub struct SystemInfoResponse {
+    /// Crate version of the running build.
+    pub version: String,
+    /// Build timestamp of the running binary.
+    pub build_time: String,
+    /// Seconds the current process has been serving.
+    pub uptime_seconds: u64,
+}
+
+/// Builds the system info payload from the crate version, configured build
+/// time, and process uptime.
+pub fn system_info_response(state: &crate::runtime::AppState) -> SystemInfoResponse {
+    SystemInfoResponse {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        build_time: compile_time().to_string(),
+        uptime_seconds: state.uptime().as_secs(),
+    }
+}
+
+#[inline]
+pub(crate) fn compile_time() -> &'static str {
+    option_env!("ASTER_BUILD_TIME").unwrap_or("unknown")
 }
 
 #[cfg(test)]

@@ -4,42 +4,60 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_db::DbHandles;
 use aster_forge_metrics::SharedMetricsRecorder;
 
-const DATABASE_SHUTDOWN_DEPENDENCIES: &[&str] = &[
-    aster_forge_tasks::BACKGROUND_TASKS_COMPONENT,
-    aster_forge_mail::MAIL_OUTBOX_COMPONENT,
-    aster_forge_audit::AUDIT_MANAGER_COMPONENT,
-];
-const DATABASE_MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
-
-/// Creates the database runtime component used by the product entrypoint.
-pub fn database_component(
-    db_handles: DbHandles,
-) -> aster_forge_runtime::RuntimeComponentBundleRegistration<aster_forge_db::DatabaseRuntimeComponent>
-{
-    aster_forge_db::database_component_after(db_handles, DATABASE_SHUTDOWN_DEPENDENCIES)
+/// Database handles close only after every component that may touch them has
+/// stopped. Queue consumers and the leased scheduled group exist only on roles
+/// that consume tasks; process maintenance (config reload) runs on every role.
+fn database_shutdown_dependencies(consumes_tasks: bool) -> &'static [&'static str] {
+    if consumes_tasks {
+        &[
+            aster_forge_tasks::BACKGROUND_TASKS_COMPONENT,
+            crate::components::TASK_CONSUMERS_COMPONENT,
+            crate::components::SCHEDULED_TASKS_COMPONENT,
+            aster_forge_mail::MAIL_OUTBOX_COMPONENT,
+            aster_forge_audit::AUDIT_MANAGER_COMPONENT,
+        ]
+    } else {
+        &[
+            aster_forge_tasks::BACKGROUND_TASKS_COMPONENT,
+            aster_forge_mail::MAIL_OUTBOX_COMPONENT,
+            aster_forge_audit::AUDIT_MANAGER_COMPONENT,
+        ]
+    }
 }
 
-/// Connects database handles and applies pending migrations.
+/// Creates the database runtime component used by the product entrypoint.
+///
+/// `consumes_tasks` mirrors `ServeRole::consumes_tasks()` for the process role
+/// the component is registered for; it is passed as a plain flag so this
+/// module does not depend on the runtime assembly.
+pub fn database_component(
+    db_handles: DbHandles,
+    consumes_tasks: bool,
+) -> aster_forge_runtime::RuntimeComponentBundleRegistration<aster_forge_db::DatabaseRuntimeComponent>
+{
+    aster_forge_db::database_component_after(
+        db_handles,
+        database_shutdown_dependencies(consumes_tasks),
+    )
+}
+
+/// Connects database handles, applies pending migrations, and refuses to
+/// continue when the texture search indexes are missing.
 pub async fn prepare_database_handles(
     config: &crate::config::DatabaseConfig,
     metrics: SharedMetricsRecorder,
 ) -> Result<DbHandles> {
     let writer = crate::db::connect_with_metrics(config, metrics.clone()).await?;
-    let migration_lock =
-        aster_forge_db_migration::MigrationLockOptions::new(DATABASE_MIGRATION_LOCK_NAMESPACE);
-    aster_forge_db_migration::run_migrator_with_lock::<aster_yggdrasil_migration::Migrator>(
-        &writer,
-        &migration_lock,
-        None,
-    )
-    .await
-    .map_aster_err(AsterError::database_operation)?;
+    aster_yggdrasil_migration::Migrator::up(&writer, None)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    crate::db::texture_search::ensure_texture_search_ready(&writer).await?;
     crate::db::connect_reader_for_writer_with_metrics(config, writer, metrics).await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{database_component, prepare_database_handles};
+    use super::{database_component, database_shutdown_dependencies, prepare_database_handles};
     use crate::config::DatabaseConfig;
     use aster_forge_runtime::RuntimeComponentBundle;
     use aster_forge_runtime::{HealthCheckScope, HealthStatus};
@@ -52,7 +70,7 @@ mod tests {
         let db_handles = aster_forge_db::DbHandles::single(db);
 
         let registry = aster_forge_runtime::RuntimeComponentRegistry::configured(|registry| {
-            database_component(db_handles).register(registry);
+            database_component(db_handles, true).register(registry);
         });
 
         let descriptor = registry
@@ -66,6 +84,8 @@ mod tests {
             descriptor.dependencies,
             vec![
                 aster_forge_tasks::BACKGROUND_TASKS_COMPONENT,
+                crate::components::TASK_CONSUMERS_COMPONENT,
+                crate::components::SCHEDULED_TASKS_COMPONENT,
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT,
                 aster_forge_audit::AUDIT_MANAGER_COMPONENT
             ]
@@ -76,6 +96,28 @@ mod tests {
             aster_forge_db::DATABASE_CONNECTIONS_SHUTDOWN_PHASE
         );
         assert_eq!(descriptor.health_checks.len(), 1);
+    }
+
+    #[test]
+    fn shutdown_dependencies_track_task_consumption() {
+        let dependencies = database_shutdown_dependencies(true);
+        assert!(
+            dependencies.contains(&crate::components::TASK_CONSUMERS_COMPONENT),
+            "task-consuming roles must wait for queue consumers"
+        );
+        assert!(
+            dependencies.contains(&crate::components::SCHEDULED_TASKS_COMPONENT),
+            "task-consuming roles must wait for the scheduled group"
+        );
+        for component in [
+            crate::components::TASK_CONSUMERS_COMPONENT,
+            crate::components::SCHEDULED_TASKS_COMPONENT,
+        ] {
+            assert!(
+                !database_shutdown_dependencies(false).contains(&component),
+                "api-only processes must not depend on {component} they never register"
+            );
+        }
     }
 
     #[tokio::test]
@@ -92,6 +134,43 @@ mod tests {
 
         assert!(db_handles.writer().ping().await.is_ok());
         assert!(db_handles.reader().ping().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn startup_refuses_a_schema_missing_a_texture_search_trigger() {
+        use sea_orm::ConnectionTrait;
+
+        let path = std::env::temp_dir().join(format!(
+            "asteryggdrasil-search-readiness-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let config = DatabaseConfig {
+            url: format!("sqlite://{}?mode=rwc", path.display()).into(),
+            pool_size: 1,
+            retry_count: 0,
+        };
+        let handles = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .expect("a fresh database should prepare");
+        handles
+            .writer()
+            .execute_unprepared("DROP TRIGGER trg_wardrobe_items_search_fts_au")
+            .await
+            .unwrap();
+        handles.writer().clone().close().await.unwrap();
+
+        let error = prepare_database_handles(&config, aster_forge_metrics::NoopMetrics::arc())
+            .await
+            .err()
+            .expect("startup must refuse a schema without the search trigger");
+        assert!(
+            error.message().contains("trg_wardrobe_items_search_fts_au"),
+            "{}",
+            error.message()
+        );
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 
     #[tokio::test]

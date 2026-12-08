@@ -53,7 +53,7 @@ macro_rules! login_session {
         let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
         let refresh =
             common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-        let csrf = common::extract_cookie(&resp, "aster_yggdrasil_csrf").expect("csrf cookie missing");
+        let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
         (access, refresh, csrf)
     }};
 }
@@ -72,7 +72,7 @@ macro_rules! login_session_with_body {
         let status = resp.status();
         let access = common::extract_cookie(&resp, "aster_access");
         let refresh = common::extract_cookie(&resp, "aster_refresh");
-        let csrf = common::extract_cookie(&resp, "aster_yggdrasil_csrf");
+        let csrf = common::extract_cookie(&resp, "aster_csrf");
         let body: Value = test::read_body_json(resp).await;
         (status, body, access, refresh, csrf)
     }};
@@ -143,11 +143,11 @@ where
 }
 
 fn access_and_csrf_cookie_header(access_token: &str, csrf_token: &str) -> String {
-    format!("aster_access={access_token}; aster_yggdrasil_csrf={csrf_token}")
+    format!("aster_access={access_token}; aster_csrf={csrf_token}")
 }
 
 fn extract_password_reset_token(message: &aster_forge_mail::MailMessage) -> String {
-    common::extract_token_from_mail_message(message, "/reset-password?token=")
+    common::extract_token_from_mail_message(message, "/app/reset-password?token=")
         .expect("password reset link missing from mail body")
 }
 
@@ -951,7 +951,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=invalid")
+        Some("/app/login?contact_verification=invalid")
     );
 
     let req = test::TestRequest::post()
@@ -999,7 +999,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=expired")
+        Some("/app/login?contact_verification=expired")
     );
 
     let req = test::TestRequest::post()
@@ -1043,7 +1043,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=invalid")
+        Some("/app/login?contact_verification=invalid")
     );
 }
 
@@ -1154,7 +1154,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
     let message = sender
         .last_message()
         .expect("invitation email should be delivered");
-    let token = common::extract_token_from_mail_message(&message, "/invite/")
+    let token = common::extract_token_from_mail_message(&message, "/app/invite/")
         .expect("invitation mail should contain token");
 
     let req = test::TestRequest::get()
@@ -1281,7 +1281,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
     let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_yggdrasil_csrf").expect("csrf cookie missing");
+    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
     assert!(!access.is_empty());
     assert!(!refresh.is_empty());
     assert!(!csrf.is_empty());
@@ -1313,7 +1313,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let csrf_cookie = resp
         .response()
         .cookies()
-        .find(|cookie| cookie.name() == "aster_yggdrasil_csrf")
+        .find(|cookie| cookie.name() == "aster_csrf")
         .expect("csrf cookie missing");
     assert_eq!(csrf_cookie.path(), Some("/"));
     assert_eq!(csrf_cookie.same_site(), Some(SameSite::Lax));
@@ -1346,7 +1346,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     assert_eq!(resp.status(), 200);
     let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
     let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_yggdrasil_csrf").expect("csrf cookie missing");
+    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
 
     let req = test::TestRequest::get()
         .uri("/api/v1/auth/me")
@@ -1371,7 +1371,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let rotated_refresh =
         common::extract_cookie(&resp, "aster_refresh").expect("rotated refresh cookie missing");
     let rotated_csrf =
-        common::extract_cookie(&resp, "aster_yggdrasil_csrf").expect("rotated csrf cookie missing");
+        common::extract_cookie(&resp, "aster_csrf").expect("rotated csrf cookie missing");
     assert!(!rotated_access.is_empty());
     assert_ne!(rotated_refresh, refresh);
     assert_ne!(rotated_csrf, csrf);
@@ -1420,7 +1420,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_yggdrasil_csrf").as_deref(),
+        common::extract_cookie(&resp, "aster_csrf").as_deref(),
         Some("")
     );
     let body: Value = test::read_body_json(resp).await;
@@ -1991,7 +1991,7 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_yggdrasil_csrf").as_deref(),
+        common::extract_cookie(&resp, "aster_csrf").as_deref(),
         Some("")
     );
 
@@ -2600,8 +2600,7 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     access = common::extract_cookie(&resp, "aster_access").expect("new access cookie missing");
-    let csrf =
-        common::extract_cookie(&resp, "aster_yggdrasil_csrf").expect("new csrf cookie missing");
+    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("new csrf cookie missing");
 
     let req = test::TestRequest::put()
         .uri("/api/v1/auth/password")
@@ -3066,7 +3065,7 @@ async fn admin_user_avatar_media_requires_users_scope() {
             "email": "users-operator@example.com",
             "password": "password123",
             "role": "operator",
-            "operator_scopes": ["users"]
+            "operator_scopes": ["com.astercosm.yggdrasil.permission.admin.users"]
         }),
     )
     .await;
@@ -3080,7 +3079,7 @@ async fn admin_user_avatar_media_requires_users_scope() {
             "email": "texture-operator@example.com",
             "password": "password123",
             "role": "operator",
-            "operator_scopes": ["texture_library"]
+            "operator_scopes": ["com.astercosm.yggdrasil.permission.admin.texture_library"]
         }),
     )
     .await;
@@ -3341,7 +3340,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
         resp.headers()
             .get("Location")
             .and_then(|value| value.to_str().ok()),
-        Some("/login?contact_verification=invalid")
+        Some("/app/login?contact_verification=invalid")
     );
 
     let req = test::TestRequest::post()
@@ -3468,7 +3467,7 @@ async fn email_change_confirms_resends_and_sends_notice() {
         .expect("contact verification redirect location missing");
     assert_eq!(
         location,
-        "/settings/security?contact_verification=email-changed&email=new-admin%40example.com"
+        "/app/settings/security?contact_verification=email-changed&email=new-admin%40example.com"
     );
     common::flush_mail_outbox(&state).await;
 
@@ -3534,4 +3533,740 @@ async fn email_change_rejects_conflicts_and_pending_activation() {
     assert_eq!(resp.status(), 403);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "auth.pending_activation");
+}
+
+#[actix_web::test]
+async fn email_change_resend_applies_the_same_allowlist_as_confirmation() {
+    let state = common::setup().await;
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
+        "0",
+    ));
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/auth/email/change")
+        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
+        .insert_header(common::csrf_header(&csrf))
+        .set_json(serde_json::json!({ "new_email": "new-admin@example.com" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    common::flush_mail_outbox(&state).await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
+        .expect("test state should use memory mail sender");
+    let sent_before = sender.messages().len();
+
+    // The pending domain falls out of the allowlist without being
+    // blocklisted: confirmation would reject it, so resend must too.
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::local_email_policy::AUTH_LOCAL_EMAIL_ALLOWLIST_KEY,
+        r#"["allowed.test"]"#,
+    ));
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/auth/email/change/resend")
+        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
+        .insert_header(common::csrf_header(&csrf))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "auth.email_not_allowlisted");
+
+    common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        sender.messages().len(),
+        sent_before,
+        "resend must not mail a link the confirmation step would reject"
+    );
+}
+
+#[actix_web::test]
+async fn concurrent_contact_verification_requests_send_one_email_per_cooldown() {
+    let state = common::setup().await;
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
+        "3600",
+    ));
+    state.runtime_config.apply(common::system_config_model(
+        aster_yggdrasil::config::auth_runtime::AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
+        "3600",
+    ));
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
+        .expect("test state should use memory mail sender");
+
+    // Password reset: both requests race the cooldown; only the one that
+    // wins the user-row lock may issue a token.
+    common::flush_mail_outbox(&state).await;
+    let sent_before = sender.messages().len();
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::request_password_reset(&state, "admin@example.com"),
+        aster_yggdrasil::services::auth::local::request_password_reset(&state, "admin@example.com"),
+    );
+    assert!(first.unwrap().user.is_some());
+    assert!(second.unwrap().user.is_some());
+    common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        sender.messages().len() - sent_before,
+        1,
+        "concurrent password reset requests must send exactly one email"
+    );
+
+    // Email change resend: same race on the contact-change cooldown. The
+    // pending address is seeded directly so no token exists yet.
+    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap()
+        .into_active_model();
+    admin.pending_email = Set(Some("pending-admin@example.com".to_string()));
+    admin.update(state.writer_db()).await.unwrap();
+    let sent_before = sender.messages().len();
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::resend_email_change(&state, admin_id),
+        aster_yggdrasil::services::auth::local::resend_email_change(&state, admin_id),
+    );
+    let sent = [first.unwrap(), second.unwrap()]
+        .into_iter()
+        .filter(Option::is_some)
+        .count();
+    assert_eq!(
+        sent, 1,
+        "exactly one concurrent resend may pass the cooldown"
+    );
+    common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        sender.messages().len() - sent_before,
+        1,
+        "concurrent email change resends must send exactly one email"
+    );
+}
+
+#[actix_web::test]
+async fn email_change_request_rejects_current_email() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+
+    let error = aster_yggdrasil::services::auth::local::request_email_change(
+        &state,
+        admin_id,
+        "  Admin@Example.com ",
+    )
+    .await
+    .expect_err("requesting the current email must be rejected");
+    assert_eq!(
+        error.message(),
+        "new email must be different from current email"
+    );
+    let admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+    assert_eq!(admin.pending_email, None);
+}
+
+#[actix_web::test]
+async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin_token = setup_admin!(app);
+
+    for payload in [
+        serde_json::json!({
+            "username": "unreg-scope",
+            "email": "unreg-scope@example.com",
+            "password": "password123",
+            "role": "operator",
+            "operator_scopes": ["com.example.plugin.permission.admin.dashboard"]
+        }),
+        serde_json::json!({
+            "username": "cap-scope",
+            "email": "cap-scope@example.com",
+            "password": "password123",
+            "role": "operator",
+            "operator_scopes": ["com.astercosm.yggdrasil.capability.texture.upload"]
+        }),
+    ] {
+        let req = test::TestRequest::post()
+            .uri("/api/v1/admin/users")
+            .insert_header(common::bearer_header(&admin_token))
+            .set_json(payload)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(
+            body["code"], "permission.not_registered",
+            "unexpected error body: {body}"
+        );
+    }
+}
+
+#[actix_web::test]
+async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin_token = setup_admin!(app);
+    admin_create_user!(
+        app,
+        admin_token,
+        "perm-reader",
+        "perm-reader@example.com",
+        "password1234"
+    );
+    let (reader_token, _, _) = login_session!(app, "perm-reader", "password1234");
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/permissions")
+        .insert_header(common::bearer_header(&reader_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let permissions = body["data"]["permissions"]
+        .as_array()
+        .expect("permissions array");
+    assert_eq!(permissions.len(), 13, "built-in registry size");
+    let ids: Vec<&str> = permissions
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert!(
+        ids.contains(&"com.astercosm.yggdrasil.capability.texture.upload"),
+        "capability descriptors must be present for player-facing labels: {ids:?}"
+    );
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/permissions")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 401, "anonymous access must be rejected");
+}
+
+/// Fetches the permission label bundle; returns status, headers and the
+/// parsed body (`None` only when the response body is empty).
+async fn get_permission_localizations<S, B, E>(
+    app: &S,
+    token: &str,
+    locale: Option<&str>,
+    if_none_match: Option<header::HeaderValue>,
+) -> (
+    actix_web::http::StatusCode,
+    header::HeaderMap,
+    Option<Value>,
+)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let uri = match locale {
+        Some(locale) => format!("/api/v1/permissions/localizations?locale={locale}"),
+        None => "/api/v1/permissions/localizations".to_string(),
+    };
+    let mut req = test::TestRequest::get()
+        .uri(&uri)
+        .insert_header(common::bearer_header(token));
+    if let Some(value) = if_none_match {
+        req = req.insert_header((header::IF_NONE_MATCH, value));
+    }
+    let resp = test::call_service(app, req.to_request()).await;
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = test::read_body(resp).await;
+    let body = (!bytes.is_empty()).then(|| serde_json::from_slice(&bytes).expect("json body"));
+    (status, headers, body)
+}
+
+fn header_str(headers: &header::HeaderMap, name: header::HeaderName) -> &str {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+}
+
+#[actix_web::test]
+async fn permission_localizations_resolve_locales_and_cover_every_descriptor() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin_token = setup_admin!(app);
+    admin_create_user!(
+        app,
+        admin_token,
+        "perm-l10n",
+        "perm-l10n@example.com",
+        "password1234"
+    );
+    let (token, _, _) = login_session!(app, "perm-l10n", "password1234");
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/permissions")
+        .insert_header(common::bearer_header(&token))
+        .to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    let descriptors = body["data"]["permissions"]
+        .as_array()
+        .expect("permissions array")
+        .clone();
+
+    let (status, headers, zh) =
+        get_permission_localizations(&app, &token, Some("zh-CN"), None).await;
+    assert_eq!(status, 200);
+    let zh = zh.expect("zh body");
+    assert_eq!(
+        header_str(&headers, header::CACHE_CONTROL),
+        "private, no-cache"
+    );
+    let etag = header_str(&headers, header::ETAG);
+    assert!(
+        etag.starts_with("\"sha256-") && etag.ends_with('"'),
+        "strong ETag expected, got {etag:?}"
+    );
+    assert_eq!(zh["data"]["requested_locale"], "zh-CN");
+    assert_eq!(zh["data"]["resolved_locale"], "zh");
+    assert_eq!(
+        zh["data"]["messages"]["admin.users.bans.scope.texture_upload"],
+        "材质上传与衣柜管理"
+    );
+
+    let (status, _, fr) = get_permission_localizations(&app, &token, Some("fr-FR"), None).await;
+    let fr = fr.expect("fr body");
+    assert_eq!(status, 200);
+    assert_eq!(fr["data"]["requested_locale"], "fr-FR");
+    assert_eq!(fr["data"]["resolved_locale"], "en");
+
+    let (status, _, default) = get_permission_localizations(&app, &token, None, None).await;
+    let default = default.expect("default body");
+    assert_eq!(status, 200);
+    assert_eq!(default["data"]["requested_locale"], "en");
+    assert_eq!(default["data"]["resolved_locale"], "en");
+    assert_eq!(default["data"]["revision"], zh["data"]["revision"]);
+    assert_eq!(default["data"]["messages"], fr["data"]["messages"]);
+
+    // Every descriptor key is translated in both locales, and the
+    // descriptor's English `label` comes from the same table.
+    for descriptor in &descriptors {
+        let key = descriptor["label_i18n_key"].as_str().expect("label key");
+        let zh_text = zh["data"]["messages"][key].as_str();
+        assert!(
+            zh_text.is_some_and(|text| !text.is_empty()),
+            "zh lacks {key}"
+        );
+        assert_eq!(
+            default["data"]["messages"][key], descriptor["label"],
+            "descriptor label must match the default-locale translation of {key}"
+        );
+    }
+    assert_eq!(
+        zh["data"]["messages"].as_object().map(serde_json::Map::len),
+        Some(descriptors.len())
+    );
+}
+
+#[actix_web::test]
+async fn permission_localizations_negotiate_strong_etag() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin_token = setup_admin!(app);
+
+    let (_, headers, _) =
+        get_permission_localizations(&app, &admin_token, Some("zh-CN"), None).await;
+    let etag = header_str(&headers, header::ETAG).to_string();
+    let header_value = |raw: &str| header::HeaderValue::from_str(raw).expect("header value");
+
+    // Match: exact strong tag, weak form (If-None-Match uses weak
+    // comparison), inside a list, and the wildcard.
+    for candidate in [
+        etag.clone(),
+        format!("W/{etag}"),
+        format!("\"stale\", {etag}"),
+        "*".to_string(),
+    ] {
+        let (status, headers, body) = get_permission_localizations(
+            &app,
+            &admin_token,
+            Some("zh-CN"),
+            Some(header_value(&candidate)),
+        )
+        .await;
+        assert_eq!(status, 304, "If-None-Match {candidate:?} must revalidate");
+        assert_eq!(header_str(&headers, header::ETAG), etag);
+        assert_eq!(
+            header_str(&headers, header::CACHE_CONTROL),
+            "private, no-cache"
+        );
+        assert!(body.is_none(), "304 must not carry a body: {body:?}");
+    }
+
+    // Mismatch or malformed: full 200 with body.
+    let unquoted = etag.trim_matches('"').to_string();
+    for candidate in [
+        header_value("\"stale\""),
+        header_value(&unquoted),
+        header_value("W/"),
+        header::HeaderValue::from_bytes(&[0xff, 0xfe]).expect("opaque header bytes"),
+    ] {
+        let (status, headers, body) = get_permission_localizations(
+            &app,
+            &admin_token,
+            Some("zh-CN"),
+            Some(candidate.clone()),
+        )
+        .await;
+        assert_eq!(status, 200, "If-None-Match {candidate:?} must not match");
+        assert_eq!(header_str(&headers, header::ETAG), etag);
+        let body = body.expect("200 must carry the bundle");
+        assert_eq!(body["data"]["resolved_locale"], "zh");
+    }
+
+    // The tag is per requested locale: another locale's tag never matches,
+    // even when both resolve to the same messages.
+    for locale in ["zh", "en", "fr-FR"] {
+        let (status, headers, _) = get_permission_localizations(
+            &app,
+            &admin_token,
+            Some(locale),
+            Some(header_value(&etag)),
+        )
+        .await;
+        assert_eq!(status, 200, "{locale} must not reuse the zh-CN tag");
+        assert_ne!(header_str(&headers, header::ETAG), etag);
+    }
+}
+
+#[actix_web::test]
+async fn permission_localizations_reject_malformed_locale_and_anonymous_access() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin_token = setup_admin!(app);
+
+    for locale in ["zh_CN", "x", "zh--CN", "%20", "en-u", "zh-x", "en-a"] {
+        let (status, headers, body) =
+            get_permission_localizations(&app, &admin_token, Some(locale), None).await;
+        assert_eq!(status, 400, "locale {locale:?} must be rejected");
+        let body = body.expect("400 must carry an error envelope");
+        assert_eq!(body["code"], "request.malformed", "unexpected body: {body}");
+        assert!(headers.get(header::ETAG).is_none());
+    }
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/permissions/localizations?locale=zh-CN")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 401, "anonymous access must be rejected");
+}
+
+#[actix_web::test]
+async fn change_password_returns_post_change_account_state() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap()
+        .into_active_model();
+    admin.must_change_password = Set(true);
+    admin.update(state.writer_db()).await.unwrap();
+
+    let info = aster_yggdrasil::services::auth::local::change_password(
+        &state,
+        admin_id,
+        "password1234",
+        "newpassword1234",
+    )
+    .await
+    .unwrap();
+    assert!(
+        !info.must_change_password,
+        "response must reflect the cleared forced-change flag"
+    );
+}
+
+#[actix_web::test]
+async fn concurrent_password_changes_abort_the_stale_one() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let admin_id = admin_user_id(state.writer_db()).await;
+    let before = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+
+    // The scheduler decides whether the loser verifies before or after the
+    // winner commits. Before: it must notice at commit that the verified
+    // credentials changed (`auth.token_invalid`). After: the old password no
+    // longer verifies (`auth.credentials_failed`). Either way it must never
+    // overwrite the winner. The commit-time abort itself is covered
+    // deterministically by the password_change unit test.
+    let (first, second) = tokio::join!(
+        aster_yggdrasil::services::auth::local::change_password(
+            &state,
+            admin_id,
+            "password1234",
+            "first-new-password",
+        ),
+        aster_yggdrasil::services::auth::local::change_password(
+            &state,
+            admin_id,
+            "password1234",
+            "second-new-password",
+        ),
+    );
+    let (winner_password, loser) = match (first, second) {
+        (Ok(_), Err(error)) => ("first-new-password", error),
+        (Err(error), Ok(_)) => ("second-new-password", error),
+        other => panic!("exactly one concurrent change must succeed: {other:?}"),
+    };
+    assert!(
+        matches!(
+            loser.api_error_code(),
+            AsterErrorCode::AuthTokenInvalid | AsterErrorCode::AuthCredentialsFailed
+        ),
+        "unexpected loser error: {loser:?}"
+    );
+
+    let after = user_repo::find_by_id(state.writer_db(), admin_id)
+        .await
+        .unwrap();
+    assert!(
+        aster_yggdrasil::services::auth::local::verify_user_password(
+            &state,
+            winner_password,
+            &after.password_hash,
+        )
+        .await
+        .unwrap(),
+        "the stored hash must belong to the winning change"
+    );
+    assert!(after.session_version > before.session_version);
+}
+
+/// Two application instances contending for the database the way a
+/// deployment does: separate instances (pools) on PostgreSQL and MySQL; one
+/// instance on SQLite, whose deployments serialize every write transaction
+/// through a single writer connection (a second SQLite process on the same
+/// file fails with `database is locked` before any constraint is checked).
+async fn contending_instances() -> (
+    aster_yggdrasil::runtime::AppState,
+    aster_yggdrasil::runtime::AppState,
+    aster_forge_utils::raii::TempDirGuard,
+) {
+    let (state, peer, guard) = common::setup_instance_pair().await;
+    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return (state.clone(), state, guard);
+    }
+    (state, peer, guard)
+}
+
+/// Polls the server's lock-wait view until a session of this test's database
+/// waits on a row lock; fails after 10 s. A condition, not a fixed delay.
+async fn wait_for_lock_waiter(state: &aster_yggdrasil::runtime::AppState) {
+    use sea_orm::{ConnectionTrait, DbBackend, Statement};
+
+    // Both instance pools hold their single connection (the request and the
+    // rival), so observe through a separate one.
+    let db = aster_yggdrasil::db::connect_with_metrics(
+        &state.config.database,
+        aster_forge_metrics::NoopMetrics::arc(),
+    )
+    .await
+    .unwrap();
+    let backend = db.get_database_backend();
+    let sql = match backend {
+        DbBackend::Postgres => {
+            "SELECT COUNT(*)::bigint FROM pg_stat_activity \
+             WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        }
+        DbBackend::MySql => {
+            "SELECT COUNT(*) FROM performance_schema.data_lock_waits w \
+             JOIN performance_schema.data_locks l \
+               ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
+             WHERE l.OBJECT_SCHEMA = DATABASE()"
+        }
+        backend => panic!("no lock-wait view for {backend:?}"),
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = db
+            .query_one_raw(Statement::from_string(backend, sql))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        if waiting > 0 {
+            db.close().await.unwrap();
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the claim never blocked on the rival's lock"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+/// Two accounts race to claim the same new address. The rival's claim is held
+/// in an open transaction while the request runs, so the request's
+/// availability check sees nothing and its own write lands on the
+/// `idx_users_pending_email` unique index once the rival commits. The loser
+/// must get the ordinary `auth.email_exists` validation response, never a raw
+/// database error or a distinguishable message.
+///
+/// Needs row-level write concurrency (PostgreSQL, MySQL). SQLite serializes
+/// the request behind the rival's transaction, so its availability check
+/// already sees the committed claim; that path is covered by
+/// `concurrent_email_change_requests_for_one_address_admit_exactly_one`, and
+/// the unique-violation mapping itself by the service's unit tests on SQLite.
+#[actix_web::test]
+async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
+    use sea_orm::{ColumnTrait, QueryFilter};
+
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return;
+    }
+    let winner = user_repo::create(
+        state.writer_db(),
+        "racewinner",
+        "race-winner@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let loser = user_repo::create(
+        state.writer_db(),
+        "raceloser",
+        "race-loser@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    const CONTESTED: &str = "contested@example.com";
+
+    let rival = aster_forge_db::transaction::begin(peer.writer_db())
+        .await
+        .unwrap();
+    aster_yggdrasil::entities::user::Entity::update_many()
+        .col_expr(
+            aster_yggdrasil::entities::user::Column::PendingEmail,
+            sea_orm::sea_query::Expr::value(Some(CONTESTED.to_string())),
+        )
+        .filter(aster_yggdrasil::entities::user::Column::Id.eq(winner.id))
+        .exec(&rival)
+        .await
+        .unwrap();
+
+    let request = {
+        let state = state.clone();
+        let loser_id = loser.id;
+        tokio::spawn(async move {
+            aster_yggdrasil::services::auth::local::request_email_change(
+                &state, loser_id, CONTESTED,
+            )
+            .await
+        })
+    };
+    // Sync point: commit only once the database reports the request waiting
+    // on a lock. The only lock it can wait for is the rival's uncommitted
+    // `idx_users_pending_email` entry, taken by the claim's UPDATE, so the
+    // request has provably passed its availability check (which saw no
+    // claim) and the unique violation must surface through the mapping.
+    wait_for_lock_waiter(&peer).await;
+    aster_forge_db::transaction::commit(rival).await.unwrap();
+
+    let error = request
+        .await
+        .unwrap()
+        .expect_err("the second claim of a pending email must be rejected");
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::AuthEmailExists,
+        "backend {:?}: {error:?}",
+        state.writer_db().get_database_backend()
+    );
+    assert_eq!(error.status_code(), 400);
+    assert_eq!(error.message(), "email already exists");
+
+    let loser = user_repo::find_by_id(state.writer_db(), loser.id)
+        .await
+        .unwrap();
+    assert_eq!(loser.pending_email, None, "the losing claim must roll back");
+    let winner = user_repo::find_by_id(state.writer_db(), winner.id)
+        .await
+        .unwrap();
+    assert_eq!(winner.pending_email.as_deref(), Some(CONTESTED));
+    let loser_tokens = contact_verification_token::Entity::find()
+        .filter(contact_verification_token::Column::UserId.eq(loser.id))
+        .all(state.writer_db())
+        .await
+        .unwrap();
+    assert!(
+        loser_tokens.is_empty(),
+        "no verification token may be issued for the losing claim"
+    );
+}
+
+/// Two accounts submit the same new address at the same time: exactly one
+/// claim wins, the other gets the same `auth.email_exists` response the
+/// availability check gives.
+#[actix_web::test]
+async fn concurrent_email_change_requests_for_one_address_admit_exactly_one() {
+    let (state, peer, _guard) = contending_instances().await;
+    let first = user_repo::create(
+        state.writer_db(),
+        "concurrent1",
+        "concurrent-1@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+    let second = user_repo::create(
+        state.writer_db(),
+        "concurrent2",
+        "concurrent-2@example.com",
+        "hash",
+        UserRole::User,
+    )
+    .await
+    .unwrap();
+
+    let (left, right) = tokio::join!(
+        aster_yggdrasil::services::auth::local::request_email_change(
+            &state,
+            first.id,
+            "shared-target@example.com"
+        ),
+        aster_yggdrasil::services::auth::local::request_email_change(
+            &peer,
+            second.id,
+            "shared-target@example.com"
+        ),
+    );
+    let outcomes = [left, right];
+    assert_eq!(
+        outcomes.iter().filter(|outcome| outcome.is_ok()).count(),
+        1,
+        "exactly one claim may win: {outcomes:?}"
+    );
+    let error = outcomes
+        .into_iter()
+        .find_map(Result::err)
+        .expect("one claim must lose");
+    assert_eq!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
+    assert_eq!(error.message(), "email already exists");
 }

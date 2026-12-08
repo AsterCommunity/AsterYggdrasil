@@ -24,6 +24,12 @@ use crate::config::cors;
 use crate::errors::AsterError;
 use crate::runtime::AppState;
 
+/// Runtime-configured CORS middleware for Yggdrasil's API.
+///
+/// Wraps the Forge runtime CORS implementation with Yggdrasil policy: origins
+/// come from runtime config at request time, allowed headers include the
+/// configured CSRF header name, static-asset paths are exempt, and CORS
+/// failures map to `AsterError`.
 pub struct RuntimeCors;
 
 impl<S, B> Transform<S, ServiceRequest> for RuntimeCors
@@ -60,18 +66,10 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
     .exposed_headers(EXPOSE_HEADERS.iter().copied())
 }
 
-/// Paths that serve static assets or public pages and do not need CORS enforcement.
+/// Paths that serve the app, the landing page, or their static files and do
+/// not need CORS enforcement: everything outside the backend route families.
 fn is_cors_exempt_path(path: &str) -> bool {
-    matches!(
-        path,
-        "/" | "/index.html"
-            | "/favicon.svg"
-            | "/manifest.webmanifest"
-            | "/registerSW.js"
-            | "/sw.js"
-    ) || path.starts_with("/workbox-")
-        || path.starts_with("/assets/")
-        || path.starts_with("/static/")
+    !crate::api::routes::frontend::is_reserved_backend_path(path)
 }
 
 fn allowed_headers_for_response() -> Vec<&'static str> {

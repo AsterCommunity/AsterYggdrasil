@@ -77,18 +77,20 @@ cargo run
 
 ## 文档
 
-- [文档站](https://yggdrasil.astercosm.com/) · [英文文档](docs/en/index.md)
+- [文档站](https://yggdrasil.astercosm.com/) · 英文文档源码位于 `docs/src/content/docs/en/`
 - [快速开始](docs/src/content/docs/guide/getting-started.md) · [启动器接入](docs/src/content/docs/guide/launcher-setup.md) · [玩家档案](docs/src/content/docs/guide/profiles.md) · [配置说明](docs/src/content/docs/guide/configuration.md)
 - [管理员指南](docs/src/content/docs/guide/admin-guide.md) · [后台任务](docs/src/content/docs/guide/audit-tasks.md) · [用户封禁](docs/src/content/docs/guide/user-bans.md)
 - [Docker 部署](docs/src/content/docs/deployment/docker.md) · [配置示例](config.example.toml)
-- [开发者文档](developer-docs/README.md) · [OpenAPI 导出](tests/generate_openapi.rs)（`cargo test --features openapi --test generate_openapi`）
+- [开发者文档](developer-docs/README.md) · [OpenAPI 导出](tests/generate_openapi.rs)（`cargo nextest run --profile ci --features openapi --test generate_openapi`）
 
 ## 开发
+
+测试命令使用 [cargo-nextest](https://nexte.st/)（`cargo install cargo-nextest`），环境准备见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ```bash
 # 后端
 cargo check
-cargo test --workspace --lib
+cargo nextest run --profile ci --workspace --lib
 cargo clippy --workspace --all-features
 
 # 前端

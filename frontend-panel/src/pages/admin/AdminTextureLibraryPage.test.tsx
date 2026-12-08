@@ -123,22 +123,22 @@ describe("AdminTextureLibraryPage", () => {
 			screen.getByRole("link", {
 				name: /admin.textureLibraryTexturesPage.allTextures/,
 			}),
-		).toHaveAttribute("href", "/admin/texture-library");
+		).toHaveAttribute("href", "/app/admin/texture-library");
 		expect(
 			screen.getByRole("link", {
 				name: /admin.textureLibraryTexturesPage.reviewQueue/,
 			}),
-		).toHaveAttribute("href", "/admin/texture-library/reviews");
+		).toHaveAttribute("href", "/app/admin/texture-library/reviews");
 		expect(
 			screen.getByRole("link", {
 				name: /admin.textureLibraryReportsPage.reports/,
 			}),
-		).toHaveAttribute("href", "/admin/texture-library/reports");
+		).toHaveAttribute("href", "/app/admin/texture-library/reports");
 		expect(
 			screen.getByRole("link", {
 				name: /admin.textureLibraryTexturesPage.tags/,
 			}),
-		).toHaveAttribute("href", "/admin/texture-library/tags");
+		).toHaveAttribute("href", "/app/admin/texture-library/tags");
 		expect(screen.getByText("Featured")).toBeInTheDocument();
 		expect(screen.getByText("#228855")).toBeInTheDocument();
 	});

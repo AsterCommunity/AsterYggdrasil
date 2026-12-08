@@ -12,12 +12,9 @@ use crate::api::dto::textures::{
 use crate::api::dto::validation::validate_request;
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
-use crate::db::repository::{
-    minecraft_texture_repo::AdminTextureLibraryListFilter,
-    minecraft_texture_report_repo::AdminTextureReportListFilter,
-};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::services::texture::{AdminTextureLibraryListFilter, AdminTextureReportListFilter};
 use crate::services::{auth::local, ops::audit, texture};
 use aster_forge_api::{LimitQuery, parse_datetime_id_cursor, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::{
@@ -34,20 +31,39 @@ use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrderNameIdCursor};
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
+/// Filter and cursor query for the admin texture library listing.
 pub struct AdminTextureLibraryTextureQuery {
+    /// Text search over the texture's display name, tag names, and uploader's
+    /// username and display name, matched as one case-insensitive substring.
+    /// When set, results are ordered by relevance (display name, then tag,
+    /// then uploader match), then newest first; blank means no search.
+    #[validate(length(max = 96, message = "q must not exceed 96 characters"))]
+    pub q: Option<String>,
+    /// Free-text search keyword (max 96 characters).
     #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
     pub keyword: Option<String>,
+    /// Restrict results to one texture type (e.g. skin, cape).
     pub texture_type: Option<MinecraftTextureType>,
+    /// Restrict results to one texture visibility.
     pub visibility: Option<MinecraftTextureVisibility>,
+    /// Restrict results to one library review status.
     pub library_status: Option<MinecraftTextureLibraryStatus>,
+    /// Restrict results to published or unpublished textures.
     pub published: Option<bool>,
+    /// Comma-separated texture tag IDs (max 16) to filter by.
     #[serde(default, deserialize_with = "deserialize_tag_id_sequence")]
     #[validate(length(max = 16, message = "tag_ids must not contain more than 16 items"))]
     pub tag_ids: Vec<i64>,
+    /// How the tag filters combine (any or all).
     #[serde(default)]
     pub tag_search_method: TextureTagSearchMethod,
+    /// Datetime-id cursor: last updated timestamp of the previous page.
     pub after_updated_at: Option<DateTime<Utc>>,
+    /// Datetime-id cursor: ID of the last item on the previous page.
     pub after_id: Option<i64>,
+    /// Relevance rank of the last item on the previous page (`next_cursor.rank`);
+    /// required with `q` when paginating, rejected without it.
+    pub after_rank: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Validate)]
@@ -55,12 +71,18 @@ pub struct AdminTextureLibraryTextureQuery {
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
+/// Filter and cursor query for the admin texture report listing.
 pub struct AdminTextureReportQuery {
+    /// Restrict results to one report handling status.
     pub status: Option<MinecraftTextureReportStatus>,
+    /// Restrict results to one report reason.
     pub reason: Option<MinecraftTextureReportReason>,
+    /// Restrict results to reports of a single texture.
     #[validate(range(min = 1, message = "texture_id must be positive"))]
     pub texture_id: Option<i64>,
+    /// Datetime-id cursor: created timestamp of the previous page.
     pub after_created_at: Option<DateTime<Utc>>,
+    /// Datetime-id cursor: ID of the last item on the previous page.
     pub after_id: Option<i64>,
 }
 
@@ -69,9 +91,14 @@ pub struct AdminTextureReportQuery {
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
+/// Cursor query for the admin texture tag listing, ordered by sort order,
+/// name, then ID.
 pub struct AdminTextureLibraryTagQuery {
+    /// Sort-order value of the last item on the previous page.
     pub after_sort_order: Option<i32>,
+    /// Name of the last item on the previous page.
     pub after_name: Option<String>,
+    /// ID of the last item on the previous page.
     pub after_id: Option<i64>,
 }
 
@@ -107,6 +134,8 @@ where
     ),
     security(("bearer" = [])),
 )]
+/// Lists texture library reports with status/reason/texture filters and
+/// datetime-id cursor pagination, for moderation triage.
 pub async fn list_texture_library_reports(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
@@ -143,6 +172,8 @@ pub async fn list_texture_library_reports(
     ),
     security(("bearer" = [])),
 )]
+/// Returns a single texture library report, including the reported texture
+/// metadata.
 pub async fn get_texture_library_report(
     state: web::Data<AppState>,
     path: web::Path<i64>,
@@ -168,6 +199,8 @@ pub async fn get_texture_library_report(
     ),
     security(("bearer" = [])),
 )]
+/// Accepts a texture report as valid (the reported content is upheld),
+/// recording the moderator decision in the audit log.
 pub async fn accept_texture_library_report(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -210,6 +243,8 @@ pub async fn accept_texture_library_report(
     ),
     security(("bearer" = [])),
 )]
+/// Dismisses a texture report as invalid, recording the moderator decision
+/// in the audit log.
 pub async fn reject_texture_library_report(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -243,12 +278,15 @@ pub async fn reject_texture_library_report(
     operation_id = "admin_list_texture_library_textures",
     params(LimitQuery, AdminTextureLibraryTextureQuery),
     responses(
-        (status = 200, description = "Texture library moderation textures", body = inline(ApiResponse<CursorPage<texture::PublicTextureLibraryTextureMetadata, DateTimeIdCursor>>)),
+        (status = 200, description = "Texture library moderation textures", body = inline(ApiResponse<CursorPage<texture::PublicTextureLibraryTextureMetadata, texture::TextureListCursor>>)),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
     ),
     security(("bearer" = [])),
 )]
+/// Lists library textures for moderation with type/visibility/status/published
+/// tag, keyword filters and text search `q` (relevance-ranked), using keyset
+/// cursor pagination.
 pub async fn list_texture_library_textures(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
@@ -256,8 +294,18 @@ pub async fn list_texture_library_textures(
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
     let limit = page.limit_or(50, 100);
-    let cursor =
-        parse_datetime_id_cursor(query.after_updated_at, query.after_id, "texture library")?;
+    let search = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let cursor = texture::TextureListCursor::parse_after(
+        search.is_some(),
+        query.after_updated_at,
+        query.after_id,
+        query.after_rank,
+    )?;
     let keyword = query
         .keyword
         .as_deref()
@@ -272,6 +320,7 @@ pub async fn list_texture_library_textures(
         tag_ids: query.tag_ids.clone(),
         tag_search_method: query.tag_search_method,
         keyword,
+        search,
     };
     let page =
         texture::list_admin_texture_library_textures_cursor(state.get_ref(), limit, cursor, filter)
@@ -293,6 +342,7 @@ pub async fn list_texture_library_textures(
     ),
     security(("bearer" = [])),
 )]
+/// Returns a single library texture's metadata for the moderation view.
 pub async fn get_texture_library_texture(
     state: web::Data<AppState>,
     path: web::Path<i64>,
@@ -304,11 +354,11 @@ pub async fn get_texture_library_texture(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/admin/texture-library/textures/{texture_id}/approve",
+    path = "/api/v1/admin/texture-library/rounds/{round_id}/approve",
     tag = "admin",
     operation_id = "admin_approve_texture_library_texture",
     request_body = ReviewTextureLibraryTextureReq,
-    params(("texture_id" = i64, Path, description = "Texture ID")),
+    params(("round_id" = i64, Path, description = "Review round ID")),
     responses(
         (status = 200, description = "Approved texture", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 400, description = "Invalid texture state"),
@@ -318,6 +368,8 @@ pub async fn get_texture_library_texture(
     ),
     security(("bearer" = [])),
 )]
+/// Approves a library texture with an optional review note and tag
+/// assignments, recording the reviewer decision in the audit log.
 pub async fn approve_texture_library_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -347,11 +399,11 @@ pub async fn approve_texture_library_texture(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/admin/texture-library/textures/{texture_id}/reject",
+    path = "/api/v1/admin/texture-library/rounds/{round_id}/reject",
     tag = "admin",
     operation_id = "admin_reject_texture_library_texture",
     request_body = ReviewTextureLibraryTextureReq,
-    params(("texture_id" = i64, Path, description = "Texture ID")),
+    params(("round_id" = i64, Path, description = "Review round ID")),
     responses(
         (status = 200, description = "Rejected texture", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 400, description = "Invalid texture state or review note"),
@@ -361,6 +413,8 @@ pub async fn approve_texture_library_texture(
     ),
     security(("bearer" = [])),
 )]
+/// Rejects a library texture with a required review note, recording the
+/// reviewer decision in the audit log.
 pub async fn reject_texture_library_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -389,11 +443,11 @@ pub async fn reject_texture_library_texture(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/admin/texture-library/textures/{texture_id}/unpublish",
+    path = "/api/v1/admin/texture-library/rounds/{round_id}/unpublish",
     tag = "admin",
     operation_id = "admin_unpublish_texture_library_texture",
     request_body = ReviewTextureLibraryTextureReq,
-    params(("texture_id" = i64, Path, description = "Texture ID")),
+    params(("round_id" = i64, Path, description = "Review round ID")),
     responses(
         (status = 200, description = "Unpublished texture", body = inline(ApiResponse<texture::PublicTextureLibraryTextureMetadata>)),
         (status = 400, description = "Invalid texture state"),
@@ -403,6 +457,8 @@ pub async fn reject_texture_library_texture(
     ),
     security(("bearer" = [])),
 )]
+/// Withdraws an already published library texture from public availability
+/// with a review note, recording the action in the audit log.
 pub async fn unpublish_texture_library_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -443,6 +499,8 @@ pub async fn unpublish_texture_library_texture(
     ),
     security(("bearer" = [])),
 )]
+/// Permanently removes a library texture and its profile bindings, recording
+/// the removed binding count in the audit log.
 pub async fn delete_texture_library_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -451,6 +509,7 @@ pub async fn delete_texture_library_texture(
     let actor = local::current_user(state.get_ref(), &req).await?;
     let deleted = texture::delete_texture_library_texture(state.get_ref(), path.into_inner())
         .await
+        .inspect_err(|error| tracing::warn!(?error, "admin texture library delete failed"))
         .map_err(texture_library_delete_error_to_api_error)?;
     log_texture_library_delete_audit(state.get_ref(), &req, actor.id, &deleted).await;
     Ok(HttpResponse::NoContent().finish())
@@ -532,6 +591,9 @@ fn texture_library_delete_error_to_api_error(error: texture::TextureError) -> As
             AsterErrorCode::MinecraftTextureStoreFailed,
             error.protocol_message(),
         ),
+        // Database and other internal failures are not object storage failures;
+        // the response stays generic and the original error is logged server-side.
+        texture::TextureErrorKind::Internal => AsterError::internal_error(error.protocol_message()),
         _ => AsterError::internal_error(error.protocol_message()),
     }
 }
@@ -580,6 +642,8 @@ async fn log_texture_report_audit(
     ),
     security(("bearer" = [])),
 )]
+/// Lists texture library tags ordered by sort order then name, using a
+/// composite cursor pagination.
 pub async fn list_texture_library_tags(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
@@ -611,6 +675,8 @@ pub async fn list_texture_library_tags(
     ),
     security(("bearer" = [])),
 )]
+/// Creates a texture library tag with name, color, and sort order; duplicate
+/// names are rejected.
 pub async fn create_texture_library_tag(
     state: web::Data<AppState>,
     body: web::Json<CreateMinecraftTextureTagReq>,
@@ -642,6 +708,8 @@ pub async fn create_texture_library_tag(
     ),
     security(("bearer" = [])),
 )]
+/// Updates a texture library tag's name, color, or sort order; fields left
+/// absent keep their current value.
 pub async fn update_texture_library_tag(
     state: web::Data<AppState>,
     path: web::Path<i64>,
@@ -673,6 +741,8 @@ pub async fn update_texture_library_tag(
     ),
     security(("bearer" = [])),
 )]
+/// Deletes a texture library tag, detaching it from the textures that
+/// reference it.
 pub async fn delete_texture_library_tag(
     state: web::Data<AppState>,
     path: web::Path<i64>,

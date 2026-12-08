@@ -9,14 +9,14 @@ use std::sync::Arc;
 use aster_forge_audit::AuditWriter;
 
 use super::state::{AppState, AppStateParts};
+use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::config::{Config, DatabaseConfig, RuntimeConfig};
 
-/// Makes `crate::api::configure` safe in unit tests that do not run bootstrap:
-/// `routes/mod.rs` reads rate-limit and network-trust settings from the
-/// process-wide static config at route registration time (pre-existing debt;
-/// the routes should take those as explicit parameters instead).
-pub fn ensure_static_config() {
-    let _ = crate::config::set_config_for_test(Arc::new(Config::default()));
+/// The per-IP limiter set built from the default config, for unit tests that
+/// register routes without an `AppState`.
+pub fn default_ip_rate_limits() -> IpRateLimits {
+    let config = Config::default();
+    IpRateLimits::from_config(&config.rate_limit, &config.network_trust.trusted_proxies)
 }
 
 /// Builds a fully migrated `AppState` on an in-memory SQLite database.

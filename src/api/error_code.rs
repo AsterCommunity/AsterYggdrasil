@@ -5,25 +5,33 @@ use std::str::FromStr;
 
 macro_rules! define_error_codes {
     ($($variant:ident => $value:literal),+ $(,)?) => {
+        /// Stable public API error codes carried in the envelope `code` field.
+        ///
+        /// Wire values are dot-separated snake_case strings; new codes may be
+        /// added but existing values never change.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum AsterErrorCode {
             $(
+                #[doc = concat!("Stable wire code: `", $value, "`.")]
                 #[serde(rename = $value)]
                 $variant,
             )+
         }
 
         impl AsterErrorCode {
+            /// Every defined error code in declaration order.
             pub const ALL: &'static [Self] = &[
                 $(Self::$variant,)+
             ];
 
+            /// Returns the stable wire value of this code.
             pub const fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $value,)+
                 }
             }
 
+            /// Parses a stable wire value back into a code.
             pub fn parse(value: &str) -> Option<Self> {
                 match value {
                     $($value => Some(Self::$variant),)+
@@ -144,6 +152,9 @@ define_error_codes! {
     MinecraftProfileLimitExceeded => "minecraft_profile.limit_exceeded",
     MinecraftProfileDeleteForbidden => "minecraft_profile.delete_forbidden",
 
+    // Permission registry errors.
+    PermissionNotRegistered => "permission.not_registered",
+
     // User capability ban errors.
     UserBanNotFound => "user_ban.not_found",
     UserBanAlreadyActive => "user_ban.already_active",
@@ -170,6 +181,7 @@ define_error_codes! {
     WardrobeTextureDeleteConflict => "wardrobe.texture_delete_conflict",
     WardrobeTextureNameInvalid => "wardrobe.texture_name_invalid",
     WardrobeTextureNameTaken => "wardrobe.texture_name_taken",
+    WardrobeTextureDuplicate => "wardrobe.texture_duplicate",
     TextureLibraryTagNotFound => "texture_library.tag_not_found",
     TextureLibraryTagNameInvalid => "texture_library.tag_name_invalid",
     TextureLibraryTagColorInvalid => "texture_library.tag_color_invalid",
@@ -220,6 +232,7 @@ impl std::fmt::Display for AsterErrorCode {
     }
 }
 
+/// Error returned when a string is not a known stable error code wire value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParseAsterErrorCodeError;
 
