@@ -649,7 +649,7 @@ fn environment_values_reach_key_material_verbatim_and_still_parse_typed_fields()
         [
             ("ASTER__AUTH__JWT_SECRET", LEADING_ZERO),
             ("ASTER__AUTH__MFA_SECRET_KEY", LONG_NUMBER),
-            ("ASTER__OBJECT_STORAGE__SECRET_ACCESS_KEY", BOOLEAN_WORD),
+            ("ASTER__OBJECT_STORAGE__S3__SECRET_ACCESS_KEY", BOOLEAN_WORD),
             (
                 "ASTER__DATABASE__URL__BASE_URL",
                 "postgres://db.example/aster",
@@ -684,7 +684,7 @@ fn environment_values_reach_key_material_verbatim_and_still_parse_typed_fields()
     assert_eq!(config.auth.jwt_secret.expose_secret(), LEADING_ZERO);
     assert_eq!(config.auth.mfa_secret_key.expose_secret(), LONG_NUMBER);
     assert_eq!(
-        config.texture_storage.secret_access_key.expose_secret(),
+        config.texture_storage.s3.secret_access_key.expose_secret(),
         BOOLEAN_WORD
     );
     let Some(aster_forge_db::DatabaseUrl::Credentials { password, .. }) = &config.database.url
