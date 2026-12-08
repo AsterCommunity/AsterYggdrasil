@@ -20,7 +20,7 @@ cli = ["sea-orm-migration/cli"]
 [dependencies]
 async-trait = { workspace = true }
 aster_forge_audit = { workspace = true, features = ["migrations"] }
-aster_forge_auth = { workspace = true, default-features = false, features = ["migrations", "verification"] }
+aster_forge_auth = { workspace = true, features = ["migrations", "verification"] }
 aster_forge_config = { workspace = true, features = ["migrations"] }
 aster_forge_db = { workspace = true }
 aster_forge_db_migration = { workspace = true }
