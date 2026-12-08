@@ -110,4 +110,5 @@ Log queries on fields that Forge events emit need updating too, for example `tas
 ## If the Upgrade Fails
 
 - **A config, cache or Redis refusal**: the error names the setting. Fix it and start again; nothing has been migrated yet.
+- **A stored token lifetime refused**: this check runs after the migrations. Fix the value in `aster_forge_system_config` and start the new release again. To go back to the old release instead, restore the backup first.
 - **A migration error**: read the error in the logs. On SQLite and PostgreSQL a failed run is rolled back as a whole; on MySQL the migrations before the failure stay applied. To start the old release again after any migration error on MySQL, or after the Forge imports have run on any database, restore the backup first: the old release does not understand the migrated schema.
