@@ -188,35 +188,64 @@ pub async fn with_manual_clock(base: &AppState) -> (AppState, ManualClock) {
     (state, clock)
 }
 
-/// Waits until a transaction on `state`'s database waits for a row lock. `PostgreSQL` and
+/// Runs `contended` on `state` while another instance on the same database holds `user_id`'s
+/// account row, and releases it only once `contended` waits for that lock; `while_held` runs
+/// just before the release (a test moves its clock or rewrites the row there). `PostgreSQL` and
 /// `MySQL` only: `SQLite` has no row lock to wait on.
-pub async fn wait_for_row_lock_waiter(state: &AppState) {
-    use sea_orm::ConnectionTrait;
-    let backend = state.writer_db().get_database_backend();
-    let sql = match backend {
-        sea_orm::DatabaseBackend::Postgres => {
-            "SELECT COUNT(*) AS waiting FROM pg_stat_activity \
-             WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        }
-        sea_orm::DatabaseBackend::MySql => {
-            "SELECT COUNT(*) AS waiting FROM information_schema.INNODB_TRX trx \
-             JOIN information_schema.PROCESSLIST process ON process.ID = trx.trx_mysql_thread_id \
-             WHERE trx.trx_state = 'LOCK WAIT' AND process.DB = DATABASE()"
-        }
-        sea_orm::DatabaseBackend::Sqlite => panic!("SQLite has no row lock to wait on"),
-    };
-    for _ in 0..1_000 {
-        let row = state
-            .writer_db()
-            .query_one_raw(sea_orm::Statement::from_string(backend, sql))
-            .await
-            .expect("the lock-wait view should be readable")
-            .expect("a count returns one row");
-        let waiting: i64 = row.try_get("", "waiting").expect("the count should decode");
-        if waiting > 0 {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("no transaction waited for the row lock");
+///
+/// The holder runs on `peer`, a second instance with its own pool, so it never takes the one
+/// connection `contended` needs; the probe reads through a connection of its own, keyed by the
+/// session of `state`'s single-connection writer pool (Forge's `lock_wait`).
+pub async fn while_account_row_held<F, H>(
+    state: &AppState,
+    peer: &AppState,
+    user_id: i64,
+    contended: F,
+    while_held: H,
+) -> F::Output
+where
+    F: std::future::Future,
+    F::Output: std::fmt::Debug,
+    H: AsyncFnOnce(aster_forge_db::transaction::TransactionRef<'_>),
+{
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
+
+    let session = Session::of(state.writer_db())
+        .await
+        .expect("the contender's session should be read")
+        .expect("PostgreSQL and MySQL have a session to observe");
+    let holder = aster_forge_db::transaction::begin(peer.writer_db())
+        .await
+        .expect("the holder begins");
+    aster_yggdrasil::db::repository::user_repo::lock_by_id(&holder, user_id)
+        .await
+        .expect("the holder locks the account row")
+        .map(aster_forge_db::lock::Locked::into_row)
+        .expect("the account exists");
+    let observer = aster_yggdrasil::db::open_database(
+        &state
+            .config
+            .database_config()
+            .expect("the test database config"),
+        &aster_forge_metrics::NoopMetrics::arc(),
+    )
+    .await
+    .expect("the observer should connect")
+    .writer()
+    .clone();
+    let mut contended = Box::pin(contended);
+    wait_for_lock_waiter(
+        &observer,
+        &[session],
+        &mut contended,
+        "the contended work waits for the account row lock",
+    )
+    .await;
+    while_held(aster_forge_db::transaction::TransactionRef::new(&holder)).await;
+    aster_forge_db::transaction::commit(holder)
+        .await
+        .expect("the holder releases the account row");
+    let output = contended.await;
+    observer.close().await.expect("the observer closes");
+    output
 }

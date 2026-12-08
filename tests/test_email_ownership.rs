@@ -319,7 +319,7 @@ struct StampedTimes {
 /// their first read, so the order is structural there.
 #[actix_web::test]
 async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
-    let base = common::setup().await;
+    let (base, peer, _guard) = common::setup_instance_pair().await;
     if base.writer_db().get_database_backend() == sea_orm::DatabaseBackend::Sqlite {
         return;
     }
@@ -328,29 +328,20 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
     let policy =
         RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config()).unwrap();
 
-    let holder = aster_forge_db::transaction::begin(state.writer_db())
-        .await
-        .unwrap();
-    // The row stays locked until `holder` commits; only the witness is given up here.
-    user_repo::lock_by_id(&holder, alice)
-        .await
-        .unwrap()
-        .map(aster_forge_db::lock::Locked::into_row)
-        .expect("alice exists");
     let held_for = TimeDelta::hours(1);
     let acquired = state
         .clock
         .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
         .unwrap()
         + held_for;
-    let (outcome, ()) = tokio::join!(
+    let outcome = common::auth::while_account_row_held(
+        &state,
+        &peer,
+        alice,
         local::request_email_change(&state, alice, "new@example.test"),
-        async {
-            common::auth::wait_for_row_lock_waiter(&state).await;
-            clock.advance(held_for);
-            aster_forge_db::transaction::commit(holder).await.unwrap();
-        },
-    );
+        async |_holder| clock.advance(held_for),
+    )
+    .await;
     assert!(matches!(outcome.unwrap(), EmailChangeOutcome::Requested(_)));
 
     let cooldown_end = acquired + TimeDelta::seconds(i64::from(policy.resend_cooldown.as_secs()));
