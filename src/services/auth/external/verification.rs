@@ -331,6 +331,8 @@ pub async fn confirm_email_verification(
         ));
     }
     let claims = claims_with_verified_local_email(&flow, &email);
+    // Where a confirm has checked the provider but not yet begun provisioning.
+    aster_forge_db::pause_point!("external_auth.confirm.before_provisioning");
     let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
     let result = async {
         let consumed =
@@ -341,7 +343,28 @@ pub async fn confirm_email_verification(
                 "external auth email verification link has already been used",
             ));
         }
-        provision_external_auth_user_with_verified_email(&txn, state, &provider, &claims, now).await
+        // The provider may have been disabled or its domain policy changed since the check
+        // above. Lock it after the flow (lock order: flow, provider) and provision under the
+        // locked row, so an admin edit either commits first and is seen here or waits for this
+        // transaction.
+        let locked_provider = external_auth_provider_repo::lock_by_id(&txn, flow.provider_id)
+            .await?
+            .ok_or_else(|| AsterError::auth_forbidden("external auth provider is disabled"))?;
+        let provisioned_at = state.clock().now(&locked_provider)?;
+        let locked_provider = locked_provider.into_row();
+        if !locked_provider.enabled {
+            return Err(AsterError::auth_forbidden(
+                "external auth provider is disabled",
+            ));
+        }
+        provision_external_auth_user_with_verified_email(
+            &txn,
+            state,
+            &locked_provider,
+            &claims,
+            provisioned_at,
+        )
+        .await
     }
     .await;
 

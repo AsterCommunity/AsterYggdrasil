@@ -582,6 +582,89 @@ async fn confirm_refuses_an_address_the_domain_policy_no_longer_allows() {
     server.stop(true).await;
 }
 
+/// An admin disables the provider after confirm checked it and before provisioning begins (a
+/// pause point holds confirm there). Provisioning rechecks the locked provider and refuses: no
+/// account, no identity, and the flow stays unconsumed. Driven by `Scenario::spawn_local`;
+/// deterministic on every backend.
+#[actix_web::test]
+async fn confirm_rechecks_a_provider_disabled_before_provisioning() {
+    use aster_forge_db::interleave::Scenario;
+    use aster_yggdrasil::services::auth::external;
+
+    let (mock_provider, server, state, app, _admin, _owner, provider_key) =
+        recovery_site!("disabled-before-provisioning-subject");
+    let users_before = user::Entity::find()
+        .count(state.writer_db())
+        .await
+        .expect("users should count");
+    let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
+    let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
+    let browser = oidc_email_required_flow(&resp);
+    assert_start_oidc_email_verification_ok(&app, &browser, "newcomer@example.com").await;
+    let token = latest_oidc_email_verification_token(&state).await;
+    let flow = only_flow(&state).await;
+
+    let scenario = Scenario::new();
+    let before_provisioning = scenario
+        .arm("external_auth.confirm.before_provisioning")
+        .expect("pause point should arm");
+    let confirm = {
+        let state = state.clone();
+        let browser = browser.clone();
+        scenario.spawn_local("confirm", async move {
+            let key = browser
+                .cookie_name
+                .strip_prefix(RECOVERY_COOKIE_PREFIX)
+                .expect("binding cookie should carry the prefix")
+                .to_string();
+            let proofs = external::RecoveryBrowserProofs::from_pairs([(
+                key.as_str(),
+                browser.cookie_value.as_str(),
+            )]);
+            external::confirm_email_verification(&state, &token, &proofs)
+                .await
+                .err()
+        })
+    };
+    let waiting = before_provisioning
+        .reached()
+        .await
+        .expect("confirm should reach provisioning");
+    let mut provider = external_auth_provider::Entity::find_by_id(flow.provider_id)
+        .one(state.writer_db())
+        .await
+        .expect("provider should query")
+        .expect("provider should exist")
+        .into_active_model();
+    provider.enabled = Set(false);
+    provider
+        .update(state.writer_db())
+        .await
+        .expect("provider should update");
+    waiting.release();
+    let error = confirm
+        .join()
+        .await
+        .expect("confirm should finish")
+        .expect("a provider disabled before provisioning must be refused");
+
+    assert_eq!(
+        error.api_error_code(),
+        aster_yggdrasil::api::error_code::AsterErrorCode::Forbidden
+    );
+    assert!(identities(&state).await.is_empty());
+    assert_eq!(
+        user::Entity::find()
+            .count(state.writer_db())
+            .await
+            .expect("users should count"),
+        users_before
+    );
+    assert!(only_flow(&state).await.consumed_at.is_none());
+
+    server.stop(true).await;
+}
+
 /// Inserts a recovery flow for `subject` bound to a fresh browser proof, and returns that
 /// browser. Mirrors what the provider callback stores.
 async fn bound_flow(
