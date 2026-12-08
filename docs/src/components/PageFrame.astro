@@ -5,7 +5,6 @@ import Sidebar from 'virtual:starlight/components/Sidebar';
 /**
  * 基于 @astrojs/starlight/components/PageFrame.astro（popover 版移动菜单），升级 Starlight 时对照上游同步。
  * 与上游的差异：
- * - 顶部公告栏占用 --aster-announcement-height，header、侧边栏和正文都要整体下移；
  * - splash 模板（首页）默认 hasSidebar=false，移动端连汉堡按钮都没有，
  *   这里给 splash 页渲染一份仅移动端可见的导航抽屉，桌面端布局不变。
  */
@@ -73,7 +72,7 @@ const renderNav = hasSidebar || isSplash;
 			z-index: var(--sl-z-index-navbar);
 			position: fixed;
 			inset-inline-start: 0;
-			inset-block-start: var(--aster-announcement-height);
+			inset-block-start: 0;
 			width: 100%;
 			height: var(--sl-nav-height);
 			border-bottom: 1px solid var(--sl-color-hairline-shade);
@@ -99,7 +98,7 @@ const renderNav = hasSidebar || isSplash;
 
 			position: fixed;
 			z-index: var(--sl-z-index-menu);
-			inset-block: calc(var(--aster-announcement-height) + var(--sl-nav-height)) 0;
+			inset-block: var(--sl-nav-height) 0;
 			inset-inline-start: 0;
 			width: 100%;
 			background-color: var(--sl-color-black);
@@ -128,9 +127,7 @@ const renderNav = hasSidebar || isSplash;
 		}
 
 		.main-frame {
-			padding-top: calc(
-				var(--aster-announcement-height) + var(--sl-nav-height) + var(--sl-mobile-toc-height)
-			);
+			padding-top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height));
 			padding-inline-start: var(--sl-content-inline-start);
 		}
 
