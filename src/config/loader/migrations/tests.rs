@@ -1,20 +1,7 @@
 use super::*;
 use aster_forge_config::config_migrations::{ConfigMigrationError, migrate_config_content};
+use aster_forge_config::environment::EnvironmentKeys;
 use std::path::Path;
-
-fn environment(values: &[(&str, &str)]) -> RawConfig {
-    RawConfig::builder()
-        .add_source(
-            super::super::process_environment().source(Some(
-                values
-                    .iter()
-                    .map(|&(key, value)| (key.to_owned(), value.to_owned()))
-                    .collect(),
-            )),
-        )
-        .build()
-        .unwrap()
-}
 
 /// The `[logging]` section of `content`, as the loader reads it.
 fn logging(content: &str) -> aster_forge_logging::LoggingConfig {
@@ -84,30 +71,22 @@ fn the_current_shape_is_left_as_written() {
 }
 
 #[test]
-fn environment_overrides_of_removed_keys_are_refused() {
-    for (name, value) in [
-        ("ASTER__CONFIG_SYNC__TOPIC", "anything"),
-        ("ASTER__LOGGING__FORMAT", "json"),
+fn environment_overrides_of_migrated_keys_are_refused() {
+    for (name, key) in [
+        ("ASTER__CONFIG_SYNC__TOPIC", "config_sync.topic"),
+        ("ASTER__LOGGING__FORMAT", "logging.format"),
+        // config-rs reads any case and `.` as well as `__`: so does the probe.
+        ("aster__logging.max_backups", "logging.max_backups"),
     ] {
-        let overrides = environment(&[(name, value)]);
-        let error = migrate_config_content(
-            Path::new("config.toml"),
-            "",
-            &CONFIG_MIGRATIONS,
-            |variable| environment_sets(&overrides, variable),
-        )
-        .unwrap_err();
+        let keys = EnvironmentKeys::from_names(super::super::ENV_PREFIX, [name]);
+        let error =
+            migrate_config_content(Path::new("config.toml"), "", &CONFIG_MIGRATIONS, |path| {
+                keys.sets(path)
+            })
+            .unwrap_err();
         assert!(
-            matches!(&error, ConfigMigrationError::Environment { name: refused, .. } if refused == name),
+            matches!(&error, ConfigMigrationError::Environment { key: refused, .. } if refused.to_string() == key),
             "{name}: {error}"
         );
     }
-}
-
-#[test]
-fn environment_sets_reads_only_the_named_key() {
-    let overrides = environment(&[("ASTER__LOGGING__LEVEL", "debug")]);
-    assert!(environment_sets(&overrides, "ASTER__LOGGING__LEVEL"));
-    assert!(!environment_sets(&overrides, "ASTER__LOGGING__FORMAT"));
-    assert!(!environment_sets(&overrides, "OTHER__LOGGING__LEVEL"));
 }

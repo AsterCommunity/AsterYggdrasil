@@ -7,13 +7,8 @@ fn root() -> TempDirGuard {
     TempDirGuard::new(root, "operator config fixture")
 }
 
-fn env(values: &[(&str, &str)]) -> Environment {
-    process_environment().source(Some(
-        values
-            .iter()
-            .map(|&(key, value)| (key.to_owned(), value.to_owned()))
-            .collect(),
-    ))
+fn env(values: &[(&str, &str)]) -> EnvironmentSnapshot {
+    EnvironmentSnapshot::from_pairs(values)
 }
 
 #[test]
@@ -175,9 +170,7 @@ fn earlier_keys_are_read_migrated_without_writing_and_their_variables_are_refuse
             .load_read_only(None, env(&[(name, "json")]))
             .unwrap_err();
         assert!(
-            error
-                .message()
-                .contains(&format!("{name} is no longer read")),
+            error.message().contains(name) && error.message().contains("no longer read"),
             "{name}: {}",
             error.message()
         );

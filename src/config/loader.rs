@@ -13,6 +13,49 @@ use toml_edit::{DocumentMut, Item, Table, value};
 /// The `config.toml` keys earlier releases wrote, declared for Forge's config migrations.
 mod migrations;
 
+/// The prefix of the `ASTER__*` environment overrides.
+const ENV_PREFIX: &str = "ASTER";
+
+/// One reading of the environment for a read-only load: config-rs takes the overrides from it
+/// and Forge's `EnvironmentKeys` answers the config migrations' probe from the same variables,
+/// so the two never disagree about what is set.
+#[cfg(feature = "operations-cli")]
+pub(crate) struct EnvironmentSnapshot(config::Map<String, String>);
+
+#[cfg(feature = "operations-cli")]
+impl EnvironmentSnapshot {
+    /// The process environment. A variable whose name or value is not valid Unicode is skipped:
+    /// config-rs cannot read it either.
+    pub(crate) fn from_process() -> Self {
+        Self(
+            std::env::vars_os()
+                .filter_map(|(name, value)| {
+                    Some((name.into_string().ok()?, value.into_string().ok()?))
+                })
+                .collect(),
+        )
+    }
+
+    /// The given variables only, for tests.
+    #[cfg(test)]
+    pub(crate) fn from_pairs(values: &[(&str, &str)]) -> Self {
+        Self(
+            values
+                .iter()
+                .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+        )
+    }
+
+    fn source(&self) -> Environment {
+        process_environment().source(Some(self.0.clone()))
+    }
+
+    fn keys(&self) -> aster_forge_config::environment::EnvironmentKeys {
+        aster_forge_config::environment::EnvironmentKeys::from_names(ENV_PREFIX, self.0.keys())
+    }
+}
+
 /// Loads the static config for the current working directory, layering
 /// `ASTER__*` environment overrides on top of `./data/config.toml`.
 pub fn load() -> Result<Config> {
@@ -65,7 +108,7 @@ impl ConfigLocation {
     pub(crate) fn load_read_only(
         &self,
         database_url: Option<&str>,
-        environment: Environment,
+        environment: EnvironmentSnapshot,
     ) -> Result<Config> {
         if database_url.is_some_and(|url| url.trim().is_empty()) {
             return Err(AsterError::validation_error(
@@ -78,8 +121,9 @@ impl ConfigLocation {
                 self.path.display(),
             ))
         };
+        let environment_keys = environment.keys();
         let environment = RawConfig::builder()
-            .add_source(environment)
+            .add_source(environment.source())
             .build()
             .map_err(|_| invalid_config())?;
         let env_database_url = environment.get_string("database.url").ok();
@@ -101,7 +145,7 @@ impl ConfigLocation {
                     &self.path,
                     &content,
                     &migrations::CONFIG_MIGRATIONS,
-                    |name| migrations::environment_sets(&environment, name),
+                    |path| environment_keys.sets(path),
                 )
                 .map_err(|error| AsterError::config_error(error.to_string()))?;
                 // The parser can include raw TOML lines in diagnostics.
@@ -250,18 +294,11 @@ fn load_from(
 /// anything else reads or writes the file. Refuses an environment override of an old key, since
 /// overrides are never rewritten.
 fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
-    let environment = if include_env {
-        RawConfig::builder()
-            .add_source(process_environment())
-            .build()
-            .map_aster_err(AsterError::config_error)?
-    } else {
-        RawConfig::default()
-    };
+    let environment = aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX);
     let report = aster_forge_config::config_migrations::migrate_config(
         config_path,
         &migrations::CONFIG_MIGRATIONS,
-        |name| migrations::environment_sets(&environment, name),
+        |path| include_env && environment.sets(path),
         &aster_forge_utils::time::SystemClock,
     )
     .map_err(|error| {
@@ -270,7 +307,8 @@ fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
             config_path.display()
         ))
     })?;
-    // Logging is not up yet: report the rewrite the way the loader reports the file it reads.
+    // eprintln on purpose: this runs before logging is initialised, so a tracing event would be
+    // dropped. Report the rewrite the way the loader reports the file it reads.
     for change in report.applied() {
         eprintln!("[INFO] Configuration migrated: {change}");
     }
@@ -284,7 +322,7 @@ fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
 }
 
 pub(crate) fn process_environment() -> Environment {
-    Environment::with_prefix("ASTER")
+    Environment::with_prefix(ENV_PREFIX)
         .separator("__")
         .try_parsing(true)
 }
