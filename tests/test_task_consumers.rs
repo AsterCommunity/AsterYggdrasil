@@ -14,6 +14,19 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 mod common;
 
 async fn insert_due_task(state: &aster_yggdrasil::runtime::AppState, name: &str) -> i64 {
+    insert_task_due_at(
+        state,
+        name,
+        SystemClock.now() - chrono::Duration::seconds(30),
+    )
+    .await
+}
+
+async fn insert_task_due_at(
+    state: &aster_yggdrasil::runtime::AppState,
+    name: &str,
+    next_run_at: chrono::DateTime<chrono::Utc>,
+) -> i64 {
     let now = SystemClock.now();
     background_task::ActiveModel {
         kind: Set(BackgroundTaskKind::SystemRuntime),
@@ -31,7 +44,7 @@ async fn insert_due_task(state: &aster_yggdrasil::runtime::AppState, name: &str)
         status_text: Set(None),
         attempt_count: Set(0),
         max_attempts: Set(3),
-        next_run_at: Set(now - chrono::Duration::seconds(30)),
+        next_run_at: Set(next_run_at),
         processing_token: Set(0),
         processing_started_at: Set(None),
         last_heartbeat_at: Set(None),
@@ -317,5 +330,66 @@ async fn simultaneous_low_quota_claims_stay_within_the_cluster_quota() {
     assert!(
         processing.len() <= 2,
         "effective Processing rows must not exceed the quota"
+    );
+}
+
+/// A claim reads the clock again once it holds the quota row (#169): a task that
+/// falls due while the claim waits for the lock is claimed, and its lease is
+/// stamped with the post-lock time, not the time read before the wait.
+#[actix_web::test]
+async fn claim_rereads_the_clock_after_the_quota_lock() {
+    use aster_forge_db::interleave::Scenario;
+
+    use chrono::Timelike;
+
+    // Whole seconds, so the stored time compares equal on every backend's precision.
+    let start = SystemClock
+        .now()
+        .with_nanosecond(0)
+        .expect("zero nanoseconds is valid");
+    let clock = aster_forge_utils::time::ManualClock::new(start);
+    let state = common::rebuild_state(&setup().await, |parts| {
+        parts.clock = std::sync::Arc::new(clock.clone());
+    });
+    set_quota(&state, 6).await;
+    let later = insert_task_due_at(
+        &state,
+        "falls-due-while-waiting",
+        start + chrono::Duration::seconds(60),
+    )
+    .await;
+
+    let scenario = Scenario::new();
+    let before_lock = scenario
+        .arm("background_task_claim.before_quota_lock")
+        .expect("the pause point arms");
+    let waiting = consumer(&state);
+    let claim_task = scenario.spawn("claim", async move { claim(&waiting, 8).await });
+    let paused = before_lock
+        .reached()
+        .await
+        .expect("the claim reaches the quota lock");
+    let after_wait = start + chrono::Duration::seconds(120);
+    clock.set(after_wait);
+    paused.release();
+    let claimed = claim_task.join().await.expect("the claim finishes");
+
+    let ids: Vec<i64> = claimed.iter().map(|(task, _)| task.id).collect();
+    assert_eq!(
+        ids,
+        vec![later],
+        "the task due after the wait must be claimed"
+    );
+    let row = background_task::Entity::find_by_id(later)
+        .one(state.writer_db())
+        .await
+        .expect("task lookup should succeed")
+        .expect("the claimed task exists");
+    assert_eq!(row.last_heartbeat_at, Some(after_wait));
+    assert!(
+        row.lease_expires_at
+            .is_some_and(|expires| expires > after_wait),
+        "the lease is computed from the post-lock time: {:?}",
+        row.lease_expires_at
     );
 }

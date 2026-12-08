@@ -26,9 +26,9 @@ where
     ///
     /// Selection, the shared concurrency quota recheck, and the per-row
     /// processing-token CAS all run inside one transaction: the shared quota
-    /// row is locked first, the currently active task count is rechecked
-    /// against `lane_config.limit`, and only then are due rows claimed with
-    /// fenced token updates.
+    /// row is locked first, the clock is read again under the lock, the
+    /// currently active task count is rechecked against `lane_config.limit`,
+    /// and only then are due rows claimed with fenced token updates.
     async fn claim(
         &self,
         request: aster_forge_tasks::TaskClaimRequest<BackgroundTaskKind, TaskLane>,
@@ -37,11 +37,15 @@ where
         let claim_limit = aster_forge_tasks::claim_limit_to_u64(request.max_claim);
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
+            aster_forge_db::pause_point!("background_task_claim.before_quota_lock");
             self.state
                 .forge_stores()
                 .system_config
                 .lock_key_in(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
                 .await?;
+            // The request's times were read before the lock, which may have waited behind
+            // another claim: re-read the clock now that this claim holds the quota (#169).
+            let request = request.at(self.state.clock().now());
             let active = background_task_repo::count_active_processing_by_kinds(
                 txn,
                 request.now,
