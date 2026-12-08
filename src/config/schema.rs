@@ -33,6 +33,7 @@ pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: usize =
 /// minimal file boots; only startup-time settings live here, while
 /// runtime-editable settings are served from the `system_config` table.
 #[derive(Debug, Deserialize, Serialize, Clone, Default, aster_forge_config::ValidateConfig)]
+#[validate_config(cross_section = Config::cross_section)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Deployment topology and its shared-dependency requirements.
@@ -85,10 +86,9 @@ pub struct Config {
     pub frontend: crate::config::frontend::FrontendConfig,
 }
 
-impl ValidatableConfig for Config {
-    /// Cross-section rules only: section invariants run through the generated
-    /// `ValidateConfig` pass before this.
-    fn validate(&self) -> aster_forge_config::Result<()> {
+impl Config {
+    /// Cross-section rules, run by the derived `validate()` after every section's own rules.
+    fn cross_section(&self) -> aster_forge_config::Result<()> {
         let issues = crate::config::deployment::static_issues(self);
         if issues.is_empty() {
             return Ok(());
@@ -102,9 +102,7 @@ impl ValidatableConfig for Config {
             )),
         ))
     }
-}
 
-impl Config {
     /// The validated database configuration to connect with: the `[database]` URL, or the
     /// default SQLite database. A loaded configuration already holds the default URL anchored
     /// under the instance root; a `Config` built in memory resolves the default relative to

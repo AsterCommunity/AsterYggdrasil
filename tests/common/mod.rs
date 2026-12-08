@@ -770,6 +770,9 @@ async fn build_state_for_handles(
 
     let _ = aster_yggdrasil::config::set_config_for_test(config.clone());
 
+    // One time source for the state's clock, the JWT runtimes and the rate limiter.
+    let time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource> =
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock);
     let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
         .reload(&forge_stores.system_config)
@@ -779,6 +782,7 @@ async fn build_state_for_handles(
         .install_auth_runtimes(
             config.auth.jwt_secret.expose_secret(),
             config.auth.password_hash_max_concurrency,
+            time_source.clone(),
         )
         .await
         .expect("auth runtimes should install");
@@ -790,7 +794,7 @@ async fn build_state_for_handles(
     )
     .await
     .expect("test cache should build");
-    let rate_limiter = memory_rate_limiter(cache.clone()).await;
+    let rate_limiter = memory_rate_limiter(cache.clone(), time_source.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
             .expect("texture storage should initialize");
@@ -800,9 +804,7 @@ async fn build_state_for_handles(
     let state = AppState::from_parts(AppStateParts {
         db_handles,
         forge_stores,
-        clock: aster_forge_db::clock::Clock::new(std::sync::Arc::new(
-            aster_forge_utils::time::SystemClock,
-        )),
+        clock: aster_forge_db::clock::Clock::new(time_source),
         config,
         runtime_config,
         cache,
@@ -828,13 +830,18 @@ async fn build_state_for_handles(
     state
 }
 
-/// The process's GCRA limiter over `cache`, as startup builds it.
+/// The process's GCRA limiter over `cache` and `time_source`, as startup builds it.
 pub async fn memory_rate_limiter(
     cache: std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
+    time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> aster_forge_cache::GcraLimiter {
-    aster_forge_cache::GcraLimiter::new(cache, aster_forge_cache::RedisEvictionPolicy::default())
-        .await
-        .expect("test GCRA limiter should start")
+    aster_forge_cache::GcraLimiter::new(
+        cache,
+        aster_forge_cache::RedisEvictionPolicy::default(),
+        time_source,
+    )
+    .await
+    .expect("test GCRA limiter should start")
 }
 
 /// A state like `base` with some parts replaced; every other part is shared with `base`.

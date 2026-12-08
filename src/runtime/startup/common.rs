@@ -16,12 +16,9 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
             AsterError::config_error(format!("failed to create runtime temp dir: {error}"))
         })?;
 
-    // Configs built in memory bypass the loader pipeline, so the loader's
-    // exact sequence — section validation, then the root cross-section pass —
-    // runs again at the runtime entry.
-    // A startup failure: the operator reads the full reason, section errors included.
-    aster_forge_config::ConfigSections::validate_sections(config.as_ref())
-        .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
+    // Configs built in memory bypass the loader pipeline, so the whole validation (every
+    // section, then the cross-section rules) runs again at the runtime entry. A startup
+    // failure: the operator reads the full reason, section errors included.
     aster_forge_config::ValidatableConfig::validate(config.as_ref())
         .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
     crate::services::ops::task::validate_task_execution_config()?;
@@ -60,8 +57,8 @@ async fn prepare_state(
     config_sync: aster_forge_config::ConfigSyncRuntime,
     runtime_id: aster_forge_utils::id::RuntimeId,
 ) -> Result<AppState> {
-    // One time source per process: the Forge stores, the product's own readings and the rate
-    // limiter (which reads it under its bucket lock) all share it.
+    // One time source per process: the Forge stores, the product's own readings, the rate
+    // limiter (which reads it under its bucket lock) and the JWT signer and verifier share it.
     let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let clock = crate::runtime::clock::Clock::new(time_source.clone());
@@ -72,13 +69,13 @@ async fn prepare_state(
     let cache = create_runtime_cache(config.as_ref()).await?;
     // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
     // start when the deployment-wide limits cannot hold.
-    let rate_limiter =
-        aster_forge_cache::GcraLimiter::new(cache.clone(), config.rate_limit.redis_eviction)
-            .await
-            .map_err(|error| {
-                AsterError::config_error(format!("rate limiter could not start: {error}"))
-            })?
-            .with_clock(time_source);
+    let rate_limiter = aster_forge_cache::GcraLimiter::new(
+        cache.clone(),
+        config.rate_limit.redis_eviction,
+        time_source.clone(),
+    )
+    .await
+    .map_err(|error| AsterError::config_error(format!("rate limiter could not start: {error}")))?;
     let prepared = crate::db::runtime::prepare_database_handles(
         &database,
         metrics,
@@ -94,9 +91,12 @@ async fn prepare_state(
     )
     .await?;
     crate::services::ops::config::ensure_defaults(&forge_stores.system_config).await?;
-    let runtime_config =
-        crate::config::runtime::prepare_runtime_config(&forge_stores.system_config, &config.auth)
-            .await?;
+    let runtime_config = crate::config::runtime::prepare_runtime_config(
+        &forge_stores.system_config,
+        &config.auth,
+        time_source,
+    )
+    .await?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(
         db_handles.writer(),
         crate::runtime::clock::unlocked_write_time(&clock)?,

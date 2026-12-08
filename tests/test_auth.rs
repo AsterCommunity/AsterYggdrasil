@@ -35,6 +35,7 @@ fn decode_test_claims(
         token,
         "test-secret-key-for-integration-tests",
         expected,
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .expect("test token should verify")
 }

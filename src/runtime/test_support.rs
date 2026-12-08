@@ -35,9 +35,13 @@ pub async fn memory_rate_limiter() -> aster_forge_cache::GcraLimiter {
     )
     .await
     .expect("test cache should build");
-    aster_forge_cache::GcraLimiter::new(cache, aster_forge_cache::RedisEvictionPolicy::default())
-        .await
-        .expect("memory GCRA limiter should start")
+    aster_forge_cache::GcraLimiter::new(
+        cache,
+        aster_forge_cache::RedisEvictionPolicy::default(),
+        Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await
+    .expect("memory GCRA limiter should start")
 }
 
 /// The per-IP limiter set built from the default config, for unit tests that
@@ -66,6 +70,9 @@ pub async fn setup_state_from_db(database: TestDatabase) -> AppState {
 /// Used by tests that need a customized `Config` (e.g. a temp local storage root).
 pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>) -> AppState {
     let TestDatabase { db, stores } = database;
+    // One time source for the state's clock, the JWT runtimes and the rate limiter.
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
+        Arc::new(aster_forge_utils::time::SystemClock);
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config
         .reload(&stores.system_config)
@@ -75,6 +82,7 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         .install_auth_runtimes(
             crate::config::TEST_JWT_SECRET,
             config.auth.password_hash_max_concurrency,
+            time_source.clone(),
         )
         .await
         .expect("auth runtimes should install in test state");
@@ -88,6 +96,7 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     let rate_limiter = aster_forge_cache::GcraLimiter::new(
         cache.clone(),
         aster_forge_cache::RedisEvictionPolicy::default(),
+        time_source.clone(),
     )
     .await
     .expect("test GCRA limiter should start");
@@ -96,7 +105,7 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     let state = AppState::from_parts(AppStateParts {
         db_handles: aster_forge_db::DbHandles::single(db),
         forge_stores: stores,
-        clock: crate::runtime::clock::Clock::new(Arc::new(aster_forge_utils::time::SystemClock)),
+        clock: crate::runtime::clock::Clock::new(time_source),
         config: config.clone(),
         runtime_config,
         cache,

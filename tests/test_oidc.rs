@@ -2296,6 +2296,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
     let claims = aster_yggdrasil::services::auth::local::verify_token(
         &admin_token,
         state.config.auth.jwt_secret.expose_secret(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .expect("admin token should verify");
     let admin_user_id = aster_yggdrasil::db::repository::user_repo::find_by_public_uuid(
