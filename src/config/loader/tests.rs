@@ -589,13 +589,13 @@ max_backups = 5
     );
     let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
     let error = super::load_at(&location).unwrap_err();
+    let message = error.message();
     assert!(
-        error.message().contains("unknown field")
-            && error
-                .message()
-                .contains("expected one of `level`, `targets`, `outputs`"),
-        "the error names the refused key: {}",
-        error.message()
+        message.contains(
+            "logging.format, logging.file, logging.enable_rotation, logging.max_backups in '"
+        ) && message.contains("belong to the earlier [logging] shape")
+            && message.contains("[[logging.outputs]]\nkind = \"console\"\nformat = \"text\"\n"),
+        "the error names the refused keys and the replacement: {message}"
     );
 
     let _ = std::fs::remove_dir_all(instance);

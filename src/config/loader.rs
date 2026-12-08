@@ -10,6 +10,9 @@ use secrecy::ExposeSecret;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, value};
 
+/// Earlier config shapes refused with their replacement.
+mod legacy_shapes;
+
 /// Loads the static config for the current working directory, layering
 /// `ASTER__*` environment overrides on top of `./data/config.toml`.
 pub fn load() -> Result<Config> {
@@ -122,6 +125,7 @@ impl ConfigLocation {
                 .map_aster_err(AsterError::config_error)?;
         }
         let raw = builder.build().map_err(|_| invalid_config())?;
+        legacy_shapes::refuse_earlier_shapes(&raw, &self.path)?;
         let cfg: Config = raw.try_deserialize().map_err(|_| invalid_config())?;
         if cfg
             .database
@@ -240,6 +244,7 @@ pub(crate) fn process_environment() -> Environment {
 }
 
 fn deserialize_config(raw: RawConfig, base_dir: &Path, config_path: &Path) -> Result<Config> {
+    legacy_shapes::refuse_earlier_shapes(&raw, config_path)?;
     let cfg = raw
         .try_deserialize()
         .map_aster_err(AsterError::config_error)?;

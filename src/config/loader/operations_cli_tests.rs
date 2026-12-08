@@ -144,3 +144,21 @@ fn malformed_or_invalid_existing_configuration_is_rejected_without_writes() {
     );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn earlier_logging_keys_from_the_environment_are_refused_with_the_replacement() {
+    let root = root();
+    let path = root.path().join("instance.toml");
+    std::fs::write(&path, "[database]\nurl = \"sqlite::memory:\"\n").unwrap();
+    let location = ConfigLocation::resolve(Some(&path), None).unwrap();
+    let error = location
+        .load_read_only(None, env(&[("ASTER__LOGGING__FORMAT", "json")]))
+        .unwrap_err();
+    let message = error.message();
+    assert!(
+        message.contains("logging.format in '")
+            && message.contains("format = \"json\"")
+            && !message.contains("invalid configuration"),
+        "the operator CLI reports the earlier key and its replacement: {message}"
+    );
+}
