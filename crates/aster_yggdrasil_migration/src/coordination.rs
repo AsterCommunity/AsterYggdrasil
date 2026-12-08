@@ -3,6 +3,7 @@
 //! writer, foreign keys off during the run, `PRAGMA foreign_key_check` before the commit and the
 //! connection's own setting restored on every path.
 
+use aster_forge_db::clock::Clock;
 use aster_forge_db_migration::{
     ForgeMigrations, ForgeMigrationsError, ForgeReady, MigrationLockOptions, run_product_migrations,
 };
@@ -45,9 +46,9 @@ pub fn forge_migrations() -> ForgeMigrations {
 
 impl Migrator {
     /// Runs the pending Forge migrations, then this product's, under the cross-process
-    /// migration lock, and returns the `ForgeReady` the Forge stores are built from. Startup
-    /// and tests call this; `MigratorTrait::up` with explicit steps stays for historical
-    /// schema fixtures only.
+    /// migration lock, and returns the `ForgeReady` the Forge stores are built from; those
+    /// stores read `clock`, the process's own. Startup and tests call this;
+    /// `MigratorTrait::up` with explicit steps stays for historical schema fixtures only.
     ///
     /// It refuses, before anything changes, a history it cannot continue (see
     /// [`database_migration_lock_options`]). On SQLite the writer must be a single connection
@@ -57,11 +58,15 @@ impl Migrator {
     ///
     /// [`ForgeMigrationsError`] naming the failed step; its `operator_detail` carries the
     /// driver's message for the operator at startup.
-    pub async fn run(database: &DatabaseConnection) -> Result<ForgeReady, ForgeMigrationsError> {
+    pub async fn run(
+        database: &DatabaseConnection,
+        clock: Clock,
+    ) -> Result<ForgeReady, ForgeMigrationsError> {
         run_product_migrations::<Self>(
             database,
             forge_migrations(),
             &database_migration_lock_options(),
+            clock,
         )
         .await
     }
@@ -76,6 +81,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_support::system_clock;
 
     async fn database() -> DatabaseConnection {
         let mut options = ConnectOptions::new("sqlite::memory:");
@@ -112,8 +118,8 @@ mod tests {
                 .execute_sql(&format!("PRAGMA foreign_keys = {setting}"))
                 .await
                 .unwrap();
-            Migrator::run(&database).await.unwrap();
-            Migrator::run(&database).await.unwrap();
+            Migrator::run(&database, system_clock()).await.unwrap();
+            Migrator::run(&database, system_clock()).await.unwrap();
             assert_eq!(scalar(&database, "PRAGMA foreign_keys").await, enabled);
             assert_eq!(
                 usize::try_from(scalar(&database, "SELECT COUNT(*) FROM seaql_migrations").await)
@@ -144,7 +150,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let error = Migrator::run(&database).await.unwrap_err();
+            let error = Migrator::run(&database, system_clock()).await.unwrap_err();
             assert!(
                 matches!(
                     &error,

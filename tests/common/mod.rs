@@ -10,7 +10,7 @@ pub mod migrator;
 
 use aster_forge_db::ExecuteSql;
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
-use clock::wall_now;
+use clock::{system_clock, wall_now};
 use secrecy::ExposeSecret;
 use std::{
     cell::RefCell,
@@ -28,11 +28,13 @@ const TEST_DATABASE_BACKEND_ALIAS_ENV: &str = "ASTER_DATABASE_BACKEND";
 const SHARED_TEST_CONTAINER_STATE_DIR: &str = "/tmp/asteryggdrasil-testcontainers";
 
 /// The Forge stores over `writer`, for a database whose schema was cloned or migrated by
-/// another instance: the preflight checks every Forge table instead of migrating.
+/// another instance: the preflight checks every Forge table instead of migrating. The stores
+/// read `clock`.
 async fn preflight_forge_stores(
     writer: &sea_orm::DatabaseConnection,
+    clock: aster_forge_db::clock::Clock,
 ) -> aster_yggdrasil::db::ForgeStores {
-    let ready = aster_forge_db::schema::SchemaPreflight::new(writer)
+    let ready = aster_forge_db::schema::SchemaPreflight::new(writer, clock)
         .require::<aster_forge_config::SystemConfigStore>()
         .require::<aster_forge_mail::MailOutboxStore>()
         .require::<aster_forge_audit::AuditLogStore>()
@@ -396,7 +398,7 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
         .writer()
         .clone();
 
-    aster_yggdrasil_migration::Migrator::run(&db)
+    aster_yggdrasil_migration::Migrator::run(&db, system_clock())
         .await
         .expect("postgres template database migrations should succeed");
     db.close()
@@ -585,7 +587,7 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
         .writer()
         .clone();
 
-    aster_yggdrasil_migration::Migrator::run(&db)
+    aster_yggdrasil_migration::Migrator::run(&db, system_clock())
         .await
         .expect("mysql schema template migrations should succeed");
 
@@ -650,12 +652,16 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
             .await
             .expect("test database should connect");
     let writer = handles.writer().clone();
+    // One time source for the Forge stores, the state's clock, the JWT runtimes and the rate limiter.
+    let time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource> =
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock);
+    let clock = aster_forge_db::clock::Clock::new(time_source.clone());
 
     let stores = if should_use_mysql_schema_template(database_url) {
         clone_mysql_schema_from_template(&writer).await;
-        preflight_forge_stores(&writer).await
+        preflight_forge_stores(&writer, clock).await
     } else {
-        let ready = aster_yggdrasil_migration::Migrator::run(&writer)
+        let ready = aster_yggdrasil_migration::Migrator::run(&writer, clock)
             .await
             .expect("test database migrations should run");
         aster_yggdrasil::db::ForgeStores::connect(
@@ -685,7 +691,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         .attach_reader()
         .await
         .expect("test reader should attach");
-    build_state_for_handles(handles, stores, database_url).await
+    build_state_for_handles(handles, stores, database_url, time_source).await
 }
 
 /// Builds another application instance against an already migrated and
@@ -701,12 +707,19 @@ pub async fn connect_peer_instance(database_url: &str) -> AppState {
         aster_yggdrasil::db::open_database(&db_cfg, &aster_forge_metrics::NoopMetrics::arc())
             .await
             .expect("peer instance database should connect");
-    let stores = preflight_forge_stores(handles.writer()).await;
+    // One time source for the Forge stores, the state's clock, the JWT runtimes and the rate limiter.
+    let time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource> =
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock);
+    let stores = preflight_forge_stores(
+        handles.writer(),
+        aster_forge_db::clock::Clock::new(time_source.clone()),
+    )
+    .await;
     handles
         .attach_reader()
         .await
         .expect("peer reader should attach");
-    build_state_for_handles(handles, stores, database_url).await
+    build_state_for_handles(handles, stores, database_url, time_source).await
 }
 
 /// Two instances sharing one database. SQLite uses a file so both pools see
@@ -732,10 +745,12 @@ pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::ra
 
 /// `database_url` is the database the handles were opened on, kept in the
 /// static config so tests that open extra connections reach the same one.
+/// `time_source` is the one the stores' clock wraps.
 async fn build_state_for_handles(
     db_handles: aster_forge_db::DbHandles,
     forge_stores: aster_yggdrasil::db::ForgeStores,
     database_url: &str,
+    time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> AppState {
     let test_dir = format!("/tmp/asteryggdrasil-test-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
@@ -770,9 +785,6 @@ async fn build_state_for_handles(
 
     let _ = aster_yggdrasil::config::set_config_for_test(config.clone());
 
-    // One time source for the state's clock, the JWT runtimes and the rate limiter.
-    let time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource> =
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock);
     let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
         .reload(&forge_stores.system_config)

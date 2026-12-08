@@ -66,7 +66,7 @@ pub async fn prepare_database_handles(
     instance: RuntimeId,
 ) -> Result<PreparedDatabase> {
     let mut handles = crate::db::open_database(config, metrics).await?;
-    let ready = match aster_yggdrasil_migration::Migrator::run(handles.writer()).await {
+    let ready = match aster_yggdrasil_migration::Migrator::run(handles.writer(), clock).await {
         Ok(ready) => ready,
         Err(error) => {
             report_migration_failure(&error, &mut std::io::stderr());
@@ -74,7 +74,7 @@ pub async fn prepare_database_handles(
         }
     };
     crate::db::texture_search::ensure_texture_search_ready(handles.writer()).await?;
-    let stores = ForgeStores::connect(&ready.with_clock(clock), instance)
+    let stores = ForgeStores::connect(&ready, instance)
         .map_err(|error| AsterError::database_operation(error.to_string()))?;
     handles.attach_reader().await?;
     Ok(PreparedDatabase { handles, stores })

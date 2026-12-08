@@ -7,6 +7,7 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::system_clock;
 use aster_forge_db::ExecuteSql;
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
@@ -154,7 +155,7 @@ async fn exercise_import(url: &str) {
     let db = old_release_database(url).await;
     seed_legacy_rows(&db).await;
 
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
     assert_imported(&db).await;
     let rows = [
         count(&db, "aster_forge_system_config WHERE id = 41").await,
@@ -166,7 +167,7 @@ async fn exercise_import(url: &str) {
     assert_eq!(rows, [1, 1, 1, 1, 1]);
 
     // A second run, as after a restart, finds nothing pending and changes nothing.
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
     assert_imported(&db).await;
     assert_eq!(
         [

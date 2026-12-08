@@ -3,6 +3,7 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::system_clock;
 use crate::common::migrator::{migrate_through, roll_back};
 use aster_forge_db::ExecuteSql;
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
@@ -303,7 +304,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         .unwrap();
 
     let mut waiting = tokio::spawn(async move {
-        let result = Migrator::run(&waiter).await;
+        let result = Migrator::run(&waiter, system_clock()).await;
         (waiter, result)
     });
     let blocked = timeout(Duration::from_millis(200), &mut waiting)
@@ -327,24 +328,30 @@ async fn exercise_migration_lock_contention(url: &str) {
         Migrator::migrations().len()
     );
     // A subsequent upgrade must acquire the lock again and see no pending work.
-    Migrator::run(&database).await.unwrap();
+    Migrator::run(&database, system_clock()).await.unwrap();
     database
         .execute_sql("INSERT INTO seaql_migrations (version, applied_at) VALUES ('unknown', 1)")
         .await
         .unwrap();
-    let error = timeout(Duration::from_secs(30), Migrator::run(&database))
-        .await
-        .unwrap()
-        .unwrap_err();
+    let error = timeout(
+        Duration::from_secs(30),
+        Migrator::run(&database, system_clock()),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
     assert!(error.operator_detail().to_string().contains("unknown"));
     database
         .execute_sql("DELETE FROM seaql_migrations WHERE version='unknown'")
         .await
         .unwrap();
-    timeout(Duration::from_secs(30), Migrator::run(&database))
-        .await
-        .unwrap()
-        .unwrap();
+    timeout(
+        Duration::from_secs(30),
+        Migrator::run(&database, system_clock()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     database.close().await.unwrap();
 }
 
@@ -390,7 +397,7 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
     let mut options = sea_orm::ConnectOptions::new(format!("sqlite://{path}?mode=rwc"));
     options.max_connections(2);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    let error = Migrator::run(&db).await.unwrap_err();
+    let error = Migrator::run(&db, system_clock()).await.unwrap_err();
     assert!(
         error
             .operator_detail()
@@ -423,7 +430,7 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
         .await
         .unwrap();
     db.execute_sql("PRAGMA foreign_keys=ON").await.unwrap();
-    assert!(Migrator::run(&db).await.is_err());
+    assert!(Migrator::run(&db, system_clock()).await.is_err());
     assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
     assert!(
         SchemaManager::new(&db)
@@ -439,6 +446,6 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     );
     db.execute_sql("DELETE FROM broken_child").await.unwrap();
     db.execute_sql("PRAGMA foreign_keys=OFF").await.unwrap();
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
     assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 0);
 }

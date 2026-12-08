@@ -1,7 +1,7 @@
 //! Reading the process clock through Forge's lock-aware [`Clock`] (AF #404).
 //!
 //! The process builds one [`Clock`] at startup over `SystemClock` (a `ManualClock` in tests),
-//! hands a clone to the Forge stores (`ForgeReady::with_clock`) and keeps one in the runtime
+//! hands a clone to the Forge stores (through `Migrator::run`) and keeps one in the runtime
 //! state for the product's own readings, so the whole process reads one source.
 //!
 //! A reading taken after a row lock is `clock.now(&locked)?`, with the lock's witness. Every

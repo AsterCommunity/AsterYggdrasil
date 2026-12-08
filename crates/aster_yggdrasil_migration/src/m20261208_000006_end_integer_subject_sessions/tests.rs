@@ -3,6 +3,7 @@ use sea_orm_migration::sea_orm::{
 };
 
 use crate::Migrator;
+use crate::test_support::system_clock;
 
 const MIGRATION: &str = "m20261208_000006_end_integer_subject_sessions";
 
@@ -12,7 +13,7 @@ async fn database_before_migration() -> DatabaseConnection {
     let mut options = ConnectOptions::new("sqlite::memory:");
     options.max_connections(1).min_connections(1);
     let db = Database::connect(options).await.unwrap();
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
     db.execute_raw(Statement::from_string(
         DbBackend::Sqlite,
         format!("DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"),
@@ -70,7 +71,7 @@ async fn canonical_public_ids_pass_and_every_session_ends() {
     insert_session(&db, 1).await;
     insert_session(&db, 2).await;
 
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
 
     assert_eq!(count(&db, "auth_sessions").await, 0);
     assert_eq!(count(&db, "users").await, 2);

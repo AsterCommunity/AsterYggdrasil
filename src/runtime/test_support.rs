@@ -163,14 +163,12 @@ pub async fn memory_database_with_clock(
     .await
     .expect("test database should connect");
     let db = handles.writer().clone();
-    let ready = aster_yggdrasil_migration::Migrator::run(&db)
-        .await
-        .expect("test database migration should run");
-    let stores = ForgeStores::connect(
-        &ready.with_clock(crate::runtime::clock::Clock::new(clock)),
-        RuntimeId::generate(),
-    )
-    .expect("Forge stores should build");
+    let ready =
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::Clock::new(clock))
+            .await
+            .expect("test database migration should run");
+    let stores =
+        ForgeStores::connect(&ready, RuntimeId::generate()).expect("Forge stores should build");
     TestDatabase { db, stores }
 }
 

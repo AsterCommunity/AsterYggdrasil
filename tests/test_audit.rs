@@ -178,15 +178,17 @@ struct SeededAudit {
 impl SeededAudit {
     async fn new(state: &AppState) -> Self {
         let clock = aster_forge_utils::time::ManualClock::new(wall_now());
-        let ready = aster_forge_db::schema::SchemaPreflight::new(state.writer_db())
-            .require::<aster_forge_audit::AuditLogStore>()
-            .run()
-            .await
-            .expect("the audit table should be present");
-        let store = <aster_forge_audit::AuditLogStore as aster_forge_db::ForgeStore>::connect(
-            &ready.with_clock(aster_forge_db::clock::Clock::new(Arc::new(clock.clone()))),
+        let ready = aster_forge_db::schema::SchemaPreflight::new(
+            state.writer_db(),
+            aster_forge_db::clock::Clock::new(Arc::new(clock.clone())),
         )
-        .expect("the audit store should build");
+        .require::<aster_forge_audit::AuditLogStore>()
+        .run()
+        .await
+        .expect("the audit table should be present");
+        let store =
+            <aster_forge_audit::AuditLogStore as aster_forge_db::ForgeStore>::connect(&ready)
+                .expect("the audit store should build");
         Self {
             db: state.writer_db().clone(),
             store,

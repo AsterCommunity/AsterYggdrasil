@@ -45,6 +45,8 @@ mod m20261208_000003_import_forge_system_config;
 mod m20261208_000004_import_forge_mail_outbox;
 mod m20261208_000005_import_forge_audit_logs;
 mod m20261208_000006_end_integer_subject_sessions;
+#[cfg(test)]
+mod test_support;
 pub mod texture_search;
 mod time;
 
