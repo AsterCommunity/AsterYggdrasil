@@ -181,6 +181,7 @@ where
         ));
     }
 
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let saved = match existing.clone() {
         Some(current) => {
             let next_version = current.avatar_version.saturating_add(1);
