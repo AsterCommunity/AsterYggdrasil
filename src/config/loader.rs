@@ -352,6 +352,7 @@ fn ensure_default_config_exists(config_path: &Path, default: &Config) -> Result<
 /// serializes them; [`ensure_generated_auth_secrets`] adds them). It appears complete and
 /// private or not at all: a private temporary file is renamed in unless the name is taken. A
 /// start that loses that race uses the other start's file.
+// TODO(AF #481): hand the template to `ensure_generated_secrets`, which then creates the file.
 fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
     // Spell the default database out so the generated file shows where the data lives.
     let mut default = default.clone();

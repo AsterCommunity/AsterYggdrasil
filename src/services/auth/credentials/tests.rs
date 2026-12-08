@@ -6,7 +6,7 @@ use aster_forge_auth::{CredentialAccount, LoginBackoffKey};
 use aster_forge_validation::login::LoginIdentifier;
 use aster_yggdrasil_model::types::user::UserRole;
 
-use super::{client_source, find_local_account, login_backoff};
+use super::{client_source, find_local_account, login_backoff, parse_identifier};
 use crate::config::Config;
 use crate::config::auth_runtime::USERNAME_POLICY;
 use crate::db::repository::user_repo;
@@ -141,4 +141,14 @@ async fn accounts_are_found_by_canonical_username_or_confirmed_email() {
             .unwrap()
             .is_none()
     );
+}
+
+/// The same length limit as the verifier: a name that parses once trimmed is still refused when
+/// the input is longer.
+#[test]
+fn identifiers_over_the_verifiers_limit_are_not_parsed() {
+    let padded = |length: usize| format!("{:<length$}", "alice");
+    let limit = aster_forge_auth::DEFAULT_MAX_IDENTIFIER_BYTES;
+    assert!(parse_identifier(&padded(limit)).is_some());
+    assert!(parse_identifier(&padded(limit + 1)).is_none());
 }

@@ -129,9 +129,13 @@ pub fn client_source<S: AppConfigRuntimeState>(state: &S, req: &HttpRequest) -> 
 }
 
 /// The login identifier `input` names under the product's username policy, as
-/// the credential verifier parses it; `None` when it can name no account.
-/// Limits on a login name key on this value, never on their own normalization.
+/// the credential verifier parses it, including its length limit; `None` when
+/// it can name no account. Limits on a login name key on this value, never on
+/// their own normalization.
 pub fn parse_identifier(input: &str) -> Option<LoginIdentifier> {
+    if input.len() > aster_forge_auth::DEFAULT_MAX_IDENTIFIER_BYTES {
+        return None;
+    }
     LoginIdentifier::parse(input, &crate::config::auth_runtime::USERNAME_POLICY).ok()
 }
 
