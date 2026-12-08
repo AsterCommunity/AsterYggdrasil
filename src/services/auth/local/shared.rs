@@ -227,7 +227,8 @@ pub fn is_email_verified(user: &user::Model) -> bool {
 pub struct CreateUserWithRoleInput<'a> {
     /// Username; checked against the username policy and uniqueness.
     pub username: &'a str,
-    /// Email; normalized and checked against active and pending uniqueness.
+    /// Email; normalized and checked against the addresses accounts own. A
+    /// pending email change reserves nothing.
     pub email: &'a str,
     /// Plaintext password; always checked against the password policy, and
     /// hashed through the runtime Argon2 worker unless a
@@ -250,9 +251,9 @@ pub struct CreateUserWithRoleInput<'a> {
 }
 
 /// Creates a user with explicit role/status options: validates username,
-/// email, and password, enforces username/email uniqueness (including pending
-/// emails), generates a public UUID, and hashes the password through the
-/// runtime Argon2 worker. Session version starts at 1.
+/// email, and password, enforces username and email uniqueness (pending email
+/// changes do not count), generates a public UUID, and hashes the password
+/// through the runtime Argon2 worker. Session version starts at 1.
 pub async fn create_user_with_role<C, S>(
     db: &C,
     state: &S,
@@ -368,9 +369,7 @@ where
     Ok(())
 }
 
-/// Rejects an email that another account already uses as its address or as a
-/// pending change; `exclude_user_id` exempts that account (the owner).
-/// The single response for an address another account owns or has claimed;
+/// The single response for an address another account owns;
 /// every local-auth path that detects the conflict uses it, so the paths stay
 /// indistinguishable to the client.
 pub(super) fn email_already_exists_error() -> AsterError {

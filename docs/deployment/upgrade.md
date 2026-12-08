@@ -42,6 +42,7 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 | 任意 `ASTER__` 环境变量 | 两个变量设置了同一个键，或一个设置某个键、另一个设置它下面的键（如 `ASTER__AUTH__JWT_SECRET` 与 `aster__auth.jwt_secret`）：config-rs 会以随机顺序应用它们 | 只保留一个；错误信息会列出两个变量和对应的键 |
 | `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | 无法自动迁移：同时设置了 `outputs`、`format` 不是 `text` 或 `json`、`max_backups = 0`，或取值类型不对 | 按下表手动改写该节 |
 | `config.toml` | 需要迁移但文件是只读的或是链接 | 让文件可写，或按下面的说明手动修改 |
+| `[auth]` 的 `jwt_secret`、`mfa_secret_key`、`signature_key_secret_key`、`verification_secret_key` | 缺少某个密钥而 `config.toml` 是只读的或是链接，或者签名密钥、验证密钥太弱（不足 32 个字符，或不同字符少于 8 个） | 让文件在一次启动期间可写，启动会生成缺少的密钥并把文件权限设为 `0600`；也可以自行设置这些密钥 |
 | `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 修正或删除该项 |
 | `[cache]` | 任一部署 profile 下，backend 未知、Redis URL 格式错误或 Redis 拒绝登录 | 修正配置。Redis 只是不可达时，`single` 实例仍会以 memory cache 启动 |
 | `rate_limit.redis_eviction`（默认 `require_no_eviction`） | Redis cache 可能淘汰 key（设置了 `maxmemory` 且策略不是 `noeviction`） | 把 Redis 设为 `maxmemory-policy noeviction`，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` |
@@ -87,6 +88,9 @@ format = "text"
 
 - **缺少迁移历史的数据库会被拒绝。** 如果数据库中已有 `users`、`user_profiles` 或 `auth_sessions`，但产品迁移历史（`seaql_migrations`）为空或不存在（例如恢复的转储缺了这张表，或连错了数据库），启动会在改动任何内容之前拒绝。请恢复迁移历史或整份备份，或改用空数据库。本版本不认识的迁移历史、或中间有缺口的历史同样会被拒绝。
 - **导入前检查 public id。** 迁移 `m20261207_000001_require_canonical_public_ids` 发现任一 `users.public_uuid` 不是规范的小写 UUID v4 时会停止升级，并列出最多 20 个用户 id，此时还没有导入旧表。SQLite 和 PostgreSQL 会回滚整个迁移，数据库保持不变。MySQL 的 DDL 会随执行提交，Forge 的新表和检查之前已执行的产品迁移会保留。修正列出的账号后重新启动新版本；如要退回旧版本，请先恢复备份。
+- **用户名和邮箱地址必须有规范形式。** 只要有已保存的用户名或地址无法解析，或两个账号规范化后相同，迁移 `m20261128_000001_require_canonical_logins` 就会停止升级。用户名为 4 到 16 个 ASCII 字母、数字、`_` 和 `-`，不区分大小写时也不能重复。错误信息列出最多 100 行，并给出修正它们的 SQL。SQLite 和 PostgreSQL 会回滚整个迁移。MySQL 上，Forge 的新表和检查之前已执行的产品迁移会保留：请用 SQL 修正后重新启动新版本，或先恢复备份再退回旧版本。
+- **`config.toml` 要和数据库一起备份。** Yggdrasil 签名私钥现在用 `[auth].signature_key_secret_key` 加密保存，丢失这个密钥就无法读取。首次启动会生成它。多实例部署时先启动一个实例，再把它的四个 `[auth]` 密钥复制到其他实例。
+- **升级前发出的邮件链接会失效。** 激活、密码重置和邮箱变更链接都需要重新申请。
 - **Forge 表导入不可逆。** 迁移 `m20261208_000001` 到 `000005` 把数据复制进 `aster_forge_*` 表并删除旧表。回滚只能恢复备份。
 - **所有用户需要重新登录一次。** 迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session，每个网页会话都会失效一次。Yggdrasil 启动器 token 不受影响。
 - **环境变量中的密钥按原样读取。** 通过环境变量设置、看起来像数字或布尔值的 HMAC 密钥（例如 `ASTER__AUTH__JWT_SECRET`）以前会被强制转换，现在按原样读取，用它们签发的 token 将无法再通过验证；本版本的一次性重新登录已覆盖这一影响。

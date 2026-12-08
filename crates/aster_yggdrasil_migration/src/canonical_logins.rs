@@ -17,11 +17,12 @@ use sea_orm_migration::prelude::DbErr;
 /// The username policy the product's `USERNAME_POLICY` names, frozen here with the migrations.
 const USERNAME_POLICY: UsernamePolicy = UsernamePolicy::ASCII_4_TO_16;
 
-/// How the operator fixes the rows a refusal lists, appended to Forge's report. The refusal
-/// comes from the preflight, before any change of the upgrade, so the old release still runs
-/// on the database meanwhile; the SQL works either way.
+/// How the operator fixes the rows a refusal lists, appended to Forge's report. The SQL works on
+/// every backend; the old release still runs meanwhile only where the refused run was rolled
+/// back (`SQLite` and `PostgreSQL`).
 const FIX_LISTED_ROWS: &str = "\nFix every listed row, using its key as the id, then start the \
-new release again (or rename the accounts in Admin -> Users on the old release first): \
+new release again (on SQLite and PostgreSQL the old release still runs, so Admin -> Users \
+works too): \
 UPDATE users SET username = '<new username>' WHERE id = <key>; \
 (4 to 16 ASCII letters, digits, '_' and '-', unique ignoring letter case) \
 UPDATE users SET email = '<address>' WHERE id = <key>; \

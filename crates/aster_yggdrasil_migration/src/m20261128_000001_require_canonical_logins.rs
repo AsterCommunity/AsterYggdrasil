@@ -6,8 +6,9 @@
 //! Every migration of this release from `m20261129_000001_texture_assets_and_blobs` on changes
 //! the schema, and on `MySQL` that DDL is not transactional. This preflight checks the same
 //! declaration (`crate::canonical_logins`) first, with `CanonicalColumns::check`: no DDL, no
-//! writes, so a refused upgrade leaves the database exactly as the old release left it. `down`
-//! is a no-op.
+//! writes. On `SQLite` and `PostgreSQL` the refused run is rolled back as a whole. On `MySQL`,
+//! Forge's own tables, which migrate first, stay applied, and so do earlier product migrations
+//! when the upgrade starts before v0.1.0-beta.2. `down` is a no-op.
 //!
 //! Its version is dated before its siblings on purpose: it must sort after the last migration
 //! of v0.1.0-beta.2 (`m20261126_000001`) and before the first schema change of this release
