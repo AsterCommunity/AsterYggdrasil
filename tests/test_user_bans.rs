@@ -3,8 +3,8 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::{http::StatusCode, test};
-use aster_forge_utils::time::{Clock, SystemClock};
 use chrono::Duration;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -200,8 +200,8 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     let duplicate_body: Value = test::read_body_json(resp).await;
     assert_eq!(duplicate_body["code"], "user_ban.already_active");
 
-    let future_starts = (SystemClock.now() + Duration::hours(2)).to_rfc3339();
-    let future_expires = (SystemClock.now() + Duration::hours(3)).to_rfc3339();
+    let future_starts = (wall_now() + Duration::hours(2)).to_rfc3339();
+    let future_expires = (wall_now() + Duration::hours(3)).to_rfc3339();
     let future_body = create_user_ban(
         &app,
         &users_operator_access,
@@ -257,7 +257,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     assert_eq!(effective_page["data"]["total"], 1);
     assert_eq!(effective_page["data"]["items"][0]["id"], ban_id);
 
-    let update_expires = (SystemClock.now() + Duration::days(7)).to_rfc3339();
+    let update_expires = (wall_now() + Duration::days(7)).to_rfc3339();
     let req = test::TestRequest::patch()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}"))
         .insert_header(common::bearer_header(&users_operator_access))
@@ -573,8 +573,8 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
         );
     }
 
-    let starts_at = (SystemClock.now() + Duration::hours(1)).to_rfc3339();
-    let expires_at = (SystemClock.now() + Duration::minutes(30)).to_rfc3339();
+    let starts_at = (wall_now() + Duration::hours(1)).to_rfc3339();
+    let expires_at = (wall_now() + Duration::minutes(30)).to_rfc3339();
     let req = test::TestRequest::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .insert_header(common::bearer_header(&admin_access))
@@ -590,8 +590,8 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "user_ban.duration_invalid");
 
-    let expired_start = (SystemClock.now() - Duration::hours(2)).to_rfc3339();
-    let expired_end = (SystemClock.now() - Duration::hours(1)).to_rfc3339();
+    let expired_start = (wall_now() - Duration::hours(2)).to_rfc3339();
+    let expired_end = (wall_now() - Duration::hours(1)).to_rfc3339();
     let expired_body = create_user_ban(
         &app,
         &admin_access,
@@ -698,8 +698,8 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     .await;
     let active_ban_id = active_body["data"]["id"].as_i64().unwrap();
 
-    let expired_start = (SystemClock.now() - Duration::hours(3)).to_rfc3339();
-    let expired_end = (SystemClock.now() - Duration::hours(2)).to_rfc3339();
+    let expired_start = (wall_now() - Duration::hours(3)).to_rfc3339();
+    let expired_end = (wall_now() - Duration::hours(2)).to_rfc3339();
     let expired_body = create_user_ban(
         &app,
         &admin_access,

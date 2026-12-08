@@ -1,6 +1,9 @@
 //! Instance resolution for operator commands that must never bootstrap a deployment.
 
-use crate::config::{Config, loader::ConfigLocation};
+use crate::config::{
+    Config,
+    loader::{ConfigLocation, EnvironmentSnapshot},
+};
 use crate::errors::Result;
 use aster_forge_db::DatabaseConfig;
 
@@ -16,8 +19,7 @@ impl CliContext {
         location: &ConfigLocation,
         database_url: Option<&str>,
     ) -> Result<Self> {
-        let config =
-            location.load_read_only(database_url, crate::config::loader::process_environment())?;
+        let config = location.load_read_only(database_url, EnvironmentSnapshot::from_process())?;
         let database = DatabaseConfig {
             pool_size: 1,
             retry_count: 0,

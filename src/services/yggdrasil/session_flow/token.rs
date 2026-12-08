@@ -7,7 +7,7 @@ use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::user;
-use aster_forge_crypto::sha256_hex;
+use aster_forge_crypto::TokenHash;
 use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
 use aster_yggdrasil_model::types::permission::capability;
@@ -49,7 +49,7 @@ async fn issue_token_in_connection<C: sea_orm::ConnectionTrait>(
         db,
         yggdrasil_token_repo::CreateYggdrasilToken {
             user_id,
-            access_token_hash: &sha256_hex(access_token.as_bytes()),
+            access_token_hash: TokenHash::of(&access_token).as_str(),
             client_token,
             selected_profile_id,
             issued_at: now,
@@ -103,9 +103,12 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            // A new token dated at the start of its transaction: the statements it may wait
+            // for are the pruning of this user's own older tokens, so its expiry is at most
+            // that wait early.
             let (issued, pruned_hashes) = issue_token_in_connection(
                 txn,
-                state.clock().now(),
+                crate::runtime::clock::unlocked_write_time(state.clock())?,
                 user_id,
                 client_token,
                 selected_profile_id,
@@ -136,7 +139,7 @@ where
 {
     let user_agent = crate::services::auth::local::user_agent(req);
     let ip_address = crate::services::auth::local::peer_ip(req);
-    let old_access_token_hash = sha256_hex(old_access_token.as_bytes());
+    let old_access_token_hash: String = TokenHash::of(old_access_token).into();
     tracing::debug!(
         user_id,
         selected_profile_id,
@@ -153,12 +156,11 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
-            if !yggdrasil_token_repo::revoke_by_access_hash(
-                txn,
-                state.clock().now(),
-                &old_access_token_hash,
-            )
-            .await?
+            // One reading for the revocation and the new token: the revocation is a
+            // compare-and-swap on the old token, and the new token is dated as on issue.
+            let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
+            if !yggdrasil_token_repo::revoke_by_access_hash(txn, now, &old_access_token_hash)
+                .await?
             {
                 // Nothing was written; the empty transaction commits harmlessly.
                 return Ok(None);
@@ -166,7 +168,7 @@ where
             effects.invalidate_tokens([old_access_token_hash.clone()]);
             let (issued, pruned_hashes) = issue_token_in_connection(
                 txn,
-                state.clock().now(),
+                now,
                 user_id,
                 client_token,
                 selected_profile_id,
@@ -214,9 +216,11 @@ pub async fn cleanup_expired_or_revoked_tokens<S>(state: &S) -> Result<u64>
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let removed =
-        yggdrasil_token_repo::delete_expired_or_revoked(state.writer_db(), state.clock().now())
-            .await?;
+    let removed = yggdrasil_token_repo::delete_expired_or_revoked(
+        state.writer_db(),
+        crate::runtime::clock::cleanup_time(state.clock(), "a Yggdrasil token refresh")?,
+    )
+    .await?;
     super::cache::invalidate_all_tokens(state).await;
     tracing::debug!(removed, "cleaned up expired or revoked yggdrasil tokens");
     Ok(removed)
@@ -253,7 +257,7 @@ async fn token_for_operation<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let access_token_hash = sha256_hex(access_token.as_bytes());
+    let access_token_hash: String = TokenHash::of(access_token).into();
     let token = match super::cache::get_token(state, &access_token_hash).await {
         Some(token) => {
             tracing::debug!(token_id = token.id, "yggdrasil token cache hit");
@@ -271,12 +275,14 @@ where
             token
         }
     };
-    if token.revoked_at.is_some() || token.expires_at <= state.clock().now() {
+    // A read-path check that writes nothing: it compares the cached or read row's expiry.
+    let now = crate::runtime::clock::read_time(state.clock()).map_err(YggdrasilError::from)?;
+    if token.revoked_at.is_some() || token.expires_at <= now {
         tracing::debug!(
             token_id = token.id,
             user_id = token.user_id,
             revoked = token.revoked_at.is_some(),
-            expired = token.expires_at <= state.clock().now(),
+            expired = token.expires_at <= now,
             "yggdrasil token rejected because it is inactive"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
@@ -346,10 +352,10 @@ pub(super) async fn revoke_by_access_token<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let access_token_hash = sha256_hex(access_token.as_bytes());
+    let access_token_hash: String = TokenHash::of(access_token).into();
     let revoked = yggdrasil_token_repo::revoke_by_access_hash(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock()).map_err(YggdrasilError::from)?,
         &access_token_hash,
     )
     .await
@@ -368,7 +374,7 @@ where
 {
     let (revoked, hashes) = yggdrasil_token_repo::revoke_all_for_user_returning_hashes(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock()).map_err(YggdrasilError::from)?,
         user_id,
     )
     .await

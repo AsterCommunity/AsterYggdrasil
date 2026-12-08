@@ -22,6 +22,7 @@
 - `level` 默认 `info`；按模块的级别写在 `targets`；有效的 `RUST_LOG`（`target=level` 指令）会替换这两项，并在启动后以 INFO 报告一次
 - `[[logging.outputs]]` 列出输出：`kind = "console"` 配 `format = "text" | "json"`；`kind = "file"` 配 `path`、`format`、`rotation`（`never` / `hourly` / `daily`）和 `retention`（保留的轮转文件数，或 `"all"`）
 - 日志文件打不开、`RUST_LOG` 无效、`[logging]` 有未知 key 或已装过 subscriber 时启动失败，不降级
+- 旧的平铺 key（`format`、`file`、`enable_rotation`、`max_backups`）不会到达 loader：`src/config/loader/migrations.rs` 声明了 Forge 的 `LEGACY_LOGGING_OUTPUTS` 配置迁移，启动时（先备份）在 `config.toml` 中改写，只读 CLI 则在内存中改写
 - 测试用 `aster_forge_logging::test_support::CapturedLogs` 捕获事件
 
 不需要为单条日志做任何配置；排障调 `RUST_LOG` 级别即可。

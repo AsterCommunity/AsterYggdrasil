@@ -5,8 +5,8 @@ mod common;
 
 mod external_auth;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;
 use aster_yggdrasil::db::repository::{
     external_auth_identity_repo, external_auth_login_flow_repo, external_auth_provider_repo,
@@ -829,16 +829,16 @@ async fn start_login_persists_pkce_flow_and_rejects_replayed_state() {
 
     let consumed = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
-        &aster_forge_crypto::sha256_hex(authorize_request.state.as_bytes()),
-        SystemClock.now(),
+        aster_forge_crypto::TokenHash::of(&authorize_request.state).as_str(),
+        wall_now(),
     )
     .await
     .expect("flow consume should succeed");
     assert!(consumed.is_some());
     let replay = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
-        &aster_forge_crypto::sha256_hex(authorize_request.state.as_bytes()),
-        SystemClock.now(),
+        aster_forge_crypto::TokenHash::of(&authorize_request.state).as_str(),
+        wall_now(),
     )
     .await
     .expect("flow replay should query");
@@ -1194,7 +1194,7 @@ async fn finish_callback_rejects_disabled_user_with_existing_identity() {
             subject: "disabled-subject",
             email_snapshot: Some("disabled@example.com"),
             display_name_snapshot: Some("Disabled User"),
-            now: SystemClock.now(),
+            now: wall_now(),
         },
     )
     .await
@@ -1240,7 +1240,7 @@ async fn finish_callback_allows_existing_identity_without_email_claim() {
             subject: "linked-no-email-subject",
             email_snapshot: None,
             display_name_snapshot: Some("Linked No Email"),
-            now: SystemClock.now(),
+            now: wall_now(),
         },
     )
     .await
@@ -1960,7 +1960,7 @@ async fn oidc_email_verification_rejects_expired_pending_flow() {
         .expect("flow should query")
         .expect("flow should exist")
         .into_active_model();
-    flow.expires_at = Set(SystemClock.now() - Duration::minutes(1));
+    flow.expires_at = Set(wall_now() - Duration::minutes(1));
     flow.update(state.writer_db())
         .await
         .expect("flow should update");
@@ -2296,6 +2296,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
     let claims = aster_yggdrasil::services::auth::local::verify_token(
         &admin_token,
         state.config.auth.jwt_secret.expose_secret(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .expect("admin token should verify");
     let admin_user_id = aster_yggdrasil::db::repository::user_repo::find_by_public_uuid(
@@ -2319,7 +2320,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
             subject: "shared-subject",
             email_snapshot: Some("a@example.com"),
             display_name_snapshot: Some("Provider A"),
-            now: SystemClock.now(),
+            now: wall_now(),
         },
     )
     .await
@@ -2350,7 +2351,7 @@ async fn external_auth_identity_lookup_uses_namespace_subject_not_provider_id() 
             subject: "shared-subject",
             email_snapshot: Some("b@example.com"),
             display_name_snapshot: Some("Provider B"),
-            now: SystemClock.now(),
+            now: wall_now(),
         },
     )
     .await;
@@ -2366,7 +2367,7 @@ async fn cleanup_expired_flows_removes_only_expired_rows() {
     )
     .await
     .expect("provider should create");
-    let now = SystemClock.now();
+    let now = wall_now();
     for (state_hash, expires_at) in [
         ("expired", now - Duration::minutes(1)),
         ("active", now + Duration::minutes(5)),

@@ -179,12 +179,10 @@ async fn retry_task_record(
     }
 
     cleanup_task_temp_dir_for_task(state, task.id).await?;
-    let steps_json = serialize_task_steps(&registry::initial_task_steps(
-        task.kind,
-        state.clock().as_ref(),
-    ))?;
+    // The reset is conditional on the task's failed state; the reading only dates it.
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
+    let steps_json = serialize_task_steps(&registry::initial_task_steps(task.kind, now))?;
     let max_attempts = registry::max_attempts(state.runtime_config().as_ref(), task.kind);
-    let now = state.clock().now();
 
     if !background_task_repo::reset_for_manual_retry(
         state.writer_db(),

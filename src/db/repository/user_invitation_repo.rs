@@ -47,6 +47,30 @@ pub async fn find_by_token_hash<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Locks the invitation with this token hash for the rest of the caller's transaction, so its
+/// status and expiry are decided on the row as it stands after the lock.
+///
+/// Lock order: a user row before the invitations that reference it. Deleting a user locks it
+/// and then, through the foreign keys, its invitations; creating an invitation locks the inviter
+/// before it revokes the email's pending invitations and inserts the new one. An acceptance
+/// locks the invitation here and then writes only the user row it inserts (and the invitation's
+/// `accepted_user_id` pointing at it), never an existing user row, so it cannot close a cycle
+/// with either path; a revocation updates the invitation alone.
+///
+/// Returns `None` when no invitation with that hash exists.
+pub async fn lock_by_token_hash<'t, C: aster_forge_db::transaction::InTransaction>(
+    db: &'t C,
+    token_hash: &str,
+) -> Result<Option<aster_forge_db::lock::Locked<'t, user_invitation::Model>>> {
+    use aster_forge_db::lock::LockingSelect as _;
+    UserInvitation::find()
+        .filter(user_invitation::Column::TokenHash.eq(token_hash))
+        .one_for_update(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+        .map(aster_forge_db::lock::LockedOne::into_option)
+}
+
 /// Lists all still-pending invitations for an email address, newest created first.
 ///
 /// Used to detect duplicate outstanding invites before issuing a new one.

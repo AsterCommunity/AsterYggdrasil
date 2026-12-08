@@ -28,7 +28,9 @@ pub const SCHEDULED_TASKS_COMPONENT: &str = "scheduled_tasks";
 /// The product's reverse-DNS root. Every identifier below lies within it.
 ///
 /// It is also the namespace of the scheduled tasks (and of their dedupe keys),
-/// of the config reload messages and of the metrics profile. The scheduled
+/// of the config reload messages and of the metrics profile. Forge derives the
+/// config reload topic from it (`<namespace>.config_reload`); the Redis
+/// channel adds the database number of `config_sync.endpoint`. The scheduled
 /// task import migration renames the legacy `aster_yggdrasil` namespace to it.
 pub const PRODUCT_NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
 
@@ -37,12 +39,6 @@ pub const PRODUCT_NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdras
 /// but every instance must run the same release (see the changelog).
 pub const BACKGROUND_TASKS_LEASE_ID: ReverseDns =
     ReverseDns::new("com.astercosm.yggdrasil.background-tasks");
-
-/// Default `config_sync.topic`: the transport channel that carries config
-/// reload hints between instances. Instances only hear each other on the same
-/// topic, so a deployment cuts over with every instance stopped.
-pub const CONFIG_RELOAD_TOPIC: ReverseDns =
-    ReverseDns::new("com.astercosm.yggdrasil.config-reload");
 
 /// Rate limit tier ids, one bucket family each. On a shared cache the id prefixes the Redis
 /// key, so it is part of the deployment's state.
@@ -79,7 +75,6 @@ mod tests {
     fn product_identifiers_lie_within_the_product_namespace() {
         for id in [
             &BACKGROUND_TASKS_LEASE_ID,
-            &CONFIG_RELOAD_TOPIC,
             &RATE_LIMIT_AUTH_TIER,
             &RATE_LIMIT_YGGDRASIL_AUTH_TIER,
             &RATE_LIMIT_PUBLIC_TIER,
@@ -95,5 +90,15 @@ mod tests {
                 "{id} must name something inside the root"
             );
         }
+    }
+
+    /// Forge derives the config reload topic from the namespace and refuses a namespace too
+    /// long for it at startup (`ConfigCoreError::ReloadTopic`); this keeps that from happening.
+    #[test]
+    fn the_namespace_leaves_room_for_the_config_reload_topic() {
+        let topic = PRODUCT_NAMESPACE
+            .join("config_reload")
+            .expect("the reload topic should be a valid reverse-DNS name");
+        assert_eq!(topic.as_str(), "com.astercosm.yggdrasil.config_reload");
     }
 }

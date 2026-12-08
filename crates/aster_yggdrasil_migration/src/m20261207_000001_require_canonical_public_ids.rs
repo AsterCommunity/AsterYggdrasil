@@ -6,6 +6,10 @@
 //! server generates) fails the upgrade with the affected user ids while the database is still
 //! the old release's. Nothing is regenerated: the id is the account's public identity. The
 //! migration changes nothing; `down` is a no-op.
+//!
+//! TODO(1.0): an upgrade check for databases from before the Forge adoption; remove when the
+//! migration history is squashed into a baseline that starts after the Forge adoption (planned for
+//! 0.1.0).
 
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{ConnectionTrait, StatementBuilder};

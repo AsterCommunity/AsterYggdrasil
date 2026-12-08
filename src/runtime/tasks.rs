@@ -154,7 +154,6 @@ async fn run_scheduled_runtime_group(
         state.runtime_id.clone(),
         stores.runtime_leases,
         stores.scheduled_tasks,
-        state.clock().clone(),
         state,
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)

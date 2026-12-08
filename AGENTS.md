@@ -154,7 +154,7 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - DTO 放在 `src/api/dto/`，领域共享类型放在 `crates/aster_yggdrasil_model/src/types/`，不要在 handler 里散落匿名 JSON 拼装。
 - 业务逻辑放 `src/services/`，数据库访问放 `src/db/repository/`，handler 只做认证、参数提取、调用 service、返回响应。
 - 新表必须有 SeaORM entity 和 migration，测试覆盖 SQLite；涉及数据库差异时同时考虑 MySQL/PostgreSQL。
-- 启动迁移统一调用 migration crate 的 `Migrator::up(db, None)`：Forge 负责跨进程锁与事务机制，产品层负责 SQLite 重建所需的外键模式设置、提交前检查和原状态恢复。保留 `aster_yggdrasil:database_migrations` 锁身份；`Some(steps)` 是直接运行 SeaORM 的历史 schema/测试入口，不用于启动升级。
+- 启动迁移统一调用 migration crate 的 `Migrator::run(db)`（Forge 的 `run_product_migrations`）：Forge 负责跨进程锁、事务机制，以及 SQLite 重建所需的单连接 writer、外键模式设置、提交前 `PRAGMA foreign_key_check` 和原状态恢复，产品层不再自己处理。不声明 upgrade floor，所有已发布版本都可直接升级。保留 `aster_yggdrasil:database_migrations` 锁身份；`Some(steps)` 是直接运行 SeaORM 的历史 schema/测试入口，不用于启动升级。
 - 配置项统一定义在 `src/config/definitions.rs`，由 `services::ops::config::ensure_defaults()` 在启动装配时初始化。不要在业务代码里写散落默认值。
 - 运行时共享状态走现有 `AppState`/runtime 初始化路径，不要引入全局可变单例。
 - 需要后台异步处理的用户可见任务，优先复用 `services::ops::task` 的 task record/dispatch/retry/presentation 结构。

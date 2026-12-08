@@ -72,5 +72,5 @@
 - 上传先持久化 `Uploading` 预留行，再写入独占的 `{shard}/{hash}/{generation}.png`。发布、引用计数增加、资产与衣柜条目在同一事务中提交；相同 hash 的并发发布由唯一 `active_hash` 仲裁，按数据库错误分类重试完整事务。
 - 最后一个资产删除后，blob 从 `Active` CAS 到 `CleanupClaimed` 并释放 active hash。删除失败保留认领行供重试，新上传使用新代次，所以旧 worker 的延迟删除碰不到新文件。清扫保护正在上传的对象，并回收超时预留。单个对象清理失败不会中断整轮清扫:失败计入 `failed`,留给下一轮重试。
 - 合并后的 `m20261129_000001_texture_assets_and_blobs` 不删除旧的重复资产，保留角色绑定、衣柜名、审核历史与既有对象键；旧对象 metadata/旗标列从 model 和数据库一起删除。迁移不可回滚，必须先备份。
-- migration lock 对齐 AsterDrive：复用 Forge 协调；SQLite writer 必须单连接，在外层迁移事务之前关闭 FK、提交前检查完整性，成功和失败均恢复原 FK 模式。不另建文件锁。
+- migration lock 对齐 AsterDrive：迁移协调由 Forge 的 `run_product_migrations` 负责，包括 SQLite 重建的安全措施（writer 必须单连接，在外层迁移事务之前关闭 FK、提交前执行 `PRAGMA foreign_key_check`，成功和失败均恢复原 FK 模式）。不另建文件锁。
 - 离线 `database-migrate` 已持有独占 target session，网络数据库的 schema 迁移直接复用该会话，不再次开启启动锁会话。复制清单按外键顺序包含 blob、资产、衣柜与审核轮次；backfill marker 由目标迁移初始化，不作为产品数据复制。blob 引用外键在各数据库统一采用 `NO ACTION`。

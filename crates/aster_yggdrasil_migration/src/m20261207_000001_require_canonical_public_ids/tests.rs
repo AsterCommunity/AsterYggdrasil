@@ -3,6 +3,7 @@ use sea_orm_migration::sea_orm::{
 };
 
 use super::is_canonical_v4;
+use crate::test_support::system_clock;
 use crate::{Migrator, MigratorTrait};
 
 const MIGRATION: &str = "m20261207_000001_require_canonical_public_ids";
@@ -88,7 +89,7 @@ async fn canonical_public_ids_let_the_upgrade_continue() {
     insert_user(&db, 1, &uuid::Uuid::new_v4().simple().to_string()).await;
     insert_session(&db, 1).await;
 
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
 
     assert_eq!(count(&db, "users").await, 1);
     assert_eq!(count(&db, "auth_sessions").await, 0);
@@ -102,7 +103,7 @@ async fn a_non_canonical_public_id_stops_the_upgrade_before_the_forge_imports() 
     insert_user(&db, 7, &hyphenated[..32]).await;
     insert_session(&db, 1).await;
 
-    let error = Migrator::run(&db)
+    let error = Migrator::run(&db, system_clock())
         .await
         .unwrap_err()
         .operator_detail()

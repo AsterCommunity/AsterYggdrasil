@@ -14,6 +14,7 @@ use secrecy::ExposeSecret;
 pub async fn prepare_runtime_config(
     store: &aster_forge_config::SystemConfigStore,
     auth_config: &AuthConfig,
+    time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> Result<Arc<RuntimeConfig>> {
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config.reload(store).await?;
@@ -21,6 +22,7 @@ pub async fn prepare_runtime_config(
         .install_auth_runtimes(
             auth_config.jwt_secret.expose_secret(),
             auth_config.password_hash_max_concurrency,
+            time_source,
         )
         .await?;
     Ok(runtime_config)

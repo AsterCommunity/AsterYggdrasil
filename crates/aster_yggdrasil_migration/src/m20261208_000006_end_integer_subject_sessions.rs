@@ -5,6 +5,10 @@
 //! that subject, so they are deleted instead of staying listed until they expire. Users sign in
 //! again once. `m20261207_000001_require_canonical_public_ids` has already checked every
 //! `public_uuid` before the Forge imports. Irreversible: the sessions are gone.
+//!
+//! TODO(1.0): ends the sessions issued with the integer subject before the public-id subject;
+//! remove when the migration history is squashed into a baseline that starts after the Forge
+//! adoption (planned for 0.1.0).
 
 use sea_orm_migration::prelude::*;
 

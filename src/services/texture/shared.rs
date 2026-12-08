@@ -44,10 +44,11 @@ where
         state, profile_id,
     )
     .await;
-    if let Err(error) =
-        minecraft_profile_repo::touch_by_id(state.writer_db(), state.clock().now(), profile_id)
-            .await
-    {
+    let touched = match crate::runtime::clock::unlocked_write_time(state.clock()) {
+        Ok(now) => minecraft_profile_repo::touch_by_id(state.writer_db(), now, profile_id).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = touched {
         tracing::warn!(
             error = %error,
             profile_id,

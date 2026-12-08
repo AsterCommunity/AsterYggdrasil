@@ -30,7 +30,7 @@ pub fn gravatar_base_url_or_default(runtime_config: &RuntimeConfig) -> String {
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
 
     use super::{gravatar_base_url_or_default, normalize_gravatar_base_url_config_value};
     use crate::config::RuntimeConfig;
@@ -66,7 +66,7 @@ mod tests {
             category: crate::config::definitions::CONFIG_CATEGORY_USER_AVATAR.to_string(),
             namespace: "system".to_string(),
             description: String::new(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         });
 

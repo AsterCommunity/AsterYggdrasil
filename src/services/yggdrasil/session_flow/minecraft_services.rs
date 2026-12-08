@@ -49,7 +49,8 @@ where
     );
 
     let key_pair = generate_profile_key_pair().map_err(YggdrasilError::from)?;
-    let now = state.clock().now();
+    // The certificate times leave the database: the client reads them.
+    let now = crate::runtime::clock::read_time(state.clock()).map_err(YggdrasilError::from)?;
     Ok(MinecraftServicesCertificateResp {
         key_pair,
         public_key_signature: DUMMY_PUBLIC_KEY_SIGNATURE.to_string(),

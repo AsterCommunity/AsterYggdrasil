@@ -1,13 +1,11 @@
 //! Database runtime component registration and startup preparation.
 
-use std::sync::Arc;
-
 use crate::db::ForgeStores;
 use crate::errors::{AsterError, Result};
 use aster_forge_db::DbHandles;
+use aster_forge_db::clock::Clock;
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_utils::id::RuntimeId;
-use aster_forge_utils::time::Clock;
 
 /// Database handles close only after every component that may touch them has
 /// stopped. Queue consumers and the leased scheduled group exist only on roles
@@ -64,11 +62,11 @@ pub struct PreparedDatabase {
 pub async fn prepare_database_handles(
     config: &aster_forge_db::DatabaseConfig,
     metrics: &SharedMetricsRecorder,
-    clock: Arc<dyn Clock>,
+    clock: Clock,
     instance: RuntimeId,
 ) -> Result<PreparedDatabase> {
     let mut handles = crate::db::open_database(config, metrics).await?;
-    let ready = match aster_yggdrasil_migration::Migrator::run(handles.writer()).await {
+    let ready = match aster_yggdrasil_migration::Migrator::run(handles.writer(), clock).await {
         Ok(ready) => ready,
         Err(error) => {
             report_migration_failure(&error, &mut std::io::stderr());
@@ -76,7 +74,7 @@ pub async fn prepare_database_handles(
         }
     };
     crate::db::texture_search::ensure_texture_search_ready(handles.writer()).await?;
-    let stores = ForgeStores::connect(&ready.with_clock(clock), instance)
+    let stores = ForgeStores::connect(&ready, instance)
         .map_err(|error| AsterError::database_operation(error.to_string()))?;
     handles.attach_reader().await?;
     Ok(PreparedDatabase { handles, stores })
@@ -85,7 +83,7 @@ pub async fn prepare_database_handles(
 /// Writes the operator view of a failed startup migration: the step and the driver's own
 /// message. For stderr or the startup log only, never a response: it may quote SQL and values.
 fn report_migration_failure(
-    error: &aster_yggdrasil_migration::MigrationRunError,
+    error: &aster_forge_db_migration::ForgeMigrationsError,
     out: &mut impl std::io::Write,
 ) {
     if let Err(write_error) = writeln!(
@@ -113,7 +111,9 @@ mod tests {
         prepare_database_handles(
             config,
             &aster_forge_metrics::NoopMetrics::arc(),
-            std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+            aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+                aster_forge_utils::time::SystemClock,
+            )),
             aster_forge_utils::id::RuntimeId::generate(),
         )
         .await

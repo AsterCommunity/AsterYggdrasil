@@ -135,7 +135,7 @@ pub fn ensure_service_request_source_allowed(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
 
     use actix_web::cookie_0_18::Cookie;
 
@@ -167,7 +167,7 @@ mod tests {
             namespace: String::new(),
             category: String::new(),
             description: "test".to_string(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }

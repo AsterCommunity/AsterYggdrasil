@@ -276,7 +276,7 @@ mod tests {
         revoke_by_refresh_jti, rotate_refresh,
     };
     use crate::db::repository::user_repo;
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::entities::auth_session;
     use aster_yggdrasil_model::types::user::UserRole;
     use chrono::{Duration, Utc};
@@ -289,7 +289,7 @@ mod tests {
     async fn insert_user(db: &sea_orm::DatabaseConnection, suffix: &str) -> i64 {
         user_repo::create(
             db,
-            SystemClock.now(),
+            wall_now(),
             &format!("session-user-{suffix}"),
             &format!("session-user-{suffix}@example.com"),
             "password-hash",
@@ -306,7 +306,7 @@ mod tests {
         refresh_jti: &str,
         expires_at: chrono::DateTime<Utc>,
     ) -> auth_session::ActiveModel {
-        let now = SystemClock.now();
+        let now = wall_now();
         auth_session::ActiveModel {
             id: Set(id.to_string()),
             user_id: Set(user_id),
@@ -325,7 +325,7 @@ mod tests {
     async fn create_find_rotate_list_and_revoke_session_by_refresh_jti() {
         let db = build_test_db().await;
         let user_id = insert_user(&db, "flow").await;
-        let expires_at = SystemClock.now() + Duration::hours(1);
+        let expires_at = wall_now() + Duration::hours(1);
 
         let first = create(
             &db,
@@ -353,7 +353,7 @@ mod tests {
                 expires_at,
                 Some("127.0.0.2"),
                 Some("Safari"),
-                SystemClock.now(),
+                wall_now(),
             )
             .await
             .unwrap()
@@ -382,17 +382,17 @@ mod tests {
         assert!(session_ids.contains(&second.id));
 
         assert!(
-            revoke_by_refresh_jti(&db, SystemClock.now(), "jti-three")
+            revoke_by_refresh_jti(&db, wall_now(), "jti-three")
                 .await
                 .unwrap()
         );
         assert!(
-            !revoke_by_refresh_jti(&db, SystemClock.now(), "jti-three")
+            !revoke_by_refresh_jti(&db, wall_now(), "jti-three")
                 .await
                 .unwrap()
         );
         assert!(
-            !revoke_by_refresh_jti(&db, SystemClock.now(), "missing-jti")
+            !revoke_by_refresh_jti(&db, wall_now(), "missing-jti")
                 .await
                 .unwrap()
         );
@@ -404,7 +404,7 @@ mod tests {
     async fn delete_expired_removes_only_expired_sessions() {
         let db = build_test_db().await;
         let user_id = insert_user(&db, "cleanup").await;
-        let now = SystemClock.now();
+        let now = wall_now();
         let expired = create(
             &db,
             session_model(

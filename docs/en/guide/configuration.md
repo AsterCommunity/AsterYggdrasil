@@ -24,7 +24,6 @@ backend = "memory"
 [config_sync]
 backend = "disabled"
 endpoint = ""
-topic = "com.astercosm.yggdrasil.config-reload"
 
 [object_storage]
 backend = "local"
@@ -39,8 +38,11 @@ Relative paths resolve against the directory containing `data/config.toml`. The 
 
 `config_sync` synchronizes runtime-config reload hints in multi-process deployments. It is disabled by
 default and is not needed for single-process deployments. The currently implemented backend is
-`redis`: `endpoint` is the Redis URL, and `topic` is the logical reload topic that the service maps
-to the transport-specific channel name. Notifications only carry reload hints and changed keys; other
+`redis`: `endpoint` is the Redis URL. The reload channel is derived from the product namespace and
+the Redis database number in `endpoint` (`com:astercosm:yggdrasil:config_reload:db<N>`), so two
+deployments sharing one Redis server stay apart by using different database numbers. There is no
+`topic` setting: a `topic` in `config.toml` is removed at startup, and `ASTER__CONFIG_SYNC__TOPIC`
+refuses startup. Notifications only carry reload hints and changed keys; other
 processes reload runtime config from the database instead of trusting values from pub/sub. Forge
 generates a process-level runtime ID automatically to ignore local notification echoes; products do
 not configure it.
@@ -55,7 +57,7 @@ changed-key count; concrete config key names are not used as labels.
 - `kind = "console"` with `format = "text"` or `"json"`.
 - `kind = "file"` with `path`, `format`, `rotation` (`never`, `hourly`, `daily`; default `daily`) and `retention` (rotated files kept, default `5`, or `"all"`). With rotation, the date goes between the stem and the extension: `logs/aster.log` becomes `logs/aster.2026-12-08.log`.
 
-At most one output of each kind is allowed. Unknown keys are refused, so a section still using the earlier `format`, `file`, `enable_rotation` or `max_backups` keys stops startup with an error naming the key. A log file that cannot be opened and an invalid `RUST_LOG` also stop startup. A valid `RUST_LOG` (`target=level` directives) replaces `level` and `targets`.
+At most one output of each kind is allowed. Unknown keys are refused. A section still using the earlier `format`, `file`, `enable_rotation` or `max_backups` keys is migrated to `[[logging.outputs]]` at startup, after a backup of `config.toml` is saved (see the [upgrade checklist](/en/deployment/upgrade)); an `ASTER__LOGGING__*` variable for one of those keys stops startup. A log file that cannot be opened and an invalid `RUST_LOG` also stop startup. A valid `RUST_LOG` (`target=level` directives) replaces `level` and `targets`.
 
 ```toml
 [logging]

@@ -299,9 +299,9 @@ mod tests {
         RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult, TaskPayload, TaskPresentationCode,
         TaskPresentationMessage, TaskResult,
     };
+    use crate::runtime::test_support::wall_now;
     use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
     use aster_forge_runtime::{HealthComponentDetail, HealthComponentDetailValue};
-    use aster_forge_utils::time::{Clock, SystemClock};
     use chrono::Duration;
     use std::collections::BTreeMap;
 
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn runtime_task_result_duration_never_goes_negative() {
-        let started_at = SystemClock.now();
+        let started_at = wall_now();
         let finished_at = started_at + Duration::milliseconds(42);
         let result = RuntimeTaskResult::from_timestamps(
             started_at,

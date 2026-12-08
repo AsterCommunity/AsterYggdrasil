@@ -81,6 +81,8 @@ where
     let small_key = user_avatar_variant_key(&prefix_key, AVATAR_SIZE_SM);
     let large_key = user_avatar_variant_key(&prefix_key, AVATAR_SIZE_LG);
 
+    // Read before any object is written, so a refused reading leaves no unreferenced object.
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     put_avatar_bytes(state, &small_key, &processed_avatar.small_bytes).await?;
     if let Err(error) = put_avatar_bytes(state, &large_key, &processed_avatar.large_bytes).await {
         delete_avatar_variant_objects(state, &prefix_key).await;
@@ -94,7 +96,6 @@ where
         "wrote user avatar variants"
     );
 
-    let now = state.clock().now();
     let saved = match existing.clone() {
         Some(current) => {
             let mut active: user_profile::ActiveModel = current.into();
@@ -180,7 +181,7 @@ where
         ));
     }
 
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let saved = match existing.clone() {
         Some(current) => {
             let next_version = current.avatar_version.saturating_add(1);

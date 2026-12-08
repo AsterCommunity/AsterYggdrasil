@@ -177,6 +177,8 @@ where
                         format!("source texture #{texture_id}"),
                     )
                 })?;
+            // Read after the source lock: the time dates the copy and its wardrobe entry.
+            let now = state.clock().now(&source)?;
             let published = crate::db::repository::texture_library_round_repo::find_active_by_texture(txn, source.id).await?
                 .is_some_and(|round| round.status == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Published);
             if !published || !wardrobe_item_repo::exists_for_texture(txn, source.id).await? {
@@ -189,17 +191,17 @@ where
                 let tags = minecraft_texture_tag_repo::list_for_texture(txn, existing.id).await?;
                 return Ok((existing, tags));
             }
-            let copied = minecraft_texture_repo::create(txn, state.clock().now(), minecraft_texture_repo::CreateMinecraftTexture {
+            let copied = minecraft_texture_repo::create(txn, now, minecraft_texture_repo::CreateMinecraftTexture {
                 user_id, blob_id: source.blob_id, texture_type: source.texture_type,
                 texture_model: source.texture_model, width: source.width, height: source.height,
                 visibility: MinecraftTextureVisibility::Private,
             })
             .await?;
-            wardrobe_item_repo::create(txn, state.clock().now(), &copied, display_name.as_deref()).await?;
+            wardrobe_item_repo::create(txn, now, &copied, display_name.as_deref()).await?;
             let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
             let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
             if !tag_ids.is_empty() {
-                minecraft_texture_tag_repo::replace_texture_tags(txn, state.clock().now(), copied.id, &tag_ids).await?;
+                minecraft_texture_tag_repo::replace_texture_tags(txn, now, copied.id, &tag_ids).await?;
             }
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).
