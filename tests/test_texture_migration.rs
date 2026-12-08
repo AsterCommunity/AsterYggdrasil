@@ -3,6 +3,7 @@
 #[macro_use]
 mod common;
 
+use crate::common::migrator::{migrate_through, roll_back};
 use aster_forge_db::ExecuteSql;
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
@@ -31,13 +32,9 @@ fn steps_before(name: &str) -> u32 {
 
 /// Applies the pending historical migrations, stopping right before the
 /// first Forge import (`steps` counts pending migrations, not positions).
-#[expect(
-    clippy::disallowed_methods,
-    reason = "migrates to the last historical migration before the Forge imports, which need the Forge tables Migrator::run creates"
-)]
 async fn migrate_to_before_forge_imports(db: &DatabaseConnection) {
     let applied = u32::try_from(Migrator::get_applied_migrations(db).await.unwrap().len()).unwrap();
-    Migrator::up(db, Some(steps_before(FIRST_FORGE_ADOPTION) - applied))
+    migrate_through(db, steps_before(FIRST_FORGE_ADOPTION) - applied)
         .await
         .unwrap();
 }
@@ -91,17 +88,13 @@ async fn assert_wardrobe_fingerprints(db: &DatabaseConnection) {
     );
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "steps the product migrator through historical prefixes and rolls back the reversible texture migrations; Migrator::run only migrates to the head"
-)]
 async fn exercise_upgrade(url: &str) {
     let mut options = sea_orm::ConnectOptions::new(url);
     options
         .max_connections(if url.starts_with("sqlite:") { 1 } else { 4 })
         .min_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    Migrator::up(&db, Some(steps_before(TEXTURE_MIGRATION)))
+    migrate_through(&db, steps_before(TEXTURE_MIGRATION))
         .await
         .unwrap();
     db.execute_sql(
@@ -226,14 +219,14 @@ async fn exercise_upgrade(url: &str) {
     assert_wardrobe_fingerprints(&db).await;
     // The texture search and fingerprint migrations are reversible; the
     // texture migration below them is not, and re-applying restores both.
-    Migrator::down(&db, Some(2)).await.unwrap();
+    roll_back(&db, 2).await.unwrap();
     assert!(
         !manager
             .has_column("wardrobe_items", "fingerprint")
             .await
             .unwrap()
     );
-    assert!(Migrator::down(&db, Some(1)).await.is_err());
+    assert!(roll_back(&db, 1).await.is_err());
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
     migrate_to_before_forge_imports(&db).await;
     assert_wardrobe_fingerprints(&db).await;
@@ -414,16 +407,12 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
     tokio::fs::remove_file(path).await.unwrap();
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "steps the product migrator through a historical prefix to seed a pre-upgrade schema; Migrator::run only migrates to the head"
-)]
 #[tokio::test]
 async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     let mut options = sea_orm::ConnectOptions::new("sqlite::memory:");
     options.max_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    Migrator::up(&db, Some(steps_before(TEXTURE_MIGRATION)))
+    migrate_through(&db, steps_before(TEXTURE_MIGRATION))
         .await
         .unwrap();
     db.execute_sql("PRAGMA foreign_keys=OFF").await.unwrap();

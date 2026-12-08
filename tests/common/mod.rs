@@ -6,6 +6,7 @@
 )]
 
 pub mod clock;
+pub mod migrator;
 
 use aster_forge_db::ExecuteSql;
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
