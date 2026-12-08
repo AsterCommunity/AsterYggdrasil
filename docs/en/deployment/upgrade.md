@@ -38,7 +38,7 @@ The new release refuses to start, with an error naming the setting, when any of 
 
 | Setting | Refused when | What to do |
 | --- | --- | --- |
-| `ASTER__LOGGING__FORMAT`, `ASTER__LOGGING__FILE`, `ASTER__LOGGING__ENABLE_ROTATION`, `ASTER__LOGGING__MAX_BACKUPS`, `ASTER__CONFIG_SYNC__TOPIC` | The variable is set. Environment variables are never rewritten | Unset it; the error names what replaces it (`[[logging.outputs]]`, or nothing for the topic) |
+| `ASTER__LOGGING__FORMAT`, `ASTER__LOGGING__FILE`, `ASTER__LOGGING__ENABLE_ROTATION`, `ASTER__LOGGING__MAX_BACKUPS`, `ASTER__CONFIG_SYNC__TOPIC` | The variable is set, in any case and with `__` or `.` between the parts (config-rs reads all of them). Environment variables are never rewritten | Unset it; the error names what replaces it (`[[logging.outputs]]`, or nothing for the topic) |
 | `[logging]` `format`, `file`, `enable_rotation`, `max_backups` | They cannot be migrated: `outputs` is set as well, `format` is neither `text` nor `json`, `max_backups = 0`, or a value has the wrong type | Rewrite the section by hand (table below) |
 | `config.toml` | A migration applies but the file is read-only or a link | Make the file writable, or apply the changes below by hand |
 | `network_trust.trusted_proxies` | An entry is not a valid IP address or CIDR range | Fix or remove the entry |
@@ -84,6 +84,7 @@ Log queries on fields that Forge events emit need updating too, for example `tas
 
 ### Database Migration Notes
 
+- **A database without its migration history is refused.** If the database already holds `users`, `user_profiles` or `auth_sessions` but its product migration history (`seaql_migrations`) is empty or missing, as after restoring a dump without that table or when pointing at the wrong database, startup refuses before changing anything. Restore the history or the whole backup, or point at an empty database. A history this release does not know, or one with a gap, is refused the same way.
 - **Public-id check before the imports.** Migration `m20261207_000001_require_canonical_public_ids` stops the upgrade if any `users.public_uuid` is not a canonical lowercase UUID v4, listing up to 20 user ids. At that point Forge's own tables are already created; the product tables and the old tables are untouched. Fix the listed accounts and start again.
 - **The Forge table imports are irreversible.** Migrations `m20261208_000001` to `000005` copy the rows into the `aster_forge_*` tables and drop the old ones. Roll back by restoring the backup.
 - **Everyone signs in again once.** Migration `m20261208_000006_end_integer_subject_sessions` deletes every stored refresh session, so each web session ends once. Yggdrasil launcher tokens are not affected.

@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_yggdrasil_migration::MigratorTrait;
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
 use url::Url;
 
@@ -445,87 +444,71 @@ fn network_connect_options(url: &str) -> Result<sea_orm::ConnectOptions> {
     Ok(options)
 }
 
+/// Shown for a database no Forge migration ran on: every Forge entry is pending.
+const FORGE_HISTORY_EMPTY: &str = "<every AsterForge migration>";
+
+/// Every migration a run on `db` would apply: AsterForge's entries (they run first), then this
+/// product's. Reads only, and refuses the histories startup would refuse (unknown, gapped, or an
+/// installation's tables without its history).
 pub(in crate::cli) async fn pending_migrations<C>(db: &C) -> Result<Vec<String>>
 where
     C: ConnectionTrait,
 {
-    let backend = db.get_database_backend();
-    let table_exists = match backend {
-        DbBackend::Sqlite => scalar_i64(
-            db,
-            backend,
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'seaql_migrations'",
-        )
-        .await?
-            > 0,
-        DbBackend::Postgres => scalar_i64(
-            db,
-            backend,
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'seaql_migrations'",
-        )
-        .await?
-            > 0,
-        DbBackend::MySql => scalar_i64(
-            db,
-            backend,
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'seaql_migrations'",
-        )
-        .await?
-            > 0,
-        _ => return Err(AsterError::validation_error("unsupported database backend")),
-    };
-    let migrations = aster_yggdrasil_migration::Migrator::migrations();
-    let current = migrations
-        .iter()
-        .map(|migration| migration.name().to_string())
-        .collect::<Vec<_>>();
-    if !table_exists {
-        if !source_table_names(db, backend).await?.is_empty() {
-            return Err(AsterError::validation_error(
-                "database has existing tables but no migration history",
-            ));
-        }
-        return Ok(current);
-    }
+    let forge = aster_forge_db_migration::inspect_forge_history(
+        db,
+        &aster_yggdrasil_migration::forge_migrations(),
+    )
+    .await
+    .map_err(history_error)?;
+    let product = aster_forge_db_migration::inspect_product_history::<
+        aster_yggdrasil_migration::Migrator,
+        _,
+    >(
+        db,
+        &aster_yggdrasil_migration::database_migration_lock_options(),
+    )
+    .await
+    .map_err(history_error)?;
 
-    let rows = db
-        .query_all_raw(Statement::from_string(
-            backend,
-            format!(
-                "SELECT version FROM {} ORDER BY version",
-                quote_ident(backend, "seaql_migrations")
-            ),
-        ))
-        .await
-        .map_aster_err(migration_database_error)?;
-    let applied = rows
-        .into_iter()
-        .map(|row| {
-            row.try_get_by_index::<String>(0)
-                .map_aster_err(migration_database_error)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    if applied.is_empty()
-        && source_table_names(db, backend)
-            .await?
-            .iter()
-            .any(|table| table != "seaql_migrations")
-    {
-        return Err(AsterError::validation_error(
-            "database has existing tables but empty migration history",
-        ));
+    let mut pending = match forge {
+        aster_forge_db_migration::ForgeHistory::Empty => vec![FORGE_HISTORY_EMPTY.to_owned()],
+        aster_forge_db_migration::ForgeHistory::Current { pending } => pending,
+    };
+    pending.extend(product.pending().iter().cloned());
+    Ok(pending)
+}
+
+/// A history inspection's error for the CLI: a history this build refuses says what the
+/// operator does next; anything else keeps the driver's details out, like the CLI's other
+/// database errors.
+fn history_error(error: aster_forge_db_migration::ForgeMigrationsError) -> AsterError {
+    use aster_forge_db_migration::ForgeMigrationsError;
+
+    match error {
+        ForgeMigrationsError::UnknownHistory(_)
+        | ForgeMigrationsError::UnanchoredProductHistory(_)
+        | ForgeMigrationsError::BelowUpgradeFloor(_)
+        | ForgeMigrationsError::UnknownProductHistory(_)
+        | ForgeMigrationsError::ProductHistoryGap(_) => {
+            AsterError::validation_error(error.to_string())
+        }
+        // `Display` leaves the driver's message out.
+        ForgeMigrationsError::Assembly(_)
+        | ForgeMigrationsError::Pending(_)
+        | ForgeMigrationsError::History(_)
+        | ForgeMigrationsError::Lock(_)
+        | ForgeMigrationsError::ForgeEntries(_)
+        | ForgeMigrationsError::ProductMigrations(_)
+        | ForgeMigrationsError::Schema(_)
+        | ForgeMigrationsError::UnknownUpgradeFloor(_)
+        | ForgeMigrationsError::ProductHistory(_)
+        | ForgeMigrationsError::SqliteWriterPool { .. }
+        | ForgeMigrationsError::SqliteForeignKeys(_)
+        | ForgeMigrationsError::SqliteForeignKeyState { .. }
+        | ForgeMigrationsError::ForeignKeyViolations(_) => {
+            AsterError::database_operation(error.to_string())
+        }
     }
-    if applied.len() > current.len()
-        || applied
-            .iter()
-            .zip(&current)
-            .any(|(applied, known)| applied != known)
-    {
-        return Err(AsterError::validation_error(
-            "database migration history is unknown or is not a prefix of this build",
-        ));
-    }
-    Ok(current.into_iter().skip(applied.len()).collect())
 }
 
 pub(in crate::cli) async fn source_table_names<C>(

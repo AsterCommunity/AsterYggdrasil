@@ -38,7 +38,7 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 
 | 设置 | 何时拒绝 | 处理方式 |
 | --- | --- | --- |
-| `ASTER__LOGGING__FORMAT`、`ASTER__LOGGING__FILE`、`ASTER__LOGGING__ENABLE_ROTATION`、`ASTER__LOGGING__MAX_BACKUPS`、`ASTER__CONFIG_SYNC__TOPIC` | 设置了该环境变量。环境变量永远不会被自动改写 | 取消该变量；错误信息会说明替代项（`[[logging.outputs]]`，topic 则没有替代项） |
+| `ASTER__LOGGING__FORMAT`、`ASTER__LOGGING__FILE`、`ASTER__LOGGING__ENABLE_ROTATION`、`ASTER__LOGGING__MAX_BACKUPS`、`ASTER__CONFIG_SYNC__TOPIC` | 设置了该环境变量（不区分大小写，各段之间用 `__` 或 `.` 均算，config-rs 都会读取）。环境变量永远不会被自动改写 | 取消该变量；错误信息会说明替代项（`[[logging.outputs]]`，topic 则没有替代项） |
 | `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | 无法自动迁移：同时设置了 `outputs`、`format` 不是 `text` 或 `json`、`max_backups = 0`，或取值类型不对 | 按下表手动改写该节 |
 | `config.toml` | 需要迁移但文件是只读的或是链接 | 让文件可写，或按下面的说明手动修改 |
 | `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 修正或删除该项 |
@@ -84,6 +84,7 @@ format = "text"
 
 ### 数据库迁移说明 {#database-migration-notes}
 
+- **缺少迁移历史的数据库会被拒绝。** 如果数据库中已有 `users`、`user_profiles` 或 `auth_sessions`，但产品迁移历史（`seaql_migrations`）为空或不存在（例如恢复的转储缺了这张表，或连错了数据库），启动会在改动任何内容之前拒绝。请恢复迁移历史或整份备份，或改用空数据库。本版本不认识的迁移历史、或中间有缺口的历史同样会被拒绝。
 - **导入前检查 public id。** 迁移 `m20261207_000001_require_canonical_public_ids` 发现任一 `users.public_uuid` 不是规范的小写 UUID v4 时会停止升级，并列出最多 20 个用户 id。此时 Forge 自己的表已经创建，产品表和旧表保持原样。修正列出的账号后重新启动。
 - **Forge 表导入不可逆。** 迁移 `m20261208_000001` 到 `000005` 把数据复制进 `aster_forge_*` 表并删除旧表。回滚只能恢复备份。
 - **所有用户需要重新登录一次。** 迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session，每个网页会话都会失效一次。Yggdrasil 启动器 token 不受影响。

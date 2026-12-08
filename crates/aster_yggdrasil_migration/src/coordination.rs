@@ -17,6 +17,20 @@ use crate::Migrator;
 // the same lock; rename when no supported upgrade starts from a release before the Forge adoption.
 pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
 
+/// Tables whose presence proves an existing installation: every released version created them
+/// in its first migration (`m20260606_000001_foundation_schema`). A database that holds one of
+/// them under an empty product history (a dump restored without its ledger, or the wrong
+/// database) is refused before any migration runs, instead of being treated as new.
+const EXISTING_INSTALL_MARKERS: &[&str] = &["users", "user_profiles", "auth_sessions"];
+
+/// The options every product migration run and history inspection uses: the lock identity and
+/// the install markers. No upgrade floor is declared: every released version upgrades directly.
+#[must_use]
+pub fn database_migration_lock_options() -> MigrationLockOptions {
+    MigrationLockOptions::new(MIGRATION_LOCK_NAMESPACE)
+        .with_existing_install_markers(EXISTING_INSTALL_MARKERS)
+}
+
 /// The Forge domains this product uses, one migration set each. Dropping one whose entries
 /// already ran is refused at startup as an unknown history.
 pub fn forge_migrations() -> ForgeMigrations {
@@ -34,8 +48,9 @@ impl Migrator {
     /// and tests call this; `MigratorTrait::up` with explicit steps stays for historical
     /// schema fixtures only.
     ///
-    /// No upgrade floor is declared: every released version upgrades directly. On SQLite the
-    /// writer must be a single connection (Forge refuses another pool before touching it).
+    /// It refuses, before anything changes, a history it cannot continue (see
+    /// [`database_migration_lock_options`]). On SQLite the writer must be a single connection
+    /// (Forge refuses another pool before touching it).
     ///
     /// # Errors
     ///
@@ -45,7 +60,7 @@ impl Migrator {
         run_product_migrations::<Self>(
             database,
             forge_migrations(),
-            &MigrationLockOptions::new(MIGRATION_LOCK_NAMESPACE),
+            &database_migration_lock_options(),
         )
         .await
     }
@@ -79,7 +94,7 @@ mod tests {
 
     #[test]
     fn lock_identity_matches_previously_released_startup() {
-        let options = MigrationLockOptions::new(MIGRATION_LOCK_NAMESPACE);
+        let options = database_migration_lock_options();
         assert_eq!(options.namespace(), "aster_yggdrasil:database_migrations");
         // Forge's namespace-derived key must not be replaced with Drive's key.
         assert_eq!(options.postgres_advisory_key(), -6_313_921_381_952_317_544);
@@ -113,6 +128,38 @@ mod tests {
                     .await
                     .unwrap()
                     .is_empty()
+            );
+        }
+    }
+
+    /// A database holding an installation's tables without its migration history is refused
+    /// before anything is created, for each marker on its own.
+    #[tokio::test]
+    async fn an_installation_without_its_history_is_refused_before_any_change() {
+        for marker in EXISTING_INSTALL_MARKERS {
+            let database = database().await;
+            database
+                .execute_sql(&format!("CREATE TABLE {marker} (id INTEGER PRIMARY KEY)"))
+                .await
+                .unwrap();
+
+            let error = Migrator::run(&database).await.unwrap_err();
+            assert!(
+                matches!(
+                    &error,
+                    ForgeMigrationsError::UnanchoredProductHistory(unanchored)
+                        if unanchored.markers == vec![*marker]
+                ),
+                "{marker}: {error}"
+            );
+            assert_eq!(
+                scalar(
+                    &database,
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'",
+                )
+                .await,
+                1,
+                "{marker}: nothing but the marker table exists"
             );
         }
     }
