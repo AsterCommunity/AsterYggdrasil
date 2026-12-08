@@ -27,7 +27,7 @@ use super::{
     RuntimeEmailCodeLoginPolicy, ensure_stored_token_lifetimes, normalize_auth_bool_config_value,
     normalize_captcha_length_config_value, normalize_captcha_max_attempts_config_value,
     normalize_captcha_preset_config_value, normalize_email_code_login_bool_config_value,
-    normalize_token_ttl_config_value,
+    normalize_positive_seconds_config_value, normalize_token_lifetime_config_value,
 };
 use crate::config::RuntimeConfig;
 use crate::config::definitions::CONFIG_CATEGORY_AUTH_SESSION;
@@ -142,12 +142,13 @@ fn invalid_token_lifetime_keeps_the_last_valid_one() {
 #[test]
 fn token_lifetime_normalizer_refuses_values_outside_forge_range() {
     assert_eq!(
-        normalize_token_ttl_config_value(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, " 31536000 ").unwrap(),
+        normalize_token_lifetime_config_value(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, " 31536000 ")
+            .unwrap(),
         "31536000"
     );
     for refused in ["0", "-1", "abc", "31536001", "18446744073709551616"] {
-        let error =
-            normalize_token_ttl_config_value(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, refused).unwrap_err();
+        let error = normalize_token_lifetime_config_value(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, refused)
+            .unwrap_err();
         assert!(
             error.message().contains(AUTH_ACCESS_TOKEN_TTL_SECS_KEY)
                 && error.message().contains("1 to 31536000"),
@@ -339,10 +340,12 @@ fn runtime_email_code_login_normalizers_enforce_boolean_and_positive_ttl() {
         .is_err()
     );
     assert_eq!(
-        normalize_token_ttl_config_value(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "60").unwrap(),
+        normalize_positive_seconds_config_value(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "60").unwrap(),
         "60"
     );
-    assert!(normalize_token_ttl_config_value(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "0").is_err());
+    assert!(
+        normalize_positive_seconds_config_value(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "0").is_err()
+    );
 }
 
 #[test]
