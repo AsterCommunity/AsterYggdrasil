@@ -68,7 +68,7 @@ pub mod worker;
 pub mod yggdrasil;
 
 pub use deployment::{DeploymentConfig, DeploymentProfile};
-pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
+pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig, jwt_verification_policy};
 pub use schema::{
     AuthConfig, Config, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME,
     DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, RateLimitTier,

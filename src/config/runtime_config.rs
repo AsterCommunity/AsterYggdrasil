@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use aster_forge_auth::{
-    CredentialVerifier, JwtPolicy, JwtSigner, JwtVerifier, LoginBackoff, PasswordHashRuntime,
+    CredentialVerifier, JwtKey, JwtPolicy, JwtSigner, JwtVerifier, LoginBackoff,
+    PasswordHashRuntime, RandomIdSource,
 };
 use aster_forge_config::{SyncConfigSnapshot, SyncRuntimeConfig};
 use aster_forge_crypto::{MasterKey, SecretSealer};
+use aster_forge_utils::time::TimeSource;
 use aster_forge_validation::username::UsernamePolicy;
 use parking_lot::RwLock;
 
@@ -19,13 +21,37 @@ pub const JWT_ISSUER: &str = "aster_yggdrasil";
 /// Fixed `aud` claim stamped into every JWT issued by this service.
 pub const JWT_AUDIENCE: &str = "aster_yggdrasil";
 
-/// Forge auth runtimes built from the static `[auth]` secrets, the startup
-/// runtime snapshot, and the static password-hash concurrency limit.
+/// The JWT policy of this service's issuer and audience with the access and
+/// refresh lifetimes in seconds.
 ///
-/// The JWT signer/verifier policy, the password hash runtime, the credential
-/// verifier and the signature key sealer are installed once during startup.
+/// # Errors
+/// Returns an error when a lifetime is zero or does not fit a JWT expiry.
+fn jwt_policy(access_ttl_secs: u64, refresh_ttl_secs: u64) -> Result<JwtPolicy> {
+    JwtPolicy::new(JWT_ISSUER, JWT_AUDIENCE, access_ttl_secs, refresh_ttl_secs)
+        .map_err(|error| AsterError::internal_error(format!("jwt policy: {error}")))
+}
+
+/// The JWT policy tokens are verified under. Verification reads only the
+/// issuer, audience, algorithm and the token's own `exp`, never the policy's
+/// lifetimes, so the lifetimes here are placeholders.
+///
+/// # Errors
+/// Returns an error when Forge refuses the policy.
+pub fn jwt_verification_policy() -> Result<JwtPolicy> {
+    jwt_policy(1, 1)
+}
+
+/// Forge auth runtimes built from the static `[auth]` secrets and the static
+/// password-hash concurrency limit, installed once during startup: the JWT
+/// key and verifier, the password hash runtime, the credential verifier and
+/// the signature key sealer.
+///
+/// Token lifetimes are runtime settings that apply without a restart, so no
+/// signer is kept: [`AuthRuntimes::jwt_signer`] builds one per issuance from
+/// the lifetimes the caller read.
 pub struct AuthRuntimes {
-    jwt_signer: JwtSigner,
+    jwt_key: JwtKey,
+    time_source: Arc<dyn TimeSource>,
     jwt_verifier: JwtVerifier,
     password_hash_runtime: PasswordHashRuntime,
     credential_verifier: CredentialVerifier<UsernamePolicy>,
@@ -33,37 +59,29 @@ pub struct AuthRuntimes {
 }
 
 impl AuthRuntimes {
-    /// Builds the auth runtimes for a JWT secret, TTL snapshot, Argon2
-    /// concurrency limit, the login failure backoff shared by every local
-    /// password path, and the master key sealing the Yggdrasil signature
-    /// private key.
+    /// Builds the auth runtimes for a JWT secret, an Argon2 concurrency
+    /// limit, the login failure backoff shared by every local password path,
+    /// the master key sealing the Yggdrasil signature private key, and the
+    /// process's one time source, which the JWT signer and verifier read.
     ///
     /// # Errors
-    /// Returns an error when the secret or TTLs are invalid for Forge JWT,
-    /// when Forge rejects the password hash concurrency, or when the
-    /// credential verifier cannot hash its dummy password.
+    /// Returns an error when the secret is invalid for Forge JWT, when Forge
+    /// rejects the password hash concurrency, or when the credential verifier
+    /// cannot hash its dummy password.
     pub async fn new(
         jwt_secret: &str,
-        access_ttl_secs: u64,
-        refresh_ttl_secs: u64,
         password_hash_max_concurrency: usize,
         login_backoff: LoginBackoff,
         signature_key: MasterKey,
-        time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
+        time_source: Arc<dyn TimeSource>,
     ) -> Result<Arc<Self>> {
-        use aster_forge_auth::{JwtKey, RandomIdSource};
-
-        let key = JwtKey::hmac(jwt_secret)
+        let jwt_key = JwtKey::hmac(jwt_secret)
             .map_err(|error| AsterError::internal_error(format!("jwt key: {error}")))?;
-        let policy = JwtPolicy::new(JWT_ISSUER, JWT_AUDIENCE, access_ttl_secs, refresh_ttl_secs)
-            .map_err(|error| AsterError::internal_error(format!("jwt policy: {error}")))?;
-        let jwt_signer = JwtSigner::new(
-            key.clone(),
-            policy.clone(),
+        let jwt_verifier = JwtVerifier::new(
+            jwt_key.clone(),
+            jwt_verification_policy()?,
             time_source.clone(),
-            Arc::new(RandomIdSource),
         );
-        let jwt_verifier = JwtVerifier::new(key, policy, time_source);
         let password_hash_runtime = PasswordHashRuntime::new(password_hash_max_concurrency)
             .map_err(|error| AsterError::config_error(format!("password hash runtime: {error}")))?;
         let credential_verifier = CredentialVerifier::new(
@@ -74,7 +92,8 @@ impl AuthRuntimes {
         .await
         .map_err(|error| AsterError::internal_error(format!("credential verifier: {error}")))?;
         Ok(Arc::new(Self {
-            jwt_signer,
+            jwt_key,
+            time_source,
             jwt_verifier,
             password_hash_runtime,
             credential_verifier,
@@ -82,8 +101,20 @@ impl AuthRuntimes {
         }))
     }
 
-    pub fn jwt_signer(&self) -> &JwtSigner {
-        &self.jwt_signer
+    /// The signer of one token pair whose access and refresh tokens live
+    /// `access_ttl_secs` and `refresh_ttl_secs`: the lifetimes the caller read
+    /// from the runtime config for this issuance, the same values it reports
+    /// as `expires_in` and sets as cookie lifetimes.
+    ///
+    /// # Errors
+    /// Returns an error when a lifetime is zero or does not fit a JWT expiry.
+    pub fn jwt_signer(&self, access_ttl_secs: u64, refresh_ttl_secs: u64) -> Result<JwtSigner> {
+        Ok(JwtSigner::new(
+            self.jwt_key.clone(),
+            jwt_policy(access_ttl_secs, refresh_ttl_secs)?,
+            self.time_source.clone(),
+            Arc::new(RandomIdSource),
+        ))
     }
 
     pub fn jwt_verifier(&self) -> &JwtVerifier {
@@ -127,41 +158,24 @@ impl RuntimeConfig {
         }
     }
 
-    /// Installs the auth runtimes after the runtime snapshot has been loaded.
-    ///
-    /// JWT TTLs are read from the runtime snapshot; `password_hash_max_concurrency`
-    /// comes from static configuration. Both are installed at startup.
+    /// Installs the auth runtimes at startup. Their inputs are static
+    /// configuration; token lifetimes are read per issuance (see
+    /// [`AuthRuntimes::jwt_signer`]).
     ///
     /// # Errors
-    /// Returns an error when the JWT secret, TTL snapshot values, or password
-    /// hash concurrency are invalid.
+    /// Returns an error when the JWT secret or the password hash concurrency
+    /// is invalid.
     pub async fn install_auth_runtimes(
         &self,
         jwt_secret: &str,
         password_hash_max_concurrency: usize,
         login_backoff: LoginBackoff,
         signature_key: MasterKey,
-        time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
+        time_source: Arc<dyn TimeSource>,
     ) -> Result<()> {
-        use crate::config::auth_runtime::{
-            AUTH_ACCESS_TOKEN_TTL_SECS_KEY, AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
-            DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS, DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS,
-        };
-        let access_ttl_secs = u64::try_from(self.get_i64_or(
-            AUTH_ACCESS_TOKEN_TTL_SECS_KEY,
-            i64::try_from(DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS).unwrap_or(900),
-        ))
-        .unwrap_or(DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS);
-        let refresh_ttl_secs = u64::try_from(self.get_i64_or(
-            AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
-            i64::try_from(DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS).unwrap_or(604_800),
-        ))
-        .unwrap_or(DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS);
         *self.auth_runtimes.write() = Some(
             AuthRuntimes::new(
                 jwt_secret,
-                access_ttl_secs,
-                refresh_ttl_secs,
                 password_hash_max_concurrency,
                 login_backoff,
                 signature_key,
@@ -181,12 +195,6 @@ impl RuntimeConfig {
         self.auth_runtimes.read().clone().ok_or_else(|| {
             AsterError::internal_error("auth runtimes are not installed in runtime config")
         })
-    }
-
-    /// Convenience accessor returning the installed auth runtimes, which own
-    /// the JWT signer. See [`RuntimeConfig::auth_runtimes`] for error cases.
-    pub fn jwt_signer(&self) -> Result<Arc<AuthRuntimes>> {
-        self.auth_runtimes()
     }
 
     /// Replaces the whole snapshot with the current `system_config` rows and
@@ -424,8 +432,6 @@ mod tests {
     async fn third_password_job_waits_for_a_permit() {
         let runtimes = AuthRuntimes::new(
             crate::config::TEST_JWT_SECRET,
-            900,
-            604_800,
             2,
             aster_forge_auth::LoginBackoff::disabled(),
             aster_forge_crypto::MasterKey::generate(),
@@ -502,8 +508,6 @@ mod tests {
         assert!(
             AuthRuntimes::new(
                 crate::config::TEST_JWT_SECRET,
-                900,
-                604_800,
                 0,
                 aster_forge_auth::LoginBackoff::disabled(),
                 aster_forge_crypto::MasterKey::generate(),

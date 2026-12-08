@@ -131,12 +131,10 @@ pub fn verify_typed_token(
     expected: aster_forge_auth::AuthTokenType,
     time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> Result<AuthenticatedClaims> {
-    use aster_forge_auth::{JwtKey, JwtPolicy, JwtVerifier};
+    use aster_forge_auth::{JwtKey, JwtVerifier};
     let key = JwtKey::hmac(jwt_secret)
         .map_err(|error| AsterError::internal_error(format!("jwt key: {error}")))?;
-    let policy = JwtPolicy::new(crate::config::JWT_ISSUER, crate::config::JWT_AUDIENCE, 1, 1)
-        .map_err(|error| AsterError::internal_error(format!("jwt policy: {error}")))?;
-    let verifier = JwtVerifier::new(key, policy, time_source);
+    let verifier = JwtVerifier::new(key, crate::config::jwt_verification_policy()?, time_source);
     let verified = verifier
         .verify(token, expected)
         .map_err(|error| AsterError::auth_token_invalid(error.to_string()))?;

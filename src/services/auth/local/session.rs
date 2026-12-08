@@ -54,6 +54,9 @@ pub struct AuthTokenBundle {
     pub refresh_token: String,
     /// Access token lifetime in seconds.
     pub expires_in: u64,
+    /// Refresh token lifetime in seconds: the lifetime the refresh token was
+    /// signed with, which its cookie and the CSRF cookie carry.
+    pub refresh_expires_in: u64,
     /// Whether this is a full session or restricted to password change.
     pub status: AuthTokenStatus,
     /// Authenticated user snapshot returned alongside the tokens.
@@ -445,6 +448,7 @@ where
         access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
         expires_in: tokens.access_expires_in,
+        refresh_expires_in: tokens.refresh_expires_in,
         status: if password_change_required {
             AuthTokenStatus::PasswordChangeRequired
         } else {
@@ -542,6 +546,7 @@ where
         access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
         expires_in: tokens.access_expires_in,
+        refresh_expires_in: tokens.refresh_expires_in,
         status: AuthTokenStatus::Authenticated,
         user: AuthUserInfo::from(user),
     })
@@ -554,6 +559,7 @@ pub(super) struct IssuedTokens {
     refresh_jti: String,
     refresh_expires_at: chrono::DateTime<Utc>,
     access_expires_in: u64,
+    refresh_expires_in: u64,
 }
 
 fn create_token_pair<S>(
@@ -568,6 +574,9 @@ where
 {
     use aster_forge_auth::{SessionId, SessionVersion};
 
+    // The lifetimes are read once per issuance: the pair is signed with them and they are
+    // reported as `expires_in` and set as the cookie lifetimes, so a changed setting reaches
+    // the next pair without a restart.
     let auth_policy =
         crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
     let runtimes = state.runtime_config().auth_runtimes()?;
@@ -582,7 +591,10 @@ where
         AsterError::internal_error("session version must be non-negative for jwt claims")
     })?);
     let pair = runtimes
-        .jwt_signer()
+        .jwt_signer(
+            auth_policy.access_token_ttl_secs,
+            auth_policy.refresh_token_ttl_secs,
+        )?
         .issue(
             subject,
             session.clone(),
@@ -603,6 +615,7 @@ where
         refresh_jti: pair.refresh_jti.as_str().to_owned(),
         refresh_expires_at,
         access_expires_in: auth_policy.access_token_ttl_secs,
+        refresh_expires_in: auth_policy.refresh_token_ttl_secs,
     })
 }
 

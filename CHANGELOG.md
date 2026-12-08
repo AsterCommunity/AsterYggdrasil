@@ -69,6 +69,10 @@ Before upgrading, work through the [upgrade checklist](https://yggdrasil.asterco
 
 - **Operator CLI builds** — Default builds, release binaries, and published images include `operations-cli`. A build with `--no-default-features --features server` keeps `serve`, `version`, and piped `hash-password` input. Masked terminal input requires `operations-cli`. (#70)
 
+### Fixed
+
+- **Token lifetime changes apply without a restart** — A change to `auth_access_token_ttl_secs` or `auth_refresh_token_ttl_secs` now reaches the next login or refresh: the token pair, the session's refresh expiry, `expires_in` and the cookie lifetimes all use the values read for that issuance. Tokens issued earlier keep their lifetime. (#175)
+
 ## [v0.1.0-beta.2] - 2026-11-28
 
 ### Release Highlights

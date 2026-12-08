@@ -69,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
 
+### Fixed
+
+- **令牌有效期修改无需重启即生效** — 修改 `auth_access_token_ttl_secs` 或 `auth_refresh_token_ttl_secs` 后,下一次登录或刷新即按新值签发:令牌对、会话的刷新过期时间、`expires_in` 与 Cookie 有效期都使用该次签发时读取的值。此前签发的令牌保持原有效期。(#175)
+
 ## [v0.1.0-beta.2] - 2026-11-28
 
 ### Release Highlights

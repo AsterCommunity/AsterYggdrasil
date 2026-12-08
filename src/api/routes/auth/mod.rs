@@ -181,11 +181,11 @@ pub(super) fn authenticated_response_with_body<T: Serialize>(
     session: local::AuthTokenBundle,
     body: T,
 ) -> Result<HttpResponse> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
-    let secure = auth_policy.cookie_secure;
+    let secure = RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).cookie_secure;
     let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
+    // The lifetimes the pair was signed with, never a second read of the settings.
+    let access_ttl = u64_to_i64(session.expires_in, "access token ttl")?;
+    let refresh_ttl = u64_to_i64(session.refresh_expires_in, "refresh token ttl")?;
 
     Ok(HttpResponse::Ok()
         .cookie_0_18(build_access_cookie(
@@ -215,11 +215,11 @@ pub(super) fn authenticated_redirect_response(
     session: local::AuthTokenBundle,
     location: String,
 ) -> Result<HttpResponse> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
-    let secure = auth_policy.cookie_secure;
+    let secure = RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).cookie_secure;
     let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
+    // The lifetimes the pair was signed with, never a second read of the settings.
+    let access_ttl = u64_to_i64(session.expires_in, "access token ttl")?;
+    let refresh_ttl = u64_to_i64(session.refresh_expires_in, "refresh token ttl")?;
 
     Ok(HttpResponse::Found()
         .append_header((header::LOCATION, location))
