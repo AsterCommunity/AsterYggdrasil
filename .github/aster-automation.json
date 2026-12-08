@@ -233,7 +233,6 @@
           "src/config/**",
           "src/api/routes/admin/config.rs",
           "src/services/ops/config/**",
-          "src/db/repository/system_config_repo.rs",
           "config.example.toml"
         ]
       },
@@ -241,8 +240,7 @@
         "label": "Scope: Mail",
         "paths": [
           "src/services/mail/**",
-          "src/config/mail.rs",
-          "crates/aster_yggdrasil_model/src/entities/mail_outbox.rs"
+          "src/config/mail.rs"
         ]
       },
       {

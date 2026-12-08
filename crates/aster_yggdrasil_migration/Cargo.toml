@@ -36,6 +36,9 @@ uuid = { workspace = true }
 sea-orm-migration = { workspace = true, features = ["runtime-tokio"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
+[dev-dependencies]
+aster_forge_db_migration = { workspace = true, features = ["test-support"] }
+
 [lib]
 name = "aster_yggdrasil_migration"
 doctest = false
