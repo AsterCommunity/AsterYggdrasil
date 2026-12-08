@@ -113,7 +113,7 @@ async fn cleanup_expired_in_root(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use std::sync::Arc;
 
     use chrono::{Duration, Utc};
@@ -147,7 +147,7 @@ mod tests {
         status: BackgroundTaskStatus,
         expires_at: chrono::DateTime<Utc>,
     ) -> i64 {
-        let now = SystemClock.now();
+        let now = wall_now();
         let task = background_task::ActiveModel {
             kind: Set(BackgroundTaskKind::SystemRuntime),
             status: Set(status),
@@ -188,7 +188,7 @@ mod tests {
     async fn cleanup_expired_removes_only_expired_terminal_and_orphan_task_dirs() {
         let temp_root = format!("/tmp/asteryggdrasil-maintenance-{}", uuid::Uuid::new_v4());
         let state = test_state(temp_root.clone()).await;
-        let now = SystemClock.now();
+        let now = wall_now();
         let expired_terminal = insert_task(
             &state,
             BackgroundTaskStatus::Succeeded,

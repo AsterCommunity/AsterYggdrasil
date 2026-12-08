@@ -526,7 +526,7 @@ fn normalize_timeout_ms(value: i32) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use sea_orm::{EntityTrait, PaginatorTrait, QueryOrder};
 
     #[test]
@@ -565,12 +565,12 @@ mod tests {
             .expect("forward servers should count");
         assert_eq!(before, 0);
 
-        let inserted = ensure_builtin_servers(&db, SystemClock.now())
+        let inserted = ensure_builtin_servers(&db, wall_now())
             .await
             .expect("builtin forward servers should seed");
         assert_eq!(inserted, 2);
 
-        let inserted_again = ensure_builtin_servers(&db, SystemClock.now())
+        let inserted_again = ensure_builtin_servers(&db, wall_now())
             .await
             .expect("builtin forward servers should be idempotent");
         assert_eq!(inserted_again, 0);

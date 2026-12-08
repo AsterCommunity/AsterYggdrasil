@@ -3,9 +3,9 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
 use aster_forge_db::ExecuteSql;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
 use aster_yggdrasil::db::repository::{background_task_repo, user_repo};
 use aster_yggdrasil::entities::background_task;
@@ -155,7 +155,7 @@ async fn assert_background_task_display_name_column_len(
 }
 
 async fn assert_background_task_display_name_accepts_expanded_len(db: &DatabaseConnection) {
-    let now = SystemClock.now();
+    let now = wall_now();
     let display_name = "x".repeat(OLD_BACKGROUND_TASK_DISPLAY_NAME_LIMIT + 1);
     assert!(display_name.len() <= EXPANDED_BACKGROUND_TASK_DISPLAY_NAME_LIMIT);
 
@@ -426,7 +426,7 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 /// Inserts legacy short-name scope rows with raw SQL; the typed application
 /// layer now rejects these values by design, so the test must bypass it.
 async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend) {
-    let now = SystemClock.now();
+    let now = wall_now();
 
     let users_sql = match backend {
         DbBackend::Postgres => {

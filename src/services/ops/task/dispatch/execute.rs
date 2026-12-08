@@ -167,7 +167,9 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
     ) -> Result<bool> {
         // One reading dates the retry, its due time and the failed step.
         let now = crate::runtime::clock::fenced_write_time(self.state.clock(), TASK_ROW_WRITERS)?;
-        let failed_steps_json = self.failed_steps_json(task.id, retry.display_error, now).await;
+        let failed_steps_json = self
+            .failed_steps_json(task.id, retry.display_error, now)
+            .await;
         background_task_repo::mark_retry(
             self.state.writer_db(),
             now,
@@ -209,7 +211,7 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use std::sync::Arc;
 
     use aster_forge_tasks::{ClaimedTaskExecutionStore, TaskLease};
@@ -237,7 +239,7 @@ mod tests {
     #[tokio::test]
     async fn shutdown_release_returns_processing_task_to_retry_without_failure_update() {
         let state = test_state().await;
-        let now = SystemClock.now();
+        let now = wall_now();
         let task = background_task::ActiveModel {
             kind: Set(BackgroundTaskKind::SystemRuntime),
             status: Set(BackgroundTaskStatus::Processing),

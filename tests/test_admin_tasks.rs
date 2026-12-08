@@ -3,8 +3,8 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::types::{
@@ -30,7 +30,7 @@ struct TestTaskInsert {
 
 impl TestTaskInsert {
     fn new(status: BackgroundTaskStatus, display_name: impl Into<String>) -> Self {
-        let now = SystemClock.now();
+        let now = wall_now();
         Self {
             status,
             display_name: display_name.into(),
@@ -88,7 +88,7 @@ impl TestTaskInsert {
 }
 
 async fn insert_task(state: &AppState, task_insert: TestTaskInsert) -> i64 {
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = aster_yggdrasil::db::repository::background_task_repo::create(
         state.writer_db(),
         background_task::ActiveModel {
@@ -198,7 +198,7 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
     let retry_task_id = insert_task(
         &state_for_insert,
         TestTaskInsert::new(BackgroundTaskStatus::Failed, "Retryable task")
-            .finished_at(SystemClock.now() - Duration::minutes(10))
+            .finished_at(wall_now() - Duration::minutes(10))
             .failure_can_retry(Some(true))
             .creator_user_id(creator.id),
     )
@@ -206,7 +206,7 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
     let cleanup_task_id = insert_task(
         &state_for_insert,
         TestTaskInsert::new(BackgroundTaskStatus::Succeeded, "Old completed task")
-            .finished_at(SystemClock.now() - Duration::hours(2)),
+            .finished_at(wall_now() - Duration::hours(2)),
     )
     .await;
 
@@ -248,7 +248,7 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
         .uri("/api/v1/admin/tasks/cleanup")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
-            "finished_before": SystemClock.now() - Duration::hours(1),
+            "finished_before": wall_now() - Duration::hours(1),
             "status": "succeeded"
         }))
         .to_request();
@@ -270,7 +270,7 @@ async fn admin_tasks_default_sort_uses_updated_at_and_id_tiebreaker() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let now = SystemClock.now();
+    let now = wall_now();
     let mut inserted_ids = Vec::new();
 
     for display_name in ["Task Sort Zeta", "Task Sort Alpha", "Task Sort Beta"] {
@@ -306,7 +306,7 @@ async fn admin_tasks_default_list_supports_cursor_pagination() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let now = SystemClock.now();
+    let now = wall_now();
 
     let old_task = insert_task(
         &state_for_insert,
@@ -375,7 +375,7 @@ async fn admin_tasks_cleanup_uses_explicit_filters() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let now = SystemClock.now();
+    let now = wall_now();
 
     let old_failed = insert_task(
         &state_for_insert,
@@ -447,7 +447,7 @@ async fn admin_tasks_present_system_runtime_health_result() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let now = SystemClock.now();
+    let now = wall_now();
     let task_id = insert_task(
         &state_for_insert,
         TestTaskInsert::new(BackgroundTaskStatus::Succeeded, "System health check")

@@ -506,7 +506,7 @@ fn normalize_f32(value: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
 
     use super::*;
     use aster_forge_config::SystemConfigEntry;
@@ -631,7 +631,7 @@ mod tests {
             namespace: String::new(),
             category: crate::config::definitions::CONFIG_CATEGORY_TEXTURE_PREVIEW.to_string(),
             description: "test".to_string(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }

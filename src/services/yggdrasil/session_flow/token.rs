@@ -159,12 +159,8 @@ where
             // One reading for the revocation and the new token: the revocation is a
             // compare-and-swap on the old token, and the new token is dated as on issue.
             let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
-            if !yggdrasil_token_repo::revoke_by_access_hash(
-                txn,
-                now,
-                &old_access_token_hash,
-            )
-            .await?
+            if !yggdrasil_token_repo::revoke_by_access_hash(txn, now, &old_access_token_hash)
+                .await?
             {
                 // Nothing was written; the empty transaction commits harmlessly.
                 return Ok(None);
@@ -220,12 +216,11 @@ pub async fn cleanup_expired_or_revoked_tokens<S>(state: &S) -> Result<u64>
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let removed =
-        yggdrasil_token_repo::delete_expired_or_revoked(
-            state.writer_db(),
-            crate::runtime::clock::cleanup_time(state.clock(), "a Yggdrasil token refresh")?,
-        )
-            .await?;
+    let removed = yggdrasil_token_repo::delete_expired_or_revoked(
+        state.writer_db(),
+        crate::runtime::clock::cleanup_time(state.clock(), "a Yggdrasil token refresh")?,
+    )
+    .await?;
     super::cache::invalidate_all_tokens(state).await;
     tracing::debug!(removed, "cleaned up expired or revoked yggdrasil tokens");
     Ok(removed)

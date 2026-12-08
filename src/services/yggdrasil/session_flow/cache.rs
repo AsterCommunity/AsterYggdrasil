@@ -261,19 +261,19 @@ fn join_session_key(server_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::test_support::wall_now;
     use aster_forge_cache::CacheBackend;
     use aster_forge_cache::CacheConfig;
     use aster_forge_cache::create_cache;
-    use aster_forge_utils::time::{Clock, SystemClock};
     use std::sync::Arc;
 
     struct CacheState {
         cache: Arc<dyn CacheBackend>,
-        clock: Arc<dyn Clock>,
+        clock: crate::runtime::clock::Clock,
     }
 
     impl crate::runtime::ClockRuntimeState for CacheState {
-        fn clock(&self) -> &Arc<dyn Clock> {
+        fn clock(&self) -> &crate::runtime::clock::Clock {
             &self.clock
         }
     }
@@ -293,7 +293,9 @@ mod tests {
             )
             .await
             .expect("test cache should build"),
-            clock: Arc::new(SystemClock),
+            clock: crate::runtime::clock::Clock::new(Arc::new(
+                aster_forge_utils::time::SystemClock,
+            )),
         }
     }
 
@@ -340,8 +342,8 @@ mod tests {
             access_token_hash: "hash-1".to_string(),
             client_token: "client".to_string(),
             selected_profile_id: None,
-            issued_at: SystemClock.now(),
-            expires_at: SystemClock.now() + chrono::Duration::hours(1),
+            issued_at: wall_now(),
+            expires_at: wall_now() + chrono::Duration::hours(1),
             revoked_at: None,
             temporarily_invalidated_at: None,
             user_agent: None,

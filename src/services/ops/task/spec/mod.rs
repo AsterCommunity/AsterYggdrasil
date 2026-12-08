@@ -132,8 +132,8 @@ pub(crate) use texture_preview::TexturePreviewGenerateTask;
 
 #[cfg(test)]
 mod tests {
+    use crate::runtime::test_support::wall_now;
     use aster_forge_tasks::{BackgroundTaskSpec, ErasedBackgroundTaskSpec};
-    use aster_forge_utils::time::{Clock, SystemClock};
 
     use super::{TaskSpecAdapter, serialize_payload, serialize_result};
     use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
@@ -151,7 +151,7 @@ mod tests {
         payload_json: StoredTaskPayload,
         result_json: Option<StoredTaskResult>,
     ) -> background_task::Model {
-        let now = SystemClock.now();
+        let now = wall_now();
         background_task::Model {
             id: 7,
             kind,

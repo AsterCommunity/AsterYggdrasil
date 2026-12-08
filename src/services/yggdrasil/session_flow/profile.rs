@@ -399,21 +399,14 @@ where
                 );
                 return Err(profile_name_taken_error());
             }
-            let updated = minecraft_profile_repo::update_name_by_id(
-                txn,
-                now,
-                profile.id,
-                new_name,
-            )
-            .await?
-            .ok_or_else(|| {
-                AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
-            })?;
+            let updated = minecraft_profile_repo::update_name_by_id(txn, now, profile.id, new_name)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+                })?;
             let temporarily_invalidated_token_count =
                 yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
-                    txn,
-                    now,
-                    profile.id,
+                    txn, now, profile.id,
                 )
                 .await?;
             // Tokens issued for the profile while the transaction ran are cached
@@ -454,7 +447,7 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
 mod tests {
     use super::rename_profile;
     use crate::db::repository::{minecraft_profile_repo, user_repo};
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::types::{user::UserRole, yggdrasil::MinecraftTextureModel};
 
     #[tokio::test]
@@ -462,7 +455,7 @@ mod tests {
         let state = crate::runtime::test_support::setup_state().await;
         let user = user_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             "renamer",
             "renamer@example.test",
             "hash",
@@ -472,7 +465,7 @@ mod tests {
         .unwrap();
         let snapshot = minecraft_profile_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             user.id,
             "33333333333333333333333333333333",
             "NameA",

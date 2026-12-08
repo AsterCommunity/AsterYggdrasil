@@ -1,16 +1,18 @@
 use super::*;
+use crate::runtime::clock::Clock;
+use crate::runtime::test_support::wall_now;
 use aster_forge_cache::{CacheBackend, CacheConfig, create_cache};
-use aster_forge_utils::time::{Clock, ManualClock, SystemClock};
+use aster_forge_utils::time::ManualClock;
 use std::sync::Arc;
 
 /// A cache and a hand-driven clock, the two capabilities captcha checks read.
 struct CaptchaState {
     cache: Arc<dyn CacheBackend>,
-    clock: Arc<dyn Clock>,
+    clock: Clock,
 }
 
 impl crate::runtime::ClockRuntimeState for CaptchaState {
-    fn clock(&self) -> &Arc<dyn Clock> {
+    fn clock(&self) -> &Clock {
         &self.clock
     }
 }
@@ -30,7 +32,7 @@ async fn state(clock: &ManualClock) -> CaptchaState {
         )
         .await
         .expect("test cache should build"),
-        clock: Arc::new(clock.clone()),
+        clock: Clock::new(Arc::new(clock.clone())),
     }
 }
 
@@ -41,14 +43,16 @@ async fn store(state: &CaptchaState, id: &str, answer: &str, ttl_secs: i64) {
         answer_hash: answer_hash(answer),
         attempts: 0,
         max_attempts: 5,
-        expires_at: state.clock.now() + Duration::seconds(ttl_secs),
+        expires_at: crate::runtime::clock::read_time(&state.clock)
+            .expect("the test clock reads a storable time")
+            + Duration::seconds(ttl_secs),
     };
     store_challenge(state, id, &challenge, 3600).await;
 }
 
 #[tokio::test]
 async fn a_challenge_expires_when_the_injected_clock_passes_its_deadline() {
-    let clock = ManualClock::new(SystemClock.now());
+    let clock = ManualClock::new(wall_now());
     let state = state(&clock).await;
 
     store(&state, "live", "AB12", 120).await;
@@ -68,7 +72,7 @@ async fn a_challenge_expires_when_the_injected_clock_passes_its_deadline() {
 
 #[test]
 fn remaining_ttl_follows_the_reading_and_never_drops_below_one_second() {
-    let now = SystemClock.now();
+    let now = wall_now();
     let challenge = CaptchaChallengeState {
         answer_hash: String::new(),
         attempts: 0,

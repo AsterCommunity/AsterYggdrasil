@@ -124,6 +124,15 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     state
 }
 
+/// The system wall clock for test fixtures (seeded rows, request bodies, a `ManualClock`'s start):
+/// a reading no lock precedes, through the same `Clock` handle production reads, since the
+/// clippy contract refuses reading a `TimeSource` directly.
+pub fn wall_now() -> chrono::DateTime<chrono::Utc> {
+    crate::runtime::clock::Clock::new(Arc::new(aster_forge_utils::time::SystemClock))
+        .now_unlocked(crate::runtime::clock::WaitBound::NoLock)
+        .expect("the system clock should read a storable time")
+}
+
 /// Connects an in-memory SQLite database, runs every migration and builds the Forge stores.
 pub async fn memory_database() -> TestDatabase {
     memory_database_with_clock(Arc::new(aster_forge_utils::time::SystemClock)).await

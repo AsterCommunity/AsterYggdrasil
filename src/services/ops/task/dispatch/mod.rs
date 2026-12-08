@@ -50,8 +50,8 @@ type ClaimedTaskExecutionHooks = aster_forge_tasks::ClaimedTaskExecutionConfig<f
 ///
 /// `TaskCoreError::HeartbeatTooSlow` when [`TASK_HEARTBEAT_INTERVAL`] cannot renew
 /// [`TASK_LEASE_TTL`] before the in-memory renewal timeout.
-pub(crate) fn claimed_task_execution_config()
--> aster_forge_tasks::Result<ClaimedTaskExecutionHooks> {
+pub(crate) fn claimed_task_execution_config() -> aster_forge_tasks::Result<ClaimedTaskExecutionHooks>
+{
     aster_forge_tasks::ClaimedTaskExecutionConfig::new(
         TASK_HEARTBEAT_INTERVAL,
         TASK_LEASE_TTL,

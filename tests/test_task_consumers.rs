@@ -3,7 +3,7 @@
 //! claims, and unstarted claims release back to retry under the original
 //! token fence.
 
-use aster_forge_utils::time::{Clock, SystemClock};
+use crate::common::clock::wall_now;
 use aster_yggdrasil::services::ops::task::FallbackTaskConsumer;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{
@@ -14,12 +14,7 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 mod common;
 
 async fn insert_due_task(state: &aster_yggdrasil::runtime::AppState, name: &str) -> i64 {
-    insert_task_due_at(
-        state,
-        name,
-        SystemClock.now() - chrono::Duration::seconds(30),
-    )
-    .await
+    insert_task_due_at(state, name, wall_now() - chrono::Duration::seconds(30)).await
 }
 
 async fn insert_task_due_at(
@@ -27,7 +22,7 @@ async fn insert_task_due_at(
     name: &str,
     next_run_at: chrono::DateTime<chrono::Utc>,
 ) -> i64 {
-    let now = SystemClock.now();
+    let now = wall_now();
     background_task::ActiveModel {
         kind: Set(BackgroundTaskKind::SystemRuntime),
         status: Set(BackgroundTaskStatus::Pending),
@@ -176,7 +171,7 @@ async fn stale_processing_lease_is_taken_over_by_another_instance() {
     let state = setup().await;
     let instance = consumer(&state);
     // A crashed worker left this task Processing with an expired lease.
-    let now = SystemClock.now();
+    let now = wall_now();
     let task_id = insert_due_task(&state, "orphaned").await;
     let mut update: background_task::ActiveModel = background_task::Entity::find_by_id(task_id)
         .one(state.writer_db())
@@ -208,7 +203,7 @@ async fn stale_processing_lease_is_taken_over_by_another_instance() {
 async fn not_yet_due_and_backed_off_tasks_are_not_claimed() {
     let state = setup().await;
     let instance = consumer(&state);
-    let now = SystemClock.now();
+    let now = wall_now();
 
     // Scheduled for the future.
     let future_id = insert_due_task(&state, "future").await;
@@ -343,13 +338,12 @@ async fn claim_rereads_the_clock_after_the_quota_lock() {
     use chrono::Timelike;
 
     // Whole seconds, so the stored time compares equal on every backend's precision.
-    let start = SystemClock
-        .now()
+    let start = wall_now()
         .with_nanosecond(0)
         .expect("zero nanoseconds is valid");
     let clock = aster_forge_utils::time::ManualClock::new(start);
     let state = common::rebuild_state(&setup().await, |parts| {
-        parts.clock = std::sync::Arc::new(clock.clone());
+        parts.clock = aster_forge_db::clock::Clock::new(std::sync::Arc::new(clock.clone()));
     });
     set_quota(&state, 6).await;
     let later = insert_task_due_at(

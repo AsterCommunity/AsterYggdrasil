@@ -81,7 +81,8 @@ pub(super) const DEFAULT_TASK_RETENTION_HOURS: i64 = 24;
 /// How often a running task renews its processing lease.
 pub(super) const TASK_HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 /// The processing lease: a task whose heartbeat is older than this may be reclaimed.
-pub(super) const TASK_LEASE_TTL: aster_forge_tasks::LeaseTtl = aster_forge_tasks::LeaseTtl::secs::<60>();
+pub(super) const TASK_LEASE_TTL: aster_forge_tasks::LeaseTtl =
+    aster_forge_tasks::LeaseTtl::secs::<60>();
 /// The transactions that may hold a task row while a lease-fenced write waits for it.
 pub(super) const TASK_ROW_WRITERS: &str = "a claim, retry or release of this task";
 pub(super) const TASK_DISPLAY_NAME_MAX_LEN: usize = 512;

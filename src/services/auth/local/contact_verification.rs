@@ -381,19 +381,12 @@ where
                 "password reset link has expired",
             ));
         }
-        if !contact_verification_token_repo::mark_consumed_if_unused(
-            txn,
-            now,
-            record.id,
-        )
-        .await?
-        {
+        if !contact_verification_token_repo::mark_consumed_if_unused(txn, now, record.id).await? {
             return Err(AsterError::contact_verification_invalid(
                 "password reset link has already been used",
             ));
         }
-        store_password_hash_in_connection(txn, now, existing_user.id, new_hash)
-            .await?;
+        store_password_hash_in_connection(txn, now, existing_user.id, new_hash).await?;
         // Re-read so the response carries the post-write
         // must_change_password=false.
         let updated = user_repo::find_by_id(txn, existing_user.id).await?;
@@ -478,7 +471,7 @@ where
             user.id,
             VerificationPurpose::RegisterActivation,
         )
-            .await?
+        .await?
         {
             return Ok(RegisterActivationResendOutcome::Cooldown);
         }
@@ -565,13 +558,7 @@ where
                 "contact verification link has expired",
             ));
         }
-        if !contact_verification_token_repo::mark_consumed_if_unused(
-            txn,
-            now,
-            record.id,
-        )
-        .await?
-        {
+        if !contact_verification_token_repo::mark_consumed_if_unused(txn, now, record.id).await? {
             return Err(AsterError::contact_verification_invalid(
                 "contact verification link has already been used",
             ));
@@ -813,8 +800,8 @@ mod tests {
     use crate::api::error_code::AsterErrorCode;
     use crate::db::repository::user_repo;
     use crate::runtime::test_support::memory_database;
+    use crate::runtime::test_support::wall_now;
     use actix_web::http::StatusCode;
-    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::entities::{contact_verification_token, user};
     use aster_yggdrasil_model::types::auth::{VerificationChannel, VerificationPurpose};
     use aster_yggdrasil_model::types::user::UserRole;
@@ -841,7 +828,7 @@ mod tests {
         let db = memory_database().await.db;
         let first = user_repo::create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "claim-a",
             "a@example.test",
             "hash",
@@ -851,7 +838,7 @@ mod tests {
         .unwrap();
         let second = user_repo::create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "claim-b",
             "b@example.test",
             "hash",
@@ -880,7 +867,7 @@ mod tests {
     #[tokio::test]
     async fn non_unique_constraint_failures_are_not_reported_as_email_exists() {
         let db = memory_database().await.db;
-        let now = SystemClock.now();
+        let now = wall_now();
         let db_error = contact_verification_token::ActiveModel {
             user_id: Set(i64::MAX),
             channel: Set(VerificationChannel::Email),

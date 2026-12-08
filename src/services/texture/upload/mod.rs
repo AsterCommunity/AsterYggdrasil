@@ -461,14 +461,7 @@ where
             if minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await? == 0 {
                 return Ok(None);
             }
-            match wardrobe_item_repo::collect_or_find_duplicate(
-                txn,
-                now,
-                &texture,
-                None,
-            )
-            .await?
-            {
+            match wardrobe_item_repo::collect_or_find_duplicate(txn, now, &texture, None).await? {
                 wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
                     effects.invalidate_profile_textures(profile_id);
                     Ok(Some(BoundTextureCollection::Converted))
@@ -577,7 +570,8 @@ where
         let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
             state.writer_db(),
             // A reservation dated before the object is stored; nothing compares it yet.
-            crate::runtime::clock::unlocked_write_time(state.clock()).map_err(TextureError::from)?,
+            crate::runtime::clock::unlocked_write_time(state.clock())
+                .map_err(TextureError::from)?,
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash: &processing.hash,
                 storage_key: &storage_key,
@@ -672,8 +666,7 @@ where
                     },
                 )
                 .await?;
-                wardrobe_item_repo::create(txn, now, &texture, input.display_name)
-                    .await?;
+                wardrobe_item_repo::create(txn, now, &texture, input.display_name).await?;
                 Ok(texture)
             },
         )

@@ -259,7 +259,7 @@ pub(in crate::services::ops::task) async fn create_typed_task_record<S: Backgrou
             crate::runtime::clock::unlocked_write_time(state.clock())?,
             payload.clone(),
         )
-            .creator_user_id(creator_user_id),
+        .creator_user_id(creator_user_id),
     )
     .await?;
     state.wake_background_task_dispatcher();

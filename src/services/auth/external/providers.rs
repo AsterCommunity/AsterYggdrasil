@@ -800,8 +800,12 @@ pub async fn test_provider(
         .test_provider(&external_auth_provider_config(&provider))
         .await
         .map_err(AsterError::from)?;
-    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, crate::runtime::clock::unlocked_write_time(state.clock())?)
-        .await?;
+    external_auth_provider_repo::touch_updated_at(
+        state.writer_db(),
+        id,
+        crate::runtime::clock::unlocked_write_time(state.clock())?,
+    )
+    .await?;
     Ok(map_driver_test_result(result))
 }
 

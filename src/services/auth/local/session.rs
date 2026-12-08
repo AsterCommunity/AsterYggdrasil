@@ -161,8 +161,8 @@ where
                 session_id,
                 crate::runtime::clock::unlocked_write_time(state.clock())?,
             )
-                .await
-                .map(|_| revoked_current)
+            .await
+            .map(|_| revoked_current)
         })
         .await?;
 

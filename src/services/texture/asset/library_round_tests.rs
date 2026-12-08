@@ -2,8 +2,8 @@
 
 use super::lifecycle_tests::{state_and_owner, upload};
 use crate::db::repository::{minecraft_texture_repo, user_repo};
+use crate::runtime::test_support::wall_now;
 use crate::services::texture::*;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_model::types::{
     user::UserRole,
     yggdrasil::{MinecraftTextureModel, MinecraftTextureVisibility},
@@ -17,7 +17,7 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
     let (state, owner, root) = state_and_owner().await;
     let reporter = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "reporter",
         "reporter@example.test",
         "hash",
@@ -91,7 +91,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     let (state, owner, root) = state_and_owner().await;
     let first_reporter = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "first-reporter",
         "first-reporter@example.test",
         "hash",
@@ -101,7 +101,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     .unwrap();
     let second_reporter = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "second-reporter",
         "second-reporter@example.test",
         "hash",

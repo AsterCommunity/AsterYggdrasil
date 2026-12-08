@@ -5,9 +5,11 @@
     reason = "shared integration-test support exposes helpers used by different test binaries"
 )]
 
+pub mod clock;
+
 use aster_forge_db::ExecuteSql;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use clock::wall_now;
 use secrecy::ExposeSecret;
 use std::{
     cell::RefCell,
@@ -667,7 +669,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         .expect("system config defaults should seed");
     aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(
         &writer,
-        SystemClock.now(),
+        wall_now(),
     )
     .await
     .expect("yggdrasil session forward defaults should seed");
@@ -797,7 +799,9 @@ async fn build_state_for_handles(
     let state = AppState::from_parts(AppStateParts {
         db_handles,
         forge_stores,
-        clock: std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+        clock: aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+            aster_forge_utils::time::SystemClock,
+        )),
         config,
         runtime_config,
         cache,
@@ -1002,7 +1006,7 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_config::System
         namespace: String::new(),
         category: aster_yggdrasil::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
         description: "test".to_string(),
-        updated_at: SystemClock.now(),
+        updated_at: wall_now(),
         updated_by: None,
     }
 }

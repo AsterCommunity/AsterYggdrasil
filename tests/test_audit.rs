@@ -3,11 +3,11 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
 use aster_forge_mail::{
     MailDeliveryError, MailMessage, MailSendResult, MailSendTimeout, MailSender, StoredMailPayload,
 };
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
 use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::background_task;
@@ -43,7 +43,7 @@ async fn insert_failed_retryable_task(
     display_name: &str,
     attempt_count: i32,
 ) -> i64 {
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = aster_yggdrasil::db::repository::background_task_repo::create(
         state.writer_db(),
         background_task::ActiveModel {
@@ -177,7 +177,7 @@ struct SeededAudit {
 
 impl SeededAudit {
     async fn new(state: &AppState) -> Self {
-        let clock = aster_forge_utils::time::ManualClock::new(SystemClock.now());
+        let clock = aster_forge_utils::time::ManualClock::new(wall_now());
         let ready = aster_forge_db::schema::SchemaPreflight::new(state.writer_db())
             .require::<aster_forge_audit::AuditLogStore>()
             .run()
@@ -854,7 +854,7 @@ async fn admin_task_cleanup_records_audit_log() {
     let state = common::setup().await;
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let finished_before = SystemClock.now();
+    let finished_before = wall_now();
 
     let req = test::TestRequest::post()
         .uri("/api/v1/admin/tasks/cleanup")

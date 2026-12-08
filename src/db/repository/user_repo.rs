@@ -514,7 +514,7 @@ mod tests {
         bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id,
         find_by_identifier, find_by_ids, find_by_public_uuid,
     };
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
         crate::runtime::test_support::memory_database().await.db
@@ -528,7 +528,7 @@ mod tests {
 
         let user = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user",
             "repo-user@example.com",
             "password-hash",
@@ -582,7 +582,7 @@ mod tests {
         );
         assert!(find_by_identifier(&db, "missing").await.unwrap().is_none());
 
-        bump_session_version(&db, SystemClock.now(), user.id)
+        bump_session_version(&db, wall_now(), user.id)
             .await
             .unwrap();
         let bumped = find_by_id(&db, user.id).await.unwrap();
@@ -599,7 +599,7 @@ mod tests {
 
         let first = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user-a",
             "repo-user-a@example.com",
             "password-hash",
@@ -609,7 +609,7 @@ mod tests {
         .unwrap();
         let second = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user-b",
             "repo-user-b@example.com",
             "password-hash",
@@ -619,7 +619,7 @@ mod tests {
         .unwrap();
         let third = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user-c",
             "repo-user-c@example.com",
             "password-hash",
@@ -646,7 +646,7 @@ mod tests {
         let missing = find_by_id(&db, 404).await.unwrap_err();
         assert!(missing.message().contains("user #404"));
         assert!(
-            bump_session_version(&db, SystemClock.now(), 404)
+            bump_session_version(&db, wall_now(), 404)
                 .await
                 .unwrap_err()
                 .message()
@@ -661,7 +661,7 @@ mod tests {
         let db = build_test_db().await;
         let user = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "delete-user",
             "delete-user@example.com",
             "password-hash",

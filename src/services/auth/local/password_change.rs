@@ -150,7 +150,7 @@ mod tests {
     use super::{commit_password_change, verify_password_change};
     use crate::api::error_code::AsterErrorCode;
     use crate::db::repository::user_repo;
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::types::user::UserRole;
     use sea_orm::IntoActiveModel;
 
@@ -163,7 +163,7 @@ mod tests {
                 .unwrap();
         let user = user_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             "changer",
             "changer@example.test",
             &hash,
@@ -175,7 +175,7 @@ mod tests {
             .await
             .unwrap()
             .into_active_model();
-        verified.email_verified_at = sea_orm::Set(Some(SystemClock.now()));
+        verified.email_verified_at = sea_orm::Set(Some(wall_now()));
         sea_orm::ActiveModelTrait::update(verified, state.writer_db())
             .await
             .unwrap();

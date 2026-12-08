@@ -91,7 +91,10 @@ pub async fn start_email_verification(
     let flow_token = normalize_flow_token(&input.flow_token)?;
     let email = normalize_email_for_external_auth(&input.email)?;
     // The flow's request is a compare-and-swap on its unused state.
-    let now = crate::runtime::clock::consumption_time(state.clock(), "a concurrent request on this flow")?;
+    let now = crate::runtime::clock::consumption_time(
+        state.clock(),
+        "a concurrent request on this flow",
+    )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
         &token_hash(&flow_token),

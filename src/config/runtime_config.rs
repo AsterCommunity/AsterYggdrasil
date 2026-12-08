@@ -272,7 +272,7 @@ fn build_audit_log_settings(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use std::task::Poll;
 
     use super::{AuthRuntimes, RuntimeConfig};
@@ -309,7 +309,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_SITE_BRANDING.to_string(),
             description: "test".to_string(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }

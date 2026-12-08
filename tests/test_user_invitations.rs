@@ -3,8 +3,8 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
 use aster_yggdrasil::entities::user_invitation;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
@@ -147,7 +147,7 @@ async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
         .expect("invitation lookup should succeed")
         .expect("invitation row should exist")
         .into_active_model();
-    active.expires_at = Set(SystemClock.now() - Duration::minutes(1));
+    active.expires_at = Set(wall_now() - Duration::minutes(1));
     active
         .update(db)
         .await
@@ -676,9 +676,9 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
 /// rewritten row.
 #[actix_web::test]
 async fn test_invitation_expiry_follows_the_injected_clock() {
-    let clock = aster_forge_utils::time::ManualClock::new(SystemClock.now());
+    let clock = aster_forge_utils::time::ManualClock::new(wall_now());
     let state = common::rebuild_state(&common::setup().await, |parts| {
-        parts.clock = std::sync::Arc::new(clock.clone());
+        parts.clock = aster_forge_db::clock::Clock::new(std::sync::Arc::new(clock.clone()));
     });
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);

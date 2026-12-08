@@ -198,12 +198,7 @@ where
         return Err(invitation_status_error(invitation.status));
     }
 
-    if !user_invitation_repo::mark_revoked_if_pending(
-        state.writer_db(),
-        now,
-        invitation.id,
-    )
-    .await?
+    if !user_invitation_repo::mark_revoked_if_pending(state.writer_db(), now, invitation.id).await?
     {
         return Err(current_invitation_status_error(state.writer_db(), invitation.id).await);
     }
@@ -271,13 +266,7 @@ where
             },
         )
         .await?;
-        if !user_invitation_repo::mark_accepted_if_pending(
-            txn,
-            now,
-            invitation.id,
-            user.id,
-        )
-        .await?
+        if !user_invitation_repo::mark_accepted_if_pending(txn, now, invitation.id, user.id).await?
         {
             return Err(current_invitation_status_error(txn, invitation.id).await);
         }

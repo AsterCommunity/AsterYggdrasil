@@ -49,12 +49,9 @@ where
             let now = self.state.clock().now(&quota)?;
             let stale_before = request.lease_ttl.stale_before(now);
             let lease_expires_at = request.lease_ttl.expires_at(now);
-            let active = background_task_repo::count_active_processing_by_kinds(
-                txn,
-                now,
-                lane_config.kinds,
-            )
-            .await?;
+            let active =
+                background_task_repo::count_active_processing_by_kinds(txn, now, lane_config.kinds)
+                    .await?;
             let available = aster_forge_tasks::available_lane_capacity(lane_config.limit, active);
             if available == 0 {
                 tracing::debug!(
