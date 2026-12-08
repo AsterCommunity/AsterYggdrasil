@@ -6,7 +6,9 @@ use crate::config::{AuthConfig, RuntimeConfig};
 use crate::errors::Result;
 use secrecy::ExposeSecret;
 
-/// Loads the runtime configuration cache and installs auth runtimes.
+/// Loads the runtime configuration cache and installs auth runtimes. A stored
+/// value the instance can't run with refuses startup
+/// ([`RuntimeConfig::load_at_startup`]).
 ///
 /// Callers are responsible for bootstrapping system configuration defaults
 /// (see `services::ops::config::ensure_defaults`) before invoking this; the
@@ -17,7 +19,7 @@ pub async fn prepare_runtime_config(
     time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> Result<Arc<RuntimeConfig>> {
     let runtime_config = Arc::new(RuntimeConfig::new());
-    runtime_config.reload(store).await?;
+    runtime_config.load_at_startup(store).await?;
     runtime_config
         .install_auth_runtimes(
             auth_config.jwt_secret.expose_secret(),

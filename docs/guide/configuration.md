@@ -34,11 +34,11 @@ local_root = "storage"
 
 ### Argon2 并发
 
-`auth.password_hash_max_concurrency` 控制每个进程同时执行的 Argon2 哈希/验证任务数，默认 `2`（取自 Forge 的 `DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY`）。每个任务约占用 64 MiB 工作内存，因此默认峰值约 128 MiB；小内存实例可以设为 `1`。提高前请结合实例内存和登录并发评估。该值是静态配置，修改后需要重启。
+`auth.password_hash_max_concurrency` 控制每个进程同时执行的 Argon2 哈希/验证任务数，默认 `2`（取自 Forge 的 `DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY`）。每个任务约占用 64 MiB 工作内存，因此默认峰值约 128 MiB；小内存实例可以设为 `1`。提高前请结合实例内存和登录并发评估。可设 1 到 64，超出范围会拒绝启动。该值是静态配置，修改后需要重启。
 
 `config_sync` 用于多进程部署时同步运行时配置 reload 信号。默认 `disabled`，单进程部署不需要配置。
 当前可用 backend 是 `redis`，`endpoint` 填 Redis URL。reload 通道由产品命名空间和 `endpoint` 中的 Redis 数据库编号推导（`com:astercosm:yggdrasil:config_reload:db<N>`），共用一台 Redis 的两套部署用不同的数据库编号隔开。没有 `topic` 配置项：`config.toml` 中的 `topic` 会在启动时被移除，`ASTER__CONFIG_SYNC__TOPIC` 会导致拒绝启动。
-通知只携带“哪些 key 变了”的 reload hint，不携带配置值；其他进程收到后会从数据库重新加载 runtime config。
+通知只携带“哪些 key 变了”的 reload hint，不携带配置值；其他进程收到后会从数据库重新加载 runtime config。每个进程还会大约每 3 分钟把缓存的 runtime config 与数据库比较一次，因此通知丢失的变更也会在这段时间内生效。
 进程级 runtime ID 由 Forge 自动生成，用于忽略本进程发出的 reload 回声，不需要在业务配置里指定。
 启用 metrics feature 时，配置写入、删除、签名 key 轮换和远端 reload 处理都会记录低基数指标；指标只记录来源、操作、结果和 key 数量，不把具体 key 名称放进 label。
 

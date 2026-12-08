@@ -4,10 +4,10 @@
 //! mapping while delegating the product-neutral policy shape and origin matching
 //! mechanics to `aster_forge_middleware::actix`.
 
-use crate::config::RuntimeConfig;
 use crate::errors::{AsterError, Result};
 use aster_forge_config::{
-    normalize_non_negative_u64_config_value, normalize_strict_bool_config_value,
+    SyncConfigSnapshot, SystemConfigEntry, normalize_non_negative_u64_config_value,
+    normalize_strict_bool_config_value,
 };
 use aster_forge_middleware::actix::cors::{CorsAllowedOrigins, RuntimeCorsPolicy};
 
@@ -27,18 +27,19 @@ pub const DEFAULT_CORS_ALLOW_CREDENTIALS: bool = false;
 /// policy edits take effect for browsers.
 pub const DEFAULT_CORS_MAX_AGE_SECS: u64 = 3600;
 
-/// Builds the effective CORS policy from the runtime config store. Invalid
-/// stored values fall back to safe defaults (deny cross-origin), and an
-/// invalid combination (`*` origins plus credentials) disables enforcement
-/// entirely with a warning.
-pub fn runtime_cors_policy(runtime_config: &RuntimeConfig) -> RuntimeCorsPolicy {
-    let enabled = match runtime_config.get(CORS_ENABLED_KEY) {
-        Some(raw) => match parse_bool_str(&raw) {
+/// Builds the effective CORS policy from a configuration snapshot; the
+/// runtime config keeps it until the configuration changes
+/// ([`crate::config::RuntimeConfig::cors_policy`]). Invalid stored values fall
+/// back to safe defaults (deny cross-origin), and an invalid combination (`*`
+/// origins plus credentials) disables enforcement entirely with a warning.
+/// Warnings name the key, never the stored value.
+pub fn runtime_cors_policy(snapshot: &SyncConfigSnapshot<SystemConfigEntry>) -> RuntimeCorsPolicy {
+    let enabled = match snapshot.get(CORS_ENABLED_KEY) {
+        Some(raw) => match parse_bool_str(raw) {
             Some(value) => value,
             None => {
                 tracing::warn!(
                     key = CORS_ENABLED_KEY,
-                    value = %raw,
                     "invalid runtime CORS enabled config; using safe default"
                 );
                 DEFAULT_CORS_ENABLED
@@ -56,29 +57,25 @@ pub fn runtime_cors_policy(runtime_config: &RuntimeConfig) -> RuntimeCorsPolicy 
         };
     }
 
-    let allowed_origins_raw = runtime_config
-        .get(CORS_ALLOWED_ORIGINS_KEY)
-        .unwrap_or_default();
-    let allowed_origins = match parse_allowed_origins_value(&allowed_origins_raw) {
+    let allowed_origins_raw = snapshot.get(CORS_ALLOWED_ORIGINS_KEY).unwrap_or_default();
+    let allowed_origins = match parse_allowed_origins_value(allowed_origins_raw) {
         Ok(origins) => origins,
         Err(err) => {
             tracing::warn!(
                 error = %err,
                 key = CORS_ALLOWED_ORIGINS_KEY,
-                value = %allowed_origins_raw,
                 "invalid runtime CORS origins config; denying cross-origin requests"
             );
             CorsAllowedOrigins::None
         }
     };
 
-    let allow_credentials = match runtime_config.get(CORS_ALLOW_CREDENTIALS_KEY) {
-        Some(raw) => match parse_bool_str(&raw) {
+    let allow_credentials = match snapshot.get(CORS_ALLOW_CREDENTIALS_KEY) {
+        Some(raw) => match parse_bool_str(raw) {
             Some(value) => value,
             None => {
                 tracing::warn!(
                     key = CORS_ALLOW_CREDENTIALS_KEY,
-                    value = %raw,
                     "invalid runtime CORS credentials config; using safe default"
                 );
                 DEFAULT_CORS_ALLOW_CREDENTIALS
@@ -87,13 +84,12 @@ pub fn runtime_cors_policy(runtime_config: &RuntimeConfig) -> RuntimeCorsPolicy 
         None => DEFAULT_CORS_ALLOW_CREDENTIALS,
     };
 
-    let max_age_secs = match runtime_config.get(CORS_MAX_AGE_SECS_KEY) {
+    let max_age_secs = match snapshot.get(CORS_MAX_AGE_SECS_KEY) {
         Some(raw) => match raw.trim().parse::<u64>() {
             Ok(value) => value,
             Err(_) => {
                 tracing::warn!(
                     key = CORS_MAX_AGE_SECS_KEY,
-                    value = %raw,
                     "invalid runtime CORS max_age config; using default"
                 );
                 DEFAULT_CORS_MAX_AGE_SECS
@@ -237,7 +233,7 @@ mod tests {
         CORS_MAX_AGE_SECS_KEY, CorsAllowedOrigins, DEFAULT_CORS_ENABLED, DEFAULT_CORS_MAX_AGE_SECS,
         normalize_allow_credentials_config_value, normalize_allowed_origins_config_value,
         normalize_enabled_config_value, normalize_max_age_config_value, normalize_origin,
-        parse_allowed_origins_value, runtime_cors_policy, validate_runtime_cors_combination,
+        parse_allowed_origins_value, validate_runtime_cors_combination,
     };
 
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
@@ -354,7 +350,7 @@ mod tests {
         runtime_config.apply(config_model(CORS_ENABLED_KEY, "true"));
         runtime_config.apply(config_model(CORS_ALLOW_CREDENTIALS_KEY, "yes"));
 
-        let policy = runtime_cors_policy(&runtime_config);
+        let policy = runtime_config.cors_policy();
         assert!(!policy.allow_credentials);
     }
 
@@ -363,7 +359,7 @@ mod tests {
         let runtime_config = RuntimeConfig::new();
         runtime_config.apply(config_model(CORS_ENABLED_KEY, "yes"));
 
-        let policy = runtime_cors_policy(&runtime_config);
+        let policy = runtime_config.cors_policy();
         assert_eq!(policy.enabled, DEFAULT_CORS_ENABLED);
         assert!(!policy.enforces_requests());
     }
@@ -374,7 +370,7 @@ mod tests {
         runtime_config.apply(config_model(CORS_ENABLED_KEY, "true"));
         runtime_config.apply(config_model(CORS_MAX_AGE_SECS_KEY, "abc"));
 
-        let policy = runtime_cors_policy(&runtime_config);
+        let policy = runtime_config.cors_policy();
         assert_eq!(policy.max_age_secs, DEFAULT_CORS_MAX_AGE_SECS);
     }
 
@@ -387,7 +383,7 @@ mod tests {
             "https://app.example.com/path",
         ));
 
-        let policy = runtime_cors_policy(&runtime_config);
+        let policy = runtime_config.cors_policy();
         assert!(policy.enabled);
         assert_eq!(policy.allowed_origins, CorsAllowedOrigins::None);
         assert!(!policy.enforces_requests());
@@ -401,7 +397,7 @@ mod tests {
         runtime_config.apply(config_model(CORS_ALLOWED_ORIGINS_KEY, "*"));
         runtime_config.apply(config_model(CORS_ALLOW_CREDENTIALS_KEY, "true"));
 
-        let policy = runtime_cors_policy(&runtime_config);
+        let policy = runtime_config.cors_policy();
         assert!(policy.enabled);
         assert_eq!(policy.allowed_origins, CorsAllowedOrigins::None);
         assert!(!policy.allow_credentials);
