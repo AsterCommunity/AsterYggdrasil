@@ -6,6 +6,7 @@ use crate::db::repository::{
 use crate::errors::{AsterError, Result};
 use crate::runtime::{ClockRuntimeState, SharedRuntimeState};
 use crate::services::auth::local;
+use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user;
 
@@ -46,14 +47,13 @@ pub async fn link_with_password(
         return Err(AsterError::validation_error("password is required"));
     }
 
-    // The flow is consumed below by a compare-and-swap on its unused state.
-    let now = crate::runtime::clock::consumption_time(
-        state.clock(),
-        "a concurrent consumption of this verification flow",
-    )?;
+    // Only filters the lookup: the completion below rechecks expiry and consumption on the
+    // locked flow, with a reading taken after its locks.
+    let now = crate::runtime::clock::read_time(state.clock())?;
+    let flow_token_hash = TokenHash::of(&flow_token);
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
-        TokenHash::of(&flow_token).as_str(),
+        flow_token_hash.as_str(),
         now,
     )
     .await?
@@ -93,7 +93,7 @@ pub async fn link_with_password(
 
     let pending = PendingLink {
         flow_id: flow.id,
-        flow_token_hash: &flow.flow_token_hash,
+        flow_token_hash,
         browser_proof,
     };
     let session = aster_forge_db::transaction::with_transaction(
@@ -101,7 +101,7 @@ pub async fn link_with_password(
         async |txn| -> Result<local::AuthTokenBundle> {
             let account = lock_authenticated_account(txn, &user).await?;
             complete_pending_link(txn, state, &pending, &account).await?;
-            local::issue_tokens_for_user(state, txn, account, req).await
+            local::issue_tokens_for_user(state, txn, account.into_row(), req).await
         },
     )
     .await?;
@@ -118,17 +118,17 @@ pub async fn link_with_password(
 /// presented, so the completion rechecks both on the locked row.
 struct PendingLink<'a> {
     flow_id: i64,
-    flow_token_hash: &'a str,
+    flow_token_hash: TokenHash,
     browser_proof: &'a RecoveryBrowserProof,
 }
 
 /// Locks the account the password authenticated and refuses if it changed
 /// since: disabled, unverified, or its sessions were revoked (password change,
 /// admin action) between the password check and this transaction.
-async fn lock_authenticated_account<C: InTransaction>(
-    txn: &C,
+async fn lock_authenticated_account<'t, C: InTransaction>(
+    txn: &'t C,
     authenticated: &user::Model,
-) -> Result<user::Model> {
+) -> Result<Locked<'t, user::Model>> {
     let account = user_repo::lock_by_id(txn, authenticated.id)
         .await?
         .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
@@ -166,14 +166,15 @@ async fn complete_pending_link<C: InTransaction>(
     // Where a completion waits while another transaction holds the provider row.
     aster_forge_db::pause_point!("external_auth.pending_link.before_provider_lock");
     let provider = external_auth_provider_repo::lock_by_id(txn, flow.provider_id).await?;
-    // Read the clock after the last lock: a flow that expired while this
-    // transaction waited, or that a completion committed meanwhile, is seen as such.
-    let now = state.clock().now();
+    // Read the clock after the last lock (the provider's; the flow lock is the
+    // witness): a flow that expired while this transaction waited, or that a
+    // completion committed meanwhile, is seen as such.
+    let now = state.clock().now(&flow)?;
     if flow.consumed_at.is_some() || flow.expires_at <= now {
         return Err(flow_already_used());
     }
     // A confirm may have replaced the flow token after the request looked the flow up.
-    if flow.flow_token_hash != pending.flow_token_hash {
+    if pending.flow_token_hash != flow.flow_token_hash.as_str() {
         return Err(AsterError::contact_verification_invalid(
             "external auth recovery flow moved to a newer link",
         ));

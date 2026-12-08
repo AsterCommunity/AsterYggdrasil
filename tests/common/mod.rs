@@ -6,7 +6,6 @@
 )]
 
 pub mod clock;
-pub mod lock_wait;
 pub mod migrator;
 
 use aster_forge_db::ExecuteSql;

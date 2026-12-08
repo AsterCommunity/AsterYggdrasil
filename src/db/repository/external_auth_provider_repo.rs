@@ -182,13 +182,13 @@ pub async fn find_by_id(db: &DatabaseConnection, id: i64) -> Result<external_aut
 pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<external_auth_provider::Model>> {
+) -> Result<Option<aster_forge_db::lock::Locked<'_, external_auth_provider::Model>>> {
     ExternalAuthProvider::find()
         .filter(external_auth_provider::Column::Id.eq(id))
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(super::locked_row)
+        .map(aster_forge_db::lock::LockedOne::into_option)
 }
 
 /// Loads a provider by its kind and stable key.

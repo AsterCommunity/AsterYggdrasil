@@ -74,7 +74,7 @@ pub(super) async fn create_pending_email_verification_flow(
             preferred_username_snapshot: Set(claims.preferred_username.clone()),
             return_path: Set(return_path.clone()),
             flow_token_hash: Set(TokenHash::of(&flow_token).into()),
-            browser_binding_hash: Set(Some(browser_proof.hash())),
+            browser_binding_hash: Set(Some(browser_proof.hash().into())),
             verification_token_hash: Set(None),
             email_requested_at: Set(None),
             created_at: Set(now),
@@ -301,7 +301,7 @@ pub async fn confirm_email_verification(
             state.writer_db(),
             flow.id,
             &flow.flow_token_hash,
-            &token_hash(&flow_token),
+            TokenHash::of(&flow_token).as_str(),
             now,
         )
         .await?

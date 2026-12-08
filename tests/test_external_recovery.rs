@@ -6,9 +6,10 @@ mod common;
 
 mod external_auth;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
+use aster_forge_crypto::TokenHash;
 use aster_forge_utils::time::ManualClock;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::db::repository::{
     external_auth_email_verification_flow_repo, external_auth_identity_repo, user_repo,
 };
@@ -327,9 +328,7 @@ async fn flows_from_before_the_binding_are_refused() {
 
     // An unbound flow that already mailed a link: the link no longer signs anyone in.
     let mut flow = flow.into_active_model();
-    flow.verification_token_hash = Set(Some(aster_forge_external_auth::normalize::token_hash(
-        &token,
-    )));
+    flow.verification_token_hash = Set(Some(TokenHash::of(&token).into()));
     flow.update(state.writer_db())
         .await
         .expect("flow should update");
@@ -398,7 +397,7 @@ async fn pending_link_refuses_an_identity_taken_in_between() {
             subject: &flow.subject,
             email_snapshot: None,
             display_name_snapshot: None,
-            now: SystemClock.now(),
+            now: wall_now(),
         },
     )
     .await
@@ -594,8 +593,6 @@ async fn bound_flow(
     external_auth_email_verification_flow::Model,
     RecoveryBrowser,
 ) {
-    use aster_forge_external_auth::normalize::token_hash;
-
     let flow_token = format!("oev_{subject}");
     let proof = format!("{subject}-browser-proof");
     let flow = external_auth_email_verification_flow::ActiveModel {
@@ -606,11 +603,11 @@ async fn bound_flow(
         display_name_snapshot: Set(None),
         preferred_username_snapshot: Set(None),
         return_path: Set(None),
-        flow_token_hash: Set(token_hash(&flow_token)),
-        browser_binding_hash: Set(Some(token_hash(&proof))),
+        flow_token_hash: Set(TokenHash::of(&flow_token).into()),
+        browser_binding_hash: Set(Some(TokenHash::of(&proof).into())),
         verification_token_hash: Set(None),
         email_requested_at: Set(None),
-        created_at: Set(state.clock().now()),
+        created_at: Set(wall_now()),
         expires_at: Set(expires_at),
         consumed_at: Set(None),
         ..Default::default()
@@ -619,7 +616,10 @@ async fn bound_flow(
     .await
     .expect("flow should insert");
     let browser = RecoveryBrowser {
-        cookie_name: format!("{RECOVERY_COOKIE_PREFIX}{}", token_hash(&flow_token)),
+        cookie_name: format!(
+            "{RECOVERY_COOKIE_PREFIX}{}",
+            TokenHash::of(&flow_token).as_str()
+        ),
         flow_token,
         cookie_value: proof,
     };
@@ -636,9 +636,10 @@ async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed
     use aster_yggdrasil::services::auth::external;
 
     let base = common::setup().await;
-    let clock = ManualClock::new(SystemClock.now());
+    let start = wall_now();
+    let clock = ManualClock::new(start);
     let state = common::rebuild_state(&base, |parts| {
-        parts.clock = std::sync::Arc::new(clock.clone());
+        parts.clock = aster_forge_db::clock::Clock::new(std::sync::Arc::new(clock.clone()));
     });
     configure_oidc_public_site_url(&state);
     let app = create_test_app!(state.clone());
@@ -663,7 +664,7 @@ async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed
         &state,
         provider.id,
         "expiry-race-subject",
-        clock.now() + TimeDelta::minutes(5),
+        start + TimeDelta::minutes(5),
     )
     .await;
 
@@ -727,10 +728,16 @@ async fn pending_link_that_expires_while_waiting_on_the_provider_is_not_consumed
 /// its commit.
 #[actix_web::test]
 async fn password_link_under_a_replaced_flow_token_is_refused() {
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
+
     let (state, peer, _guard) = common::setup_instance_pair().await;
-    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+    // The request runs on this instance's single connection; SQLite has no session to observe.
+    let Some(session) = Session::of(state.writer_db())
+        .await
+        .expect("the request session should be read")
+    else {
         return;
-    }
+    };
     configure_oidc_public_site_url(&state);
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
@@ -754,7 +761,7 @@ async fn password_link_under_a_replaced_flow_token_is_refused() {
         &state,
         provider.id,
         "token-race-subject",
-        SystemClock.now() + TimeDelta::minutes(5),
+        wall_now() + TimeDelta::minutes(5),
     )
     .await;
 
@@ -763,29 +770,50 @@ async fn password_link_under_a_replaced_flow_token_is_refused() {
     let rival = aster_forge_db::transaction::begin(peer.writer_db())
         .await
         .expect("rival should begin");
-    user_repo::lock_by_id(&rival, owner_id)
-        .await
-        .expect("rival should lock the account")
-        .expect("account should exist");
+    assert!(
+        user_repo::lock_by_id(&rival, owner_id)
+            .await
+            .expect("rival should lock the account")
+            .is_some(),
+        "the account should exist"
+    );
     assert!(
         external_auth_email_verification_flow_repo::replace_flow_token(
             &rival,
             flow.id,
             &flow.flow_token_hash,
-            &aster_forge_external_auth::normalize::token_hash("oev_replacement"),
-            SystemClock.now(),
+            TokenHash::of("oev_replacement").as_str(),
+            wall_now(),
         )
         .await
         .expect("token should be replaced")
     );
-    let request = link_oidc_with_password(&app, &browser, "owner", "password123");
-    let release = async {
-        common::lock_wait::wait_for_lock_waiter(&peer).await;
-        aster_forge_db::transaction::commit(rival)
-            .await
-            .expect("rival should commit");
-    };
-    let (resp, ()) = futures::join!(request, release);
+    let mut request = std::pin::pin!(link_oidc_with_password(
+        &app,
+        &browser,
+        "owner",
+        "password123"
+    ));
+    // Both instance pools are busy (the request and the rival), so observe on a third connection.
+    let observer = aster_yggdrasil::db::open_database(
+        &state.config.database_config().expect("database config"),
+        &aster_forge_metrics::NoopMetrics::arc(),
+    )
+    .await
+    .expect("the observer should connect")
+    .writer()
+    .clone();
+    wait_for_lock_waiter(
+        &observer,
+        &[session],
+        &mut request,
+        "the password link waits for the rival's account lock",
+    )
+    .await;
+    aster_forge_db::transaction::commit(rival)
+        .await
+        .expect("rival should commit");
+    let resp = request.await;
 
     assert_eq!(resp.status(), 400);
     assert!(common::extract_cookie(&resp, "aster_access").is_none());

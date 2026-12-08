@@ -11,13 +11,11 @@
 
 use std::fmt;
 
+use aster_forge_crypto::TokenHash;
 use base64::Engine as _;
-use subtle::ConstantTimeEq as _;
 
 use crate::errors::{AsterError, Result};
 use aster_yggdrasil_model::entities::external_auth_email_verification_flow;
-
-use super::normalize::token_hash;
 
 const PROOF_BYTES: usize = 32;
 
@@ -43,8 +41,8 @@ impl RecoveryBrowserProof {
         &self.0
     }
 
-    pub(super) fn hash(&self) -> String {
-        token_hash(&self.0)
+    pub(super) fn hash(&self) -> TokenHash {
+        TokenHash::of(&self.0)
     }
 }
 
@@ -57,7 +55,7 @@ impl fmt::Debug for RecoveryBrowserProof {
 /// Key the HTTP layer names a flow's binding cookie by: the hash of the flow token, which is
 /// also the persisted `flow_token_hash`. It identifies the flow without revealing its token.
 pub fn binding_key(flow_token: &str) -> String {
-    token_hash(flow_token)
+    TokenHash::of(flow_token).into()
 }
 
 /// Every recovery proof the request carried, with the binding key its cookie was named by.
@@ -134,7 +132,7 @@ fn proof_matches(
 ) -> bool {
     flow.browser_binding_hash
         .as_deref()
-        .is_some_and(|expected| bool::from(proof.hash().as_bytes().ct_eq(expected.as_bytes())))
+        .is_some_and(|expected| proof.hash() == expected)
 }
 
 #[cfg(test)]

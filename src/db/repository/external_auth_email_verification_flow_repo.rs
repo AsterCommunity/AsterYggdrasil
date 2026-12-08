@@ -65,13 +65,14 @@ pub async fn find_active_by_verification_token_hash(
 pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<external_auth_email_verification_flow::Model>> {
+) -> Result<Option<aster_forge_db::lock::Locked<'_, external_auth_email_verification_flow::Model>>>
+{
     ExternalAuthEmailVerificationFlow::find()
         .filter(external_auth_email_verification_flow::Column::Id.eq(id))
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(super::locked_row)
+        .map(aster_forge_db::lock::LockedOne::into_option)
 }
 
 /// Replaces the flow token of a still-active flow, guarded on the current token hash.
