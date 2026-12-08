@@ -107,7 +107,7 @@ async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::Dat
     state
         .forge_stores
         .runtime_leases
-        .current_holder(LEASE_ID.as_str())
+        .current_holder(&LEASE_ID)
         .await
         .expect("runtime lease lookup should succeed")
         .map(|holder| (holder.owner_id, holder.expires_at))
@@ -120,7 +120,7 @@ async fn lease_row(state: &AppState) -> Option<aster_forge_runtime::RuntimeLease
     state
         .forge_stores
         .runtime_leases
-        .find(LEASE_ID.as_str())
+        .find(&LEASE_ID)
         .await
         .expect("runtime lease lookup should succeed")
 }

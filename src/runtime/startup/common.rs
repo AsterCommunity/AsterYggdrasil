@@ -30,10 +30,17 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
     let runtime_id = aster_forge_utils::id::RuntimeId::generate();
     let config_sync = aster_forge_config::build_config_sync_runtime_with_runtime_id(
         &config.config_sync,
-        crate::components::PRODUCT_NAMESPACE.as_str(),
+        crate::components::PRODUCT_NAMESPACE,
         runtime_id.to_string(),
     )
-    .map_err(crate::services::ops::config::runtime::map_config_core_error)?;
+    // A startup failure (an invalid endpoint, a Redis URL that selects a negative database):
+    // refuse to start with the operator's reason.
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "config sync could not start: {}",
+            error.operator_detail()
+        ))
+    })?;
     let metrics = crate::runtime::metrics::create_metrics_recorder(
         &config.observability,
         config_sync.runtime_id(),

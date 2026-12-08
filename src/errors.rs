@@ -628,6 +628,8 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
             ConfigCoreError::InvalidDefinition { .. }
             | ConfigCoreError::InvalidSetting { .. }
             | ConfigCoreError::Load(_) => Self::config_error(value.to_string()),
+            // A product constant (the namespace) too long for its reload topic; a test pins it.
+            ConfigCoreError::ReloadTopic(_) => Self::internal_error(value.to_string()),
             ConfigCoreError::Notification(_) => Self::internal_error(value.to_string()),
         }
     }

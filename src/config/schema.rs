@@ -56,8 +56,9 @@ pub struct Config {
     #[serde(default)]
     pub cache: CacheConfig,
     /// Pub/sub backend used to propagate runtime config reloads between
-    /// instances; defaults to the [`crate::components::CONFIG_RELOAD_TOPIC`] topic.
-    #[serde(default = "default_config_sync")]
+    /// instances. The channel derives from [`crate::components::PRODUCT_NAMESPACE`] and the
+    /// endpoint's Redis database; a `topic` key is refused.
+    #[serde(default)]
     pub config_sync: ConfigSyncConfig,
     /// Where texture files are stored (local disk or S3/MinIO).
     /// TOML/wire key remains `object_storage` for deployed configuration files.
@@ -118,13 +119,6 @@ impl Config {
             .clone()
             .resolve(crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL)
             .map_err(crate::errors::AsterError::from)
-    }
-}
-
-fn default_config_sync() -> ConfigSyncConfig {
-    ConfigSyncConfig {
-        topic: crate::components::CONFIG_RELOAD_TOPIC.as_str().to_owned(),
-        ..ConfigSyncConfig::default()
     }
 }
 

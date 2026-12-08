@@ -104,7 +104,7 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
             .expect("test object storage should initialize"),
         mail_sender: aster_forge_mail::memory_sender(),
         config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
-            crate::components::PRODUCT_NAMESPACE.as_str(),
+            crate::components::PRODUCT_NAMESPACE,
         ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer,
