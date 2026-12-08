@@ -5,7 +5,6 @@ use crate::config::auth_runtime::RuntimeCaptchaPolicy;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_cache::CacheExt;
-use aster_forge_crypto as hash;
 use aster_forge_utils::numbers::{i64_to_u64, u32_to_usize, u64_to_usize};
 use captcha_rs::CaptchaBuilder;
 use chrono::{DateTime, Duration, Utc};
@@ -95,10 +94,11 @@ where
     let captcha = render_challenge_blocking(policy).await?;
     let challenge_id = aster_forge_utils::id::new_short_token();
     let state_value = CaptchaChallengeState {
-        answer_hash: answer_hash(&captcha.answer),
+        answer_hash: answer_hash(&captcha.answer).into(),
         attempts: 0,
         max_attempts: policy.max_attempts,
-        expires_at: state.clock().now()
+        // The challenge and its deadline live in the cache only.
+        expires_at: crate::runtime::clock::read_time(state.clock())?
             + Duration::seconds(
                 i64::try_from(policy.ttl_secs)
                     .map_aster_err_ctx("captcha ttl is too large", AsterError::internal_error)?,
@@ -190,12 +190,14 @@ where
     let Some(mut challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
-    if challenge.expires_at <= state.clock().now() {
+    // Cache-only state: the deadline is compared with a reading no lock precedes.
+    let now = crate::runtime::clock::read_time(state.clock())?;
+    if challenge.expires_at <= now {
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
 
-    if challenge.answer_hash == answer_hash(answer) {
+    if answer_hash(answer) == challenge.answer_hash.as_str() {
         delete_challenge(state, challenge_id).await;
         return Ok(());
     }
@@ -208,7 +210,7 @@ where
             state,
             challenge_id,
             &challenge,
-            remaining_ttl_secs(&challenge, state.clock().now())?,
+            remaining_ttl_secs(&challenge, now)?,
         )
         .await;
     }
@@ -258,8 +260,9 @@ where
     state.cache().delete(&cache_key(challenge_id)).await;
 }
 
-fn answer_hash(answer: &str) -> String {
-    hash::sha256_hex(normalize_answer(answer).as_bytes())
+/// The stored form of a challenge answer, compared in constant time with the hash on the left.
+fn answer_hash(answer: &str) -> aster_forge_crypto::TokenHash {
+    aster_forge_crypto::TokenHash::of(&normalize_answer(answer))
 }
 
 fn normalize_answer(answer: &str) -> String {
@@ -284,3 +287,6 @@ fn captcha_expired_error() -> AsterError {
         "captcha challenge is expired",
     )
 }
+
+#[cfg(test)]
+mod tests;

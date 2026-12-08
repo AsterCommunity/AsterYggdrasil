@@ -121,7 +121,6 @@ mod tests {
     async fn failed_audit_writer() -> AuditWriter {
         use crate::services::ops::audit::AuditEntityType;
         use aster_forge_audit::AuditLogCreate;
-        use aster_forge_utils::time::{Clock, SystemClock};
 
         let writer = AuditWriter::new(crate::runtime::test_support::broken_audit_store().await);
         writer.start().await.unwrap();
@@ -139,7 +138,6 @@ mod tests {
                 details: None,
                 ip_address: None,
                 user_agent: None,
-                created_at: SystemClock.now(),
             })
             .await
             .unwrap();

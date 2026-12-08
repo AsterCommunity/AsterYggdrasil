@@ -788,8 +788,8 @@ mod tests {
     };
     use crate::config::RuntimeConfig;
     use crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE;
+    use crate::runtime::test_support::wall_now;
     use aster_forge_config::SystemConfigEntry;
-    use aster_forge_utils::time::{Clock, SystemClock};
 
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
@@ -804,7 +804,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_MAIL_TEMPLATE.to_string(),
             description: "test".to_string(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }

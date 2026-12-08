@@ -3,8 +3,8 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{auth_session_repo, passkey_repo, user_repo};
@@ -32,6 +32,7 @@ fn decode_test_claims(
         token,
         "test-secret-key-for-integration-tests",
         expected,
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .expect("test token should verify")
 }
@@ -1166,7 +1167,7 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
         body["msg"]
             .as_str()
             .unwrap_or_default()
-            .contains("public_site_url"),
+            .contains("must not include a path"),
         "{body}"
     );
     assert_eq!(user_repo::count_all(state.writer_db()).await.unwrap(), 0);
@@ -1796,7 +1797,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     let _ = setup_admin!(app);
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
     let user_id = admin_user_id(state.writer_db()).await;
-    let now = SystemClock.now();
+    let now = wall_now();
     for index in 0..3 {
         passkey::ActiveModel {
             user_id: Set(user_id),
@@ -3043,7 +3044,7 @@ async fn cleanup_expired_auth_sessions_removes_only_expired_sessions() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
-    let now = SystemClock.now();
+    let now = wall_now();
 
     let expired = auth_session::ActiveModel {
         id: Set("expired-session".to_string()),

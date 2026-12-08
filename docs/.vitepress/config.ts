@@ -332,6 +332,7 @@ export default withMermaid(
 							items: [
 								{ text: "部署总览", link: "/deployment/" },
 								{ text: "Docker", link: "/deployment/docker" },
+								{ text: "升级清单", link: "/deployment/upgrade" },
 							],
 						},
 						{
@@ -404,6 +405,7 @@ export default withMermaid(
 							items: [
 								{ text: "Deployment Overview", link: "/en/deployment/" },
 								{ text: "Docker", link: "/en/deployment/docker" },
+								{ text: "Upgrade Checklist", link: "/en/deployment/upgrade" },
 							],
 						},
 						{

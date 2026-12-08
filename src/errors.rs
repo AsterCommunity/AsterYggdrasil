@@ -1,4 +1,7 @@
 //! Unified error type.
+// Error mappings name every variant, so a new upstream variant fails to compile here
+// instead of falling into a catch-all arm.
+#![deny(clippy::wildcard_enum_match_arm)]
 
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
@@ -76,8 +79,9 @@ pub enum AsterError {
     /// Requested record does not exist; internal code E006, mapped to a 404
     /// response with `NotFound`.
     RecordNotFound(String),
-    /// External authentication provider flow failed; internal code E020,
-    /// mapped to a 400 response with `ExternalAuthError`.
+    /// The external authentication provider failed (unreachable, a 5xx status, a reply that
+    /// is not the expected document); internal code E020, mapped to a 503 response with
+    /// `ExternalAuthError`.
     ExternalAuthError(String),
     /// Mail subsystem has no usable SMTP configuration; internal code E030,
     /// mapped to a 503 response with `MailNotConfigured`, non-retryable.
@@ -268,16 +272,31 @@ impl AsterError {
         match self {
             Self::DatabaseOperationClassified { kind, .. } => Some(*kind),
             Self::DatabaseCommitOutcomeUnknown { kind, .. } => *kind,
-            _ => None,
+            Self::Public { .. }
+            | Self::DatabaseConnection(_)
+            | Self::DatabaseOperation(_)
+            | Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::MailNotConfigured(_)
+            | Self::MailDeliveryFailed(_)
+            | Self::TaskInterrupted { .. }
+            | Self::InternalError(_) => None,
         }
     }
 
     /// Returns the structured task interruption carried by this error, if
     /// any.
     pub fn task_interruption(&self) -> Option<TaskInterruption> {
-        match self {
-            Self::TaskInterrupted { interruption, .. } => Some(*interruption),
-            _ => None,
+        if let Self::TaskInterrupted { interruption, .. } = self {
+            Some(*interruption)
+        } else {
+            None
         }
     }
 
@@ -349,7 +368,7 @@ impl AsterError {
         Self::RecordNotFound(message.into())
     }
 
-    /// Builds an external authentication provider failure from a message.
+    /// Builds an external authentication provider failure (`503`) from a message.
     pub fn external_auth_error(message: impl Into<String>) -> Self {
         Self::ExternalAuthError(message.into())
     }
@@ -421,9 +440,10 @@ impl AsterError {
     /// Returns the explicit API error code for `Public` errors, or `None`
     /// when the variant's code is derived from its fixed classification.
     pub fn api_error_code_override(&self) -> Option<AsterErrorCode> {
-        match self {
-            Self::Public { code, .. } => Some(*code),
-            _ => None,
+        if let Self::Public { code, .. } = self {
+            Some(*code)
+        } else {
+            None
         }
     }
 
@@ -439,7 +459,16 @@ impl AsterError {
             Self::DatabaseCommitOutcomeUnknown { .. } => Some(false),
             Self::MailDeliveryFailed(_) => Some(true),
             Self::MailNotConfigured(_) => Some(false),
-            _ => None,
+            Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::TaskInterrupted { .. }
+            | Self::InternalError(_) => None,
         }
     }
 
@@ -477,7 +506,7 @@ impl AsterError {
             | Self::AuthTokenExpired(_) => StatusCode::UNAUTHORIZED,
             Self::AuthForbidden(_) => StatusCode::FORBIDDEN,
             Self::RecordNotFound(_) => StatusCode::NOT_FOUND,
-            Self::ExternalAuthError(_) => StatusCode::BAD_REQUEST,
+            Self::ExternalAuthError(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::MailNotConfigured(_) | Self::MailDeliveryFailed(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
@@ -571,6 +600,14 @@ impl From<aster_forge_api::ApiError> for AsterError {
     }
 }
 
+impl From<aster_forge_utils::time::TimestampProblem> for AsterError {
+    /// The clock read a time no backend stores: a host clock before the Unix epoch, past the
+    /// year 9999 or inside a leap second (AF #404). A misconfigured host, not a request error.
+    fn from(value: aster_forge_utils::time::TimestampProblem) -> Self {
+        Self::internal_error(format!("the clock read a time no database stores: {value}"))
+    }
+}
+
 impl From<aster_forge_utils::UtilsError> for AsterError {
     fn from(value: aster_forge_utils::UtilsError) -> Self {
         Self::internal_error(value.to_string())
@@ -599,6 +636,8 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
             ConfigCoreError::InvalidDefinition { .. }
             | ConfigCoreError::InvalidSetting { .. }
             | ConfigCoreError::Load(_) => Self::config_error(value.to_string()),
+            // A product constant (the namespace) too long for its reload topic; a test pins it.
+            ConfigCoreError::ReloadTopic(_) => Self::internal_error(value.to_string()),
             ConfigCoreError::Notification(_) => Self::internal_error(value.to_string()),
         }
     }
@@ -635,7 +674,10 @@ impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
 
         match value {
             MailOutboxStoreError::Database(error) => Self::from(error),
-            other => Self::internal_error(other.to_string()),
+            MailOutboxStoreError::InvalidEntry { .. }
+            | MailOutboxStoreError::IdempotencyConflict
+            | MailOutboxStoreError::Clock(_)
+            | MailOutboxStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }
@@ -646,7 +688,10 @@ impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
 
         match value {
             AuditLogStoreError::Database(error) => Self::from(error),
-            other => Self::internal_error(other.to_string()),
+            AuditLogStoreError::InvalidEntry { .. }
+            | AuditLogStoreError::IdempotencyConflict
+            | AuditLogStoreError::Clock(_)
+            | AuditLogStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }
@@ -688,7 +733,17 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
             TaskCoreError::WorkerShutdownRequested { .. } => {
                 TaskInterruption::WorkerShutdownRequested
             }
-            _ => return Self::internal_error(value.to_string()),
+            // Listed one by one so a new control outcome in Forge fails to compile here
+            // instead of turning into an ordinary task failure.
+            TaskCoreError::Codec { .. }
+            | TaskCoreError::KindMismatch { .. }
+            | TaskCoreError::ProcessingTokenOverflow { .. }
+            | TaskCoreError::ClaimOverCapacity { .. }
+            | TaskCoreError::InvalidClaim { .. }
+            | TaskCoreError::UnknownStep { .. }
+            | TaskCoreError::ShutdownBudgetTooLong { .. }
+            | TaskCoreError::HeartbeatTooSlow { .. }
+            | TaskCoreError::Io { .. } => return Self::internal_error(value.to_string()),
         };
         Self::TaskInterrupted {
             interruption,
@@ -699,7 +754,7 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
 
 impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
     fn from(value: aster_forge_external_auth::ExternalAuthError) -> Self {
-        use aster_forge_external_auth::{ExternalAuthError, ProviderProblem, ProviderStep};
+        use aster_forge_external_auth::ExternalAuthError;
 
         // `Display` is fixed text: field names, provider kinds and status codes only.
         let message = value.to_string();
@@ -709,17 +764,51 @@ impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
             | ExternalAuthError::DriverAlreadyRegistered { .. }
             | ExternalAuthError::DriverDescriptorMismatch { .. }
             | ExternalAuthError::ProtocolMismatch { .. } => Self::config_error(message),
-            ExternalAuthError::Provider(failure) => match (failure.step(), failure.problem()) {
-                // An unreachable provider is a provider outage at any step, including a
-                // discovery the admin is testing; a bad discovery or JWKS reply is a
-                // provider configuration problem.
-                (_, ProviderProblem::Request) => Self::external_auth_error(message),
-                (ProviderStep::Discovery | ProviderStep::Jwks, _) => Self::config_error(message),
-                _ => Self::auth_invalid_credentials(message),
-            },
+            ExternalAuthError::Provider(failure) => {
+                provider_failure_error(failure.step(), failure.problem(), message)
+            }
             ExternalAuthError::InvalidStored { .. }
             | ExternalAuthError::HttpClient(_)
             | ExternalAuthError::Tls(_) => Self::internal_error(message),
+        }
+    }
+}
+
+/// Classifies a provider failure by who is at fault:
+///
+/// - the provider (unreachable, a 5xx status, a reply that is not the expected document):
+///   `503` with `ExternalAuthError`, at any step;
+/// - the provider configuration (any other discovery or JWKS failure): a config error;
+/// - the sign-in itself (a refusal, a 4xx status, a missing or rejected claim or token):
+///   invalid credentials.
+fn provider_failure_error(
+    step: aster_forge_external_auth::ProviderStep,
+    problem: aster_forge_external_auth::ProviderProblem,
+    message: String,
+) -> AsterError {
+    use aster_forge_external_auth::ProviderProblem;
+
+    match problem {
+        ProviderProblem::Request | ProviderProblem::InvalidResponse => {
+            AsterError::external_auth_error(message)
+        }
+        ProviderProblem::Status { status, .. } if status >= 500 => {
+            AsterError::external_auth_error(message)
+        }
+        ProviderProblem::Status { .. }
+        | ProviderProblem::Refused { .. }
+        | ProviderProblem::MissingField { .. }
+        | ProviderProblem::UnsupportedTokenType
+        | ProviderProblem::InvalidClaim { .. }
+        | ProviderProblem::IssuerMismatch
+        | ProviderProblem::UntrustedIssuer
+        | ProviderProblem::ClientIdMismatch
+        | ProviderProblem::IdTokenRejected => {
+            if step.is_discovery() {
+                AsterError::config_error(message)
+            } else {
+                AsterError::auth_invalid_credentials(message)
+            }
         }
     }
 }
@@ -744,11 +833,14 @@ impl From<aster_forge_validation::ValidationError> for AsterError {
 
 impl From<jsonwebtoken::errors::Error> for AsterError {
     fn from(value: jsonwebtoken::errors::Error) -> Self {
-        match value.kind() {
-            jsonwebtoken::errors::ErrorKind::ExpiredSignature => {
-                Self::auth_token_expired("token expired")
-            }
-            _ => Self::auth_token_invalid(value.to_string()),
+        // `ErrorKind` is non_exhaustive: every kind but an expired signature is an invalid token.
+        if matches!(
+            value.kind(),
+            jsonwebtoken::errors::ErrorKind::ExpiredSignature
+        ) {
+            Self::auth_token_expired("token expired")
+        } else {
+            Self::auth_token_invalid(value.to_string())
         }
     }
 }

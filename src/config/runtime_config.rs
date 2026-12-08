@@ -49,15 +49,21 @@ impl AuthRuntimes {
         password_hash_max_concurrency: usize,
         login_backoff: LoginBackoff,
         signature_key: MasterKey,
+        time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
     ) -> Result<Arc<Self>> {
-        use aster_forge_auth::JwtKey;
+        use aster_forge_auth::{JwtKey, RandomIdSource};
 
         let key = JwtKey::hmac(jwt_secret)
             .map_err(|error| AsterError::internal_error(format!("jwt key: {error}")))?;
         let policy = JwtPolicy::new(JWT_ISSUER, JWT_AUDIENCE, access_ttl_secs, refresh_ttl_secs)
             .map_err(|error| AsterError::internal_error(format!("jwt policy: {error}")))?;
-        let jwt_signer = JwtSigner::with_system_clock(key.clone(), policy.clone());
-        let jwt_verifier = JwtVerifier::with_system_clock(key, policy);
+        let jwt_signer = JwtSigner::new(
+            key.clone(),
+            policy.clone(),
+            time_source.clone(),
+            Arc::new(RandomIdSource),
+        );
+        let jwt_verifier = JwtVerifier::new(key, policy, time_source);
         let password_hash_runtime = PasswordHashRuntime::new(password_hash_max_concurrency)
             .map_err(|error| AsterError::config_error(format!("password hash runtime: {error}")))?;
         let credential_verifier = CredentialVerifier::new(
@@ -135,6 +141,7 @@ impl RuntimeConfig {
         password_hash_max_concurrency: usize,
         login_backoff: LoginBackoff,
         signature_key: MasterKey,
+        time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
     ) -> Result<()> {
         use crate::config::auth_runtime::{
             AUTH_ACCESS_TOKEN_TTL_SECS_KEY, AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
@@ -158,6 +165,7 @@ impl RuntimeConfig {
                 password_hash_max_concurrency,
                 login_backoff,
                 signature_key,
+                time_source,
             )
             .await?,
         );
@@ -289,7 +297,8 @@ fn build_audit_log_settings(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
+    use std::sync::Arc;
     use std::task::Poll;
 
     use super::{AuthRuntimes, RuntimeConfig};
@@ -326,7 +335,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_SITE_BRANDING.to_string(),
             description: "test".to_string(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }
@@ -420,6 +429,7 @@ mod tests {
             2,
             aster_forge_auth::LoginBackoff::disabled(),
             aster_forge_crypto::MasterKey::generate(),
+            Arc::new(aster_forge_utils::time::SystemClock),
         )
         .await
         .unwrap();
@@ -497,6 +507,7 @@ mod tests {
                 0,
                 aster_forge_auth::LoginBackoff::disabled(),
                 aster_forge_crypto::MasterKey::generate(),
+                Arc::new(aster_forge_utils::time::SystemClock),
             )
             .await
             .is_err()

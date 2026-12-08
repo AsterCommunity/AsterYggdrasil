@@ -149,7 +149,12 @@ where
         );
         return Err(AsterError::auth_token_invalid("invalid refresh token"));
     };
-    if session.refresh_expires_at <= state.clock().now() {
+    // The rotation below is a compare-and-swap on the old refresh id.
+    let now = crate::runtime::clock::consumption_time(
+        state.clock(),
+        "a concurrent refresh rotation of this session",
+    )?;
+    if session.refresh_expires_at <= now {
         tracing::debug!(
             subject = %claims.subject,
             session_id = %session.id,
@@ -253,7 +258,7 @@ where
     let session = auth_session_repo::find_by_refresh_jti(state.writer_db(), refresh_jti).await?;
     let revoked = auth_session_repo::revoke_by_refresh_jti(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock())?,
         refresh_jti,
     )
     .await?;

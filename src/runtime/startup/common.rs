@@ -16,24 +16,29 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
             AsterError::config_error(format!("failed to create runtime temp dir: {error}"))
         })?;
 
-    // Configs built in memory bypass the loader pipeline, so the loader's
-    // exact sequence — section validation, then the root cross-section pass —
-    // runs again at the runtime entry.
-    // A startup failure: the operator reads the full reason, section errors included.
-    aster_forge_config::ConfigSections::validate_sections(config.as_ref())
-        .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
+    // Configs built in memory bypass the loader pipeline, so the whole validation (every
+    // section, then the cross-section rules) runs again at the runtime entry. A startup
+    // failure: the operator reads the full reason, section errors included.
     aster_forge_config::ValidatableConfig::validate(config.as_ref())
         .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
+    crate::services::ops::task::validate_task_execution_config()?;
 
     // One runtime id per process: the config sync instance, the runtime lease owner, the
     // scheduled task claimant and the mail outbox claimant.
     let runtime_id = aster_forge_utils::id::RuntimeId::generate();
     let config_sync = aster_forge_config::build_config_sync_runtime_with_runtime_id(
         &config.config_sync,
-        crate::services::ops::config::runtime::CONFIG_RELOAD_NAMESPACE,
+        crate::components::PRODUCT_NAMESPACE,
         runtime_id.to_string(),
     )
-    .map_err(crate::services::ops::config::runtime::map_config_core_error)?;
+    // A startup failure (an invalid endpoint, a Redis URL that selects a negative database):
+    // refuse to start with the operator's reason.
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "config sync could not start: {}",
+            error.operator_detail()
+        ))
+    })?;
     let metrics = crate::runtime::metrics::create_metrics_recorder(
         &config.observability,
         config_sync.runtime_id(),
@@ -56,9 +61,26 @@ async fn prepare_state(
     let signature_sealer =
         crate::config::yggdrasil::signature_key_sealer(config.auth.signature_key_master_key()?);
     let verification_key = config.auth.verification_master_key()?;
-    let clock: Arc<dyn aster_forge_utils::time::Clock> =
+    // One time source per process: the Forge stores, the product's own readings, the rate
+    // limiter (which reads it under its bucket lock), the login backoff and the JWT signer and
+    // verifier share it.
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
         Arc::new(aster_forge_utils::time::SystemClock);
+    let clock = crate::runtime::clock::Clock::new(time_source.clone());
     let database = config.database_config()?;
+    // The cache and the rate limiter start before the database migrations: their refusals (a
+    // cache configuration error, an evicting Redis) then stop startup before any irreversible
+    // migration runs.
+    let cache = create_runtime_cache(config.as_ref()).await?;
+    // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
+    // start when the deployment-wide limits cannot hold.
+    let rate_limiter = aster_forge_cache::GcraLimiter::new(
+        cache.clone(),
+        config.rate_limit.redis_eviction,
+        time_source.clone(),
+    )
+    .await
+    .map_err(|error| AsterError::config_error(format!("rate limiter could not start: {error}")))?;
     let prepared = crate::db::runtime::prepare_database_handles(
         &database,
         metrics,
@@ -83,32 +105,22 @@ async fn prepare_state(
         &signature_sealer,
     )
     .await?;
-    let cache = create_runtime_cache(config.as_ref()).await?;
     let runtime_config = crate::config::runtime::prepare_runtime_config(
         &forge_stores.system_config,
         &config.auth,
         crate::services::auth::credentials::login_backoff(
             &config.rate_limit,
             cache.clone(),
-            clock.clone(),
+            time_source.clone(),
         ),
+        time_source,
     )
     .await?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(
         db_handles.writer(),
-        clock.now(),
+        crate::runtime::clock::unlocked_write_time(&clock)?,
     )
     .await?;
-
-    // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
-    // start when the deployment-wide limits cannot hold.
-    let rate_limiter =
-        aster_forge_cache::GcraLimiter::new(cache.clone(), config.rate_limit.redis_eviction)
-            .await
-            .map_err(|error| {
-                AsterError::config_error(format!("rate limiter could not start: {error}"))
-            })?
-            .with_clock(clock.clone());
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
@@ -119,7 +131,6 @@ async fn prepare_state(
         db_handles,
         forge_stores,
         clock,
-        runtime_id,
         config,
         runtime_config,
         cache,
@@ -135,13 +146,16 @@ async fn prepare_state(
 async fn create_runtime_cache(
     config: &Config,
 ) -> Result<std::sync::Arc<dyn aster_forge_cache::CacheBackend>> {
+    // A cluster needs the shared cache, so an unavailable Redis refuses startup; a single
+    // instance may start on a memory cache while Redis is unreachable. A configuration error
+    // (bad URL, missing TLS, refused auth) refuses startup in either profile.
     let failure_policy = if config.deployment.requires_shared_runtime() {
         aster_forge_cache::CacheBackendFailurePolicy::ReturnError
     } else {
         aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
     };
 
-    aster_forge_cache::create_cache_with_policy(
+    aster_forge_cache::create_cache(
         &config.cache,
         failure_policy,
         aster_forge_cache::CacheMetrics::disabled(),
@@ -287,6 +301,32 @@ mod observability_startup_tests {
         );
     }
 
+    /// A cache refusal stops startup before the database is opened, so an upgrade refused for
+    /// its cache settings has not run any irreversible migration.
+    #[tokio::test]
+    async fn a_cache_refusal_stops_startup_before_the_database_is_opened() {
+        let root = TestRuntimeRoot::create();
+        let mut config = isolated_config(root.path());
+        config.cache.backend = "redis".to_string();
+        // Passes section validation; only building the client refuses it.
+        config.cache.endpoint = "not a redis url".into();
+
+        let error = match prepare_common_state(Arc::new(config)).await {
+            Ok(_) => panic!("a malformed Redis URL must refuse startup"),
+            Err(error) => error,
+        };
+        assert!(
+            error
+                .message()
+                .contains("configured cache backend could not be created"),
+            "{error}"
+        );
+        assert!(
+            !root.path().join("aster_yggdrasil.db").exists(),
+            "the SQLite database must not have been created, let alone migrated"
+        );
+    }
+
     #[cfg(feature = "otlp-metrics")]
     #[actix_web::test]
     async fn startup_failure_shuts_down_the_configured_otlp_exporter() {
@@ -365,6 +405,43 @@ mod tests {
             .expect("single profile should fall back to memory cache");
 
         assert_eq!(cache.backend_name(), "memory");
+    }
+
+    #[tokio::test]
+    async fn single_profile_refuses_a_malformed_redis_url() {
+        let mut config = redis_config(DeploymentProfile::Single);
+        config.cache.endpoint = "not a redis url".into();
+        let error = match create_runtime_cache(&config).await {
+            Ok(cache) => panic!(
+                "a configuration error must not fall back to {}",
+                cache.backend_name()
+            ),
+            Err(error) => error,
+        };
+
+        assert!(
+            error.message().contains("cache backend"),
+            "{}",
+            error.message()
+        );
+    }
+
+    /// Forge's Redis clients (cache, config sync) build with rustls by default: a `rediss://`
+    /// endpoint gets a client instead of being refused as needing TLS this build lacks.
+    #[tokio::test]
+    async fn rediss_endpoints_get_past_the_tls_check() {
+        let mut config = redis_config(DeploymentProfile::Cluster);
+        config.cache.endpoint = "rediss://127.0.0.1:1/0".into();
+        let error = aster_forge_cache::create_cache(
+            &config.cache,
+            aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+            aster_forge_cache::CacheMetrics::disabled(),
+        )
+        .await
+        .err()
+        .expect("nothing listens on port 1");
+        // Unreachable, not refused as needing TLS this build lacks (a configuration error).
+        assert!(error.is_unavailable(), "{error}");
     }
 
     #[tokio::test]

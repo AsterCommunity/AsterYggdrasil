@@ -9,10 +9,10 @@ use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::ConfigSyncRuntime;
 use aster_forge_db::DbHandles;
+use aster_forge_db::clock::Clock;
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_utils::id::RuntimeId;
-use aster_forge_utils::time::Clock;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,7 +34,7 @@ pub struct AppState {
     /// runtime leases), built from the verified migrations.
     pub forge_stores: ForgeStores,
     /// The wall clock every time-sensitive service reads.
-    pub clock: Arc<dyn Clock>,
+    pub clock: Clock,
     /// This process's runtime instance id: the lease owner, the scheduled task claimant and
     /// the mail outbox claimant.
     pub runtime_id: RuntimeId,
@@ -83,9 +83,7 @@ pub struct AppStateParts {
     /// The Forge-owned stores built from the verified migrations.
     pub forge_stores: ForgeStores,
     /// The wall clock every time-sensitive service reads.
-    pub clock: Arc<dyn Clock>,
-    /// This process's runtime instance id.
-    pub runtime_id: RuntimeId,
+    pub clock: Clock,
     /// Static, file/CLI-loaded configuration.
     pub config: Arc<Config>,
     /// Database-backed runtime configuration.
@@ -123,9 +121,9 @@ impl AppState {
 
         Ok(Self {
             db_handles: parts.db_handles,
+            runtime_id: parts.forge_stores.instance.clone(),
             forge_stores: parts.forge_stores,
             clock: parts.clock,
-            runtime_id: parts.runtime_id,
             config: parts.config,
             runtime_config: parts.runtime_config,
             cache: parts.cache,
@@ -194,7 +192,7 @@ impl AppState {
     }
 
     /// The wall clock every time-sensitive service reads.
-    pub fn clock(&self) -> &Arc<dyn Clock> {
+    pub fn clock(&self) -> &Clock {
         &self.clock
     }
 

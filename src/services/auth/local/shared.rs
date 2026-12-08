@@ -272,7 +272,7 @@ where
         return Err(email_already_exists_error());
     }
 
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let public_uuid = user_repo::unique_public_uuid(db).await?;
     user::ActiveModel {
         public_uuid: Set(public_uuid),

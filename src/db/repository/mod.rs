@@ -24,13 +24,3 @@ pub mod user_repo;
 pub mod wardrobe_item_repo;
 pub mod yggdrasil_session_forward_server_repo;
 pub mod yggdrasil_token_repo;
-
-/// The row a locking read found, for repository functions that report absence as `None`. The
-/// lock itself lasts until the caller's transaction ends.
-// TODO(AF #373): use LockedOne::into_option
-pub(crate) fn locked_row<M>(locked: aster_forge_db::lock::LockedOne<'_, M>) -> Option<M> {
-    match locked {
-        aster_forge_db::lock::LockedOne::Found(row) => Some(row.into_row()),
-        aster_forge_db::lock::LockedOne::Absent => None,
-    }
-}

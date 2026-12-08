@@ -41,4 +41,4 @@ TTL keys (`auth_access_token_ttl_secs`, `auth_refresh_token_ttl_secs`, ...) hot-
 
 ## Config Sync
 
-Multi-instance deployments enable `config_sync` (`redis` backend). Admin mutations publish reload notifications through `aster_forge_config::ConfigSyncRuntime`; followers apply them into their own `RuntimeConfig` snapshot. The namespace is `aster_yggdrasil.config_reload`.
+Multi-instance deployments enable `config_sync` (`redis` backend). Admin mutations publish reload notifications through `aster_forge_config::ConfigSyncRuntime`; followers apply them into their own `RuntimeConfig` snapshot. The message namespace is `com.astercosm.yggdrasil` (`src/components.rs`); Forge derives the reload topic `com.astercosm.yggdrasil.config_reload` from it, and the Redis channel adds the endpoint's database number (`com:astercosm:yggdrasil:config_reload:db<N>`). There is no topic setting.

@@ -24,7 +24,7 @@ background_tasks -> mail_outbox -> audit_manager -> audit_logs -> database
 ```
 
 - `src/runtime/assembly.rs` assembles the component graph and runs it.
-- `src/runtime/shutdown.rs` is the shutdown tail: after `run()` returns, the metrics provider drains; the Forge#74 audit-recovery hook will attach here when it lands upstream.
+- `src/runtime/shutdown.rs` is the shutdown tail: after `run()` returns, the audit writer drains first and any records it could not confirm are preserved to `data/audit-recovery` (`src/runtime/audit_recovery.rs`, Forge's `finish_audit`), then the metrics provider drains. Nothing replays the recovery file automatically, since an interrupted commit may already be stored: the operator reconciles it with `aster_forge_audit::recovered` and `AuditLogStore::create_many`, which skips entries already stored and keeps each record's original time.
 - `src/runtime/bootstrap.rs` installs panic hooks, initializes the JWT crypto provider, loads static config, and prepares runtime state.
 - `src/runtime/tasks.rs` registers background task consumers and scheduled runtime tasks.
 - `src/runtime/test_support.rs` provides shared test fixtures (never hand-assemble `AppStateParts` in tests).

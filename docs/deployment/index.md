@@ -14,6 +14,7 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 | --- | --- |
 | 先在本机跑通 | [快速开始](/guide/getting-started) |
 | 用 Docker 上线 | [Docker 部署](/deployment/docker) |
+| 升级已有实例 | [升级清单](/deployment/upgrade) |
 | 配公开访问地址 | [配置和密钥](/guide/configuration) |
 | 排查启动器、皮肤、进服问题 | [故障排查](/guide/troubleshooting) |
 | 理解材质和上传头像保存在哪里 | [对象存储](/guide/storage) |
@@ -54,7 +55,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前文档只覆盖单实例部署。
 
-在 `[deployment]` 中选择运行策略：默认 `profile = "single"`，允许 cache 失败后回退到 memory；`profile = "cluster"` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO，Redis degraded/unhealthy 时 readiness 返回 503。Forge runtime lease/claim 会协调周期任务、邮件 outbox、审计清理和材质一致性任务，不需要产品级 primary/follower 分支。
+在 `[deployment]` 中选择运行策略：默认 `profile = "single"`，仅在 Redis 不可达时回退到 memory cache（缓存配置错误一律拒绝启动）；`profile = "cluster"` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO，Redis degraded/unhealthy 时 readiness 返回 503。Forge runtime lease/claim 会协调周期任务、邮件 outbox、审计清理和材质一致性任务，不需要产品级 primary/follower 分支。使用 Redis cache 时，每个限流层在所有实例间共享一个限额，所以 Redis 不能淘汰这些 key：默认 `rate_limit.redis_eviction = "require_no_eviction"` 下，除非 Redis 使用 `maxmemory-policy noeviction`（或未设置 `maxmemory` 上限），否则拒绝启动。托管 Redis 常默认使用 `volatile-lru` 等会淘汰 key 的策略；请改掉该策略，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` 照常启动，并接受被淘汰的限流桶会重置其限额。
 
 ## 离线数据库迁移
 

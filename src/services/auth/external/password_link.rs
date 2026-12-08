@@ -10,13 +10,14 @@ use crate::runtime::SharedRuntimeState;
 use crate::services::auth::credentials::{self, CredentialCheck};
 use crate::services::auth::local;
 
-use super::normalize::{normalize_flow_token, token_hash};
+use super::normalize::normalize_flow_token;
 use super::resolution::{
     claims_without_provider_email, link_external_auth_identity_to_authenticated_user,
 };
 use super::{
     ExternalAuthPasswordLinkRequest, ExternalAuthPasswordLinkResult, ExternalAuthPrimaryLogin,
 };
+use aster_forge_crypto::TokenHash;
 
 /// Links the pending external identity carried by `input.flow_token` to an
 /// existing local account, authenticated by identifier + password through the
@@ -37,10 +38,14 @@ pub async fn link_with_password(
         return Err(AsterError::validation_error("password is required"));
     }
 
-    let now = state.clock().now();
+    // The flow is consumed below by a compare-and-swap on its unused state.
+    let now = crate::runtime::clock::consumption_time(
+        state.clock(),
+        "a concurrent consumption of this verification flow",
+    )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
-        &token_hash(&flow_token),
+        TokenHash::of(&flow_token).as_str(),
         now,
     )
     .await?

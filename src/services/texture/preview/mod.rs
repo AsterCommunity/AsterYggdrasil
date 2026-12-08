@@ -786,10 +786,10 @@ mod variant_identity_tests {
 #[cfg(test)]
 mod execution_paths_tests {
     use super::*;
+    use crate::runtime::test_support::wall_now;
     use crate::runtime::{AppState, test_support};
     use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
     use aster_forge_tasks::TaskRetryClass;
-    use aster_forge_utils::time::{Clock, SystemClock};
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
     use std::path::Path as StdPath;
 
@@ -941,15 +941,15 @@ mod execution_paths_tests {
             session_version: UserSet(1),
             email_verified_at: UserSet(None),
             pending_email: UserSet(None),
-            created_at: UserSet(SystemClock.now()),
-            updated_at: UserSet(SystemClock.now()),
+            created_at: UserSet(wall_now()),
+            updated_at: UserSet(wall_now()),
         }
         .insert(state.writer_db())
         .await
         .expect("owner user should insert");
         let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: corrupt_key,
@@ -960,7 +960,7 @@ mod execution_paths_tests {
         .await
         .expect("fixture blob should insert");
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            crate::db::repository::minecraft_texture_repo::create(txn, SystemClock.now(),
+            crate::db::repository::minecraft_texture_repo::create(txn, wall_now(),
             crate::db::repository::minecraft_texture_repo::CreateMinecraftTexture {
                 blob_id: blob.id,
                 user_id: 1,

@@ -100,8 +100,17 @@ pub(super) fn decode_claims<S: SharedRuntimeState>(
 /// Verifies an access token against an ad-hoc HMAC secret. Test and tooling
 /// entry point; production verification goes through the runtime config
 /// verifier.
-pub fn verify_token(token: &str, jwt_secret: &str) -> Result<AuthenticatedClaims> {
-    verify_typed_token(token, jwt_secret, aster_forge_auth::AuthTokenType::Access)
+pub fn verify_token(
+    token: &str,
+    jwt_secret: &str,
+    time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource>,
+) -> Result<AuthenticatedClaims> {
+    verify_typed_token(
+        token,
+        jwt_secret,
+        aster_forge_auth::AuthTokenType::Access,
+        time_source,
+    )
 }
 
 /// Verifies a token of an explicit type against an ad-hoc secret. Test and
@@ -120,13 +129,14 @@ pub fn verify_typed_token(
     token: &str,
     jwt_secret: &str,
     expected: aster_forge_auth::AuthTokenType,
+    time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> Result<AuthenticatedClaims> {
     use aster_forge_auth::{JwtKey, JwtPolicy, JwtVerifier};
     let key = JwtKey::hmac(jwt_secret)
         .map_err(|error| AsterError::internal_error(format!("jwt key: {error}")))?;
     let policy = JwtPolicy::new(crate::config::JWT_ISSUER, crate::config::JWT_AUDIENCE, 1, 1)
         .map_err(|error| AsterError::internal_error(format!("jwt policy: {error}")))?;
-    let verifier = JwtVerifier::with_system_clock(key, policy);
+    let verifier = JwtVerifier::new(key, policy, time_source);
     let verified = verifier
         .verify(token, expected)
         .map_err(|error| AsterError::auth_token_invalid(error.to_string()))?;

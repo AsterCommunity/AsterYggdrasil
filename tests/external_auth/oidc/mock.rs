@@ -1,5 +1,5 @@
+use crate::common::clock::wall_now;
 use actix_web::{App, HttpResponse, HttpServer, Responder, web};
-use aster_forge_utils::time::{Clock, SystemClock};
 use base64::Engine as _;
 use chrono::{Duration, Utc};
 use jsonwebtoken::{
@@ -213,7 +213,7 @@ impl MockOidcProvider {
             .expect("nonce override lock should not be poisoned")
             .clone();
         let nonce = nonce_override.as_deref().unwrap_or(nonce);
-        let now = SystemClock.now();
+        let now = wall_now();
         let mut claims = serde_json::json!({
             "iss": issuer,
             "sub": subject,

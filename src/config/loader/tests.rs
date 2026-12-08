@@ -666,30 +666,165 @@ fn shipped_example_config_loads() {
 }
 
 #[test]
-fn earlier_logging_keys_are_refused_at_load() {
+fn earlier_logging_keys_and_the_config_sync_topic_are_migrated_at_load() {
     use super::ConfigLocation;
 
-    let instance = make_temp_dir("earlier-logging-keys");
-    write(
-        &instance.join("config.toml"),
-        br#"[logging]
+    let instance = make_temp_dir("earlier-config-keys");
+    let earlier = br#"[logging]
 level = "info"
 format = "text"
 file = ""
 enable_rotation = true
 max_backups = 5
-"#,
-    );
+
+[config_sync]
+backend = "disabled"
+endpoint = ""
+topic = "aster_yggdrasil.config_reload"
+"#;
+    write(&instance.join("config.toml"), earlier);
     let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
-    let error = super::load_at(&location).unwrap_err();
-    assert!(
-        error.message().contains("unknown field")
-            && error
-                .message()
-                .contains("expected one of `level`, `targets`, `outputs`"),
-        "the error names the refused key: {}",
-        error.message()
+    let config = super::load_at(&location).expect("the earlier keys should be migrated");
+    assert_eq!(
+        config.logging,
+        aster_forge_logging::LoggingConfig::default()
     );
 
+    let rewritten = std::fs::read_to_string(instance.join("config.toml")).unwrap();
+    assert!(rewritten.contains("[[logging.outputs]]"), "{rewritten}");
+    assert!(!rewritten.contains("max_backups"), "{rewritten}");
+    assert!(!rewritten.contains("topic"), "{rewritten}");
+    let backups: Vec<_> = std::fs::read_dir(&instance)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("config.toml.bak-"))
+        })
+        .collect();
+    assert_eq!(
+        backups.len(),
+        1,
+        "one backup of the earlier file: {backups:?}"
+    );
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), earlier);
+
+    // A second start finds nothing to migrate and writes no further backup.
+    super::load_at(&location).expect("the migrated file should load");
+    let backup_count = std::fs::read_dir(&instance)
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("config.toml.bak-")
+        })
+        .count();
+    assert_eq!(backup_count, 1);
+
     let _ = std::fs::remove_dir_all(instance);
+}
+
+/// Every key-material field of the static config, set through `ASTER__` variables to values
+/// config-rs would coerce with `try_parsing` (a leading zero, a boolean word, a number too long
+/// for an `i64`), arrives byte for byte; typed fields still parse from the same strings.
+#[test]
+fn environment_values_reach_key_material_verbatim_and_still_parse_typed_fields() {
+    use secrecy::ExposeSecret;
+
+    const LEADING_ZERO: &str = "007123";
+    const BOOLEAN_WORD: &str = "TRUE";
+    const LONG_NUMBER: &str = "1234567890123456789012345";
+
+    let environment = super::process_environment().source(Some(
+        [
+            ("ASTER__AUTH__JWT_SECRET", LEADING_ZERO),
+            ("ASTER__AUTH__MFA_SECRET_KEY", LONG_NUMBER),
+            ("ASTER__OBJECT_STORAGE__S3__SECRET_ACCESS_KEY", BOOLEAN_WORD),
+            (
+                "ASTER__DATABASE__URL__BASE_URL",
+                "postgres://db.example/aster",
+            ),
+            ("ASTER__DATABASE__URL__PASSWORD", LONG_NUMBER),
+            (
+                "ASTER__CACHE__ENDPOINT__BASE_URL",
+                "redis://cache.example:6379/0",
+            ),
+            ("ASTER__CACHE__ENDPOINT__PASSWORD", LEADING_ZERO),
+            (
+                "ASTER__CONFIG_SYNC__ENDPOINT__BASE_URL",
+                "redis://cache.example:6379/1",
+            ),
+            ("ASTER__CONFIG_SYNC__ENDPOINT__PASSWORD", BOOLEAN_WORD),
+            ("ASTER__SERVER__HOST", LEADING_ZERO),
+            ("ASTER__SERVER__PORT", "8081"),
+            ("ASTER__AUTH__PASSWORD_HASH_MAX_CONCURRENCY", "3"),
+            ("ASTER__RATE_LIMIT__ENABLED", "false"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect(),
+    ));
+    let config: super::Config = config::Config::builder()
+        .add_source(environment)
+        .build()
+        .unwrap()
+        .try_deserialize()
+        .unwrap();
+
+    assert_eq!(config.auth.jwt_secret.expose_secret(), LEADING_ZERO);
+    assert_eq!(config.auth.mfa_secret_key.expose_secret(), LONG_NUMBER);
+    assert_eq!(
+        config.texture_storage.s3.secret_access_key.expose_secret(),
+        BOOLEAN_WORD
+    );
+    let Some(aster_forge_db::DatabaseUrl::Credentials { password, .. }) = &config.database.url
+    else {
+        panic!("the database URL should read as base URL plus credentials");
+    };
+    assert_eq!(password.as_deref(), Some(LONG_NUMBER));
+    let aster_forge_cache::CacheEndpoint::Credentials { password, .. } = &config.cache.endpoint
+    else {
+        panic!("the cache endpoint should read as base URL plus credentials");
+    };
+    assert_eq!(password.as_deref(), Some(LEADING_ZERO));
+    let aster_forge_config::ConfigSyncEndpoint::Credentials { password, .. } =
+        &config.config_sync.endpoint
+    else {
+        panic!("the config sync endpoint should read as base URL plus credentials");
+    };
+    assert_eq!(password.as_deref(), Some(BOOLEAN_WORD));
+
+    assert_eq!(config.server.host, LEADING_ZERO);
+    assert_eq!(config.server.port, 8081);
+    assert_eq!(config.auth.password_hash_max_concurrency, 3);
+    assert!(!config.rate_limit.enabled);
+}
+
+/// Two variables that set one key refuse the load, naming both and never a value; distinct keys
+/// pass (AF #432).
+#[test]
+fn environment_variables_setting_one_key_twice_are_refused() {
+    use aster_forge_config::environment::EnvironmentKeys;
+
+    let colliding = EnvironmentKeys::from_names(
+        super::ENV_PREFIX,
+        ["ASTER__AUTH__JWT_SECRET", "aster__auth.jwt_secret"],
+    );
+    let error = super::refuse_environment_collisions(&colliding).unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("ASTER__AUTH__JWT_SECRET")
+            && message.contains("aster__auth.jwt_secret")
+            && message.contains("auth.jwt_secret"),
+        "{message}"
+    );
+
+    let distinct = EnvironmentKeys::from_names(
+        super::ENV_PREFIX,
+        ["ASTER__AUTH__JWT_SECRET", "ASTER__SERVER__PORT"],
+    );
+    super::refuse_environment_collisions(&distinct).unwrap();
 }

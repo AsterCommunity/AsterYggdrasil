@@ -34,6 +34,10 @@ pub struct ForgeStores {
     pub verification_tokens: VerificationTokenStore,
     /// How often a verification mail is sent per purpose and subject.
     pub verification_cooldowns: CooldownStore,
+    /// The process's runtime id: the mail outbox claimant here, and the lease owner and
+    /// scheduled task claimant through [`crate::runtime::AppState`], which takes it from
+    /// these stores so one process never runs under two ids.
+    pub instance: RuntimeId,
 }
 
 impl ForgeStores {
@@ -55,7 +59,7 @@ impl ForgeStores {
                 ready,
                 SystemConfigStoreConfig::new(&CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS),
             )?,
-            mail_outbox: MailOutboxStore::connect_with(ready, instance)?,
+            mail_outbox: MailOutboxStore::connect_with(ready, instance.clone())?,
             audit_logs: AuditLogStore::connect(ready)?,
             scheduled_tasks: ScheduledTaskDbStore::connect(ready)?,
             runtime_leases: RuntimeLeaseDbStore::connect(ready)?,
@@ -67,6 +71,7 @@ impl ForgeStores {
                 ready,
                 CooldownKey::derive(verification_key),
             )?,
+            instance,
         })
     }
 }

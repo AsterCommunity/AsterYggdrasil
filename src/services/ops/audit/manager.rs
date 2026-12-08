@@ -1,6 +1,5 @@
 use aster_forge_audit::{AuditLogCreate, AuditWriter};
 use aster_forge_utils::idempotency_key::IdempotencyKey;
-use chrono::{DateTime, Utc};
 
 use super::context::AuditContext;
 use crate::config::RuntimeConfig;
@@ -44,7 +43,6 @@ fn audit_log_request(
     entity_id: Option<i64>,
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
-    created_at: DateTime<Utc>,
 ) -> Option<AuditLogCreate> {
     let idempotency_key =
         match IdempotencyKey::parse(&format!("audit:{}", uuid::Uuid::new_v4().as_hyphenated())) {
@@ -68,13 +66,11 @@ fn audit_log_request(
         details: details.map(|value| value.to_string()),
         ip_address: ctx.ip_address.clone(),
         user_agent: ctx.user_agent.clone(),
-        created_at,
     })
 }
 
 async fn record_prechecked(
     writer: &AuditWriter,
-    created_at: DateTime<Utc>,
     input: AuditLogInput<'_>,
     details: Option<serde_json::Value>,
 ) {
@@ -85,7 +81,6 @@ async fn record_prechecked(
         input.entity_id,
         input.entity_name,
         details,
-        created_at,
     ) else {
         return;
     };
@@ -120,7 +115,6 @@ pub async fn log<S>(
 
     record_prechecked(
         state.audit_writer(),
-        state.clock().now(),
         AuditLogInput {
             ctx,
             action,
@@ -139,7 +133,6 @@ pub async fn log<S>(
 pub async fn log_with_writer_and_config<F>(
     writer: &AuditWriter,
     runtime_config: &RuntimeConfig,
-    created_at: DateTime<Utc>,
     input: AuditLogInput<'_>,
     details: F,
 ) where
@@ -149,7 +142,7 @@ pub async fn log_with_writer_and_config<F>(
         return;
     }
 
-    record_prechecked(writer, created_at, input, details()).await;
+    record_prechecked(writer, input, details()).await;
 }
 
 /// [`log`] variant building the details JSON lazily, so serialization cost is
@@ -172,7 +165,6 @@ pub async fn log_with_details<S, F>(
 
     record_prechecked(
         state.audit_writer(),
-        state.clock().now(),
         AuditLogInput {
             ctx,
             action,

@@ -152,13 +152,10 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
         self
     }
 
+    /// The initial steps, dated with the task's creation time.
     fn steps_json(&self) -> Result<Option<StoredTaskSteps>> {
         if self.include_steps {
-            serialize_task_steps(&registry::initial_task_steps(
-                S::KIND,
-                &aster_forge_utils::time::SystemClock,
-            ))
-            .map(Some)
+            serialize_task_steps(&registry::initial_task_steps(S::KIND, self.created_at)).map(Some)
         } else {
             Ok(None)
         }
@@ -257,8 +254,12 @@ pub(in crate::services::ops::task) async fn create_typed_task_record<S: Backgrou
     let task = insert_typed_task_record(
         state,
         state.writer_db(),
-        TypedTaskCreate::<S>::new(display_name, state.clock().now(), payload.clone())
-            .creator_user_id(creator_user_id),
+        TypedTaskCreate::<S>::new(
+            display_name,
+            crate::runtime::clock::unlocked_write_time(state.clock())?,
+            payload.clone(),
+        )
+        .creator_user_id(creator_user_id),
     )
     .await?;
     state.wake_background_task_dispatcher();

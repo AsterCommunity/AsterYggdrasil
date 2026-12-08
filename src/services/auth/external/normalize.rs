@@ -116,14 +116,6 @@ pub(super) fn normalize_allowed_domains(value: Option<Vec<String>>) -> Result<Op
     forge_normalize::normalize_allowed_domains(value).map_err(crate::errors::AsterError::from)
 }
 
-pub(super) fn state_hash(state: &str) -> String {
-    forge_normalize::state_hash(state)
-}
-
-pub(super) fn token_hash(token: &str) -> String {
-    forge_normalize::token_hash(token)
-}
-
 /// Where a completed external login lands when the flow carried no explicit
 /// return path: the app home.
 pub(super) fn default_return_path() -> String {

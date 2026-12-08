@@ -17,7 +17,7 @@ use super::checkpoint::{
     ensure_checkpoint_table, initialize_checkpoint, mark_checkpoint_failed, resume_message,
     update_checkpoint,
 };
-use super::helpers::now_ms;
+use super::helpers::{now_ms, process_clock};
 use super::model::{ApplyExecution, ApplyModeContext, MigrationCheckpoint};
 use super::verify::{verification_message, verification_ready, verify_target};
 use crate::cli::common::database::{DatabaseAccess, connect_database, pending_migrations};
@@ -32,14 +32,21 @@ use crate::cli::common::database::{DatabaseAccess, connect_database, pending_mig
 /// still goes through the held session. Servers must be stopped for this offline command.
 async fn prepare_target_schema(ctx: &ApplyModeContext<'_>) -> Result<()> {
     let prepared = match ctx.target_db.get_database_backend() {
-        DbBackend::Sqlite => Migrator::run(ctx.target_db).await.map(drop),
+        DbBackend::Sqlite => Migrator::run(ctx.target_db, process_clock())
+            .await
+            .map(drop),
         _ => {
             let schema_db =
                 connect_database(&ctx.args.target_database_url, DatabaseAccess::ReadWrite).await?;
-            let prepared = Migrator::run(&schema_db).await.map(drop);
-            schema_db.close().await.map_err(|_| {
-                AsterError::database_operation("failed to close the target schema connection")
-            })?;
+            let prepared = Migrator::run(&schema_db, process_clock()).await.map(drop);
+            let closed = schema_db.close().await;
+            // A migration failure is the error to report; a close failure only when the
+            // migrations succeeded.
+            if prepared.is_ok() && closed.is_err() {
+                return Err(AsterError::database_operation(
+                    "failed to close the target schema connection",
+                ));
+            }
             prepared
         }
     };
@@ -119,7 +126,7 @@ pub(super) async fn execute_apply_mode(ctx: ApplyModeContext<'_>) -> Result<Appl
     checkpoint.checkpoint.current_table_index =
         usize_to_i64(ctx.source_plans.len(), "source plan count")?;
     checkpoint.checkpoint.current_table_offset = 0;
-    checkpoint.checkpoint.updated_at_ms = now_ms();
+    checkpoint.checkpoint.updated_at_ms = now_ms()?;
     checkpoint.checkpoint.heartbeat_at_ms = checkpoint.checkpoint.updated_at_ms;
     if let Err(error) = update_checkpoint(ctx.target_db, &checkpoint.checkpoint).await {
         mark_checkpoint_failed_best_effort(ctx.target_db, &mut checkpoint.checkpoint, &error).await;
@@ -161,7 +168,7 @@ pub(super) async fn execute_apply_mode(ctx: ApplyModeContext<'_>) -> Result<Appl
         usize_to_i64(ctx.source_plans.len(), "source plan count")?;
     checkpoint.checkpoint.current_table_offset = 0;
     checkpoint.checkpoint.last_error = None;
-    checkpoint.checkpoint.updated_at_ms = now_ms();
+    checkpoint.checkpoint.updated_at_ms = now_ms()?;
     checkpoint.checkpoint.heartbeat_at_ms = checkpoint.checkpoint.updated_at_ms;
 
     let stages = vec![

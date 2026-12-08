@@ -2,8 +2,6 @@
 //!
 //! 这里集中放置时间戳、布尔值和数据库迁移子模块间复用的小工具。
 
-use aster_forge_utils::time::{Clock, SystemClock};
-
 use sea_orm::{ConnectionTrait, DbBackend};
 
 use crate::cli::common::database::{quote_ident, scalar_i64};
@@ -21,8 +19,21 @@ where
     .await
 }
 
-pub(super) fn now_ms() -> i64 {
-    SystemClock.now().timestamp_millis()
+/// The process clock of this CLI run: one source for the target's schema migrations and every
+/// checkpoint time it writes.
+static CLOCK: std::sync::LazyLock<crate::runtime::clock::Clock> = std::sync::LazyLock::new(|| {
+    crate::runtime::clock::Clock::new(std::sync::Arc::new(aster_forge_utils::time::SystemClock))
+});
+
+/// The process clock of this CLI run, for the target's schema migrations.
+pub(super) fn process_clock() -> crate::runtime::clock::Clock {
+    CLOCK.clone()
+}
+
+/// A checkpoint time. The migration holds the target exclusively (its migration lock), so no
+/// other writer's row lock stands between the reading and the checkpoint write.
+pub(super) fn now_ms() -> Result<i64> {
+    Ok(crate::runtime::clock::unlocked_write_time(&CLOCK)?.timestamp_millis())
 }
 
 pub(super) fn parse_bool(value: &str) -> Option<bool> {

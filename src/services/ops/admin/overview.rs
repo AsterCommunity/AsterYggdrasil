@@ -205,13 +205,14 @@ pub struct AdminOverviewResp {
 /// per-service statuses, latest system health, the 7-day activity trend, and
 /// the most recent audit entries.
 pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
+    // The dashboard's counts are plain reads, dated for display.
+    let now = crate::runtime::clock::read_time(state.clock())?;
     let total_users = user_repo::count_all(state.reader_db()).await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    let active_session_count =
-        auth_session_repo::count_active(state.reader_db(), state.clock().now()).await?;
+    let active_session_count = auth_session_repo::count_active(state.reader_db(), now).await?;
     let active_yggdrasil_token_count =
-        yggdrasil_token_repo::count_active(state.reader_db(), state.clock().now()).await?;
+        yggdrasil_token_repo::count_active(state.reader_db(), now).await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -293,7 +294,7 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
 /// Builds the last [`ACTIVITY_TREND_DAYS`] days of per-day activity counts
 /// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
-    let today = state.clock().now().date_naive();
+    let today = crate::runtime::clock::read_time(state.clock())?.date_naive();
     let mut points = Vec::new();
 
     for day_offset in (0..ACTIVITY_TREND_DAYS).rev() {
@@ -545,7 +546,8 @@ fn unknown_system_health(
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
+    use aster_forge_utils::time::ManualClock;
     use std::sync::Arc;
 
     use aster_forge_runtime::health::{HealthComponentDetail, HealthComponentDetailValue};
@@ -575,11 +577,24 @@ mod tests {
         yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
     };
     async fn test_state() -> AppState {
+        test_state_on(crate::runtime::test_support::memory_database().await).await
+    }
+
+    /// A test state whose stores read a `ManualClock`: the audit store dates each row by the
+    /// clock, so a test seeds audit rows at chosen times. The state's own clock stays the
+    /// system clock the overview reads.
+    async fn test_state_with_store_clock() -> (AppState, ManualClock) {
+        let clock = ManualClock::new(wall_now());
+        let test_db =
+            crate::runtime::test_support::memory_database_with_clock(Arc::new(clock.clone())).await;
+        (test_state_on(test_db).await, clock)
+    }
+
+    async fn test_state_on(test_db: crate::runtime::test_support::TestDatabase) -> AppState {
         let texture_root = std::env::temp_dir().join(format!(
             "asteryggdrasil-admin-overview-{}",
             uuid::Uuid::new_v4()
         ));
-        let test_db = crate::runtime::test_support::memory_database().await;
         crate::services::ops::config::ensure_defaults(&test_db.stores.system_config)
             .await
             .expect("admin overview test defaults should seed");
@@ -604,7 +619,7 @@ mod tests {
     ) -> aster_yggdrasil_model::entities::user::Model {
         user_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             username,
             &format!("{username}@example.com"),
             "password-hash",
@@ -646,7 +661,7 @@ mod tests {
     ) -> aster_yggdrasil_model::entities::minecraft_profile::Model {
         minecraft_profile_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             user_id,
             &aster_forge_utils::id::new_short_token(),
             name,
@@ -681,7 +696,7 @@ mod tests {
     async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
         let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: hash,
@@ -695,7 +710,7 @@ mod tests {
             aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
                 minecraft_texture_repo::create(
                     txn,
-                    SystemClock.now(),
+                    wall_now(),
                     minecraft_texture_repo::CreateMinecraftTexture {
                         blob_id: blob.id,
                         user_id,
@@ -712,7 +727,7 @@ mod tests {
             .expect("admin overview test texture should insert");
         crate::db::repository::wardrobe_item_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             &texture,
             None,
         )
@@ -728,7 +743,7 @@ mod tests {
     ) {
         let blob = crate::db::repository::texture_blob_repo::create(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: hash,
@@ -742,7 +757,7 @@ mod tests {
             aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
                 minecraft_texture_repo::create(
                     txn,
-                    SystemClock.now(),
+                    wall_now(),
                     minecraft_texture_repo::CreateMinecraftTexture {
                         blob_id: blob.id,
                         user_id,
@@ -773,7 +788,7 @@ mod tests {
         refresh_expires_at: chrono::DateTime<Utc>,
         revoked_at: Option<chrono::DateTime<Utc>>,
     ) {
-        let now = SystemClock.now();
+        let now = wall_now();
         auth_session_repo::create(
             state.writer_db(),
             auth_session::ActiveModel {
@@ -800,7 +815,7 @@ mod tests {
         selected_profile_id: Option<i64>,
         expires_at: chrono::DateTime<Utc>,
     ) {
-        let now = SystemClock.now();
+        let now = wall_now();
         yggdrasil_token_repo::create(
             state.writer_db(),
             yggdrasil_token_repo::CreateYggdrasilToken {
@@ -819,7 +834,7 @@ mod tests {
     }
 
     async fn insert_task(state: &AppState, status: BackgroundTaskStatus, display_name: &str) {
-        let now = SystemClock.now();
+        let now = wall_now();
         background_task_repo::create(
             state.writer_db(),
             background_task::ActiveModel {
@@ -868,7 +883,7 @@ mod tests {
         status: RuntimeSystemHealthStatus,
         components: Vec<RuntimeSystemHealthComponent>,
     ) -> aster_yggdrasil_model::entities::background_task::Model {
-        let finished_at = SystemClock.now();
+        let finished_at = wall_now();
         let started_at = finished_at - Duration::milliseconds(250);
         record_runtime_task_run(
             state,
@@ -889,7 +904,7 @@ mod tests {
         state: &AppState,
         outcome: RuntimeTaskRunOutcome,
     ) -> aster_yggdrasil_model::entities::background_task::Model {
-        let finished_at = SystemClock.now();
+        let finished_at = wall_now();
         let started_at = finished_at - Duration::milliseconds(150);
         record_runtime_task_run(
             state,
@@ -904,7 +919,7 @@ mod tests {
     }
 
     async fn insert_invalid_system_health_task(state: &AppState) {
-        let now = SystemClock.now();
+        let now = wall_now();
         background_task_repo::create(
             state.writer_db(),
             background_task::ActiveModel {
@@ -947,18 +962,30 @@ mod tests {
         .expect("admin overview test invalid health task should insert");
     }
 
-    async fn insert_audit_log(state: &AppState, id: i64, created_at: chrono::DateTime<Utc>) {
-        insert_audit_log_with_action(state, id, AuditAction::UserLogin, created_at).await;
+    /// Writes one audit row with the store's clock at `created_at`, then puts the clock back
+    /// at the system time for the writes that follow.
+    async fn insert_audit_row_at(
+        state: &AppState,
+        clock: &ManualClock,
+        created_at: chrono::DateTime<Utc>,
+        request: aster_forge_audit::AuditLogCreate,
+    ) {
+        clock.set(created_at);
+        crate::runtime::test_support::insert_audit_row(state, request).await;
+        clock.set(wall_now());
     }
 
-    async fn insert_audit_log_with_action(
+    async fn insert_audit_log(
         state: &AppState,
+        clock: &ManualClock,
         id: i64,
-        action: AuditAction,
         created_at: chrono::DateTime<Utc>,
     ) {
-        crate::runtime::test_support::insert_audit_row(
+        let action = AuditAction::UserLogin;
+        insert_audit_row_at(
             state,
+            clock,
+            created_at,
             aster_forge_audit::AuditLogCreate {
                 idempotency_key: crate::runtime::test_support::audit_key(),
                 user_id: 1,
@@ -969,7 +996,6 @@ mod tests {
                 details: Some(serde_json::json!({ "id": id }).to_string()),
                 ip_address: Some("127.0.0.1".to_string()),
                 user_agent: Some("admin-overview-test".to_string()),
-                created_at,
             },
         )
         .await;
@@ -977,6 +1003,7 @@ mod tests {
 
     async fn insert_yggdrasil_audit_log(
         state: &AppState,
+        clock: &ManualClock,
         id: i64,
         action: AuditAction,
         user_id: i64,
@@ -1005,8 +1032,10 @@ mod tests {
             .to_string()
         });
 
-        crate::runtime::test_support::insert_audit_row(
+        insert_audit_row_at(
             state,
+            clock,
+            created_at,
             aster_forge_audit::AuditLogCreate {
                 idempotency_key: crate::runtime::test_support::audit_key(),
                 user_id,
@@ -1017,7 +1046,6 @@ mod tests {
                 details,
                 ip_address: Some("127.0.0.1".to_string()),
                 user_agent: Some("admin-overview-test".to_string()),
-                created_at,
             },
         )
         .await;
@@ -1040,7 +1068,7 @@ mod tests {
         let user = insert_user(&state, "overview-user").await;
         let profile = insert_profile(&state, user.id, "OverviewPlayer").await;
         insert_texture(&state, user.id, "overview-texture.png").await;
-        let now = SystemClock.now();
+        let now = wall_now();
         insert_session(
             &state,
             user.id,
@@ -1114,8 +1142,8 @@ mod tests {
 
     #[tokio::test]
     async fn overview_returns_seven_day_activity_trend_by_utc_day() {
-        let state = test_state().await;
-        let today = SystemClock.now().date_naive();
+        let (state, clock) = test_state_with_store_clock().await;
+        let today = wall_now().date_naive();
         let today_start = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
         let two_days_ago = today_start - Duration::days(2);
         let outside_window = today_start - Duration::days(8);
@@ -1137,6 +1165,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             900,
             AuditAction::YggdrasilAuthenticate,
             old_user.id,
@@ -1146,6 +1175,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             901,
             AuditAction::YggdrasilJoinServer,
             today_user.id,
@@ -1155,6 +1185,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             904,
             AuditAction::YggdrasilRefreshToken,
             today_user.id,
@@ -1164,6 +1195,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &clock,
             902,
             AuditAction::YggdrasilRefreshToken,
             old_user.id,
@@ -1171,7 +1203,7 @@ mod tests {
             outside_window,
         )
         .await;
-        insert_audit_log(&state, 903, today_start).await;
+        insert_audit_log(&state, &clock, 903, today_start).await;
 
         let response = overview(&state).await.unwrap();
         let dates = response
@@ -1430,7 +1462,7 @@ mod tests {
         let state = test_state().await;
         let user = insert_user(&state, "auth-boundary-user").await;
         let profile = insert_profile(&state, user.id, "BoundaryPlayer").await;
-        let now = SystemClock.now();
+        let now = wall_now();
 
         insert_session(
             &state,
@@ -1481,13 +1513,9 @@ mod tests {
             now + Duration::hours(1),
         )
         .await;
-        yggdrasil_token_repo::revoke_by_access_hash(
-            state.writer_db(),
-            SystemClock.now(),
-            "revoked-token",
-        )
-        .await
-        .unwrap();
+        yggdrasil_token_repo::revoke_by_access_hash(state.writer_db(), wall_now(), "revoked-token")
+            .await
+            .unwrap();
         insert_yggdrasil_token(
             &state,
             user.id,
@@ -1498,7 +1526,7 @@ mod tests {
         .await;
         yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             profile.id,
         )
         .await
@@ -1545,10 +1573,16 @@ mod tests {
 
     #[tokio::test]
     async fn overview_limits_recent_activity_to_latest_entries() {
-        let state = test_state().await;
-        let base = SystemClock.now() - Duration::minutes(30);
+        let (state, clock) = test_state_with_store_clock().await;
+        let base = wall_now() - Duration::minutes(30);
         for index in 0..(RECENT_ACTIVITY_LIMIT + 3) {
-            insert_audit_log(&state, index as i64, base + Duration::seconds(index as i64)).await;
+            insert_audit_log(
+                &state,
+                &clock,
+                index as i64,
+                base + Duration::seconds(index as i64),
+            )
+            .await;
         }
 
         let response = overview(&state).await.unwrap();

@@ -5,7 +5,6 @@ use crate::config::RateLimitConfig;
 use crate::errors::Result;
 use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::actix::rate_limit::{NormalizedStringRateLimiter, RateLimitRejection};
-use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
 use std::sync::Arc;
 
@@ -38,12 +37,8 @@ impl YggdrasilRateLimiter {
             )))
         };
         Ok(Self {
-            authenticate: keyed(ReverseDns::new(
-                "com.astercosm.yggdrasil.rate-limit.authenticate",
-            ))?,
-            signout: keyed(ReverseDns::new(
-                "com.astercosm.yggdrasil.rate-limit.signout",
-            ))?,
+            authenticate: keyed(crate::components::RATE_LIMIT_AUTHENTICATE_TIER)?,
+            signout: keyed(crate::components::RATE_LIMIT_SIGNOUT_TIER)?,
         })
     }
 

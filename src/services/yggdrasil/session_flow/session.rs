@@ -275,7 +275,9 @@ where
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     for upstream in weighted_forward_order(servers) {
-        let checked_at = state.clock().now();
+        // Dates the upstream's health record, a diagnostic.
+        let checked_at =
+            crate::runtime::clock::read_time(state.clock()).map_err(YggdrasilError::from)?;
         tracing::debug!(
             upstream_id = upstream.id,
             upstream_name = %upstream.display_name,

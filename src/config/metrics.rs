@@ -40,7 +40,7 @@ pub fn create_provider(
         .create_provider(aster_forge_metrics::MetricsIdentity {
             service_name: "asteryggdrasil".into(),
             service_version: env!("CARGO_PKG_VERSION").into(),
-            profile_namespace: "com.astercosm.yggdrasil".into(),
+            profile_namespace: crate::components::PRODUCT_NAMESPACE,
             role: "server".into(),
             node_mode: None,
             instance_id: instance_id.to_owned(),
@@ -151,8 +151,14 @@ mod tests {
             };
             let error = config.validate().unwrap_err();
             assert!(
-                error.to_string().contains("environment is invalid"),
-                "{environment:?} should be rejected: {error}"
+                matches!(
+                    error,
+                    aster_forge_config::ConfigCoreError::InvalidSetting {
+                        field: "observability.environment",
+                        problem: aster_forge_config::ConfigSettingProblem::InvalidText { .. },
+                    }
+                ),
+                "{environment:?} should be rejected: {error:?}"
             );
         }
 
@@ -180,7 +186,20 @@ mod tests {
             ..ObservabilityConfig::default()
         };
         let error = config.validate().unwrap_err();
-        assert!(error.to_string().contains("timeout must be"), "{error}");
+        let aster_forge_config::ConfigCoreError::InvalidSection { section, source } = &error else {
+            panic!("an invalid OTLP push setting refuses the section: {error:?}");
+        };
+        assert_eq!(*section, "observability.otlp_metrics");
+        assert!(
+            matches!(
+                source.downcast_ref::<aster_forge_metrics::MetricError>(),
+                Some(aster_forge_metrics::MetricError::InvalidConfiguration {
+                    field: "observability.otlp_metrics.timeout",
+                    problem: aster_forge_metrics::MetricConfigProblem::InvalidTimeout,
+                })
+            ),
+            "{source:?}"
+        );
 
         // Inactive OTLP settings stay unvalidated.
         let config = ObservabilityConfig {

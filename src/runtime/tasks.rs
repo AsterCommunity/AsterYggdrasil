@@ -6,20 +6,17 @@ use actix_web::web;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
-use crate::components::{SCHEDULED_TASKS_COMPONENT, TASK_CONSUMERS_COMPONENT};
+use crate::components::{
+    BACKGROUND_TASKS_LEASE_ID, PRODUCT_NAMESPACE, SCHEDULED_TASKS_COMPONENT,
+    TASK_CONSUMERS_COMPONENT,
+};
 use crate::config::operations;
 use crate::runtime::{AppState, SharedRuntimeState};
 use crate::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_tasks::BackgroundTasks;
-use aster_forge_utils::reverse_dns::ReverseDns;
 
 const MAINTENANCE_CLEANUP_JITTER_CAP: Duration = Duration::from_secs(30);
-/// The scheduled task namespace. The legacy `aster_yggdrasil` namespace is renamed to it by the
-/// scheduled task import migration.
-const SCHEDULED_TASK_NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
-const BACKGROUND_TASK_RUNTIME_LEASE_ID: ReverseDns =
-    ReverseDns::new("aster_yggdrasil.background_tasks");
 const BACKGROUND_TASK_RUNTIME_LEASE_TTL: Duration = Duration::from_secs(30);
 const BACKGROUND_TASK_RUNTIME_LEASE_RENEW_INTERVAL: Duration = Duration::from_secs(10);
 const BACKGROUND_TASK_RUNTIME_LEASE_STANDBY_RETRY_INTERVAL: Duration = Duration::from_secs(5);
@@ -152,12 +149,11 @@ async fn run_scheduled_runtime_group(
 ) {
     let stores = state.forge_stores().clone();
     let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
-        SCHEDULED_TASK_NAMESPACE,
-        BACKGROUND_TASK_RUNTIME_LEASE_ID,
+        PRODUCT_NAMESPACE,
+        BACKGROUND_TASKS_LEASE_ID,
         state.runtime_id.clone(),
         stores.runtime_leases,
         stores.scheduled_tasks,
-        state.clock().clone(),
         state,
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)

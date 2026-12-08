@@ -30,12 +30,18 @@ pub struct TestDatabase {
 pub async fn memory_rate_limiter() -> aster_forge_cache::GcraLimiter {
     let cache = aster_forge_cache::create_cache(
         &aster_forge_cache::CacheConfig::default(),
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
-    aster_forge_cache::GcraLimiter::new(cache, aster_forge_cache::RedisEvictionPolicy::default())
-        .await
-        .expect("memory GCRA limiter should start")
+    .await
+    .expect("test cache should build");
+    aster_forge_cache::GcraLimiter::new(
+        cache,
+        aster_forge_cache::RedisEvictionPolicy::default(),
+        Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await
+    .expect("memory GCRA limiter should start")
 }
 
 /// The per-IP limiter set built from the default config, for unit tests that
@@ -64,9 +70,17 @@ pub async fn setup_state_from_db(database: TestDatabase) -> AppState {
 /// Used by tests that need a customized `Config` (e.g. a temp local storage root).
 pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>) -> AppState {
     let TestDatabase { db, stores } = database;
-    let cache =
-        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
-            .await;
+    // One time source for the state's clock, the JWT runtimes, the login backoff and the rate
+    // limiter.
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
+        Arc::new(aster_forge_utils::time::SystemClock);
+    let cache = aster_forge_cache::create_cache(
+        &config.cache,
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
+    .expect("test cache should build");
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config
         .reload(&stores.system_config)
@@ -79,18 +93,20 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
             crate::services::auth::credentials::login_backoff(
                 &config.rate_limit,
                 cache.clone(),
-                Arc::new(aster_forge_utils::time::SystemClock),
+                time_source.clone(),
             ),
             config
                 .auth
                 .signature_key_master_key()
                 .expect("test config should carry a valid signature master key"),
+            time_source.clone(),
         )
         .await
         .expect("auth runtimes should install in test state");
     let rate_limiter = aster_forge_cache::GcraLimiter::new(
         cache.clone(),
         aster_forge_cache::RedisEvictionPolicy::default(),
+        time_source.clone(),
     )
     .await
     .expect("test GCRA limiter should start");
@@ -99,15 +115,16 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     let state = AppState::from_parts(AppStateParts {
         db_handles: aster_forge_db::DbHandles::single(db),
         forge_stores: stores,
-        clock: Arc::new(aster_forge_utils::time::SystemClock),
-        runtime_id: RuntimeId::generate(),
+        clock: crate::runtime::clock::Clock::new(time_source),
         config: config.clone(),
         runtime_config,
         cache,
         texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
             .expect("test object storage should initialize"),
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
+            crate::components::PRODUCT_NAMESPACE,
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer,
         rate_limiter,
@@ -132,8 +149,25 @@ pub fn test_verification_key() -> aster_forge_crypto::MasterKey {
         .expect("the test verification master key should be valid")
 }
 
+/// The system wall clock for test fixtures (seeded rows, request bodies, a `ManualClock`'s start):
+/// a reading no lock precedes, through the same `Clock` handle production reads, since the
+/// clippy contract refuses reading a `TimeSource` directly.
+pub fn wall_now() -> chrono::DateTime<chrono::Utc> {
+    crate::runtime::clock::Clock::new(Arc::new(aster_forge_utils::time::SystemClock))
+        .now_unlocked(crate::runtime::clock::WaitBound::NoLock)
+        .expect("the system clock should read a storable time")
+}
+
 /// Connects an in-memory SQLite database, runs every migration and builds the Forge stores.
 pub async fn memory_database() -> TestDatabase {
+    memory_database_with_clock(Arc::new(aster_forge_utils::time::SystemClock)).await
+}
+
+/// [`memory_database`] whose stores read `clock`: the audit and mail stores date their rows
+/// from it, so a test seeds rows at chosen times by setting a `ManualClock` before each write.
+pub async fn memory_database_with_clock(
+    clock: Arc<dyn aster_forge_utils::time::TimeSource>,
+) -> TestDatabase {
     let handles = crate::db::open_database(
         &aster_forge_db::DatabaseConfig {
             url: "sqlite::memory:".into(),
@@ -145,9 +179,10 @@ pub async fn memory_database() -> TestDatabase {
     .await
     .expect("test database should connect");
     let db = handles.writer().clone();
-    let ready = aster_yggdrasil_migration::Migrator::run(&db)
-        .await
-        .expect("test database migration should run");
+    let ready =
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::Clock::new(clock))
+            .await
+            .expect("test database migration should run");
     let stores = ForgeStores::connect(&ready, RuntimeId::generate(), &test_verification_key())
         .expect("Forge stores should build");
     TestDatabase { db, stores }

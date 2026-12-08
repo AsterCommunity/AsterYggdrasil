@@ -7,13 +7,8 @@ fn root() -> TempDirGuard {
     TempDirGuard::new(root, "operator config fixture")
 }
 
-fn env(values: &[(&str, &str)]) -> Environment {
-    process_environment().source(Some(
-        values
-            .iter()
-            .map(|&(key, value)| (key.to_owned(), value.to_owned()))
-            .collect(),
-    ))
+fn env(values: &[(&str, &str)]) -> EnvironmentSnapshot {
+    EnvironmentSnapshot::from_pairs(values)
 }
 
 #[test]
@@ -143,4 +138,41 @@ fn malformed_or_invalid_existing_configuration_is_rejected_without_writes() {
         "[database]\nurl = \"\"\n"
     );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn earlier_keys_are_read_migrated_without_writing_and_their_variables_are_refused() {
+    let root = root();
+    let path = root.path().join("instance.toml");
+    let earlier = "[database]\nurl = \"sqlite::memory:\"\n\n[logging]\nformat = \"json\"\n\n[config_sync]\ntopic = \"aster_yggdrasil.config_reload\"\n";
+    std::fs::write(&path, earlier).unwrap();
+    let location = ConfigLocation::resolve(Some(&path), None).unwrap();
+
+    let cfg = location
+        .load_read_only(None, env(&[]))
+        .expect("the earlier keys should read as migrated");
+    let expected: aster_forge_logging::LoggingConfig =
+        toml::from_str("[[outputs]]\nkind = \"console\"\nformat = \"json\"\n").unwrap();
+    assert_eq!(cfg.logging, expected);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        earlier,
+        "nothing is written"
+    );
+    assert_eq!(
+        std::fs::read_dir(root.path()).unwrap().count(),
+        1,
+        "no backup and no lock file"
+    );
+
+    for name in ["ASTER__LOGGING__FORMAT", "ASTER__CONFIG_SYNC__TOPIC"] {
+        let error = location
+            .load_read_only(None, env(&[(name, "json")]))
+            .unwrap_err();
+        assert!(
+            error.message().contains(name) && error.message().contains("no longer read"),
+            "{name}: {}",
+            error.message()
+        );
+    }
 }

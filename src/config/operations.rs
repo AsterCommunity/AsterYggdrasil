@@ -115,7 +115,7 @@ pub fn mail_outbox_dispatch_interval_secs(runtime_config: &RuntimeConfig) -> u64
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
 
     use super::{
         BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS_KEY,
@@ -146,7 +146,7 @@ mod tests {
             namespace: String::new(),
             category: CONFIG_CATEGORY_RUNTIME_TASKS.to_string(),
             description: "test runtime operation config".to_string(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }

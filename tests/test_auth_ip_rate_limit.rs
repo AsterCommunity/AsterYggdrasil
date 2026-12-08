@@ -40,18 +40,19 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
             default_ttl: 60,
             ..Default::default()
         },
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
-    let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
+    .await
+    .expect("test cache should build");
+    // One time source for the rate limiter and the auth runtimes, as startup builds them.
+    let time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource> =
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock);
+    let rate_limiter = common::memory_rate_limiter(cache.clone(), time_source.clone()).await;
     // The login failure backoff lives in the auth runtimes, on this cache.
-    let runtime_config = common::auth::install_runtime_config(
-        &base.forge_stores,
-        &config,
-        cache.clone(),
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
-    )
-    .await;
+    let runtime_config =
+        common::auth::install_runtime_config(&base.forge_stores, &config, cache.clone(), time_source)
+            .await;
     let state = common::rebuild_state(&base, |parts| {
         parts.config = std::sync::Arc::new(config);
         parts.runtime_config = runtime_config;

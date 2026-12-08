@@ -291,7 +291,8 @@ async fn locked_config(
     key: &str,
 ) -> Result<Option<SystemConfigEntry>> {
     match store.lock_key_in(txn, key).await {
-        Ok(entry) => Ok(Some(entry)),
+        // No time is read under this lock; the entry is all the caller needs.
+        Ok(entry) => Ok(Some(entry.into_row())),
         Err(SystemConfigStoreError::KeyNotFound { .. }) => Ok(None),
         Err(error) => Err(error.into()),
     }

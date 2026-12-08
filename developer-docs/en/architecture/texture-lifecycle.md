@@ -174,10 +174,11 @@ asset duplicates, equipment, labels, reviews and object keys. Absorbed columns
 are removed from both models and schema. It is irreversible: back up before
 upgrading and restore the backup to roll back.
 
-Migration coordination follows AsterDrive: Forge owns backend locking;
-SQLite requires a single writer connection, FK mode is changed before the
-outer transaction, integrity is checked before commit and the original mode
-is restored on both success and failure. No separate file lock is introduced.
+Migration coordination is Forge's `run_product_migrations`, as in AsterDrive:
+Forge owns backend locking and, on SQLite, the rebuild safety (a single writer
+connection, foreign keys off before the outer transaction, `PRAGMA
+foreign_key_check` before commit, the original setting restored on both
+success and failure). No separate file lock is introduced.
 
 The offline `database-migrate` command already owns an exclusive target
 session and applies network-backend schema migrations on that session rather

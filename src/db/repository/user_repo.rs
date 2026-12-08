@@ -79,13 +79,16 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::Mod
 /// where the single-writer model provides the same serialization), so two
 /// concurrent admin writes to the same account serialize on the row instead
 /// of stacking lost updates. Returns `None` when the id is unknown.
-pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<user::Model>> {
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<aster_forge_db::lock::Locked<'_, user::Model>>> {
     User::find()
         .filter(user::Column::Id.eq(id))
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(super::locked_row)
+        .map(aster_forge_db::lock::LockedOne::into_option)
 }
 
 /// Batch-loads users by id, ordered by id ascending.
@@ -496,13 +499,14 @@ mod tests {
         bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id, find_by_ids,
         find_by_login_identifier, find_by_public_uuid,
     };
+    use crate::runtime::test_support::wall_now;
     use aster_forge_validation::login::LoginIdentifier;
+    use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 
     fn identifier(input: &str) -> LoginIdentifier {
         LoginIdentifier::parse(input, &crate::config::auth_runtime::USERNAME_POLICY).unwrap()
     }
-    use aster_forge_utils::time::{Clock, SystemClock};
-    use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
+
     async fn build_test_db() -> sea_orm::DatabaseConnection {
         crate::runtime::test_support::memory_database().await.db
     }
@@ -515,7 +519,7 @@ mod tests {
 
         let user = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user",
             "repo-user@example.com",
             "password-hash",
@@ -581,7 +585,7 @@ mod tests {
                 .is_none()
         );
 
-        bump_session_version(&db, SystemClock.now(), user.id)
+        bump_session_version(&db, wall_now(), user.id)
             .await
             .unwrap();
         let bumped = find_by_id(&db, user.id).await.unwrap();
@@ -598,7 +602,7 @@ mod tests {
 
         let first = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user-a",
             "repo-user-a@example.com",
             "password-hash",
@@ -608,7 +612,7 @@ mod tests {
         .unwrap();
         let second = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user-b",
             "repo-user-b@example.com",
             "password-hash",
@@ -618,7 +622,7 @@ mod tests {
         .unwrap();
         let third = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "repo-user-c",
             "repo-user-c@example.com",
             "password-hash",
@@ -645,7 +649,7 @@ mod tests {
         let missing = find_by_id(&db, 404).await.unwrap_err();
         assert!(missing.message().contains("user #404"));
         assert!(
-            bump_session_version(&db, SystemClock.now(), 404)
+            bump_session_version(&db, wall_now(), 404)
                 .await
                 .unwrap_err()
                 .message()
@@ -660,7 +664,7 @@ mod tests {
         let db = build_test_db().await;
         let user = create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "delete-user",
             "delete-user@example.com",
             "password-hash",

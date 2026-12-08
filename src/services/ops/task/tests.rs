@@ -4,8 +4,12 @@ use crate::services::ops::task::admin::{build_task_info, validate_admin_task_cle
 use crate::services::ops::task::create::create_typed_task_record;
 use crate::services::ops::task::lease::{
     is_task_lease_renewal_timed_out, is_task_worker_shutdown_requested, task_lease_lost,
-    task_lease_renewal_timeout,
 };
+
+fn task_lease_renewal_timeout() -> std::time::Duration {
+    TASK_LEASE_TTL.renewal_timeout(TASK_HEARTBEAT_INTERVAL)
+}
+use crate::runtime::test_support::wall_now;
 use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
 use crate::services::ops::task::spec::SystemRuntimeTask;
 use crate::services::ops::task::types::{RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult};
@@ -13,7 +17,6 @@ use aster_forge_config::{ConfigSource, ConfigVisibility};
 use aster_forge_tasks::{
     TaskExecutionContext, TaskLease, TaskLeaseGuard, TaskStepInfo, TaskStepStatus,
 };
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
@@ -50,7 +53,7 @@ fn task_model(
     status: BackgroundTaskStatus,
     payload_json: StoredTaskPayload,
 ) -> background_task::Model {
-    let now = SystemClock.now();
+    let now = wall_now();
     background_task::Model {
         id: 42,
         kind: BackgroundTaskKind::SystemRuntime,
@@ -199,17 +202,17 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
             namespace: String::new(),
             category: String::new(),
             description: String::new(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         });
 
-    let started_at = SystemClock.now() - Duration::minutes(2);
-    let finished_at = SystemClock.now();
+    let started_at = wall_now() - Duration::minutes(2);
+    let finished_at = wall_now();
     let result =
         RuntimeTaskResult::from_timestamps(started_at, finished_at, Some("done".to_string()), None);
     let active = TypedTaskCreate::<SystemRuntimeTask>::new(
         "x".repeat(TASK_DISPLAY_NAME_MAX_LEN + 16),
-        SystemClock.now(),
+        wall_now(),
         RuntimeTaskPayload {
             task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::TaskCleanup),
         },
@@ -288,13 +291,9 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     let first = insert_typed_task_record(
         &state,
         state.writer_db(),
-        TypedTaskCreate::<SystemRuntimeTask>::new(
-            "Runtime task",
-            SystemClock.now(),
-            payload.clone(),
-        )
-        .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
-        .unwrap(),
+        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task", wall_now(), payload.clone())
+            .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+            .unwrap(),
     )
     .await
     .unwrap();
@@ -302,13 +301,9 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     let second = insert_typed_task_record(
         &state,
         state.writer_db(),
-        TypedTaskCreate::<SystemRuntimeTask>::new(
-            "Runtime task duplicate",
-            SystemClock.now(),
-            payload,
-        )
-        .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
-        .unwrap(),
+        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task duplicate", wall_now(), payload)
+            .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+            .unwrap(),
     )
     .await
     .unwrap();
@@ -331,8 +326,8 @@ async fn task_info_decodes_payload_steps_result_and_retryability() {
         progress_current: 1,
         progress_total: 1,
         detail: Some("done".to_string()),
-        started_at: Some(SystemClock.now()),
-        finished_at: Some(SystemClock.now()),
+        started_at: Some(wall_now()),
+        finished_at: Some(wall_now()),
     }];
     let result = RuntimeTaskResult {
         duration_ms: 10,
@@ -478,5 +473,25 @@ fn truncation_helpers_preserve_utf8_boundaries_and_limits() {
     assert_eq!(
         truncate_error(&"e".repeat(TASK_LAST_ERROR_MAX_LEN + 1)).len(),
         TASK_LAST_ERROR_MAX_LEN
+    );
+}
+
+#[test]
+fn the_task_lease_and_heartbeat_pass_the_renewal_check() {
+    validate_task_execution_config().expect("a 10 s heartbeat renews a 60 s lease in time");
+    dispatch::claimed_task_execution_config().expect("the per-task config builds after startup");
+}
+
+#[test]
+fn a_heartbeat_slower_than_half_the_lease_refuses_startup() {
+    let error = check_task_lease(
+        std::time::Duration::from_secs(31),
+        aster_forge_tasks::LeaseTtl::secs::<60>(),
+    )
+    .expect_err("a 31 s heartbeat cannot renew a 60 s lease in time");
+    assert!(
+        error.message().contains("background task lease"),
+        "{}",
+        error.message()
     );
 }

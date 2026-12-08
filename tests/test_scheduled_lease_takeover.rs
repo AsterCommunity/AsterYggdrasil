@@ -4,7 +4,7 @@
 //! unaffected by design (they never touch the runtime lease); the queued-task
 //! claim at the end pins that boundary.
 
-use aster_forge_utils::time::{Clock, SystemClock};
+use crate::common::clock::wall_now;
 use std::time::Duration;
 
 use actix_web::web;
@@ -14,13 +14,12 @@ use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
 use chrono::Utc;
 use common::setup;
-use sea_orm::ConnectionTrait;
 use tokio_util::sync::CancellationToken;
 
 mod common;
 
-const NAMESPACE: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil");
-const LEASE_ID: ReverseDns = ReverseDns::new("aster_yggdrasil.background_tasks");
+const NAMESPACE: ReverseDns = aster_yggdrasil::components::PRODUCT_NAMESPACE;
+const LEASE_ID: ReverseDns = aster_yggdrasil::components::BACKGROUND_TASKS_LEASE_ID;
 const LEASE_TTL: Duration = Duration::from_secs(2);
 const RENEW_INTERVAL: Duration = Duration::from_millis(500);
 const STANDBY_RETRY: Duration = Duration::from_millis(250);
@@ -40,7 +39,6 @@ fn spawn_group(
         runtime_id,
         state.forge_stores.runtime_leases.clone(),
         state.forge_stores.scheduled_tasks.clone(),
-        state.clock.clone(),
         state.clone(),
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
@@ -102,61 +100,61 @@ async fn run_task_cleanup_body(state: web::Data<AppState>) -> RuntimeTaskRunOutc
     }
 }
 
+/// The live holder of the lease, through Forge's lease store: `None` once the
+/// lease expired or was released.
 async fn lease_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
-    // Forge keeps the lease model private; a raw query is the honest way to
-    // observe the current owner from the shared table. Placeholder style
-    // follows the backend: MySQL takes `?`, everything else takes `$N`.
-    let backend = state.writer_db().get_database_backend();
-    let placeholder = match backend {
-        sea_orm::DatabaseBackend::MySql => "?",
-        _ => "$1",
-    };
-    let row = state
-        .writer_db()
-        .query_one_raw(sea_orm::Statement::from_sql_and_values(
-            backend,
-            format!(
-                "SELECT owner_id, expires_at FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
-            ),
-            [LEASE_ID.as_str().into()],
-        ))
+    state
+        .forge_stores
+        .runtime_leases
+        .current_holder(&LEASE_ID)
         .await
-        .expect("runtime lease query should succeed");
-    row.map(|row| {
-        let owner = row
-            .try_get::<String>("", "owner_id")
-            .expect("owner_id should decode as a string");
-        let expires_at = row
-            .try_get::<chrono::DateTime<Utc>>("", "expires_at")
-            .expect("expires_at should decode as a timestamp");
-        (owner, expires_at)
-    })
+        .expect("runtime lease lookup should succeed")
+        .map(|holder| (holder.owner_id, holder.expires_at))
 }
 
-/// A timestamp column of the lease row: `created_at` identifies the row
-/// itself (an expired takeover updates owner and expiry in place), and
-/// `last_renewed_at` is the store's own time of the last claim or renewal.
-async fn lease_timestamp(state: &AppState, column: &str) -> Option<chrono::DateTime<Utc>> {
-    let backend = state.writer_db().get_database_backend();
-    let placeholder = match backend {
-        sea_orm::DatabaseBackend::MySql => "?",
-        _ => "$1",
-    };
+/// The lease row as stored, released or not: `current_holder` hides a
+/// released row, and `created_at` identifies the row, which an expired takeover
+/// keeps (Forge updates the owner and expiry in place).
+async fn lease_row(state: &AppState) -> Option<aster_forge_runtime::RuntimeLeaseSnapshot> {
     state
-        .writer_db()
-        .query_one_raw(sea_orm::Statement::from_sql_and_values(
-            backend,
-            format!(
-                "SELECT {column} FROM aster_forge_runtime_leases WHERE lease_id = {placeholder}"
-            ),
-            [LEASE_ID.as_str().into()],
-        ))
+        .forge_stores
+        .runtime_leases
+        .find(&LEASE_ID)
         .await
-        .expect("runtime lease query should succeed")
-        .map(|row| {
-            row.try_get::<chrono::DateTime<Utc>>("", column)
-                .expect("lease timestamp should decode")
-        })
+        .expect("runtime lease lookup should succeed")
+}
+
+/// The stored owner and expiry of the lease row, released or not.
+async fn lease_row_owner_and_expiry(state: &AppState) -> Option<(String, chrono::DateTime<Utc>)> {
+    lease_row(state)
+        .await
+        .map(|row| (row.owner.owner_id, row.owner.expires_at))
+}
+
+/// `created_at` of the lease row.
+async fn lease_created_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    lease_row(state).await.map(|row| row.created_at)
+}
+
+/// The cleanup task's `last_finished_at` in the scheduled task catalog: its
+/// advancing is the authoritative signal that the current lease holder keeps
+/// executing it. Quiet runs do not create task-history records, so the
+/// catalog — not the background_task table — is the observable here.
+async fn cleanup_task_last_finished_at(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    let key = aster_forge_tasks::ScheduledTaskKey::new(
+        NAMESPACE,
+        aster_forge_tasks::RegisteredRuntimeTaskKind::wire_value(
+            SystemRuntimeTaskKind::TaskCleanup,
+        )
+        .clone(),
+    );
+    state
+        .forge_stores
+        .scheduled_tasks
+        .find(&key)
+        .await
+        .expect("scheduled task catalog lookup should succeed")
+        .and_then(|task| task.last_finished_at)
 }
 
 /// Polls an async condition until it yields a value or the timeout fires.
@@ -200,7 +198,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         lease_owner_and_expiry(&state).await
     });
 
-    let held_row_created_at = lease_timestamp(&state, "created_at")
+    let held_row_created_at = lease_created_at(&state)
         .await
         .expect("the holder must own the lease row");
 
@@ -225,7 +223,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
     assert_ne!(second_owner, first_owner, "a new owner must hold the lease");
     // Taking over an expired lease keeps the row (and its `created_at`).
     assert_eq!(
-        lease_timestamp(&state, "created_at").await,
+        lease_created_at(&state).await,
         Some(held_row_created_at),
         "an expired takeover must update the lease row in place"
     );
@@ -242,7 +240,7 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
         "the standby must keep holding the lease"
     );
     assert!(
-        renewed_expires_at > SystemClock.now(),
+        renewed_expires_at > wall_now(),
         "the taken-over lease must be renewed past now, expires at {renewed_expires_at}"
     );
 
@@ -282,7 +280,7 @@ async fn insert_due_queue_task(state: &AppState) -> i64 {
     use aster_yggdrasil_model::types::task::{BackgroundTaskKind, StoredTaskPayload};
     use sea_orm::{ActiveModelTrait, Set};
 
-    let now = SystemClock.now();
+    let now = wall_now();
     background_task::ActiveModel {
         kind: Set(BackgroundTaskKind::SystemRuntime),
         status: Set(aster_yggdrasil_model::types::task::BackgroundTaskStatus::Pending),
@@ -334,7 +332,6 @@ fn spawn_probe_group(
         state.runtime_id.clone(),
         state.forge_stores.runtime_leases.clone(),
         state.forge_stores.scheduled_tasks.clone(),
-        state.clock.clone(),
         state.clone(),
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
@@ -440,7 +437,7 @@ async fn two_instances_race_for_the_lease_and_hand_over_without_dual_primary() {
         .expect("the primary group should not panic");
     let leader_final = runs[leader].load(Ordering::SeqCst);
     assert_eq!(
-        lease_owner_and_expiry(&instances[standby]).await,
+        lease_row_owner_and_expiry(&instances[standby]).await,
         Some((lease_owner.clone(), chrono::DateTime::UNIX_EPOCH)),
         "a graceful stop must release the lease, not leave it to expire"
     );

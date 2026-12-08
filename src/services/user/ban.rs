@@ -207,8 +207,13 @@ pub async fn active_user_ban_for_scope<S>(
 where
     S: DatabaseRuntimeState,
 {
-    user_ban_repo::find_effective_for_scope(state.writer_db(), user_id, scope, state.clock().now())
-        .await
+    user_ban_repo::find_effective_for_scope(
+        state.writer_db(),
+        user_id,
+        scope,
+        crate::runtime::clock::read_time(state.clock())?,
+    )
+    .await
 }
 
 /// Lists every ban currently effective for the user, each carrying its
@@ -217,7 +222,7 @@ pub async fn active_user_bans<S>(state: &S, user_id: i64) -> Result<Vec<UserBanI
 where
     S: DatabaseRuntimeState,
 {
-    let now = state.clock().now();
+    let now = crate::runtime::clock::read_time(state.clock())?;
     let bans = user_ban_repo::list_effective_for_user(state.reader_db(), user_id, now).await?;
     Ok(bans.iter().map(|ban| ban_info_at(ban, now)).collect())
 }
@@ -233,9 +238,10 @@ where
     S: DatabaseRuntimeState,
 {
     let scope_filter = input.scope.as_ref();
+    let now = crate::runtime::clock::read_time(state.clock())?;
     let page = user_ban_repo::list_cursor(
         state.reader_db(),
-        state.clock().now(),
+        now,
         input.limit,
         user_ban_repo::UserBanListFilter {
             user_id: input.user_id,
@@ -253,7 +259,6 @@ where
     } else {
         None
     };
-    let now = state.clock().now();
     let items = page
         .items
         .iter()
@@ -279,7 +284,10 @@ where
     S: DatabaseRuntimeState,
 {
     let ban = user_ban(state.reader_db(), ban_id).await?;
-    Ok(ban_info(&ban, state.clock().now()))
+    Ok(ban_info(
+        &ban,
+        crate::runtime::clock::read_time(state.clock())?,
+    ))
 }
 
 /// Creates a ban for the target user after validating the target exists, the
@@ -294,8 +302,6 @@ pub async fn create_user_ban<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    let starts_at = input.starts_at.unwrap_or_else(|| state.clock().now());
-    validate_time_range(starts_at, input.expires_at)?;
     let reason = normalize_required_text(
         input.reason,
         REASON_MAX_CHARS,
@@ -321,23 +327,22 @@ where
         // scope serialize here instead of both passing the duplicate-scope
         // check and stacking two effective bans the revoke path cannot
         // fully lift.
-        user_repo::lock_by_id(txn, input.target_user_id)
+        let target = user_repo::lock_by_id(txn, input.target_user_id)
             .await?
             .ok_or_else(|| {
                 AsterError::record_not_found(format!("user #{}", input.target_user_id))
             })?;
+        // Read after the account lock: the time decides which bans are effective for the
+        // duplicate-scope check and dates the new ban.
+        let now = state.clock().now(&target)?;
+        let starts_at = input.starts_at.unwrap_or(now);
+        validate_time_range(starts_at, input.expires_at)?;
         let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
-        reject_duplicate_effective_scopes(
-            txn,
-            state.clock().now(),
-            input.target_user_id,
-            scopes.as_slice(),
-            None,
-        )
-        .await?;
+        reject_duplicate_effective_scopes(txn, now, input.target_user_id, scopes.as_slice(), None)
+            .await?;
         let ban = user_ban_repo::create(
             txn,
-            state.clock().now(),
+            now,
             user_ban_repo::CreateUserBan {
                 user_id: input.target_user_id,
                 scopes: UserBanScopes::new(scopes.clone()).map_err(scope_error)?,
@@ -352,7 +357,7 @@ where
         .await?;
         user_ban_repo::create_event(
             txn,
-            state.clock().now(),
+            now,
             user_ban_repo::CreateUserBanEvent {
                 ban_id: ban.id,
                 actor_user_id: Some(actor_user_id),
@@ -371,7 +376,10 @@ where
     })
     .await?;
 
-    Ok(ban_info(&ban, state.clock().now()))
+    Ok(ban_info(
+        &ban,
+        crate::runtime::clock::read_time(state.clock())?,
+    ))
 }
 
 /// Patches an existing ban while it is still effective, replacing scopes
@@ -400,7 +408,11 @@ where
                     format!("user ban {ban_id}"),
                 )
             })?;
-        if !is_effective(&ban, state.clock().now()) {
+        // Read after the account and ban locks: the time decides whether the ban is still
+        // effective and dates this change.
+        let now = state.clock().now(&ban)?;
+        let ban = ban.into_row();
+        if !is_effective(&ban, now) {
             return Err(AsterError::validation_error_code(
                 AsterErrorCode::UserBanNotActive,
                 "only active user bans can be updated",
@@ -425,7 +437,7 @@ where
         if next_scopes != previous_scopes {
             reject_duplicate_effective_scopes(
                 txn,
-                state.clock().now(),
+                now,
                 ban.user_id,
                 next_scopes.as_slice(),
                 Some(ban.id),
@@ -462,7 +474,7 @@ where
         let next_scopes_value = UserBanScopes::new(next_scopes.clone()).map_err(scope_error)?;
         let updated = user_ban_repo::update(
             txn,
-            state.clock().now(),
+            now,
             ban,
             user_ban_repo::UpdateUserBan {
                 scopes: (next_scopes != previous_scopes).then_some(next_scopes_value),
@@ -482,7 +494,7 @@ where
         })?;
         user_ban_repo::create_event(
             txn,
-            state.clock().now(),
+            now,
             user_ban_repo::CreateUserBanEvent {
                 ban_id: updated.id,
                 actor_user_id: Some(actor_user_id),
@@ -513,7 +525,10 @@ where
         Ok(updated)
     })
     .await?;
-    Ok(ban_info(&updated, state.clock().now()))
+    Ok(ban_info(
+        &updated,
+        crate::runtime::clock::read_time(state.clock())?,
+    ))
 }
 
 /// Lifts a still-effective ban early, stamping the revocation time, actor
@@ -533,7 +548,6 @@ where
         AsterErrorCode::UserBanReasonInvalid,
         "ban revoke note",
     )?;
-    let revoked_at = state.clock().now();
     let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Lock the target user first (same order as patch), then re-read
         // the ban: both paths serialize on the same two rows in the same
@@ -549,7 +563,11 @@ where
                     format!("user ban {ban_id}"),
                 )
             })?;
-        if !is_effective(&ban, state.clock().now()) {
+        // Read after the account and ban locks: the time decides whether the ban is still
+        // effective and dates this change.
+        let now = state.clock().now(&ban)?;
+        let ban = ban.into_row();
+        if !is_effective(&ban, now) {
             return Err(AsterError::validation_error_code(
                 AsterErrorCode::UserBanNotActive,
                 "only active user bans can be revoked",
@@ -558,24 +576,18 @@ where
         let previous_status = ban.status;
         let previous_scopes = ban_scopes(&ban)?;
         let previous_expires_at = ban.expires_at;
-        let updated = user_ban_repo::revoke(
-            txn,
-            state.clock().now(),
-            ban,
-            Some(actor_user_id),
-            revoke_note.clone(),
-            revoked_at,
-        )
-        .await?
-        .ok_or_else(|| {
-            AsterError::validation_error_code(
-                AsterErrorCode::UserBanNotActive,
-                "user ban was concurrently revoked or is no longer active",
-            )
-        })?;
+        let updated =
+            user_ban_repo::revoke(txn, now, ban, Some(actor_user_id), revoke_note.clone(), now)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::validation_error_code(
+                        AsterErrorCode::UserBanNotActive,
+                        "user ban was concurrently revoked or is no longer active",
+                    )
+                })?;
         user_ban_repo::create_event(
             txn,
-            state.clock().now(),
+            now,
             user_ban_repo::CreateUserBanEvent {
                 ban_id: updated.id,
                 actor_user_id: Some(actor_user_id),
@@ -593,7 +605,10 @@ where
         Ok(updated)
     })
     .await?;
-    Ok(ban_info(&updated, state.clock().now()))
+    Ok(ban_info(
+        &updated,
+        crate::runtime::clock::read_time(state.clock())?,
+    ))
 }
 
 /// Lists the audit trail of lifecycle events recorded for a ban, ordered by

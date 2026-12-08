@@ -117,7 +117,11 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
-        .map(super::locked_row)?
+        .map(|locked| {
+            locked
+                .into_option()
+                .map(aster_forge_db::lock::Locked::into_row)
+        })?
     {
         return Ok(CollectOutcome::Collected {
             entry,
@@ -130,7 +134,11 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
-        .map(super::locked_row)?
+        .map(|locked| {
+            locked
+                .into_option()
+                .map(aster_forge_db::lock::Locked::into_row)
+        })?
         .map(CollectOutcome::Duplicate)
         .ok_or_else(|| {
             AsterError::record_not_found(format!(
