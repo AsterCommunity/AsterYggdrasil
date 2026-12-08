@@ -633,3 +633,35 @@ topic = "aster_yggdrasil.config_reload"
 
     let _ = std::fs::remove_dir_all(instance);
 }
+
+#[test]
+fn environment_values_keep_string_fields_verbatim_and_still_parse_typed_fields() {
+    use secrecy::ExposeSecret;
+
+    let environment = super::process_environment().source(Some(
+        [
+            ("ASTER__SERVER__HOST", "007123"),
+            ("ASTER__AUTH__JWT_SECRET", "1.50"),
+            ("ASTER__AUTH__MFA_SECRET_KEY", "TRUE"),
+            ("ASTER__SERVER__PORT", "8081"),
+            ("ASTER__AUTH__PASSWORD_HASH_MAX_CONCURRENCY", "3"),
+            ("ASTER__RATE_LIMIT__ENABLED", "false"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect(),
+    ));
+    let config: super::Config = config::Config::builder()
+        .add_source(environment)
+        .build()
+        .unwrap()
+        .try_deserialize()
+        .unwrap();
+
+    assert_eq!(config.server.host, "007123");
+    assert_eq!(config.auth.jwt_secret.expose_secret(), "1.50");
+    assert_eq!(config.auth.mfa_secret_key.expose_secret(), "TRUE");
+    assert_eq!(config.server.port, 8081);
+    assert_eq!(config.auth.password_hash_max_concurrency, 3);
+    assert!(!config.rate_limit.enabled);
+}

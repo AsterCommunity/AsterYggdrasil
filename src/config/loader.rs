@@ -324,9 +324,10 @@ fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
 }
 
 pub(crate) fn process_environment() -> Environment {
-    Environment::with_prefix(ENV_PREFIX)
-        .separator("__")
-        .try_parsing(true)
+    // No `try_parsing`: it rewrites every value that looks like a bool or a number before
+    // serde sees it (`007123` → `7123`, `1.50` → `1.5`), corrupting string fields such as
+    // secrets. config-rs still parses a string for a numeric or bool field.
+    Environment::with_prefix(ENV_PREFIX).separator("__")
 }
 
 fn deserialize_config(raw: RawConfig, base_dir: &Path, config_path: &Path) -> Result<Config> {
