@@ -3,6 +3,9 @@
 //! The rows keep their ids; the legacy table is dropped last. On a new database the shipped
 //! migrations create an empty legacy table and this drops it. Idempotent: a rerun finds no
 //! legacy table. Irreversible: Forge owns the table from here on.
+//!
+//! TODO(1.0): imports the pre-Forge `mail_outbox` table; remove when the migration history is
+//! squashed into a 1.0 baseline that starts after the Forge adoption.
 
 use sea_orm_migration::prelude::*;
 

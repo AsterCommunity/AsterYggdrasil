@@ -18,6 +18,8 @@ use crate::{Migrator, MigratorTrait};
 /// Migration lock namespace. A persistent deployment contract: it (and its derived PostgreSQL
 /// advisory key) is the one previously released startup code used, so old and new instances
 /// still serialize on the same lock.
+// TODO(1.0): the pre-reverse-DNS lock name, kept so instances of earlier releases serialize on
+// the same lock; rename when no supported upgrade starts from a release before the Forge adoption.
 pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
 
 /// The Forge domains this product uses, one migration set each. Dropping one whose entries

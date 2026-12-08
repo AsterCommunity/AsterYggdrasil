@@ -1,4 +1,8 @@
 //! Runtime lease table for multi-instance singleton components.
+//!
+//! TODO(1.0): creates the pre-Forge table through Forge's frozen `legacy` builders only for the
+//! Forge import to drop it; remove when the migration history is squashed into a 1.0 baseline
+//! that starts after the Forge adoption.
 
 use sea_orm_migration::prelude::*;
 
