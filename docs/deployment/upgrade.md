@@ -30,14 +30,14 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 
 ### 会拒绝启动的配置变化 {#config-changes-that-refuse-startup}
 
-出现下列任一情况时，新版本拒绝启动，错误信息会指出对应设置。加载配置时检查的设置会在任何迁移之前阻止启动；缓存和 Redis 检查在数据库迁移之后执行，修好后重新启动新版本，不要退回旧版本。
+出现下列任一情况时，新版本拒绝启动，错误信息会指出对应设置。这些检查都在数据库迁移之前执行，被拒绝的启动不会改动数据库。
 
-| 设置 | 何时拒绝 | 检查时机 | 处理方式 |
-| --- | --- | --- | --- |
-| `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | `config.toml` 或 `ASTER__LOGGING__*` 覆盖中出现其中任一 key。旧版本会把它们写进生成的 `data/config.toml`，所以几乎所有实例都带有这些 key | 加载配置 | 改写为 `[[logging.outputs]]`（见下表）。错误信息会按你的取值给出替换内容 |
-| `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 加载配置 | 修正或删除该项 |
-| `[cache]` | 任一部署 profile 下，backend 未知、Redis URL 格式错误或 Redis 拒绝登录 | 迁移之后 | 修正配置。Redis 只是不可达时，`single` 实例仍会以 memory cache 启动 |
-| `rate_limit.redis_eviction`（默认 `require_no_eviction`） | Redis cache 可能淘汰 key（设置了 `maxmemory` 且策略不是 `noeviction`） | 迁移之后 | 把 Redis 设为 `maxmemory-policy noeviction`，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` |
+| 设置 | 何时拒绝 | 处理方式 |
+| --- | --- | --- |
+| `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | `config.toml` 或 `ASTER__LOGGING__*` 覆盖中出现其中任一 key。旧版本会把它们写进生成的 `data/config.toml`，所以几乎所有实例都带有这些 key | 改写为 `[[logging.outputs]]`（见下表）。错误信息会按你的取值给出替换内容 |
+| `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 修正或删除该项 |
+| `[cache]` | 任一部署 profile 下，backend 未知、Redis URL 格式错误或 Redis 拒绝登录 | 修正配置。Redis 只是不可达时，`single` 实例仍会以 memory cache 启动 |
+| `rate_limit.redis_eviction`（默认 `require_no_eviction`） | Redis cache 可能淘汰 key（设置了 `maxmemory` 且策略不是 `noeviction`） | 把 Redis 设为 `maxmemory-policy noeviction`，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` |
 
 ### 自动迁移的配置变化 {#config-changes-migrated-automatically}
 
@@ -87,6 +87,5 @@ format = "text"
 
 ## 升级失败时 {#if-the-upgrade-fails}
 
-- **加载配置时被拒绝**（`[logging]`、`network_trust`）：错误信息会指出对应设置。修改 `config.toml` 后重新启动；此时还没有执行任何迁移。
-- **缓存或 Redis 检查被拒绝**：数据库已经迁移完成。修正配置后重新启动新版本；不恢复备份就不要退回旧版本。
+- **配置、缓存或 Redis 检查被拒绝**：错误信息会指出对应设置。修正后重新启动；此时还没有执行任何迁移。
 - **迁移出错**：查看日志中的具体错误。public id 检查会在任何不可逆导入之前停止。之后的步骤失败时，先恢复备份再启动旧版本，因为旧版本无法识别迁移后的 schema。

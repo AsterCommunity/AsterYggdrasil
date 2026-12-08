@@ -30,14 +30,14 @@ This release is a hard cutover; a rolling upgrade is not supported. Stop every A
 
 ### Config Changes That Refuse Startup
 
-The new release refuses to start, with an error naming the setting, when any of these applies. Settings checked when the config loads stop startup before any migration runs; the cache and Redis checks run after the database migrations, so fix them and start the new release again rather than the old one.
+The new release refuses to start, with an error naming the setting, when any of these applies. Every one of these checks runs before the database migrations, so a refused start leaves the database as it was.
 
-| Setting | Refused when | Checked | What to do |
-| --- | --- | --- | --- |
-| `[logging]` `format`, `file`, `enable_rotation`, `max_backups` | Any of these keys is present in `config.toml` or an `ASTER__LOGGING__*` override. Earlier releases wrote them into the generated `data/config.toml`, so almost every instance has them | Config load | Replace them with `[[logging.outputs]]` (table below). The error prints the replacement built from your values |
-| `network_trust.trusted_proxies` | An entry is not a valid IP address or CIDR range | Config load | Fix or remove the entry |
-| `[cache]` | The backend is unknown, the Redis URL is malformed, or Redis refuses the login, in every deployment profile | After migrations | Fix the setting. A `single` instance still starts on a memory cache while Redis is only unreachable |
-| `rate_limit.redis_eviction` (default `require_no_eviction`) | The Redis cache may evict keys (`maxmemory` set with a policy other than `noeviction`) | After migrations | Set `maxmemory-policy noeviction` on Redis, or set `rate_limit.redis_eviction = "accept_eviction_risk"` |
+| Setting | Refused when | What to do |
+| --- | --- | --- |
+| `[logging]` `format`, `file`, `enable_rotation`, `max_backups` | Any of these keys is present in `config.toml` or an `ASTER__LOGGING__*` override. Earlier releases wrote them into the generated `data/config.toml`, so almost every instance has them | Replace them with `[[logging.outputs]]` (table below). The error prints the replacement built from your values |
+| `network_trust.trusted_proxies` | An entry is not a valid IP address or CIDR range | Fix or remove the entry |
+| `[cache]` | The backend is unknown, the Redis URL is malformed, or Redis refuses the login, in every deployment profile | Fix the setting. A `single` instance still starts on a memory cache while Redis is only unreachable |
+| `rate_limit.redis_eviction` (default `require_no_eviction`) | The Redis cache may evict keys (`maxmemory` set with a policy other than `noeviction`) | Set `maxmemory-policy noeviction` on Redis, or set `rate_limit.redis_eviction = "accept_eviction_risk"` |
 
 ### Config Changes Migrated Automatically
 
@@ -87,6 +87,5 @@ Log queries on fields that Forge events emit need updating too, for example `tas
 
 ## If the Upgrade Fails
 
-- **A config load refusal** (`[logging]`, `network_trust`): the error names the setting. Fix `config.toml` and start again; nothing has been migrated yet.
-- **A cache or Redis refusal**: the database has already been migrated. Fix the setting and start the new release again; do not go back to the old release without restoring the backup.
+- **A config, cache or Redis refusal**: the error names the setting. Fix it and start again; nothing has been migrated yet.
 - **A migration error**: read the error in the logs. The public-id check stops before any irreversible import. After a later failure, restore the backup before starting the old release again, because the old release does not understand the migrated schema.

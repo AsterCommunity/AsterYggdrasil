@@ -55,6 +55,19 @@ async fn prepare_state(
     let clock: Arc<dyn aster_forge_utils::time::Clock> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let database = config.database_config()?;
+    // The cache and the rate limiter start before the database migrations: their refusals (a
+    // cache configuration error, an evicting Redis) then stop startup before any irreversible
+    // migration runs.
+    let cache = create_runtime_cache(config.as_ref()).await?;
+    // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
+    // start when the deployment-wide limits cannot hold.
+    let rate_limiter =
+        aster_forge_cache::GcraLimiter::new(cache.clone(), config.rate_limit.redis_eviction)
+            .await
+            .map_err(|error| {
+                AsterError::config_error(format!("rate limiter could not start: {error}"))
+            })?
+            .with_clock(clock.clone());
     let prepared = crate::db::runtime::prepare_database_handles(
         &database,
         metrics,
@@ -83,16 +96,6 @@ async fn prepare_state(
         &forge_stores.system_config,
     )
     .await?;
-    let cache = create_runtime_cache(config.as_ref()).await?;
-    // One limiter for every rate limit tier. On Redis it checks the server once and refuses to
-    // start when the deployment-wide limits cannot hold.
-    let rate_limiter =
-        aster_forge_cache::GcraLimiter::new(cache.clone(), config.rate_limit.redis_eviction)
-            .await
-            .map_err(|error| {
-                AsterError::config_error(format!("rate limiter could not start: {error}"))
-            })?
-            .with_clock(clock.clone());
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
@@ -245,6 +248,32 @@ mod observability_startup_tests {
         assert!(
             error.message().contains("invalid deployment profile"),
             "{error}"
+        );
+    }
+
+    /// A cache refusal stops startup before the database is opened, so an upgrade refused for
+    /// its cache settings has not run any irreversible migration.
+    #[tokio::test]
+    async fn a_cache_refusal_stops_startup_before_the_database_is_opened() {
+        let root = TestRuntimeRoot::create();
+        let mut config = isolated_config(root.path());
+        config.cache.backend = "redis".to_string();
+        // Passes section validation; only building the client refuses it.
+        config.cache.endpoint = "not a redis url".into();
+
+        let error = match prepare_common_state(Arc::new(config)).await {
+            Ok(_) => panic!("a malformed Redis URL must refuse startup"),
+            Err(error) => error,
+        };
+        assert!(
+            error
+                .message()
+                .contains("configured cache backend could not be created"),
+            "{error}"
+        );
+        assert!(
+            !root.path().join("aster_yggdrasil.db").exists(),
+            "the SQLite database must not have been created, let alone migrated"
         );
     }
 
