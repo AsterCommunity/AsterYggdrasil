@@ -1,10 +1,8 @@
 //! What the product's verification links mean on top of Forge's one-time tokens: the
-//! purposes, the lifetimes and cooldown periods taken from the runtime policy, and the shared
-//! account-row lock.
+//! purposes and the shared account-row lock. Lifetimes and cooldown periods come from the
+//! runtime policy as Forge's types.
 
-use aster_forge_auth::verification::{
-    CooldownPeriod, Lifetime, MAX_COOLDOWN_SECS, MAX_LIFETIME_SECS, VerificationPurpose,
-};
+use aster_forge_auth::verification::VerificationPurpose;
 use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::InTransaction;
 use aster_forge_utils::reverse_dns::ReverseDns;
@@ -25,20 +23,6 @@ pub const PASSWORD_RESET: VerificationPurpose =
 /// Email change; the token's target is the address the confirmation writes.
 pub const CONTACT_CHANGE: VerificationPurpose =
     VerificationPurpose::new(ReverseDns::new("com.astercosm.yggdrasil.contact-change"));
-
-/// A link lifetime from a runtime TTL, capped at Forge's 30 days.
-pub(super) fn link_lifetime(ttl_secs: u64) -> Result<Lifetime> {
-    let secs =
-        u32::try_from(ttl_secs.clamp(1, u64::from(MAX_LIFETIME_SECS))).unwrap_or(MAX_LIFETIME_SECS);
-    Lifetime::from_secs(secs).map_err(AsterError::from)
-}
-
-/// A send cooldown from a runtime interval, capped at Forge's one day.
-pub(super) fn cooldown_period(interval_secs: u64) -> Result<CooldownPeriod> {
-    let secs = u32::try_from(interval_secs.clamp(1, u64::from(MAX_COOLDOWN_SECS)))
-        .unwrap_or(MAX_COOLDOWN_SECS);
-    CooldownPeriod::from_secs(secs).map_err(AsterError::from)
-}
 
 /// Whole seconds of a cooldown's remaining wait, for `Retry-After`.
 pub(super) fn retry_after_seconds(retry_after: std::time::Duration) -> u64 {

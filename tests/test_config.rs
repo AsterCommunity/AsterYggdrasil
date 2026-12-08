@@ -294,3 +294,55 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
         after_public
     );
 }
+
+/// Verification lifetimes and send cooldowns take Forge's ranges when saved: a value Forge's
+/// `Lifetime` or `CooldownPeriod` refuses is answered `400` and leaves the running value alone,
+/// and the largest value Forge accepts is saved as is.
+#[actix_web::test]
+async fn admin_config_refuses_verification_settings_outside_forge_ranges() {
+    use aster_forge_auth::verification::{MAX_COOLDOWN_SECS, MAX_LIFETIME_SECS};
+    use aster_yggdrasil::config::definitions::{
+        AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY, AUTH_PASSWORD_RESET_TTL_SECS_KEY,
+    };
+
+    let state = common::setup().await;
+    let state_for_assert = state.clone();
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+
+    for (key, maximum) in [
+        (AUTH_PASSWORD_RESET_TTL_SECS_KEY, MAX_LIFETIME_SECS),
+        (
+            AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
+            MAX_COOLDOWN_SECS,
+        ),
+    ] {
+        let before = state_for_assert.runtime_config().get(key);
+        let req = test::TestRequest::put()
+            .uri(&format!("/api/v1/admin/config/{key}"))
+            .insert_header(common::bearer_header(&token))
+            .set_json(serde_json::json!({ "value": (maximum + 1).to_string() }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400, "{key}");
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], "bad_request", "{key}");
+        assert_eq!(
+            state_for_assert.runtime_config().get(key),
+            before,
+            "a refused {key} must not reach the running config"
+        );
+
+        let req = test::TestRequest::put()
+            .uri(&format!("/api/v1/admin/config/{key}"))
+            .insert_header(common::bearer_header(&token))
+            .set_json(serde_json::json!({ "value": maximum.to_string() }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200, "{key}");
+        assert_eq!(
+            state_for_assert.runtime_config().get(key),
+            Some(maximum.to_string())
+        );
+    }
+}

@@ -14,7 +14,7 @@ use super::super::shared::{
     AuthUserInfo, auth_user_info, hash_password_with_runtime, is_email_verified,
     store_password_hash_in_connection, validate_password,
 };
-use super::links::{PASSWORD_RESET, REGISTER_ACTIVATION, cooldown_period, link_lifetime};
+use super::links::{PASSWORD_RESET, REGISTER_ACTIVATION};
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
@@ -65,11 +65,12 @@ where
     else {
         return Ok(PasswordResetRequestResult { user: None });
     };
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let lifetime = link_lifetime(policy.password_reset_ttl_secs)?;
-    let period = cooldown_period(policy.password_reset_request_cooldown_secs)?;
+    let policy =
+        crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+            state.runtime_config(),
+        )?;
+    let lifetime = policy.password_reset_ttl;
+    let period = policy.password_reset_request_cooldown;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let stores = state.forge_stores();
     // `None`: ineligible, nothing sent. `Some`: a reset email was queued or
@@ -274,11 +275,12 @@ pub(in crate::services::auth::local) async fn issue_activation_link<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let lifetime = link_lifetime(policy.register_activation_ttl_secs)?;
-    let period = cooldown_period(policy.resend_cooldown_secs)?;
+    let policy =
+        crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+            state.runtime_config(),
+        )?;
+    let lifetime = policy.register_activation_ttl;
+    let period = policy.resend_cooldown;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let stores = state.forge_stores();
     let subject = VerificationSubject::account_of(&account)?;

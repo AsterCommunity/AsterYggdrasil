@@ -1,10 +1,8 @@
 use std::time::Duration;
 
-use aster_forge_auth::verification::{MAX_COOLDOWN_SECS, MAX_LIFETIME_SECS};
-
 use super::links::{
-    CONTACT_CHANGE, PASSWORD_RESET, REGISTER_ACTIVATION, cooldown_period, link_lifetime,
-    map_confirmed_email_write_error, retry_after_seconds,
+    CONTACT_CHANGE, PASSWORD_RESET, REGISTER_ACTIVATION, map_confirmed_email_write_error,
+    retry_after_seconds,
 };
 use crate::api::error_code::AsterErrorCode;
 
@@ -21,19 +19,7 @@ fn purposes_are_distinct_reverse_dns_names() {
 }
 
 #[test]
-fn runtime_intervals_are_clamped_to_what_forge_stores() {
-    assert_eq!(link_lifetime(3_600).unwrap().as_secs(), 3_600);
-    assert_eq!(link_lifetime(0).unwrap().as_secs(), 1);
-    assert_eq!(
-        link_lifetime(u64::MAX).unwrap().as_secs(),
-        MAX_LIFETIME_SECS
-    );
-    assert_eq!(cooldown_period(60).unwrap().as_secs(), 60);
-    assert_eq!(cooldown_period(0).unwrap().as_secs(), 1);
-    assert_eq!(
-        cooldown_period(u64::MAX).unwrap().as_secs(),
-        MAX_COOLDOWN_SECS
-    );
+fn retry_after_rounds_up_to_a_whole_second() {
     assert_eq!(retry_after_seconds(Duration::from_millis(10)), 1);
     assert_eq!(retry_after_seconds(Duration::from_secs(42)), 42);
 }

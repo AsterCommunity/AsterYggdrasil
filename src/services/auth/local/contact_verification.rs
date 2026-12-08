@@ -39,10 +39,7 @@ use crate::services::mail::outbox::enqueue;
 use crate::services::mail::template::MailTemplatePayload;
 
 pub use links::{CONTACT_CHANGE, PASSWORD_RESET, REGISTER_ACTIVATION};
-use links::{
-    cooldown_period, link_lifetime, lock_active_user, map_confirmed_email_write_error,
-    retry_after_seconds,
-};
+use links::{lock_active_user, map_confirmed_email_write_error, retry_after_seconds};
 pub(super) use recovery::issue_activation_link;
 pub use recovery::{
     PasswordResetRequestResult, RegisterActivationResendOutcome, confirm_password_reset,
@@ -100,11 +97,12 @@ where
         state.runtime_config(),
     )
     .check(normalized.as_str())?;
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let lifetime = link_lifetime(policy.contact_change_ttl_secs)?;
-    let period = cooldown_period(policy.resend_cooldown_secs)?;
+    let policy =
+        crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+            state.runtime_config(),
+        )?;
+    let lifetime = policy.contact_change_ttl;
+    let period = policy.resend_cooldown;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let stores = state.forge_stores();
     let outcome = with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {

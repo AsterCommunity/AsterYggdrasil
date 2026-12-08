@@ -325,7 +325,8 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
     }
     let (state, clock) = common::auth::with_manual_clock(&base).await;
     let alice = create_user(&state, "alice", "alice@example.test").await;
-    let policy = RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config());
+    let policy =
+        RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config()).unwrap();
 
     let holder = aster_forge_db::transaction::begin(state.writer_db())
         .await
@@ -352,14 +353,13 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
     );
     assert!(matches!(outcome.unwrap(), EmailChangeOutcome::Requested(_)));
 
-    let cooldown_end =
-        acquired + TimeDelta::seconds(i64::try_from(policy.resend_cooldown_secs).unwrap());
+    let cooldown_end = acquired + TimeDelta::seconds(i64::from(policy.resend_cooldown.as_secs()));
     assert_eq!(
         stamped_times(&state, alice, "new@example.test").await,
         StampedTimes {
             link_issued_at: acquired,
             link_expires_at: acquired
-                + TimeDelta::seconds(i64::try_from(policy.contact_change_ttl_secs).unwrap()),
+                + TimeDelta::seconds(i64::from(policy.contact_change_ttl.as_secs())),
             cooldowns_end_at: vec![cooldown_end, cooldown_end],
             account_updated_at: acquired,
         }

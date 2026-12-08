@@ -133,11 +133,13 @@ pub fn seal_new_signature_key(state: &AppState) -> String {
 pub fn expire_verification_links(state: &AppState, clock: &ManualClock) {
     let policy = aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
-    );
+    )
+    .expect("the verification policy should load");
     let longest = policy
-        .register_activation_ttl_secs
-        .max(policy.contact_change_ttl_secs)
-        .max(policy.password_reset_ttl_secs);
+        .register_activation_ttl
+        .as_secs()
+        .max(policy.contact_change_ttl.as_secs())
+        .max(policy.password_reset_ttl.as_secs());
     clock.advance(seconds(longest) + chrono::TimeDelta::seconds(1));
 }
 
@@ -147,15 +149,17 @@ pub fn expire_verification_links(state: &AppState, clock: &ManualClock) {
 pub fn clear_verification_cooldowns(state: &AppState, clock: &ManualClock) {
     let policy = aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
-    );
+    )
+    .expect("the verification policy should load");
     let longest = policy
-        .resend_cooldown_secs
-        .max(policy.password_reset_request_cooldown_secs);
+        .resend_cooldown
+        .as_secs()
+        .max(policy.password_reset_request_cooldown.as_secs());
     clock.advance(seconds(longest) + chrono::TimeDelta::seconds(1));
 }
 
-fn seconds(value: u64) -> chrono::TimeDelta {
-    chrono::TimeDelta::seconds(i64::try_from(value).expect("the configured period should fit"))
+fn seconds(value: u32) -> chrono::TimeDelta {
+    chrono::TimeDelta::seconds(i64::from(value))
 }
 
 /// Parses a login identifier under the product's username policy.

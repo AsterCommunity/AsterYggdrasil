@@ -430,6 +430,28 @@ fn normalize_token_ttl(
     )
 }
 
+fn normalize_verification_lifetime(
+    _lookup: &dyn ConfigValueLookup,
+    key: &str,
+    value: &str,
+) -> ConfigCoreResult<String> {
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_verification_lifetime_config_value(key, value),
+    )
+}
+
+fn normalize_cooldown_period(
+    _lookup: &dyn ConfigValueLookup,
+    key: &str,
+    value: &str,
+) -> ConfigCoreResult<String> {
+    map_normalizer_result(
+        key,
+        auth_runtime::normalize_cooldown_period_config_value(key, value),
+    )
+}
+
 fn normalize_captcha_length(
     _lookup: &dyn ConfigValueLookup,
     key: &str,
@@ -840,7 +862,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_REGISTRATION,
         description: "Registration activation token lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_verification_lifetime),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -855,7 +877,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_REGISTRATION,
         description: "User invitation token lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_verification_lifetime),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -868,7 +890,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Contact change confirmation token lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_verification_lifetime),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -881,7 +903,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Password reset token lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_verification_lifetime),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -894,7 +916,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Minimum cooldown between contact verification sends in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_cooldown_period),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -907,7 +929,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Minimum cooldown between password reset requests in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_cooldown_period),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -1076,7 +1098,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_LOGIN,
         description: "Email login code lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_verification_lifetime),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -1089,7 +1111,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_LOGIN,
         description: "Minimum cooldown between email login code sends in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_cooldown_period),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {

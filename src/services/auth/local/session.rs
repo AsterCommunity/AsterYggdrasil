@@ -577,6 +577,9 @@ where
     // The lifetimes are read once per issuance: the pair is signed with them and they are
     // reported as `expires_in` and set as the cookie lifetimes, so a changed setting reaches
     // the next pair without a restart.
+    // FIXME(AF#475): the token lifetime settings are only checked to be positive, so a value
+    // JWT expiry or the session row cannot hold is saved and then fails every issuance; adopt
+    // Forge's checked token lifetime type in their normalizer and here at the next bump.
     let auth_policy =
         crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
     let runtimes = state.runtime_config().auth_runtimes()?;
