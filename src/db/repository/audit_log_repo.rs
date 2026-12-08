@@ -134,6 +134,7 @@ mod tests {
     };
     use crate::runtime::test_support::{TestDatabase, memory_database_with_clock};
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
+    use aster_yggdrasil_model::types::audit_log::AuditLogRecord;
 
     /// A whole-second time every backend stores exactly.
     fn base() -> DateTime<Utc> {
@@ -211,7 +212,7 @@ mod tests {
         }
     }
 
-    fn ids(entries: Vec<AuditLogEntry>) -> Vec<i64> {
+    fn ids(entries: Vec<AuditLogRecord>) -> Vec<i64> {
         entries.into_iter().map(|item| item.id).collect()
     }
 

@@ -170,6 +170,7 @@ async fn user_id_by_username(state: &AppState, username: &str) -> i64 {
 /// An audit store over the test database whose clock the test sets: the store dates each row
 /// by its own clock, so seeded entries get their times from here.
 struct SeededAudit {
+    db: sea_orm::DatabaseConnection,
     store: aster_forge_audit::AuditLogStore,
     clock: aster_forge_utils::time::ManualClock,
 }
@@ -186,12 +187,15 @@ impl SeededAudit {
             &ready.with_clock(Arc::new(clock.clone())),
         )
         .expect("the audit store should build");
-        Self { store, clock }
+        Self {
+            db: state.writer_db().clone(),
+            store,
+            clock,
+        }
     }
 }
 
 async fn insert_account_audit_entry(
-    state: &AppState,
     seeded: &SeededAudit,
     user_id: i64,
     action: audit::AuditAction,
@@ -223,7 +227,7 @@ async fn insert_account_audit_entry(
         user_agent: Some("account-audit-test".to_string()),
     };
     seeded.clock.set(created_at);
-    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+    aster_forge_db::transaction::with_transaction(&seeded.db, async |txn| {
         store.create_in(txn, request).await
     })
     .await
@@ -376,7 +380,6 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
 
     for index in 0..105 {
         insert_account_audit_entry(
-            &state_for_insert,
             &seeded,
             user_id,
             audit::AuditAction::MinecraftProfileCreate,
@@ -445,7 +448,6 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
         .unwrap()
         .with_timezone(&Utc);
     let before_match_id = insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
@@ -456,7 +458,6 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     )
     .await;
     let lower_bound_id = insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
@@ -467,7 +468,6 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     )
     .await;
     let upper_bound_id = insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
@@ -478,7 +478,6 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     )
     .await;
     let after_match_id = insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
@@ -489,7 +488,6 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     )
     .await;
     insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::MinecraftProfileCreate,
@@ -557,7 +555,6 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
         .with_timezone(&Utc);
 
     insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::UserLogout,
@@ -568,7 +565,6 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     )
     .await;
     insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         user_id,
         audit::AuditAction::MinecraftProfileCreate,
@@ -579,7 +575,6 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     )
     .await;
     insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         other_user_id,
         audit::AuditAction::ConfigUpdate,
@@ -703,7 +698,6 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     let mut inserted_ids = Vec::new();
     for index in 0..7 {
         let id = insert_account_audit_entry(
-            &state_for_insert,
             &seeded,
             user_id,
             audit::AuditAction::MinecraftTextureBind,
@@ -716,7 +710,6 @@ async fn account_overview_returns_latest_five_current_user_activities() {
         inserted_ids.push(id);
     }
     let other_user_latest_id = insert_account_audit_entry(
-        &state_for_insert,
         &seeded,
         other_user_id,
         audit::AuditAction::MinecraftTextureBind,
