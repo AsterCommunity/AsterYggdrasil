@@ -295,18 +295,18 @@ async fn execute_yggdrasil_action(
                 "rotating yggdrasil signature key"
             );
             // Both halves of the key pair commit together; the private key
-            // is stored only sealed.
+            // is stored only sealed. The pair is generated before the
+            // transaction begins.
             let auth_runtimes = state.runtime_config().auth_runtimes()?;
             let store = &state.forge_stores().system_config;
+            let rotation = signature::SignatureKeyRotation::prepare(
+                store,
+                auth_runtimes.signature_key_sealer(),
+            )
+            .await?;
             let (private_saved, public_saved) =
                 aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-                    signature::rotate_signature_key(
-                        store,
-                        txn,
-                        auth_runtimes.signature_key_sealer(),
-                        input.actor_user_id,
-                    )
-                    .await
+                    rotation.store_in(store, txn, input.actor_user_id).await
                 })
                 .await?;
             state.runtime_config().apply(private_saved);

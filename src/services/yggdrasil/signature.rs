@@ -205,12 +205,12 @@ pub async fn ensure_signature_key(
         let stored = stored.trim();
         let (private_key, outcome) = if stored.is_empty() {
             let private_key = generate_rsa_key(SIGNATURE_KEY_BITS)?;
-            store_sealed_private_key(store, txn, sealer, &private_key, None).await?;
+            store_sealed_private_key(store, txn, sealer, &private_key).await?;
             tracing::info!("generated persistent Yggdrasil signature key");
             (private_key, SignatureKeyStartup::Generated)
         } else if stored.starts_with(PEM_PREFIX) {
             let private_key = parse_private_key_pem(stored)?;
-            store_sealed_private_key(store, txn, sealer, &private_key, None).await?;
+            store_sealed_private_key(store, txn, sealer, &private_key).await?;
             tracing::info!("sealed the stored Yggdrasil signature key at rest");
             (private_key, SignatureKeyStartup::Sealed)
         } else {
@@ -222,33 +222,83 @@ pub async fn ensure_signature_key(
     .await
 }
 
-/// Generates a new signature key pair and stores it sealed, with its public
-/// key, in the caller's transaction: the operator's explicit rotation, the
-/// only path that replaces a stored key. Returns the private key row and the
-/// public key row.
-pub async fn rotate_signature_key(
-    store: &SystemConfigStore,
-    txn: &impl InTransaction,
-    sealer: &SecretSealer,
-    updated_by: i64,
-) -> Result<(SystemConfigEntry, SystemConfigEntry)> {
-    let private_key = generate_rsa_key(SIGNATURE_KEY_BITS)?;
-    let private_saved =
-        store_sealed_private_key(store, txn, sealer, &private_key, Some(updated_by)).await?;
-    let public_key = public_key_pem(&private_key)?;
-    let public_saved = store
-        .upsert_in(
-            txn,
-            SystemConfigUpsert {
-                key: YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-                value: &public_key,
-                visibility: None,
-                sensitivity: None,
-                updated_by: Some(updated_by),
-            },
-        )
-        .await?;
-    Ok((private_saved, public_saved))
+/// A new signature key pair, generated and sealed before any transaction (RSA generation takes
+/// seconds and must not hold the write lock), and the stored key it replaces.
+pub struct SignatureKeyRotation {
+    replaces: String,
+    sealed_private_key: String,
+    public_key: String,
+}
+
+impl SignatureKeyRotation {
+    /// Generates and seals the key pair that replaces the currently stored one.
+    pub async fn prepare(store: &SystemConfigStore, sealer: &SecretSealer) -> Result<Self> {
+        Self::prepare_with_bits(store, sealer, SIGNATURE_KEY_BITS).await
+    }
+
+    async fn prepare_with_bits(
+        store: &SystemConfigStore,
+        sealer: &SecretSealer,
+        bits: usize,
+    ) -> Result<Self> {
+        let replaces = store
+            .find(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+            .await?
+            .map(|entry| entry.value)
+            .unwrap_or_default();
+        let private_key = generate_rsa_key(bits)?;
+        Ok(Self {
+            replaces,
+            sealed_private_key: seal_private_key(sealer, &private_key)?,
+            public_key: public_key_pem(&private_key)?,
+        })
+    }
+
+    /// Stores both halves in the caller's transaction: the operator's explicit rotation, the
+    /// only path that replaces a stored key. Returns the private key row and the public key row.
+    ///
+    /// # Errors
+    /// A validation error, with nothing written, when another rotation replaced the key since
+    /// [`Self::prepare`]: of concurrent rotations exactly one wins.
+    pub async fn store_in(
+        self,
+        store: &SystemConfigStore,
+        txn: &impl InTransaction,
+        updated_by: i64,
+    ) -> Result<(SystemConfigEntry, SystemConfigEntry)> {
+        let stored = locked_config(store, txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+            .await?
+            .map(|entry| entry.value)
+            .unwrap_or_default();
+        if stored != self.replaces {
+            return Err(AsterError::validation_error(
+                "the yggdrasil signature key was rotated by another request meanwhile",
+            ));
+        }
+        let upsert = |key, value| SystemConfigUpsert {
+            key,
+            value,
+            visibility: None,
+            sensitivity: None,
+            updated_by: Some(updated_by),
+        };
+        let private_saved = store
+            .upsert_in(
+                txn,
+                upsert(
+                    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+                    &self.sealed_private_key,
+                ),
+            )
+            .await?;
+        let public_saved = store
+            .upsert_in(
+                txn,
+                upsert(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY, &self.public_key),
+            )
+            .await?;
+        Ok((private_saved, public_saved))
+    }
 }
 
 /// Keeps the stored signature public key row in sync with the private key:
@@ -304,7 +354,6 @@ async fn store_sealed_private_key(
     txn: &impl InTransaction,
     sealer: &SecretSealer,
     private_key: &RsaPrivateKey,
-    updated_by: Option<i64>,
 ) -> Result<SystemConfigEntry> {
     let sealed = seal_private_key(sealer, private_key)?;
     Ok(store
@@ -315,7 +364,7 @@ async fn store_sealed_private_key(
                 value: &sealed,
                 visibility: None,
                 sensitivity: None,
-                updated_by,
+                updated_by: None,
             },
         )
         .await?)

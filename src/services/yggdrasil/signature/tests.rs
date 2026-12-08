@@ -404,27 +404,69 @@ async fn startup_replaces_a_blank_row_and_repairs_a_missing_public_key() {
     );
 }
 
+async fn prepare_rotation(
+    test_db: &crate::runtime::test_support::TestDatabase,
+) -> SignatureKeyRotation {
+    SignatureKeyRotation::prepare_with_bits(&test_db.stores.system_config, &sealer(), 2048)
+        .await
+        .unwrap()
+}
+
+async fn store_rotation(
+    test_db: &crate::runtime::test_support::TestDatabase,
+    rotation: SignatureKeyRotation,
+) -> Result<(SystemConfigEntry, SystemConfigEntry)> {
+    let store = &test_db.stores.system_config;
+    aster_forge_db::transaction::with_transaction(&test_db.db, async |txn| {
+        rotation.store_in(store, txn, 1).await
+    })
+    .await
+}
+
 #[tokio::test]
 async fn rotation_stores_a_new_sealed_key_pair_atomically() {
     let test_db = seeded_database().await;
-    let store = &test_db.stores.system_config;
-    ensure_signature_key(&test_db.db, store, &sealer())
+    ensure_signature_key(&test_db.db, &test_db.stores.system_config, &sealer())
         .await
         .unwrap();
     let before = stored(&test_db, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY).await;
 
-    let (private_saved, public_saved) =
-        aster_forge_db::transaction::with_transaction(&test_db.db, async |txn| {
-            rotate_signature_key(store, txn, &sealer(), 1).await
-        })
-        .await
-        .unwrap();
+    let rotation = prepare_rotation(&test_db).await;
+    let (private_saved, public_saved) = store_rotation(&test_db, rotation).await.unwrap();
     assert!(private_saved.value.starts_with("v1:"));
     assert_ne!(public_saved.value, before);
     let policy = policy_with_keys("", &private_saved.value);
     assert_eq!(
         signature_public_key(&policy, &sealer()).unwrap(),
         public_saved.value
+    );
+}
+
+/// Two rotations prepared against the same stored key: the first to commit wins, the other is
+/// refused and changes nothing, and the stored halves belong together.
+#[tokio::test]
+async fn concurrent_rotations_have_exactly_one_winner() {
+    let test_db = seeded_database().await;
+    let first = prepare_rotation(&test_db).await;
+    let second = prepare_rotation(&test_db).await;
+
+    let (first, second) = tokio::join!(
+        store_rotation(&test_db, first),
+        store_rotation(&test_db, second),
+    );
+    let (winner, loser) = match (first, second) {
+        (Ok(winner), Err(loser)) | (Err(loser), Ok(winner)) => (winner, loser),
+        (first, second) => panic!("exactly one rotation wins: {first:?}, {second:?}"),
+    };
+    assert!(matches!(loser, AsterError::ValidationError(_)), "{loser}");
+
+    let private_key = stored(&test_db, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY).await;
+    let public_key = stored(&test_db, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY).await;
+    assert_eq!(private_key, winner.0.value);
+    assert_eq!(public_key, winner.1.value);
+    assert_eq!(
+        signature_public_key(&policy_with_keys("", &private_key), &sealer()).unwrap(),
+        public_key
     );
 }
 
