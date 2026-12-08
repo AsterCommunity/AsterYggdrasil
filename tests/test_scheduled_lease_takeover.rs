@@ -39,7 +39,6 @@ fn spawn_group(
         runtime_id,
         state.forge_stores.runtime_leases.clone(),
         state.forge_stores.scheduled_tasks.clone(),
-        state.clock.clone(),
         state.clone(),
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
@@ -333,7 +332,6 @@ fn spawn_probe_group(
         state.runtime_id.clone(),
         state.forge_stores.runtime_leases.clone(),
         state.forge_stores.scheduled_tasks.clone(),
-        state.clock.clone(),
         state.clone(),
         |panic_message| {
             RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)

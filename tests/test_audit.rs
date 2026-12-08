@@ -184,7 +184,7 @@ impl SeededAudit {
             .await
             .expect("the audit table should be present");
         let store = <aster_forge_audit::AuditLogStore as aster_forge_db::ForgeStore>::connect(
-            &ready.with_clock(Arc::new(clock.clone())),
+            &ready.with_clock(aster_forge_db::clock::Clock::new(Arc::new(clock.clone()))),
         )
         .expect("the audit store should build");
         Self {
