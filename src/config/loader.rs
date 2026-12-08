@@ -133,40 +133,23 @@ impl ConfigLocation {
                     .as_deref()
                     .is_some_and(|url| !url.trim().is_empty()));
         let mut builder = RawConfig::builder();
-        match std::fs::metadata(&self.path) {
-            Ok(metadata) if metadata.is_file() => {
-                let content = std::fs::read_to_string(&self.path).map_aster_err_ctx(
-                    &format!("failed to read {}", self.path.display()),
-                    AsterError::config_error,
-                )?;
-                // Read the file as the next start will migrate it, without writing. Migration
-                // errors name keys and variables, never values.
-                let migrated = aster_forge_config::config_migrations::migrate_config_content(
-                    &self.path,
-                    &content,
-                    &migrations::CONFIG_MIGRATIONS,
-                    |path| environment_keys.sets(path),
-                )
-                .map_err(|error| AsterError::config_error(error.to_string()))?;
-                // The parser can include raw TOML lines in diagnostics.
+        // Read the file as the next start will migrate it, without writing. Migration errors
+        // name keys and variables, never values.
+        let migrated = aster_forge_config::config_migrations::migrate_config_read_only(
+            &self.path,
+            &migrations::CONFIG_MIGRATIONS,
+            |path| environment_keys.sets(path),
+        )
+        .map_err(|error| AsterError::config_error(error.to_string()))?;
+        match migrated {
+            // The parser can include raw TOML lines in diagnostics.
+            Some(migrated) => {
                 builder = builder.add_source(File::from_str(migrated.content(), FileFormat::Toml));
             }
-            Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            None if allow_missing => {}
+            None => {
                 return Err(AsterError::config_error(format!(
                     "configuration file '{}' does not exist; specify --config-file/--data-dir or --database-url",
-                    self.path.display(),
-                )));
-            }
-            Err(error) => {
-                return Err(AsterError::config_error(format!(
-                    "cannot access configuration file '{}': {error}",
-                    self.path.display(),
-                )));
-            }
-            Ok(_) => {
-                return Err(AsterError::config_error(format!(
-                    "configuration path '{}' is not a file",
                     self.path.display(),
                 )));
             }
@@ -307,18 +290,10 @@ fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
             config_path.display()
         ))
     })?;
-    // eprintln on purpose: this runs before logging is initialised, so a tracing event would be
-    // dropped. Report the rewrite the way the loader reports the file it reads.
-    // TODO(AF #430): Forge makes the returned report the only channel; keep printing it here
-    // and drop this note once its own log events are gone.
-    for change in report.applied() {
-        eprintln!("[INFO] Configuration migrated: {change}");
-    }
-    if let Some(backup) = report.backup() {
-        eprintln!(
-            "[INFO] Previous configuration saved to: {}",
-            backup.display()
-        );
+    // stderr on purpose: this runs before logging is initialised, so a tracing event would be
+    // dropped. The report's Display is the operator's message (keys and files, never values).
+    if !report.is_empty() {
+        eprintln!("{report}");
     }
     Ok(())
 }

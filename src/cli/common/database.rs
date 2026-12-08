@@ -479,36 +479,15 @@ where
 }
 
 /// A history inspection's error for the CLI: a history this build refuses says what the
-/// operator does next; anything else keeps the driver's details out, like the CLI's other
-/// database errors.
+/// operator does next; anything else keeps the driver's details out (`Display` leaves them out),
+/// like the CLI's other database errors.
 fn history_error(error: aster_forge_db_migration::ForgeMigrationsError) -> AsterError {
-    use aster_forge_db_migration::ForgeMigrationsError;
+    use aster_forge_db_migration::ForgeMigrationsErrorKind;
 
-    // TODO(AF #431): replace this hand-kept variant list with Forge's error kind once it exists.
-    match error {
-        ForgeMigrationsError::UnknownHistory(_)
-        | ForgeMigrationsError::UnanchoredProductHistory(_)
-        | ForgeMigrationsError::BelowUpgradeFloor(_)
-        | ForgeMigrationsError::UnknownProductHistory(_)
-        | ForgeMigrationsError::ProductHistoryGap(_) => {
-            AsterError::validation_error(error.to_string())
-        }
-        // `Display` leaves the driver's message out.
-        ForgeMigrationsError::Assembly(_)
-        | ForgeMigrationsError::Pending(_)
-        | ForgeMigrationsError::History(_)
-        | ForgeMigrationsError::Lock(_)
-        | ForgeMigrationsError::ForgeEntries(_)
-        | ForgeMigrationsError::ProductMigrations(_)
-        | ForgeMigrationsError::Schema(_)
-        | ForgeMigrationsError::UnknownUpgradeFloor(_)
-        | ForgeMigrationsError::ProductHistory(_)
-        | ForgeMigrationsError::SqliteWriterPool { .. }
-        | ForgeMigrationsError::SqliteForeignKeys(_)
-        | ForgeMigrationsError::SqliteForeignKeyState { .. }
-        | ForgeMigrationsError::ForeignKeyViolations(_) => {
-            AsterError::database_operation(error.to_string())
-        }
+    match error.kind() {
+        ForgeMigrationsErrorKind::RefusedHistory => AsterError::validation_error(error.to_string()),
+        ForgeMigrationsErrorKind::Misconfigured => AsterError::internal_error(error.to_string()),
+        ForgeMigrationsErrorKind::Failed => AsterError::database_operation(error.to_string()),
     }
 }
 
