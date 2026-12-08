@@ -50,11 +50,18 @@ pub async fn find_by_token_hash<C: ConnectionTrait>(
 /// Locks the invitation with this token hash for the rest of the caller's transaction, so its
 /// status and expiry are decided on the row as it stands after the lock.
 ///
+/// Lock order: the invitation row first, then user rows. An acceptance locks the invitation
+/// here, then inserts the new user and points `accepted_user_id` at it (a key lock on its own
+/// new row only); creating an invitation revokes the email's pending invitations before the
+/// insert checks `invited_by`; a revocation updates the invitation alone. Deleting a user locks
+/// the user row and then, through the foreign keys, the invitations that reference it; no
+/// acceptance waits on an existing user row, so that order cannot close a cycle with this one.
+///
 /// Returns `None` when no invitation with that hash exists.
-pub async fn lock_by_token_hash<C: aster_forge_db::transaction::InTransaction>(
-    db: &C,
+pub async fn lock_by_token_hash<'t, C: aster_forge_db::transaction::InTransaction>(
+    db: &'t C,
     token_hash: &str,
-) -> Result<Option<aster_forge_db::lock::Locked<'_, user_invitation::Model>>> {
+) -> Result<Option<aster_forge_db::lock::Locked<'t, user_invitation::Model>>> {
     use aster_forge_db::lock::LockingSelect as _;
     UserInvitation::find()
         .filter(user_invitation::Column::TokenHash.eq(token_hash))

@@ -1,7 +1,8 @@
 use super::*;
-use aster_forge_config::config_migrations::{ConfigMigrationError, migrate_config_content};
+use aster_forge_config::config_migrations::{
+    ConfigMigrationError, MigratedContent, migrate_config_read_only,
+};
 use aster_forge_config::environment::EnvironmentKeys;
-use std::path::Path;
 
 /// The `[logging]` section of `content`, as the loader reads it.
 fn logging(content: &str) -> aster_forge_logging::LoggingConfig {
@@ -9,16 +10,29 @@ fn logging(content: &str) -> aster_forge_logging::LoggingConfig {
     table["logging"].clone().try_into().unwrap()
 }
 
+/// Reads `content` from a config file as the read-only load does, with `env_sets_key` as the
+/// environment probe.
+fn migrate_file(
+    content: &str,
+    env_sets_key: impl Fn(&[&str]) -> bool,
+) -> Result<MigratedContent, ConfigMigrationError> {
+    let dir = std::env::temp_dir().join(format!(
+        "asteryggdrasil-config-migrations-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    std::fs::write(&path, content).unwrap();
+    let migrated = migrate_config_read_only(&path, &CONFIG_MIGRATIONS, env_sets_key);
+    std::fs::remove_dir_all(&dir).unwrap();
+    migrated.map(|migrated| migrated.expect("the config file exists"))
+}
+
 fn migrate(content: &str) -> String {
-    migrate_config_content(
-        Path::new("config.toml"),
-        content,
-        &CONFIG_MIGRATIONS,
-        |_| false,
-    )
-    .unwrap()
-    .content()
-    .to_owned()
+    migrate_file(content, |_| false)
+        .unwrap()
+        .content()
+        .to_owned()
 }
 
 #[test]
@@ -59,13 +73,7 @@ fn the_config_sync_topic_is_removed() {
 #[test]
 fn the_current_shape_is_left_as_written() {
     let current = "[logging]\nlevel = \"info\"\n\n[[logging.outputs]]\nkind = \"console\"\nformat = \"text\"\n\n[config_sync]\nbackend = \"disabled\"\n";
-    let migrated = migrate_config_content(
-        Path::new("config.toml"),
-        current,
-        &CONFIG_MIGRATIONS,
-        |_| false,
-    )
-    .unwrap();
+    let migrated = migrate_file(current, |_| false).unwrap();
     assert!(migrated.applied().is_empty());
     assert_eq!(migrated.content(), current);
 }
@@ -79,11 +87,7 @@ fn environment_overrides_of_migrated_keys_are_refused() {
         ("aster__logging.max_backups", "logging.max_backups"),
     ] {
         let keys = EnvironmentKeys::from_names(super::super::ENV_PREFIX, [name]);
-        let error =
-            migrate_config_content(Path::new("config.toml"), "", &CONFIG_MIGRATIONS, |path| {
-                keys.sets(path)
-            })
-            .unwrap_err();
+        let error = migrate_file("", |path| keys.sets(path)).unwrap_err();
         assert!(
             matches!(&error, ConfigMigrationError::Environment { key: refused, .. } if refused.to_string() == key),
             "{name}: {error}"

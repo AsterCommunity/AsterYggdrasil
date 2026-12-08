@@ -1019,7 +1019,7 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     let Some(texture) = lock_by_id(db, texture.id).await? else {
         return Ok(None);
     };
-    let mut active: minecraft_texture::ActiveModel = texture.texture.into();
+    let mut active: minecraft_texture::ActiveModel = texture.into_row().texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
     }
