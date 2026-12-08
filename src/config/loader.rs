@@ -309,6 +309,8 @@ fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
     })?;
     // eprintln on purpose: this runs before logging is initialised, so a tracing event would be
     // dropped. Report the rewrite the way the loader reports the file it reads.
+    // TODO(AF #430): Forge makes the returned report the only channel; keep printing it here
+    // and drop this note once its own log events are gone.
     for change in report.applied() {
         eprintln!("[INFO] Configuration migrated: {change}");
     }

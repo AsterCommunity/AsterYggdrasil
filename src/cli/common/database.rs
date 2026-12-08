@@ -484,6 +484,7 @@ where
 fn history_error(error: aster_forge_db_migration::ForgeMigrationsError) -> AsterError {
     use aster_forge_db_migration::ForgeMigrationsError;
 
+    // TODO(AF #431): replace this hand-kept variant list with Forge's error kind once it exists.
     match error {
         ForgeMigrationsError::UnknownHistory(_)
         | ForgeMigrationsError::UnanchoredProductHistory(_)
