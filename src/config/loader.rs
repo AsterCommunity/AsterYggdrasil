@@ -122,6 +122,7 @@ impl ConfigLocation {
             ))
         };
         let environment_keys = environment.keys();
+        refuse_environment_collisions(&environment_keys)?;
         let environment = RawConfig::builder()
             .add_source(environment.source())
             .build()
@@ -278,6 +279,9 @@ fn load_from(
 /// overrides are never rewritten.
 fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
     let environment = aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX);
+    if include_env {
+        refuse_environment_collisions(&environment)?;
+    }
     let report = aster_forge_config::config_migrations::migrate_config(
         config_path,
         &migrations::CONFIG_MIGRATIONS,
@@ -296,6 +300,23 @@ fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
         eprintln!("{report}");
     }
     Ok(())
+}
+
+/// Refuses `ASTER__` variables that set one key more than once (`ASTER__AUTH__JWT_SECRET` and
+/// `aster__auth.jwt_secret`, or a key and a key below it): config-rs applies them in `HashMap`
+/// order, so the value it loads would be random (AF #432). The message names the variables and
+/// the key, never a value.
+fn refuse_environment_collisions(
+    keys: &aster_forge_config::environment::EnvironmentKeys,
+) -> Result<()> {
+    let collisions: Vec<String> = keys
+        .collisions()
+        .map(|collision| collision.to_string())
+        .collect();
+    if collisions.is_empty() {
+        return Ok(());
+    }
+    Err(AsterError::config_error(collisions.join("; ")))
 }
 
 pub(crate) fn process_environment() -> Environment {

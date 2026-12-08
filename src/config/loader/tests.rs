@@ -709,3 +709,29 @@ fn environment_values_reach_key_material_verbatim_and_still_parse_typed_fields()
     assert_eq!(config.auth.password_hash_max_concurrency, 3);
     assert!(!config.rate_limit.enabled);
 }
+
+/// Two variables that set one key refuse the load, naming both and never a value; distinct keys
+/// pass (AF #432).
+#[test]
+fn environment_variables_setting_one_key_twice_are_refused() {
+    use aster_forge_config::environment::EnvironmentKeys;
+
+    let colliding = EnvironmentKeys::from_names(
+        super::ENV_PREFIX,
+        ["ASTER__AUTH__JWT_SECRET", "aster__auth.jwt_secret"],
+    );
+    let error = super::refuse_environment_collisions(&colliding).unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("ASTER__AUTH__JWT_SECRET")
+            && message.contains("aster__auth.jwt_secret")
+            && message.contains("auth.jwt_secret"),
+        "{message}"
+    );
+
+    let distinct = EnvironmentKeys::from_names(
+        super::ENV_PREFIX,
+        ["ASTER__AUTH__JWT_SECRET", "ASTER__SERVER__PORT"],
+    );
+    super::refuse_environment_collisions(&distinct).unwrap();
+}
