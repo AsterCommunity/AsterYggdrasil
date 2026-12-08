@@ -2,7 +2,7 @@ use futures::StreamExt;
 
 use super::*;
 use crate::runtime::AppState;
-use crate::runtime::test_support::wall_now;
+use crate::runtime::test_support::{memory_database_with_clock, setup_state_from_db, wall_now};
 use aster_forge_audit::{AUDIT_CSV_BATCH_SIZE, AuditLogCreate};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
@@ -20,7 +20,6 @@ fn unfiltered() -> AuditLogFilters {
 /// Stores `count` entries in one transaction, `entity_id` counting from 1.
 async fn insert_entries(state: &AppState, count: i64, action: AuditAction) {
     let store = &state.forge_stores.audit_logs;
-    let created_at = wall_now();
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         for entity_id in 1..=count {
             let outcome = store
@@ -39,7 +38,6 @@ async fn insert_entries(state: &AppState, count: i64, action: AuditAction) {
                         details: None,
                         ip_address: None,
                         user_agent: None,
-                        created_at,
                     },
                 )
                 .await?;
@@ -62,7 +60,9 @@ fn line_count(chunk: &[u8]) -> usize {
 /// one page: the export never builds the whole table in memory.
 #[tokio::test]
 async fn the_export_streams_one_chunk_per_page_newest_first() {
-    let state = crate::runtime::test_support::setup_state().await;
+    // A clock that stands still: the store dates every row with one timestamp.
+    let clock = std::sync::Arc::new(aster_forge_utils::time::ManualClock::new(wall_now()));
+    let state = setup_state_from_db(memory_database_with_clock(clock).await).await;
     let batch = i64::try_from(AUDIT_CSV_BATCH_SIZE).unwrap();
     insert_entries(&state, 2 * batch + 1, AuditAction::MinecraftTextureUpload).await;
 
