@@ -444,6 +444,8 @@
 		"emailChangeConfirmed": "邮箱已更新。",
 		"emailChangeConfirmedWithEmail": "邮箱已更新为 {{email}}。",
 		"emailChangeAddressInUse": "该邮箱现已属于另一个账号，请选择其他邮箱。",
+		"accountRefreshFailed": "无法重新加载账号信息，请重试以查看最新状态。",
+		"accountRefreshRetry": "重试",
 		"externalAuthTitle": "已绑定身份",
 		"externalAuthDescription": "用于登录当前账号的外部认证身份。",
 		"externalAuthEmpty": "还没有绑定外部认证身份。",

@@ -128,6 +128,18 @@ export function useAccountSettingsPageController() {
 	useEffect(() => {
 		const redirect = getContactVerificationRedirectState(locationSearch);
 		if (!redirect) return;
+		// The confirmation already happened; a failed reload of the account only leaves the
+		// page stale, so it says so and offers to reload again.
+		const refreshAccount = () => {
+			void refreshUser().catch(() => {
+				toast.error(t("personalSettings.accountRefreshFailed"), {
+					action: {
+						label: t("personalSettings.accountRefreshRetry"),
+						onClick: refreshAccount,
+					},
+				});
+			});
+		};
 		if (redirect.status === "email-changed") {
 			toast.success(
 				redirect.email
@@ -136,10 +148,10 @@ export function useAccountSettingsPageController() {
 						})
 					: t("personalSettings.emailChangeConfirmed"),
 			);
-			void refreshUser();
+			refreshAccount();
 		} else if (redirect.status === "email-in-use") {
 			toast.error(t("personalSettings.emailChangeAddressInUse"));
-			void refreshUser();
+			refreshAccount();
 		}
 
 		navigate(

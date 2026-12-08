@@ -445,6 +445,8 @@
 		"emailChangeConfirmed": "Email updated.",
 		"emailChangeConfirmedWithEmail": "Email updated to {{email}}.",
 		"emailChangeAddressInUse": "That email address now belongs to another account. Choose another address.",
+		"accountRefreshFailed": "Could not reload your account details. Retry to see the current state.",
+		"accountRefreshRetry": "Retry",
 		"externalAuthTitle": "Linked identities",
 		"externalAuthDescription": "External auth identities that can sign in to this account.",
 		"externalAuthEmpty": "No external auth identities are linked.",

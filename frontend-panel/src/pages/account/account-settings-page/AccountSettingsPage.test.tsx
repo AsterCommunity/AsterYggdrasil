@@ -338,6 +338,42 @@ describe("AccountSettingsPage", () => {
 		expect(useAuthStore.getState().user?.email).toBe(baseUser.email);
 	});
 
+	it("offers a retry when reloading the account after a confirmation fails", async () => {
+		const refreshedUser = {
+			...baseUser,
+			email: "next@example.com",
+			pending_email: null,
+		};
+		authServiceMock.me
+			.mockRejectedValueOnce(new Error("offline"))
+			.mockResolvedValueOnce(refreshedUser);
+		renderPage(
+			{
+				...baseUser,
+				pending_email: "next@example.com",
+			},
+			"/app/settings/security?contact_verification=email-changed&email=next%40example.com",
+		);
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"Could not reload your account details. Retry to see the current state.",
+				expect.objectContaining({
+					action: expect.objectContaining({ label: "Retry" }),
+				}),
+			),
+		);
+		expect(useAuthStore.getState().user?.email).toBe(baseUser.email);
+
+		const [, options] = toastMock.error.mock.calls.at(-1) ?? [];
+		options.action.onClick();
+
+		await waitFor(() =>
+			expect(useAuthStore.getState().user?.email).toBe("next@example.com"),
+		);
+		expect(authServiceMock.me).toHaveBeenCalledTimes(2);
+	});
+
 	it("renders the personal settings page with account details and session entry", () => {
 		renderPage();
 
