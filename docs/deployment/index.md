@@ -14,6 +14,7 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 | --- | --- |
 | 先在本机跑通 | [快速开始](/guide/getting-started) |
 | 用 Docker 上线 | [Docker 部署](/deployment/docker) |
+| 升级已有实例 | [升级清单](/deployment/upgrade) |
 | 配公开访问地址 | [配置和密钥](/guide/configuration) |
 | 排查启动器、皮肤、进服问题 | [故障排查](/guide/troubleshooting) |
 | 理解材质和上传头像保存在哪里 | [对象存储](/guide/storage) |

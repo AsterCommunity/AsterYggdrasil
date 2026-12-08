@@ -14,6 +14,7 @@ This page helps you decide what to check before going live. For concrete Docker 
 | --- | --- |
 | Run it locally first | [Getting Started](/en/guide/getting-started) |
 | Deploy with Docker | [Docker Deployment](/en/deployment/docker) |
+| Upgrade an existing instance | [Upgrade Checklist](/en/deployment/upgrade) |
 | Configure public URLs | [Config and Keys](/en/guide/configuration) |
 | Diagnose launcher, skin, or join issues | [Troubleshooting](/en/guide/troubleshooting) |
 | Understand texture and uploaded-avatar persistence | [Object Storage](/en/guide/storage) |
