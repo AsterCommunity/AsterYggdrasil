@@ -11,10 +11,11 @@ use sea_orm_migration::sea_orm::DatabaseConnection;
 use crate::Migrator;
 
 /// Migration lock namespace. A persistent deployment contract: it (and its derived PostgreSQL
-/// advisory key) is the one previously released startup code used, so old and new instances
-/// still serialize on the same lock.
-// TODO(1.0): the pre-reverse-DNS lock name, kept so instances of earlier releases serialize on
-// the same lock; rename when no supported upgrade starts from a release before the Forge adoption.
+/// advisory key) is the one startup has used since v0.1.0-beta.2, so instances of beta.2 and
+/// later serialize on the same lock. v0.1.0-beta.1 took no migration lock at all, which is one
+/// reason an upgrade stops every running instance first.
+// TODO(1.0): the pre-reverse-DNS lock name, kept so beta.2 and later instances serialize on the
+// same lock; rename when no supported upgrade starts from a release before the Forge adoption.
 pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations";
 
 /// Tables whose presence proves an existing installation: every released version created them

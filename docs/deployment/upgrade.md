@@ -85,7 +85,7 @@ format = "text"
 ### 数据库迁移说明 {#database-migration-notes}
 
 - **缺少迁移历史的数据库会被拒绝。** 如果数据库中已有 `users`、`user_profiles` 或 `auth_sessions`，但产品迁移历史（`seaql_migrations`）为空或不存在（例如恢复的转储缺了这张表，或连错了数据库），启动会在改动任何内容之前拒绝。请恢复迁移历史或整份备份，或改用空数据库。本版本不认识的迁移历史、或中间有缺口的历史同样会被拒绝。
-- **导入前检查 public id。** 迁移 `m20261207_000001_require_canonical_public_ids` 发现任一 `users.public_uuid` 不是规范的小写 UUID v4 时会停止升级，并列出最多 20 个用户 id。此时 Forge 自己的表已经创建，产品表和旧表保持原样。修正列出的账号后重新启动。
+- **导入前检查 public id。** 迁移 `m20261207_000001_require_canonical_public_ids` 发现任一 `users.public_uuid` 不是规范的小写 UUID v4 时会停止升级，并列出最多 20 个用户 id，此时还没有导入旧表。SQLite 和 PostgreSQL 会回滚整个迁移，数据库保持不变。MySQL 的 DDL 会随执行提交，Forge 的新表和检查之前已执行的产品迁移会保留。修正列出的账号后重新启动新版本；如要退回旧版本，请先恢复备份。
 - **Forge 表导入不可逆。** 迁移 `m20261208_000001` 到 `000005` 把数据复制进 `aster_forge_*` 表并删除旧表。回滚只能恢复备份。
 - **所有用户需要重新登录一次。** 迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session，每个网页会话都会失效一次。Yggdrasil 启动器 token 不受影响。
 - **Redis 不能淘汰 key。** 使用 Redis cache 时，限流在所有实例间共享，启动时会检查 Redis 的淘汰策略（见上表）。托管 Redis 常默认使用 `volatile-lru` 等会淘汰 key 的策略。
@@ -101,4 +101,4 @@ format = "text"
 ## 升级失败时 {#if-the-upgrade-fails}
 
 - **配置、缓存或 Redis 检查被拒绝**：错误信息会指出对应设置。修正后重新启动；此时还没有执行任何迁移。
-- **迁移出错**：查看日志中的具体错误。public id 检查会在任何不可逆导入之前停止。之后的步骤失败时，先恢复备份再启动旧版本，因为旧版本无法识别迁移后的 schema。
+- **迁移出错**：查看日志中的具体错误。SQLite 和 PostgreSQL 上失败的迁移会整体回滚；MySQL 上失败之前的迁移会保留。在 MySQL 上出现任何迁移错误后，或任何数据库上 Forge 导入已经完成后，要启动旧版本都必须先恢复备份，因为旧版本无法识别迁移后的 schema。
