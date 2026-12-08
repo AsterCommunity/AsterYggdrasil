@@ -627,6 +627,8 @@ where
         },
     )
     .await?;
+    // TODO(AF #477): revoke inside the deleting transaction once Forge can combine an auth
+    // witness with commit effects.
     crate::services::auth::local::revoke_verification_tokens_of_deleted_account(state, user_id)
         .await;
     if let Some(avatar_profile) = teardown.avatar_profile.as_ref() {
