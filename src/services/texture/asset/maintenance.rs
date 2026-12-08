@@ -55,6 +55,10 @@ pub struct TextureStoreConsistencyReport {
     pub issues: Vec<TextureStoreConsistencyIssue>,
 }
 
+/// The transactions that lock texture blob rows (uploads, reference changes, deletions), which
+/// the cleanup's claims may wait for.
+const TEXTURE_BLOB_WRITERS: &str = "a texture upload or deletion transaction";
+
 /// Deletes texture blobs in object storage that no `minecraft_texture` row
 /// references anymore, and returns per-outcome counts.
 pub async fn cleanup_orphan_texture_blobs<S>(state: &S) -> Result<OrphanTextureCleanupResult>
@@ -93,7 +97,9 @@ where
     }
 
     // Retry failed deletes and reclaim crashed uploads after the IO budget.
-    let cutoff = state.clock().now() - chrono::Duration::hours(1);
+    // A reading older than the sweep only treats fewer uploads as stale.
+    let cutoff = crate::runtime::clock::cleanup_time(state.clock(), TEXTURE_BLOB_WRITERS)?
+        - chrono::Duration::hours(1);
     for blob in texture_blob_repo::list_all(state.writer_db()).await? {
         let counted_as_skipped = match visited.get(&blob.id) {
             // Attempted (or kept for a live reference) above; a retry in
@@ -174,7 +180,7 @@ where
     if blob.state == MinecraftTextureBlobState::Uploading
         && !texture_blob_repo::claim_stale_upload(
             state.writer_db(),
-            state.clock().now(),
+            crate::runtime::clock::cleanup_time(state.clock(), TEXTURE_BLOB_WRITERS)?,
             blob.id,
             cutoff,
         )
@@ -285,8 +291,12 @@ where
         return Ok(false);
     }
     if blob.state != MinecraftTextureBlobState::CleanupClaimed
-        && !texture_blob_repo::claim_cleanup(state.writer_db(), state.clock().now(), blob.id)
-            .await?
+        && !texture_blob_repo::claim_cleanup(
+            state.writer_db(),
+            crate::runtime::clock::cleanup_time(state.clock(), TEXTURE_BLOB_WRITERS)?,
+            blob.id,
+        )
+        .await?
     {
         return Ok(false);
     }

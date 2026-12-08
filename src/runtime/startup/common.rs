@@ -24,6 +24,7 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
         .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
     aster_forge_config::ValidatableConfig::validate(config.as_ref())
         .map_err(|error| AsterError::config_error(error.operator_detail().to_string()))?;
+    crate::services::ops::task::validate_task_execution_config()?;
 
     // One runtime id per process: the config sync instance, the runtime lease owner, the
     // scheduled task claimant and the mail outbox claimant.
@@ -59,8 +60,11 @@ async fn prepare_state(
     config_sync: aster_forge_config::ConfigSyncRuntime,
     runtime_id: aster_forge_utils::id::RuntimeId,
 ) -> Result<AppState> {
-    let clock: Arc<dyn aster_forge_utils::time::Clock> =
+    // One time source per process: the Forge stores, the product's own readings and the rate
+    // limiter (which reads it under its bucket lock) all share it.
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
         Arc::new(aster_forge_utils::time::SystemClock);
+    let clock = crate::runtime::clock::Clock::new(time_source.clone());
     let database = config.database_config()?;
     // The cache and the rate limiter start before the database migrations: their refusals (a
     // cache configuration error, an evicting Redis) then stop startup before any irreversible
@@ -74,7 +78,7 @@ async fn prepare_state(
             .map_err(|error| {
                 AsterError::config_error(format!("rate limiter could not start: {error}"))
             })?
-            .with_clock(clock.clone());
+            .with_clock(time_source);
     let prepared = crate::db::runtime::prepare_database_handles(
         &database,
         metrics,
@@ -95,7 +99,7 @@ async fn prepare_state(
             .await?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(
         db_handles.writer(),
-        clock.now(),
+        crate::runtime::clock::unlocked_write_time(&clock)?,
     )
     .await?;
     crate::services::yggdrasil::signature::ensure_signature_key(

@@ -159,16 +159,12 @@ pub async fn delete_by_id<C: ConnectionTrait>(
 pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<minecraft_profile::Model>> {
+) -> Result<Option<aster_forge_db::lock::Locked<'_, minecraft_profile::Model>>> {
     MinecraftProfile::find_by_id(id)
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(|locked| {
-            locked
-                .into_option()
-                .map(aster_forge_db::lock::Locked::into_row)
-        })
+        .map(aster_forge_db::lock::LockedOne::into_option)
 }
 
 /// Renames a profile in place, stamping `updated_at`; the UUID stays fixed across renames.

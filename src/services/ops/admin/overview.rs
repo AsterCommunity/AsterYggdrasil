@@ -205,13 +205,15 @@ pub struct AdminOverviewResp {
 /// per-service statuses, latest system health, the 7-day activity trend, and
 /// the most recent audit entries.
 pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
+    // The dashboard's counts are plain reads, dated for display.
+    let now = crate::runtime::clock::read_time(state.clock())?;
     let total_users = user_repo::count_all(state.reader_db()).await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
     let active_session_count =
-        auth_session_repo::count_active(state.reader_db(), state.clock().now()).await?;
+        auth_session_repo::count_active(state.reader_db(), now).await?;
     let active_yggdrasil_token_count =
-        yggdrasil_token_repo::count_active(state.reader_db(), state.clock().now()).await?;
+        yggdrasil_token_repo::count_active(state.reader_db(), now).await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -293,7 +295,7 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
 /// Builds the last [`ACTIVITY_TREND_DAYS`] days of per-day activity counts
 /// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
-    let today = state.clock().now().date_naive();
+    let today = crate::runtime::clock::read_time(state.clock())?.date_naive();
     let mut points = Vec::new();
 
     for day_offset in (0..ACTIVITY_TREND_DAYS).rev() {

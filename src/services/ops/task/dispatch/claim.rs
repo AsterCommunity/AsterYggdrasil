@@ -7,7 +7,7 @@ use aster_forge_tasks::TaskLease;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::BackgroundTaskKind;
 
-use super::TASK_PROCESSING_STALE_SECS;
+use super::TASK_LEASE_TTL;
 use super::lane::{TaskLane, TaskLaneConfig, task_lane};
 
 struct BackgroundTaskClaimStore<'a, State> {
@@ -38,17 +38,20 @@ where
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
             aster_forge_db::pause_point!("background_task_claim.before_quota_lock");
-            self.state
+            let quota = self
+                .state
                 .forge_stores()
                 .system_config
                 .lock_key_in(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
                 .await?;
-            // The request's times were read before the lock, which may have waited behind
-            // another claim: re-read the clock now that this claim holds the quota (#169).
-            let request = request.at(self.state.clock().now());
+            // Read after the quota lock, which may have waited behind another claim: the claim
+            // times derive from this reading, never from one taken before the lock (#169).
+            let now = self.state.clock().now(&quota)?;
+            let stale_before = request.lease_ttl.stale_before(now);
+            let lease_expires_at = request.lease_ttl.expires_at(now);
             let active = background_task_repo::count_active_processing_by_kinds(
                 txn,
-                request.now,
+                now,
                 lane_config.kinds,
             )
             .await?;
@@ -65,8 +68,8 @@ where
 
             let due = background_task_repo::list_claimable_by_kinds(
                 txn,
-                request.now,
-                request.stale_before,
+                now,
+                stale_before,
                 lane_config.kinds,
                 claim_limit,
             )
@@ -83,10 +86,10 @@ where
                     txn,
                     candidate.task_id,
                     candidate.expected_processing_token,
-                    request.now,
-                    request.stale_before,
+                    now,
+                    stale_before,
                     candidate.next_processing_token,
-                    request.lease_expires_at,
+                    lease_expires_at,
                 )
                 .await?;
                 if !did_claim {
@@ -116,9 +119,8 @@ pub(super) async fn claim_due_for_lane(
         &BackgroundTaskClaimStore { state },
         lane_config,
         max_claim,
-        TASK_PROCESSING_STALE_SECS,
+        TASK_LEASE_TTL,
         task_lane,
-        state.clock().as_ref(),
     )
     .await
 }

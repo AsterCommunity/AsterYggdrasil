@@ -400,9 +400,10 @@ where
     let (role, operator_scopes) =
         normalize_role_and_scopes(state.permission_registry(), role, operator_scopes)?;
     let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+        let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
         let user = user_repo::create_with_options(
             txn,
-            state.clock().now(),
+            now,
             username.trim(),
             &email,
             &password_hash,
@@ -414,7 +415,7 @@ where
         if role == UserRole::Operator {
             user_operator_scope_repo::replace_for_user(
                 txn,
-                state.clock().now(),
+                now,
                 user.id,
                 &operator_scopes,
             )
@@ -497,6 +498,8 @@ where
         let existing = user_repo::lock_by_id(txn, id)
             .await?
             .ok_or_else(|| AsterError::record_not_found(format!("admin user #{id}")))?;
+        // Read after the account lock: the time dates this update.
+        let now = state.clock().now(&existing)?;
         if id == SUPER_ADMIN_USER_ID
             && (role.is_some() || status.is_some() || operator_scopes.is_some())
         {
@@ -518,7 +521,7 @@ where
         )?;
         let user = user_repo::update_admin(
             txn,
-            state.clock().now(),
+            now,
             id,
             user_repo::AdminUpdateUserInput {
                 username: normalized_username,
@@ -532,7 +535,7 @@ where
         )
         .await?;
         if let Some(scopes) = normalized_operator_scopes.as_deref() {
-            user_operator_scope_repo::replace_for_user(txn, state.clock().now(), id, scopes)
+            user_operator_scope_repo::replace_for_user(txn, now, id, scopes)
                 .await?;
         }
         Ok(user)
@@ -558,8 +561,10 @@ where
     // failure must not leave sessions listing as active while every
     // refresh is already rejected by the bumped version.
     let removed = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        user_repo::bump_session_version(txn, state.clock().now(), user_id).await?;
-        user_repo::revoke_sessions_for_user(txn, state.clock().now(), user_id).await
+        // Dates the revocation; no stored time decides which sessions it ends.
+        let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
+        user_repo::bump_session_version(txn, now, user_id).await?;
+        user_repo::revoke_sessions_for_user(txn, now, user_id).await
     })
     .await?;
     tracing::debug!(user_id, removed, "admin user sessions revoked");
@@ -595,30 +600,32 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
-            user_repo::lock_by_id(txn, user_id)
+            let user = user_repo::lock_by_id(txn, user_id)
                 .await?
                 .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+            // Read after the account lock: the time dates the revocations below.
+            let now = state.clock().now(&user)?;
             let avatar_profile = user_profile_repo::find_by_user_id(txn, user_id).await?;
             let mut deleted_profile_count = 0usize;
             let mut deleted_profile_texture_count = 0usize;
             let mut revoked_yggdrasil_token_count = 0u64;
             for profile in minecraft_profile_repo::list_by_user(txn, user_id).await? {
                 let deleted =
-                    session_flow::delete_profile_on(txn, state.clock().now(), effects, &profile)
+                    session_flow::delete_profile_on(txn, state.clock(), effects, &profile)
                         .await?;
                 deleted_profile_count += 1;
                 deleted_profile_texture_count += deleted.deleted_texture_count;
                 revoked_yggdrasil_token_count += deleted.revoked_token_count;
             }
             let deleted_assets =
-                texture::delete_all_assets_for_user_on(txn, state.clock().now(), effects, user_id)
+                texture::delete_all_assets_for_user_on(txn, state.clock(), effects, user_id)
                     .await?;
             let revoked_session_count =
-                user_repo::revoke_sessions_for_user(txn, state.clock().now(), user_id).await?;
+                user_repo::revoke_sessions_for_user(txn, now, user_id).await?;
             let (revoked_token_rows, token_hashes) =
                 yggdrasil_token_repo::revoke_all_for_user_returning_hashes(
                     txn,
-                    state.clock().now(),
+                    now,
                     user_id,
                 )
                 .await?;
@@ -675,7 +682,11 @@ where
     tracing::debug!(count = ids.len(), "hydrating admin user summaries");
     let profile_counts = user_repo::count_profiles_by_user_ids(state.reader_db(), &ids).await?;
     let active_session_counts =
-        user_repo::count_active_sessions_by_user_ids(state.reader_db(), state.clock().now(), &ids)
+        user_repo::count_active_sessions_by_user_ids(
+            state.reader_db(),
+            crate::runtime::clock::read_time(state.clock())?,
+            &ids,
+        )
             .await?;
     // Read from the same handle as the role on the user rows. The reader
     // observes every committed write (it is the writer pool, or a read-only

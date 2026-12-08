@@ -204,7 +204,7 @@ where
 
     let texture = minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock()).map_err(TextureError::from)?,
         minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
             profile_id: profile.id,
             texture_id: wardrobe_texture.id,
@@ -453,6 +453,8 @@ where
             else {
                 return Ok(None);
             };
+            // Read after the asset lock: the time dates the wardrobe entry or the rebind.
+            let now = state.clock().now(&texture)?;
             // Binding changes lock the asset first, so this count is stable
             // until commit: an asset the player unbound since the scan is
             // left to unreferenced cleanup instead of entering the wardrobe.
@@ -461,7 +463,7 @@ where
             }
             match wardrobe_item_repo::collect_or_find_duplicate(
                 txn,
-                state.clock().now(),
+                now,
                 &texture,
                 None,
             )
@@ -479,7 +481,7 @@ where
                     // duplicate; a newer choice by the player is left alone.
                     if !minecraft_profile_texture_repo::rebind_if_current(
                         txn,
-                        state.clock().now(),
+                        now,
                         profile_id,
                         texture_type,
                         texture.id,
@@ -574,7 +576,8 @@ where
         let storage_key = object_storage_key(&processing.hash);
         let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
             state.writer_db(),
-            state.clock().now(),
+            // A reservation dated before the object is stored; nothing compares it yet.
+            crate::runtime::clock::unlocked_write_time(state.clock()).map_err(TextureError::from)?,
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
                 hash: &processing.hash,
                 storage_key: &storage_key,
@@ -607,7 +610,11 @@ where
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
             async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                crate::db::repository::user_repo::lock_by_id(txn, user_id).await?;
+                let owner = crate::db::repository::user_repo::lock_by_id(txn, user_id)
+                    .await?
+                    .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
+                // Read after the owner lock: the time dates the activation and the new asset.
+                let now = state.clock().now(&owner)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
                     user_id,
@@ -628,7 +635,7 @@ where
                     {
                         return Err(AsterError::record_not_found("wardrobe entry disappeared"));
                     }
-                    return Ok(existing);
+                    return Ok(existing.into_row());
                 }
                 let blob = match crate::db::repository::texture_blob_repo::find_active_by_hash(
                     txn,
@@ -640,7 +647,7 @@ where
                     None => {
                         if !crate::db::repository::texture_blob_repo::activate_upload(
                             txn,
-                            state.clock().now(),
+                            now,
                             reserved.id,
                             &processing.hash,
                         )
@@ -653,7 +660,7 @@ where
                 };
                 let texture = minecraft_texture_repo::create(
                     txn,
-                    state.clock().now(),
+                    now,
                     minecraft_texture_repo::CreateMinecraftTexture {
                         user_id,
                         texture_type,
@@ -665,7 +672,7 @@ where
                     },
                 )
                 .await?;
-                wardrobe_item_repo::create(txn, state.clock().now(), &texture, input.display_name)
+                wardrobe_item_repo::create(txn, now, &texture, input.display_name)
                     .await?;
                 Ok(texture)
             },

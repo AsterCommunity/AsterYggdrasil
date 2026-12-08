@@ -600,6 +600,14 @@ impl From<aster_forge_api::ApiError> for AsterError {
     }
 }
 
+impl From<aster_forge_utils::time::TimestampProblem> for AsterError {
+    /// The clock read a time no backend stores: a host clock before the Unix epoch, past the
+    /// year 9999 or inside a leap second (AF #404). A misconfigured host, not a request error.
+    fn from(value: aster_forge_utils::time::TimestampProblem) -> Self {
+        Self::internal_error(format!("the clock read a time no database stores: {value}"))
+    }
+}
+
 impl From<aster_forge_utils::UtilsError> for AsterError {
     fn from(value: aster_forge_utils::UtilsError) -> Self {
         Self::internal_error(value.to_string())
@@ -708,6 +716,7 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
             | TaskCoreError::InvalidClaim { .. }
             | TaskCoreError::UnknownStep { .. }
             | TaskCoreError::ShutdownBudgetTooLong { .. }
+            | TaskCoreError::HeartbeatTooSlow { .. }
             | TaskCoreError::Io { .. } => return Self::internal_error(value.to_string()),
         };
         Self::TaskInterrupted {

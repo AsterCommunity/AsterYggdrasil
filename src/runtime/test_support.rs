@@ -96,7 +96,7 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     let state = AppState::from_parts(AppStateParts {
         db_handles: aster_forge_db::DbHandles::single(db),
         forge_stores: stores,
-        clock: Arc::new(aster_forge_utils::time::SystemClock),
+        clock: crate::runtime::clock::Clock::new(Arc::new(aster_forge_utils::time::SystemClock)),
         config: config.clone(),
         runtime_config,
         cache,
@@ -132,7 +132,7 @@ pub async fn memory_database() -> TestDatabase {
 /// [`memory_database`] whose stores read `clock`: the audit and mail stores date their rows
 /// from it, so a test seeds rows at chosen times by setting a `ManualClock` before each write.
 pub async fn memory_database_with_clock(
-    clock: Arc<dyn aster_forge_utils::time::Clock>,
+    clock: Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> TestDatabase {
     let handles = crate::db::open_database(
         &aster_forge_db::DatabaseConfig {
@@ -148,8 +148,11 @@ pub async fn memory_database_with_clock(
     let ready = aster_yggdrasil_migration::Migrator::run(&db)
         .await
         .expect("test database migration should run");
-    let stores = ForgeStores::connect(&ready.with_clock(clock), RuntimeId::generate())
-        .expect("Forge stores should build");
+    let stores = ForgeStores::connect(
+        &ready.with_clock(crate::runtime::clock::Clock::new(clock)),
+        RuntimeId::generate(),
+    )
+    .expect("Forge stores should build");
     TestDatabase { db, stores }
 }
 

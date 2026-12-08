@@ -108,7 +108,7 @@ pub async fn delete_link(state: &impl SharedRuntimeState, user_id: i64, id: i64)
 /// Removes expired external auth login flows and email verification flows.
 /// Returns the total number of rows deleted; intended for the cleanup task.
 pub async fn cleanup_expired_flows(state: &impl SharedRuntimeState) -> Result<u64> {
-    let now = state.clock().now();
+    let now = crate::runtime::clock::cleanup_time(state.clock(), "an external sign-in flow consumption")?;
     let login_flows =
         external_auth_login_flow_repo::cleanup_expired(state.writer_db(), now).await?;
     let email_flows =

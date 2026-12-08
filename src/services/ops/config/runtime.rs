@@ -109,8 +109,8 @@ pub(crate) fn map_config_core_error(error: aster_forge_config::ConfigCoreError) 
 mod tests {
     use std::sync::Arc;
 
+    use crate::runtime::clock::Clock;
     use aster_forge_config::SystemConfigUpsert;
-    use aster_forge_utils::time::Clock;
     use sea_orm::DatabaseConnection;
 
     use crate::db::ForgeStores;
@@ -120,12 +120,12 @@ mod tests {
         writer: DatabaseConnection,
         reader: DatabaseConnection,
         stores: ForgeStores,
-        clock: Arc<dyn Clock>,
+        clock: Clock,
         runtime_config: Arc<crate::config::RuntimeConfig>,
     }
 
     impl ClockRuntimeState for ReloadState {
-        fn clock(&self) -> &Arc<dyn Clock> {
+        fn clock(&self) -> &Clock {
             &self.clock
         }
     }
@@ -180,7 +180,7 @@ mod tests {
             writer: writer.db,
             reader: reader.db,
             stores: writer.stores,
-            clock: Arc::new(aster_forge_utils::time::SystemClock),
+            clock: Clock::new(Arc::new(aster_forge_utils::time::SystemClock)),
             runtime_config: Arc::new(crate::config::RuntimeConfig::new()),
         };
 

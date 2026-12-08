@@ -49,7 +49,7 @@ pub(super) async fn create_pending_email_verification_flow(
     return_path: Option<String>,
 ) -> Result<PendingExternalAuthEmailVerification> {
     let flow_token = format!("oev_{}", aster_forge_utils::id::new_short_token());
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let ttl = u64_to_i64(
         EMAIL_VERIFICATION_FLOW_TTL_SECS,
         "external auth email verification flow ttl",
@@ -90,7 +90,8 @@ pub async fn start_email_verification(
 ) -> Result<ExternalAuthEmailVerificationStartResponse> {
     let flow_token = normalize_flow_token(&input.flow_token)?;
     let email = normalize_email_for_external_auth(&input.email)?;
-    let now = state.clock().now();
+    // The flow's request is a compare-and-swap on its unused state.
+    let now = crate::runtime::clock::consumption_time(state.clock(), "a concurrent request on this flow")?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
         &token_hash(&flow_token),
@@ -206,7 +207,11 @@ pub async fn confirm_email_verification(
             "external auth email verification token is missing",
         ));
     }
-    let now = state.clock().now();
+    // The consumption below is a compare-and-swap on the flow's unused state.
+    let now = crate::runtime::clock::consumption_time(
+        state.clock(),
+        "a concurrent consumption of this verification flow",
+    )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_verification_token_hash(
         state.writer_db(),
         &token_hash(token),

@@ -38,6 +38,29 @@ pub(crate) use admin::{
 };
 pub(in crate::services::ops::task) use create::{TypedTaskCreate, insert_typed_task_record};
 pub use dispatch::cleanup_expired;
+
+/// Refuses a task lease the heartbeat cannot renew in time: startup calls this before any
+/// consumer runs, so building the execution config per task cannot fail later.
+///
+/// # Errors
+///
+/// A config error naming the heartbeat interval and the lease.
+pub fn validate_task_execution_config() -> Result<()> {
+    check_task_lease(TASK_HEARTBEAT_INTERVAL, TASK_LEASE_TTL)
+}
+
+fn check_task_lease(
+    heartbeat_interval: std::time::Duration,
+    lease_ttl: aster_forge_tasks::LeaseTtl,
+) -> Result<()> {
+    aster_forge_tasks::ClaimedTaskExecutionConfig::new(
+        heartbeat_interval,
+        lease_ttl,
+        aster_forge_tasks::default_task_retry_delay_secs,
+    )
+    .map(drop)
+    .map_err(|error| AsterError::config_error(format!("background task lease: {error}")))
+}
 pub use dispatch::spawn_consumers;
 pub use dispatch::{FallbackTaskConsumer, consumer_statuses};
 use lease::{
@@ -55,8 +78,12 @@ use steps::{parse_task_steps_json, serialize_task_steps};
 use types::{TaskCreatorSummary, TaskInfo, TaskResult};
 
 pub(super) const DEFAULT_TASK_RETENTION_HOURS: i64 = 24;
-pub(super) const TASK_HEARTBEAT_INTERVAL_SECS: u64 = 10;
-pub(super) const TASK_PROCESSING_STALE_SECS: i64 = 60;
+/// How often a running task renews its processing lease.
+pub(super) const TASK_HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+/// The processing lease: a task whose heartbeat is older than this may be reclaimed.
+pub(super) const TASK_LEASE_TTL: aster_forge_tasks::LeaseTtl = aster_forge_tasks::LeaseTtl::secs::<60>();
+/// The transactions that may hold a task row while a lease-fenced write waits for it.
+pub(super) const TASK_ROW_WRITERS: &str = "a claim, retry or release of this task";
 pub(super) const TASK_DISPLAY_NAME_MAX_LEN: usize = 512;
 pub(super) const TASK_LAST_ERROR_MAX_LEN: usize = 1024;
 pub(super) const TASK_STATUS_TEXT_MAX_LEN: usize = 255;
@@ -71,7 +98,7 @@ pub(in crate::services::ops::task) async fn mark_task_progress(
 ) -> Result<()> {
     update_task_progress_db(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::fenced_write_time(state.clock(), TASK_ROW_WRITERS)?,
         lease_guard,
         current,
         total,
@@ -108,7 +135,7 @@ pub(in crate::services::ops::task) async fn update_task_progress_db(
             id: lease.task_id,
             processing_token: lease.processing_token,
             now,
-            lease_expires_at: task_lease_expires_at(now),
+            lease_expires_at: TASK_LEASE_TTL.expires_at(now),
             current,
             total,
             status_text: status_text.as_deref(),
@@ -140,7 +167,7 @@ pub(in crate::services::ops::task) async fn set_task_runtime_json(
     runtime_json: Option<&str>,
 ) -> Result<()> {
     let lease = lease_guard.lease();
-    let now = state.clock().now();
+    let now = crate::runtime::clock::fenced_write_time(state.clock(), TASK_ROW_WRITERS)?;
     tracing::debug!(
         task_id = lease.task_id,
         processing_token = lease.processing_token,
@@ -179,7 +206,7 @@ pub(in crate::services::ops::task) async fn set_task_display_name(
     display_name: &str,
 ) -> Result<()> {
     let lease = lease_guard.lease();
-    let now = state.clock().now();
+    let now = crate::runtime::clock::fenced_write_time(state.clock(), TASK_ROW_WRITERS)?;
     let display_name = truncate_display_name(display_name);
     tracing::debug!(
         task_id = lease.task_id,
@@ -222,7 +249,7 @@ pub(in crate::services::ops::task) async fn mark_task_succeeded(
     status_text: Option<&str>,
     steps: &[aster_forge_tasks::TaskStepInfo],
 ) -> Result<()> {
-    let now = state.clock().now();
+    let now = crate::runtime::clock::fenced_write_time(state.clock(), TASK_ROW_WRITERS)?;
     let status_text = status_text.map(truncate_status_text);
     let steps_json = serialize_task_steps(steps)?;
     let lease = lease_guard.lease();
@@ -316,12 +343,6 @@ pub(super) fn task_expiration_from(
     now: chrono::DateTime<chrono::Utc>,
 ) -> chrono::DateTime<chrono::Utc> {
     now + Duration::hours(load_task_retention_hours(state))
-}
-
-pub(super) fn task_lease_expires_at(
-    now: chrono::DateTime<chrono::Utc>,
-) -> chrono::DateTime<chrono::Utc> {
-    aster_forge_tasks::task_lease_expires_at(now, TASK_PROCESSING_STALE_SECS)
 }
 
 fn load_task_retention_hours(state: &impl RuntimeConfigRuntimeState) -> i64 {

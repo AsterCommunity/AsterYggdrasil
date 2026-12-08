@@ -10,7 +10,6 @@ use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::YggdrasilProfile;
-use chrono::{DateTime, Utc};
 use sea_orm::DatabaseTransaction;
 use serde::Serialize;
 
@@ -152,7 +151,7 @@ where
         }
         minecraft_profile_repo::create(
             txn,
-            state.clock().now(),
+            crate::runtime::clock::unlocked_write_time(state.clock())?,
             user_id,
             &aster_forge_utils::id::new_short_token(),
             name,
@@ -232,7 +231,7 @@ where
             else {
                 return Ok(None);
             };
-            delete_profile_on(txn, state.clock().now(), effects, &profile)
+            delete_profile_on(txn, state.clock(), effects, &profile)
                 .await
                 .map(Some)
         },
@@ -262,15 +261,18 @@ where
 /// deletion never leaves cached tokens or properties behind.
 pub(crate) async fn delete_profile_on(
     txn: &DatabaseTransaction,
-    now: DateTime<Utc>,
+    clock: &crate::runtime::clock::Clock,
     effects: &mut CommitEffects,
     profile: &minecraft_profile::Model,
 ) -> Result<DeleteMinecraftProfileResult> {
     let deleted_textures =
-        texture::delete_all_textures_for_profile_on(txn, now, effects, profile.id).await?;
+        texture::delete_all_textures_for_profile_on(txn, clock, effects, profile.id).await?;
     let (revoked_token_count, token_hashes) =
         yggdrasil_token_repo::revoke_all_for_selected_profile_returning_hashes(
-            txn, now, profile.id,
+            txn,
+            // Dates the revocations; nothing compares stored times with it.
+            crate::runtime::clock::unlocked_write_time(clock)?,
+            profile.id,
         )
         .await?;
     effects.invalidate_tokens(token_hashes);
@@ -372,6 +374,10 @@ where
                 .ok_or_else(|| {
                     AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
                 })?;
+            // Read after the profile lock: the time dates the rename and the token
+            // invalidation below.
+            let now = state.clock().now(&locked)?;
+            let locked = locked.into_row();
             if locked.name == new_name {
                 return Ok(RenameMinecraftProfileResult {
                     old_name: locked.name.clone(),
@@ -395,7 +401,7 @@ where
             }
             let updated = minecraft_profile_repo::update_name_by_id(
                 txn,
-                state.clock().now(),
+                now,
                 profile.id,
                 new_name,
             )
@@ -406,7 +412,7 @@ where
             let temporarily_invalidated_token_count =
                 yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
                     txn,
-                    state.clock().now(),
+                    now,
                     profile.id,
                 )
                 .await?;

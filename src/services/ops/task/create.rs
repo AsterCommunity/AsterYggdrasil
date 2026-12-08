@@ -7,7 +7,7 @@ use super::{
 };
 use crate::db::repository::background_task_repo;
 use crate::errors::Result;
-use crate::runtime::{ClockRuntimeState, RuntimeConfigRuntimeState, TaskRuntimeState};
+use crate::runtime::{RuntimeConfigRuntimeState, TaskRuntimeState};
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{BackgroundTaskStatus, StoredTaskResult, StoredTaskSteps};
 
@@ -152,12 +152,10 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
         self
     }
 
-    fn steps_json(
-        &self,
-        clock: &dyn aster_forge_utils::time::Clock,
-    ) -> Result<Option<StoredTaskSteps>> {
+    /// The initial steps, dated with the task's creation time.
+    fn steps_json(&self) -> Result<Option<StoredTaskSteps>> {
         if self.include_steps {
-            serialize_task_steps(&registry::initial_task_steps(S::KIND, clock)).map(Some)
+            serialize_task_steps(&registry::initial_task_steps(S::KIND, self.created_at)).map(Some)
         } else {
             Ok(None)
         }
@@ -165,10 +163,10 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
 
     pub(in crate::services::ops::task) fn into_active_model(
         self,
-        state: &(impl ClockRuntimeState + RuntimeConfigRuntimeState),
+        state: &impl RuntimeConfigRuntimeState,
     ) -> Result<background_task::ActiveModel> {
         let payload_json = spec::serialize_payload::<S>(&self.payload)?;
-        let steps_json = self.steps_json(state.clock().as_ref())?;
+        let steps_json = self.steps_json()?;
 
         Ok(background_task::ActiveModel {
             kind: Set(S::KIND),
@@ -209,7 +207,7 @@ pub(in crate::services::ops::task) async fn insert_typed_task_record<
     C: ConnectionTrait,
     S: BackgroundTaskSpec,
 >(
-    state: &(impl ClockRuntimeState + RuntimeConfigRuntimeState),
+    state: &impl RuntimeConfigRuntimeState,
     db: &C,
     request: TypedTaskCreate<S>,
 ) -> Result<background_task::Model> {
@@ -256,7 +254,11 @@ pub(in crate::services::ops::task) async fn create_typed_task_record<S: Backgrou
     let task = insert_typed_task_record(
         state,
         state.writer_db(),
-        TypedTaskCreate::<S>::new(display_name, state.clock().now(), payload.clone())
+        TypedTaskCreate::<S>::new(
+            display_name,
+            crate::runtime::clock::unlocked_write_time(state.clock())?,
+            payload.clone(),
+        )
             .creator_user_id(creator_user_id),
     )
     .await?;

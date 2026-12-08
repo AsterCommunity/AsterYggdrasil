@@ -460,7 +460,8 @@ pub(super) async fn resolve_external_auth_user(
     provider: &external_auth_provider::Model,
     claims: &ExternalAuthUserClaims,
 ) -> Result<Option<ResolvedExternalAuthUser>> {
-    let now = state.clock().now();
+    // Dates the identity it links or provisions; nothing compares stored times with it.
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     tracing::debug!(
         provider_id = provider.id,
         auto_link_verified_email_enabled = provider.auto_link_verified_email_enabled,

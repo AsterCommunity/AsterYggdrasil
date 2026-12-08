@@ -1,13 +1,11 @@
 //! Database runtime component registration and startup preparation.
 
-use std::sync::Arc;
-
 use crate::db::ForgeStores;
 use crate::errors::{AsterError, Result};
 use aster_forge_db::DbHandles;
+use aster_forge_db::clock::Clock;
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_utils::id::RuntimeId;
-use aster_forge_utils::time::Clock;
 
 /// Database handles close only after every component that may touch them has
 /// stopped. Queue consumers and the leased scheduled group exist only on roles
@@ -64,7 +62,7 @@ pub struct PreparedDatabase {
 pub async fn prepare_database_handles(
     config: &aster_forge_db::DatabaseConfig,
     metrics: &SharedMetricsRecorder,
-    clock: Arc<dyn Clock>,
+    clock: Clock,
     instance: RuntimeId,
 ) -> Result<PreparedDatabase> {
     let mut handles = crate::db::open_database(config, metrics).await?;
@@ -113,7 +111,9 @@ mod tests {
         prepare_database_handles(
             config,
             &aster_forge_metrics::NoopMetrics::arc(),
-            std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+            aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+                aster_forge_utils::time::SystemClock,
+            )),
             aster_forge_utils::id::RuntimeId::generate(),
         )
         .await

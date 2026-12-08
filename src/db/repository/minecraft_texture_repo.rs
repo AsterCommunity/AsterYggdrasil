@@ -1064,21 +1064,24 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
 /// concurrent rows referencing this asset via foreign-key checks (e.g. a
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<aster_forge_db::lock::Locked<'_, TextureAsset>>> {
     let texture = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .one_for_update(db)
         .await
-        .map_aster_err(AsterError::database_operation)
-        .map(|locked| {
-            locked
-                .into_option()
-                .map(aster_forge_db::lock::Locked::into_row)
+        .map_aster_err(AsterError::database_operation)?;
+    let Some(texture) = texture.into_option() else {
+        return Ok(None);
+    };
+    let blob = crate::db::repository::texture_blob_repo::find_by_id(db, texture.blob_id)
+        .await?
+        .ok_or_else(|| {
+            AsterError::record_not_found(format!("texture blob '{}'", texture.blob_id))
         })?;
-    match texture {
-        Some(row) => Ok(Some(attach_blob(db, row).await?)),
-        None => Ok(None),
-    }
+    Ok(Some(texture.map(|row| TextureAsset::from_parts(row, blob))))
 }
 
 /// Deletes any texture asset row by id for administrative cleanup, returning

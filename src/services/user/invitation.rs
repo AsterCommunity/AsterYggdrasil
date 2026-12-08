@@ -18,7 +18,6 @@ use crate::services::{
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_crypto as hash;
 use aster_forge_utils::numbers::u64_to_i64;
-use aster_forge_utils::time::Clock;
 use aster_yggdrasil_model::entities::{user, user_invitation};
 use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole, UserStatus};
 
@@ -70,6 +69,10 @@ pub struct PublicUserInvitationInfo {
     pub expires_at: DateTime<Utc>,
 }
 
+/// The transactions that lock invitation rows (acceptances), which a retirement or revocation
+/// may wait for.
+const INVITATION_WRITERS: &str = "an invitation acceptance transaction";
+
 /// Issues an invitation for an email address after local email policy
 /// checks: revokes any still-pending invitations for the same address,
 /// stores a new pending invitation whose TTL comes from the runtime config,
@@ -87,26 +90,23 @@ where
 
     let token = aster_forge_utils::id::new_short_token();
     let token_hash = hash::sha256_hex(token.as_bytes());
-    let now = state.clock().now();
     let ttl_secs = u64_to_i64(
         auth_runtime::user_invitation_ttl_secs(state.runtime_config()),
         "user invitation ttl",
     )?;
-    let expires_at = now + Duration::seconds(ttl_secs);
     let invitation_url = invitation_url(state.runtime_config(), &token);
     let expires_in = format_mail_duration_seconds(ttl_secs);
     let site_name = branding::title_or_default(state.runtime_config());
 
     let invitation =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            // A new row dated at the start of its transaction; the revocations below are
+            // conditional on status, and no stored time decides them.
+            let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
+            let expires_at = now + Duration::seconds(ttl_secs);
             ensure_email_available(txn, &email).await?;
             for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
-                user_invitation_repo::mark_revoked_if_pending(
-                    txn,
-                    state.clock().now(),
-                    existing.id,
-                )
-                .await?;
+                user_invitation_repo::mark_revoked_if_pending(txn, now, existing.id).await?;
             }
 
             let invitation = user_invitation_repo::create(
@@ -172,7 +172,7 @@ where
     } else {
         None
     };
-    let now = state.clock().now();
+    let now = crate::runtime::clock::read_time(state.clock())?;
     let items = page
         .items
         .into_iter()
@@ -190,15 +190,17 @@ where
     S: DatabaseRuntimeState,
 {
     let invitation = user_invitation_repo::find_by_id(state.writer_db(), id).await?;
-    let invitation =
-        refresh_expired_status(state.writer_db(), state.clock().now(), invitation).await?;
+    // Retires an invitation expired by the reading, then revokes a pending one; both are
+    // conditional on status, so a reading made stale by a lock wait only retires less.
+    let now = crate::runtime::clock::cleanup_time(state.clock(), INVITATION_WRITERS)?;
+    let invitation = refresh_expired_status(state.writer_db(), now, invitation).await?;
     if invitation.status != UserInvitationStatus::Pending {
         return Err(invitation_status_error(invitation.status));
     }
 
     if !user_invitation_repo::mark_revoked_if_pending(
         state.writer_db(),
-        state.clock().now(),
+        now,
         invitation.id,
     )
     .await?
@@ -218,7 +220,7 @@ where
     S: DatabaseRuntimeState,
 {
     let invitation =
-        find_valid_invitation_by_token(state.writer_db(), state.clock().as_ref(), token).await?;
+        find_valid_invitation_by_token(state.writer_db(), state.clock(), token).await?;
     Ok(PublicUserInvitationInfo {
         email: invitation.email,
         expires_at: invitation.expires_at,
@@ -241,13 +243,16 @@ where
 {
     let token_hash = invitation_token_hash(token)?;
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let Some(invitation) = user_invitation_repo::find_by_token_hash(txn, &token_hash).await?
+        let Some(invitation) = user_invitation_repo::lock_by_token_hash(txn, &token_hash).await?
         else {
             return Err(invitation_invalid_error());
         };
-        let invitation = refresh_expired_status(txn, state.clock().now(), invitation).await?;
+        // Read after the invitation lock: an invitation that expires while this waits for a
+        // concurrent acceptance is refused, and the time dates the new account.
+        let now = state.clock().now(&invitation)?;
+        let invitation = refresh_expired_status(txn, now, invitation.into_row()).await?;
         ensure_invitation_pending(&invitation)?;
-        ensure_invitation_not_expired(txn, state.clock().now(), &invitation).await?;
+        ensure_invitation_not_expired(txn, now, &invitation).await?;
         LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&invitation.email)?;
         ensure_email_available(txn, &invitation.email).await?;
 
@@ -262,13 +267,13 @@ where
                 role: UserRole::User,
                 status: UserStatus::Active,
                 must_change_password: false,
-                email_verified_at: Some(state.clock().now()),
+                email_verified_at: Some(now),
             },
         )
         .await?;
         if !user_invitation_repo::mark_accepted_if_pending(
             txn,
-            state.clock().now(),
+            now,
             invitation.id,
             user.id,
         )
@@ -285,14 +290,16 @@ where
 /// waits is refused.
 async fn find_valid_invitation_by_token<C: ConnectionTrait>(
     db: &C,
-    clock: &dyn Clock,
+    clock: &crate::runtime::clock::Clock,
     token: &str,
 ) -> Result<user_invitation::Model> {
     let token_hash = invitation_token_hash(token)?;
     let Some(invitation) = user_invitation_repo::find_by_token_hash(db, &token_hash).await? else {
         return Err(invitation_invalid_error());
     };
-    let now = clock.now();
+    // A preview: it retires an invitation expired by the reading and answers with the
+    // row; nothing is consumed.
+    let now = crate::runtime::clock::cleanup_time(clock, INVITATION_WRITERS)?;
     let invitation = refresh_expired_status(db, now, invitation).await?;
     ensure_invitation_pending(&invitation)?;
     ensure_invitation_not_expired(db, now, &invitation).await?;

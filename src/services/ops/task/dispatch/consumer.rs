@@ -137,7 +137,8 @@ impl TaskConsumer for FallbackTaskConsumer {
             task,
             lease,
             cancel,
-            claimed_task_execution_config(self.state.clock().clone()),
+            // Validated at startup (`validate_task_execution_config`), so this cannot fail.
+            claimed_task_execution_config()?,
         )
         .await
     }
@@ -147,7 +148,10 @@ impl TaskConsumer for FallbackTaskConsumer {
             self.state.writer_db(),
             lease.task_id,
             lease.processing_token,
-            self.state.clock().now(),
+            crate::runtime::clock::fenced_write_time(
+                self.state.clock(),
+                super::super::TASK_ROW_WRITERS,
+            )?,
             aster_yggdrasil_model::types::task::BackgroundTaskStatus::Retry,
         )
         .await?;

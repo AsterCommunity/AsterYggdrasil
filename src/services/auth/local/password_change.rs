@@ -108,8 +108,10 @@ where
         }
         // Status can change while Argon2 runs; decide on the locked row.
         ensure_password_change_allowed(&locked)?;
-        store_password_hash_in_connection(txn, state.clock().now(), user_id, new_hash).await?;
-        user_repo::revoke_sessions_for_user(txn, state.clock().now(), user_id).await?;
+        // Read after the account lock: the time dates the change and the revocations.
+        let now = state.clock().now(&locked)?;
+        store_password_hash_in_connection(txn, now, user_id, new_hash).await?;
+        user_repo::revoke_sessions_for_user(txn, now, user_id).await?;
         // Re-read so the response carries the post-write
         // must_change_password=false and bumped session_version.
         user_repo::find_by_id(txn, user_id).await

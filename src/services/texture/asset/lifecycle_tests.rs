@@ -522,7 +522,7 @@ async fn delete_recording_orphan_cleanup(
         async |txn, effects| {
             super::deletion::delete_asset_on(
                 txn,
-                SystemClock.now(),
+                state.clock(),
                 effects,
                 texture_id,
                 super::deletion::AssetDeletionGuard::AdminWardrobe,

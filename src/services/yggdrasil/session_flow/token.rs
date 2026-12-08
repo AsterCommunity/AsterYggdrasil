@@ -103,9 +103,12 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            // A new token dated at the start of its transaction: the statements it may wait
+            // for are the pruning of this user's own older tokens, so its expiry is at most
+            // that wait early.
             let (issued, pruned_hashes) = issue_token_in_connection(
                 txn,
-                state.clock().now(),
+                crate::runtime::clock::unlocked_write_time(state.clock())?,
                 user_id,
                 client_token,
                 selected_profile_id,
@@ -153,9 +156,12 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            // One reading for the revocation and the new token: the revocation is a
+            // compare-and-swap on the old token, and the new token is dated as on issue.
+            let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
             if !yggdrasil_token_repo::revoke_by_access_hash(
                 txn,
-                state.clock().now(),
+                now,
                 &old_access_token_hash,
             )
             .await?
@@ -166,7 +172,7 @@ where
             effects.invalidate_tokens([old_access_token_hash.clone()]);
             let (issued, pruned_hashes) = issue_token_in_connection(
                 txn,
-                state.clock().now(),
+                now,
                 user_id,
                 client_token,
                 selected_profile_id,
@@ -215,7 +221,10 @@ where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
     let removed =
-        yggdrasil_token_repo::delete_expired_or_revoked(state.writer_db(), state.clock().now())
+        yggdrasil_token_repo::delete_expired_or_revoked(
+            state.writer_db(),
+            crate::runtime::clock::cleanup_time(state.clock(), "a Yggdrasil token refresh")?,
+        )
             .await?;
     super::cache::invalidate_all_tokens(state).await;
     tracing::debug!(removed, "cleaned up expired or revoked yggdrasil tokens");
@@ -271,12 +280,14 @@ where
             token
         }
     };
-    if token.revoked_at.is_some() || token.expires_at <= state.clock().now() {
+    // A read-path check that writes nothing: it compares the cached or read row's expiry.
+    let now = crate::runtime::clock::read_time(state.clock()).map_err(YggdrasilError::from)?;
+    if token.revoked_at.is_some() || token.expires_at <= now {
         tracing::debug!(
             token_id = token.id,
             user_id = token.user_id,
             revoked = token.revoked_at.is_some(),
-            expired = token.expires_at <= state.clock().now(),
+            expired = token.expires_at <= now,
             "yggdrasil token rejected because it is inactive"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
@@ -349,7 +360,7 @@ where
     let access_token_hash = sha256_hex(access_token.as_bytes());
     let revoked = yggdrasil_token_repo::revoke_by_access_hash(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock()).map_err(YggdrasilError::from)?,
         &access_token_hash,
     )
     .await
@@ -368,7 +379,7 @@ where
 {
     let (revoked, hashes) = yggdrasil_token_repo::revoke_all_for_user_returning_hashes(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock()).map_err(YggdrasilError::from)?,
         user_id,
     )
     .await

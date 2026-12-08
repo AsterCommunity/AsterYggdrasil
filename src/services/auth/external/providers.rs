@@ -597,7 +597,7 @@ pub async fn create_provider(
         descriptor.protocol.into(),
     )?;
     let allowed_domains = normalize_allowed_domains(input.allowed_domains)?;
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let model = external_auth_provider::ActiveModel {
         key: Set(key),
         display_name: Set(display_name),
@@ -768,7 +768,7 @@ pub async fn update_provider(
     if let Some(value) = input.allowed_domains.and_then(nullable_patch_to_update) {
         active.allowed_domains = Set(normalize_allowed_domains(value)?);
     }
-    active.updated_at = Set(state.clock().now());
+    active.updated_at = Set(crate::runtime::clock::unlocked_write_time(state.clock())?);
 
     let provider = external_auth_provider_repo::update(state.writer_db(), active).await?;
     provider_to_admin(provider)
@@ -800,7 +800,7 @@ pub async fn test_provider(
         .test_provider(&external_auth_provider_config(&provider))
         .await
         .map_err(AsterError::from)?;
-    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, state.clock().now())
+    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, crate::runtime::clock::unlocked_write_time(state.clock())?)
         .await?;
     Ok(map_driver_test_result(result))
 }

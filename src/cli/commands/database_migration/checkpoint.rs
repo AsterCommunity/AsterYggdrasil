@@ -220,7 +220,7 @@ pub(super) async fn initialize_checkpoint(
         checkpoint.status = "running".to_string();
         checkpoint.last_error = None;
         checkpoint.total_rows = total_rows;
-        checkpoint.updated_at_ms = now_ms();
+        checkpoint.updated_at_ms = now_ms()?;
         checkpoint.heartbeat_at_ms = checkpoint.updated_at_ms;
         update_checkpoint(target, &checkpoint).await?;
         return Ok(InitializedCheckpoint {
@@ -230,7 +230,7 @@ pub(super) async fn initialize_checkpoint(
     }
 
     ensure_target_empty(target, plans).await?;
-    let now = now_ms();
+    let now = now_ms()?;
     let checkpoint = MigrationCheckpoint {
         migration_key: migration_key.to_owned(),
         source_database_url: redact_database_url(&args.source_database_url),
@@ -352,7 +352,7 @@ pub(super) async fn mark_checkpoint_failed(
 ) -> Result<()> {
     // Never write progress here: a commit may still be completing after a
     // connection error. The row lock serializes this status-only update with it.
-    let now = now_ms();
+    let now = now_ms()?;
     let statement = Query::update()
         .table(Alias::new(CHECKPOINT_TABLE))
         .value(CheckpointColumn::Status, "failed")

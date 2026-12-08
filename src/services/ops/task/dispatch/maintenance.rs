@@ -15,7 +15,8 @@ async fn cleanup_expired_in_root(
     state: &impl DatabaseRuntimeState,
     temp_root: &str,
 ) -> Result<u64> {
-    let now = state.clock().now();
+    // Compared with each task's retention expiry; the cleanup removes directories only.
+    let now = crate::runtime::clock::read_time(state.clock())?;
     let tasks_root = aster_forge_utils::paths::join_path(temp_root, "tasks");
     tracing::debug!("cleaning expired background task temp dirs");
     let mut entries = match tokio::fs::read_dir(&tasks_root).await {

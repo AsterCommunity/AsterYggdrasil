@@ -700,7 +700,7 @@ pub async fn finish_registration(
     };
     let (credential, transports, backup_eligible, backed_up, sign_count) =
         passkey_metadata(&passkey)?;
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let model = passkey::ActiveModel {
         user_id: Set(user.id),
         credential_id: Set(credential_id),
@@ -755,7 +755,7 @@ pub async fn rename_passkey(
     let name = normalize_passkey_name(Some(name))?;
     if !passkey_repo::update_name_for_user(
         state.writer_db(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock())?,
         id,
         user_id,
         &name,
@@ -891,7 +891,8 @@ pub async fn finish_login(
         ));
     }
 
-    let now = state.clock().now();
+    // Dates the credential's last use; the update is conditional on the credential, not on time.
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let changed = stored.update_credential(&result).ok_or_else(|| {
         AsterError::auth_invalid_credentials("passkey credential update mismatch")
     })?;

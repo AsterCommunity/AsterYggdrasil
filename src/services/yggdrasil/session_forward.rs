@@ -254,7 +254,7 @@ where
     let priority = normalize_priority(input.priority.unwrap_or(100))?;
     let weight = normalize_weight(input.weight.unwrap_or(1))?;
     let timeout_ms = normalize_timeout_ms(input.timeout_ms.unwrap_or(1500))?;
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
 
     let server = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set(display_name),
@@ -338,7 +338,7 @@ where
         }
         active.texture_forward_enabled = Set(texture_forward_enabled);
     }
-    active.updated_at = Set(state.clock().now());
+    active.updated_at = Set(crate::runtime::clock::unlocked_write_time(state.clock())?);
 
     let server = yggdrasil_session_forward_server_repo::update(state.writer_db(), active).await?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;

@@ -78,17 +78,16 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<user::Mod
 /// where the single-writer model provides the same serialization), so two
 /// concurrent admin writes to the same account serialize on the row instead
 /// of stacking lost updates. Returns `None` when the id is unknown.
-pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<user::Model>> {
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<aster_forge_db::lock::Locked<'_, user::Model>>> {
     User::find()
         .filter(user::Column::Id.eq(id))
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)
-        .map(|locked| {
-            locked
-                .into_option()
-                .map(aster_forge_db::lock::Locked::into_row)
-        })
+        .map(aster_forge_db::lock::LockedOne::into_option)
 }
 
 /// Batch-loads users by id, ordered by id ascending.

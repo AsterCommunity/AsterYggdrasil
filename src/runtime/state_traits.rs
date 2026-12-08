@@ -7,19 +7,20 @@ use crate::db::ForgeStores;
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::ConfigSyncRuntime;
+use aster_forge_db::clock::Clock;
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;
-use aster_forge_utils::time::Clock;
 use sea_orm::DatabaseConnection;
 
 use super::state::AppState;
 
 /// Exposes the wall clock. Every state that reaches a store (database or
 /// cache) carries it, so expiry, TTL and timestamp decisions read the same
-/// clock that stamped the stored values; tests swap in a `ManualClock`.
+/// clock that stamped the stored values; tests build it over a `ManualClock`.
+/// Read it after a lock (`clock.now(&locked)`) or through `crate::runtime::clock`.
 pub trait ClockRuntimeState {
     /// The wall clock every time-sensitive read goes through.
-    fn clock(&self) -> &Arc<dyn Clock>;
+    fn clock(&self) -> &Clock;
 }
 
 /// Exposes the database connections carried by runtime state. Implemented by
@@ -149,7 +150,7 @@ impl DatabaseRuntimeState for AppState {
 }
 
 impl ClockRuntimeState for AppState {
-    fn clock(&self) -> &Arc<dyn Clock> {
+    fn clock(&self) -> &Clock {
         self.clock()
     }
 }

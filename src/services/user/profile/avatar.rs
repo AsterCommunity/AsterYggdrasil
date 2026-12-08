@@ -94,7 +94,7 @@ where
         "wrote user avatar variants"
     );
 
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let saved = match existing.clone() {
         Some(current) => {
             let mut active: user_profile::ActiveModel = current.into();
@@ -180,7 +180,7 @@ where
         ));
     }
 
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let saved = match existing.clone() {
         Some(current) => {
             let next_version = current.avatar_version.saturating_add(1);

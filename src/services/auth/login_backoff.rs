@@ -65,7 +65,13 @@ where
     let Some(blocked_until) = state.cache().get::<u64>(&key).await else {
         return Ok(());
     };
-    let now = unix_timestamp(state.clock().now());
+    // A deadline in the cache, compared and never stored: nothing a lock could make stale. An
+    // unreadable host clock admits the attempt, whose session write then fails on the same
+    // clock, so no login gets through it.
+    let Ok(now) = crate::runtime::clock::read_time(state.clock()) else {
+        return Ok(());
+    };
+    let now = unix_timestamp(now);
     if blocked_until > now {
         return Err(LoginBackoffActive {
             retry_after_seconds: blocked_until - now,
@@ -121,11 +127,14 @@ where
         return None;
     }
     let backoff_secs = backoff_seconds(failure_count);
+    // The deadline lives in the cache only; with an unreadable host clock no login can complete
+    // (its session write fails on the same clock), so skipping the deadline lets none through.
+    let now = crate::runtime::clock::read_time(state.clock()).ok()?;
     state
         .cache()
         .set(
             &backoff_key(identifier),
-            &unix_timestamp(state.clock().now()).saturating_add(backoff_secs),
+            &unix_timestamp(now).saturating_add(backoff_secs),
             Some(backoff_secs),
         )
         .await;
@@ -184,17 +193,18 @@ fn unix_timestamp(now: DateTime<Utc>) -> u64 {
 mod tests {
     use super::*;
     use crate::runtime::ClockRuntimeState;
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::clock::Clock;
+    use aster_forge_utils::time::SystemClock;
     use std::sync::Arc;
 
     struct BackoffState {
         config: Arc<crate::config::Config>,
         cache: Arc<dyn aster_forge_cache::CacheBackend>,
-        clock: Arc<dyn Clock>,
+        clock: Clock,
     }
 
     impl ClockRuntimeState for BackoffState {
-        fn clock(&self) -> &Arc<dyn Clock> {
+        fn clock(&self) -> &Clock {
             &self.clock
         }
     }
@@ -226,7 +236,7 @@ mod tests {
             )
             .await
             .expect("test cache should build"),
-            clock: Arc::new(SystemClock),
+            clock: Clock::new(Arc::new(SystemClock)),
         }
     }
 

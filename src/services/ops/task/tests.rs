@@ -4,8 +4,11 @@ use crate::services::ops::task::admin::{build_task_info, validate_admin_task_cle
 use crate::services::ops::task::create::create_typed_task_record;
 use crate::services::ops::task::lease::{
     is_task_lease_renewal_timed_out, is_task_worker_shutdown_requested, task_lease_lost,
-    task_lease_renewal_timeout,
 };
+
+fn task_lease_renewal_timeout() -> std::time::Duration {
+    TASK_LEASE_TTL.renewal_timeout(TASK_HEARTBEAT_INTERVAL)
+}
 use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
 use crate::services::ops::task::spec::SystemRuntimeTask;
 use crate::services::ops::task::types::{RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult};
@@ -478,5 +481,25 @@ fn truncation_helpers_preserve_utf8_boundaries_and_limits() {
     assert_eq!(
         truncate_error(&"e".repeat(TASK_LAST_ERROR_MAX_LEN + 1)).len(),
         TASK_LAST_ERROR_MAX_LEN
+    );
+}
+
+#[test]
+fn the_task_lease_and_heartbeat_pass_the_renewal_check() {
+    validate_task_execution_config().expect("a 10 s heartbeat renews a 60 s lease in time");
+    dispatch::claimed_task_execution_config().expect("the per-task config builds after startup");
+}
+
+#[test]
+fn a_heartbeat_slower_than_half_the_lease_refuses_startup() {
+    let error = check_task_lease(
+        std::time::Duration::from_secs(31),
+        aster_forge_tasks::LeaseTtl::secs::<60>(),
+    )
+    .expect_err("a 31 s heartbeat cannot renew a 60 s lease in time");
+    assert!(
+        error.message().contains("background task lease"),
+        "{}",
+        error.message()
     );
 }

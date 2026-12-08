@@ -98,7 +98,8 @@ where
         answer_hash: answer_hash(&captcha.answer),
         attempts: 0,
         max_attempts: policy.max_attempts,
-        expires_at: state.clock().now()
+        // The challenge and its deadline live in the cache only.
+        expires_at: crate::runtime::clock::read_time(state.clock())?
             + Duration::seconds(
                 i64::try_from(policy.ttl_secs)
                     .map_aster_err_ctx("captcha ttl is too large", AsterError::internal_error)?,
@@ -190,7 +191,9 @@ where
     let Some(mut challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
-    if challenge.expires_at <= state.clock().now() {
+    // Cache-only state: the deadline is compared with a reading no lock precedes.
+    let now = crate::runtime::clock::read_time(state.clock())?;
+    if challenge.expires_at <= now {
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
@@ -208,7 +211,7 @@ where
             state,
             challenge_id,
             &challenge,
-            remaining_ttl_secs(&challenge, state.clock().now())?,
+            remaining_ttl_secs(&challenge, now)?,
         )
         .await;
     }

@@ -72,7 +72,7 @@ pub async fn start_login(
         .start_authorization(&external_auth_provider_config(&provider), &redirect_uri)
         .await
         .map_err(AsterError::from)?;
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     let ttl = u64_to_i64(FLOW_TTL_SECS, "external auth login flow ttl")?;
     let flow = external_auth_login_flow::ActiveModel {
         provider_id: Set(provider.id),
@@ -139,7 +139,11 @@ pub async fn finish_callback(
     let flow = external_auth_login_flow_repo::consume_by_state_hash(
         state.writer_db(),
         &state_hash(state_value),
-        state.clock().now(),
+        // The flow is consumed by a compare-and-swap on its unused state.
+        crate::runtime::clock::consumption_time(
+            state.clock(),
+            "a concurrent callback for this sign-in flow",
+        )?,
     )
     .await?
     .ok_or_else(|| {
@@ -220,7 +224,7 @@ pub async fn finish_callback(
         if let Some(resolved) = resolve_existing_external_auth_identity(
             state.writer_db(),
             &user_claims,
-            state.clock().now(),
+            crate::runtime::clock::unlocked_write_time(state.clock())?,
         )
         .await?
         {

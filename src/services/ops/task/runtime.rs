@@ -398,7 +398,7 @@ async fn record_runtime_task_run_with_dedupe_key(
     };
     let mut create = TypedTaskCreate::<SystemRuntimeTask>::new(
         task_name.display_name(),
-        state.clock().now(),
+        crate::runtime::clock::unlocked_write_time(state.clock())?,
         payload,
     )
     .status(outcome.status())
