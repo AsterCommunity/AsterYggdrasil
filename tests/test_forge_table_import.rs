@@ -23,10 +23,6 @@ const LEGACY_TABLES: [&str; 5] = [
     "runtime_leases",
 ];
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "seeds the old release's schema by applying only the migrations before the Forge adoption"
-)]
 async fn old_release_database(url: &str) -> DatabaseConnection {
     let mut options = sea_orm::ConnectOptions::new(url);
     options
@@ -37,7 +33,7 @@ async fn old_release_database(url: &str) -> DatabaseConnection {
         .iter()
         .position(|migration| migration.name() == FIRST_FORGE_ADOPTION)
         .unwrap();
-    Migrator::up(&db, Some(u32::try_from(before).unwrap()))
+    crate::common::migrator::migrate_through(&db, u32::try_from(before).unwrap())
         .await
         .unwrap();
     db
