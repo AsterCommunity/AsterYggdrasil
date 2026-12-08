@@ -328,12 +328,17 @@ async fn simultaneous_low_quota_claims_stay_within_the_cluster_quota() {
     );
 }
 
-/// A claim reads the clock again once it holds the quota row (#169): a task that
-/// falls due while the claim waits for the lock is claimed, and its lease is
-/// stamped with the post-lock time, not the time read before the wait.
+/// A claim reads the clock once it holds the quota row (#169): a task that falls due while the
+/// claim waits for the lock is claimed, and its lease is stamped with the time after the wait.
+///
+/// On PostgreSQL and MySQL another instance holds the quota row; the claim is seen waiting for
+/// it, the clock moves on, then the lock is released. A reading taken anywhere before the lock
+/// sees the start time and misses the task. SQLite has no row lock to wait on: the claim's
+/// transaction holds the writer lock from `BEGIN IMMEDIATE`, so every reading inside it already
+/// follows every other writer; there the claim pauses before the quota lock instead.
 #[actix_web::test]
 async fn claim_rereads_the_clock_after_the_quota_lock() {
-    use aster_forge_db::interleave::Scenario;
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
 
     use chrono::Timelike;
 
@@ -342,7 +347,8 @@ async fn claim_rereads_the_clock_after_the_quota_lock() {
         .with_nanosecond(0)
         .expect("zero nanoseconds is valid");
     let clock = aster_forge_utils::time::ManualClock::new(start);
-    let state = common::rebuild_state(&setup().await, |parts| {
+    let (base, peer, _guard) = common::setup_instance_pair().await;
+    let state = common::rebuild_state(&base, |parts| {
         parts.clock = aster_forge_db::clock::Clock::new(std::sync::Arc::new(clock.clone()));
     });
     set_quota(&state, 6).await;
@@ -352,21 +358,67 @@ async fn claim_rereads_the_clock_after_the_quota_lock() {
         start + chrono::Duration::seconds(60),
     )
     .await;
-
-    let scenario = Scenario::new();
-    let before_lock = scenario
-        .arm("background_task_claim.before_quota_lock")
-        .expect("the pause point arms");
-    let waiting = consumer(&state);
-    let claim_task = scenario.spawn("claim", async move { claim(&waiting, 8).await });
-    let paused = before_lock
-        .reached()
-        .await
-        .expect("the claim reaches the quota lock");
     let after_wait = start + chrono::Duration::seconds(120);
-    clock.set(after_wait);
-    paused.release();
-    let claimed = claim_task.join().await.expect("the claim finishes");
+
+    let claimed = match Session::of(state.writer_db())
+        .await
+        .expect("the claim session should be read")
+    {
+        Some(session) => {
+            let holder = aster_forge_db::transaction::begin(peer.writer_db())
+                .await
+                .expect("the holder begins");
+            let quota = peer
+                .forge_stores
+                .system_config
+                .lock_key_in(
+                    &holder,
+                    aster_yggdrasil::config::operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY,
+                )
+                .await
+                .expect("the holder locks the quota row");
+            drop(quota);
+            let waiting = consumer(&state);
+            let mut claim_task = tokio::spawn(async move { claim(&waiting, 8).await });
+            let observer = aster_yggdrasil::db::open_database(
+                &state.config.database_config().expect("database config"),
+                &aster_forge_metrics::NoopMetrics::arc(),
+            )
+            .await
+            .expect("the observer should connect")
+            .writer()
+            .clone();
+            wait_for_lock_waiter(
+                &observer,
+                &[session],
+                &mut claim_task,
+                "the claim waits for the quota lock",
+            )
+            .await;
+            clock.set(after_wait);
+            aster_forge_db::transaction::commit(holder)
+                .await
+                .expect("the holder releases the quota row");
+            let claimed = claim_task.await.expect("the claim finishes");
+            observer.close().await.expect("the observer closes");
+            claimed
+        }
+        None => {
+            let scenario = aster_forge_db::interleave::Scenario::new();
+            let before_lock = scenario
+                .arm("background_task_claim.before_quota_lock")
+                .expect("the pause point arms");
+            let waiting = consumer(&state);
+            let claim_task = scenario.spawn("claim", async move { claim(&waiting, 8).await });
+            let paused = before_lock
+                .reached()
+                .await
+                .expect("the claim reaches the quota lock");
+            clock.set(after_wait);
+            paused.release();
+            claim_task.join().await.expect("the claim finishes")
+        }
+    };
 
     let ids: Vec<i64> = claimed.iter().map(|(task, _)| task.id).collect();
     assert_eq!(

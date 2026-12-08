@@ -100,9 +100,14 @@ where
 
     let invitation =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            // A new row dated at the start of its transaction; the revocations below are
-            // conditional on status, and no stored time decides them.
-            let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
+            // The inviter's row first: deleting a user locks it and then, through the foreign
+            // keys, its invitations, so taking the same order here keeps the revocations and
+            // the insert below from waiting on a deletion that waits on them.
+            let inviter = user_repo::lock_by_id(txn, invited_by)
+                .await?
+                .ok_or_else(|| AsterError::record_not_found(format!("user #{invited_by}")))?;
+            // Read after the inviter lock: the time dates the new row and the revocations.
+            let now = state.clock().now(&inviter)?;
             let expires_at = now + Duration::seconds(ttl_secs);
             ensure_email_available(txn, &email).await?;
             for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
