@@ -378,18 +378,12 @@ fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
     Ok(())
 }
 
-/// `[auth]` secrets generated on first start: `(key, environment override)`.
-/// A key its override supplies is never generated or written back.
-const GENERATED_AUTH_SECRETS: [(&str, &str); 3] = [
-    ("mfa_secret_key", "ASTER__AUTH__MFA_SECRET_KEY"),
-    (
-        "signature_key_secret_key",
-        "ASTER__AUTH__SIGNATURE_KEY_SECRET_KEY",
-    ),
-    (
-        "verification_secret_key",
-        "ASTER__AUTH__VERIFICATION_SECRET_KEY",
-    ),
+/// `[auth]` secrets generated on first start. A key the environment supplies is
+/// never generated or written back.
+const GENERATED_AUTH_SECRETS: [&str; 3] = [
+    "mfa_secret_key",
+    "signature_key_secret_key",
+    "verification_secret_key",
 ];
 
 /// Fills missing `[auth]` secrets with generated master keys and persists them
@@ -397,19 +391,19 @@ const GENERATED_AUTH_SECRETS: [(&str, &str); 3] = [
 /// read-only files), then returns the file's content to load. Environment
 /// overrides count only when the environment is layered in (`include_env`).
 fn ensure_generated_auth_secrets(config_path: &Path, include_env: bool) -> Result<String> {
+    let environment = aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX);
     let generate = || {
         aster_forge_crypto::MasterKey::generate()
             .expose_secret()
             .to_owned()
     };
-    let secrets = GENERATED_AUTH_SECRETS.map(|(key, env_var)| GeneratedSecret {
+    let secrets = GENERATED_AUTH_SECRETS.map(|key| GeneratedSecret {
         table: &["auth"],
         key,
-        env_var,
         generate: &generate,
     });
-    let report = ensure_generated_secrets(config_path, &secrets, |env_var| {
-        include_env && std::env::var_os(env_var).is_some()
+    let report = ensure_generated_secrets(config_path, &secrets, |path| {
+        include_env && environment.sets(path)
     })
     .map_err(|error| {
         AsterError::config_error(format!(
@@ -417,9 +411,14 @@ fn ensure_generated_auth_secrets(config_path: &Path, include_env: bool) -> Resul
              before starting"
         ))
     })?;
-    for name in report.written() {
+    // stderr on purpose: this runs before logging is initialised. The report's Display names
+    // keys and files, never values.
+    if !report.is_empty() {
+        eprintln!("{report}");
+    }
+    if !report.written().is_empty() {
         eprintln!(
-            "[INFO] Generated {name} in {}; back it up together with the database",
+            "[INFO] Back up {} together with the database",
             config_path.display()
         );
     }
