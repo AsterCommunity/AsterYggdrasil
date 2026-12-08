@@ -281,6 +281,7 @@ fn build_audit_log_settings(
 #[cfg(test)]
 mod tests {
     use crate::runtime::test_support::wall_now;
+    use std::sync::Arc;
     use std::task::Poll;
 
     use super::{AuthRuntimes, RuntimeConfig};

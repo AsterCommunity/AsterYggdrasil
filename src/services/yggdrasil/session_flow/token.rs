@@ -49,7 +49,7 @@ async fn issue_token_in_connection<C: sea_orm::ConnectionTrait>(
         db,
         yggdrasil_token_repo::CreateYggdrasilToken {
             user_id,
-            access_token_hash: TokenHash::of(access_token).as_str(),
+            access_token_hash: TokenHash::of(&access_token).as_str(),
             client_token,
             selected_profile_id,
             issued_at: now,

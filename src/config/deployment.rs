@@ -122,7 +122,7 @@ pub fn static_issues(config: &Config) -> Vec<String> {
 
 impl aster_forge_config::ValidatableConfig for DeploymentConfig {
     /// Profile rules are cross-section (database/cache/config_sync coherence)
-    /// and live in the root `ValidatableConfig` implementation.
+    /// and live in `Config::cross_section`.
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
