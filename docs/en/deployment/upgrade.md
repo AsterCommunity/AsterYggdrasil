@@ -39,6 +39,7 @@ The new release refuses to start, with an error naming the setting, when any of 
 | Setting | Refused when | What to do |
 | --- | --- | --- |
 | `ASTER__LOGGING__FORMAT`, `ASTER__LOGGING__FILE`, `ASTER__LOGGING__ENABLE_ROTATION`, `ASTER__LOGGING__MAX_BACKUPS`, `ASTER__CONFIG_SYNC__TOPIC` | The variable is set, in any case and with `__` or `.` between the parts (config-rs reads all of them). Environment variables are never rewritten | Unset it; the error names what replaces it (`[[logging.outputs]]`, or nothing for the topic) |
+| Any `ASTER__` variable | Two variables set the same key, or one sets a key and another something below it (`ASTER__AUTH__JWT_SECRET` and `aster__auth.jwt_secret`): config-rs would apply them in random order | Keep one; the error names both variables and the key |
 | `[logging]` `format`, `file`, `enable_rotation`, `max_backups` | They cannot be migrated: `outputs` is set as well, `format` is neither `text` nor `json`, `max_backups = 0`, or a value has the wrong type | Rewrite the section by hand (table below) |
 | `config.toml` | A migration applies but the file is read-only or a link | Make the file writable, or apply the changes below by hand |
 | `network_trust.trusted_proxies` | An entry is not a valid IP address or CIDR range | Fix or remove the entry |

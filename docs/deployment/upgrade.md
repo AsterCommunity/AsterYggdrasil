@@ -39,6 +39,7 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 | 设置 | 何时拒绝 | 处理方式 |
 | --- | --- | --- |
 | `ASTER__LOGGING__FORMAT`、`ASTER__LOGGING__FILE`、`ASTER__LOGGING__ENABLE_ROTATION`、`ASTER__LOGGING__MAX_BACKUPS`、`ASTER__CONFIG_SYNC__TOPIC` | 设置了该环境变量（不区分大小写，各段之间用 `__` 或 `.` 均算，config-rs 都会读取）。环境变量永远不会被自动改写 | 取消该变量；错误信息会说明替代项（`[[logging.outputs]]`，topic 则没有替代项） |
+| 任意 `ASTER__` 环境变量 | 两个变量设置了同一个键，或一个设置某个键、另一个设置它下面的键（如 `ASTER__AUTH__JWT_SECRET` 与 `aster__auth.jwt_secret`）：config-rs 会以随机顺序应用它们 | 只保留一个；错误信息会列出两个变量和对应的键 |
 | `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | 无法自动迁移：同时设置了 `outputs`、`format` 不是 `text` 或 `json`、`max_backups = 0`，或取值类型不对 | 按下表手动改写该节 |
 | `config.toml` | 需要迁移但文件是只读的或是链接 | 让文件可写，或按下面的说明手动修改 |
 | `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 修正或删除该项 |
