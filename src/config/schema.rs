@@ -222,24 +222,12 @@ impl Default for AuthConfig {
     }
 }
 
-// Manual impl: the default `config.toml` writer needs the real values (a
-// generated secret must land in the file), while `Debug` stays redacted via
-// `SecretString`.
+// Manual impl: secrets are never serialized. The default `config.toml` is written from this,
+// and the loader adds the generated secrets through Forge's private write-back.
 impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 6)?;
-        state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
-        state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
-        state.serialize_field(
-            "signature_key_secret_key",
-            self.signature_key_secret_key.expose_secret(),
-        )?;
-        state.serialize_field(
-            "verification_secret_key",
-            self.verification_secret_key.expose_secret(),
-        )?;
+        let mut state = serializer.serialize_struct("AuthConfig", 2)?;
         state.serialize_field(
             "password_hash_max_concurrency",
             &self.password_hash_max_concurrency,

@@ -99,6 +99,7 @@ thiserror = "2"
 # Without its default `ring` feature, which would put a second rustls provider into the
 # graph; bollard's provider-less rustls then uses the product's aws-lc-rs provider.
 testcontainers = { version = "0.28", default-features = false, features = ["reusable-containers"] }
+tempfile = "3.27"
 tikv-jemallocator = { version = "0.8" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["io", "io-util"] }
@@ -288,6 +289,7 @@ serde_json = { workspace = true }
 sha1 = { workspace = true }
 sha2 = { workspace = true }
 criterion = { workspace = true, optional = true }
+tempfile = { workspace = true }
 tikv-jemallocator = { workspace = true, optional = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }

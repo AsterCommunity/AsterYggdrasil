@@ -34,7 +34,7 @@ local_root = "storage"
 
 ### 自动生成的密钥
 
-`[auth]` 中的 `mfa_secret_key`、`signature_key_secret_key` 与 `verification_secret_key` 缺失时，首次启动会生成并写回 `config.toml`（原子写入、权限 `0600`、不覆盖已有值；由 `ASTER__AUTH__*` 环境变量提供时不写回）。`signature_key_secret_key` 加密存储 Yggdrasil 签名私钥（见下文「签名密钥」）；`verification_secret_key` 用于激活、密码重置和邮箱变更链接及其发送冷却，替换它只会让正在进行的冷却提前结束，已发出的链接仍然有效。两者都必须至少 32 个可打印 ASCII 字符，否则服务拒绝启动。
+`[auth]` 中的 `jwt_secret`、`mfa_secret_key`、`signature_key_secret_key` 与 `verification_secret_key` 缺失时，首次启动会生成并写回 `config.toml`（原子写入、权限 `0600`、不覆盖已有值；由 `ASTER__AUTH__*` 环境变量提供时不写回）。`signature_key_secret_key` 加密存储 Yggdrasil 签名私钥（见下文「签名密钥」）；`verification_secret_key` 用于激活、密码重置和邮箱变更链接及其发送冷却，替换它只会让正在进行的冷却提前结束，已发出的链接仍然有效。两者都必须至少 32 个可打印 ASCII 字符，否则服务拒绝启动。
 
 ### Argon2 并发
 

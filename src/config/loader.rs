@@ -7,6 +7,7 @@ use crate::utils::paths::{
 };
 use aster_forge_config::generated_secrets::{GeneratedSecret, ensure_generated_secrets};
 use config::{Config as RawConfig, Environment, File, FileFormat};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The `config.toml` keys earlier releases wrote, declared for Forge's config migrations.
@@ -235,11 +236,18 @@ fn load_from(
     env_database_url: Option<&str>,
     include_env: bool,
 ) -> Result<Config> {
-    migrate_config_file(config_path, include_env)?;
+    // Sets nothing when the environment is not layered in.
+    let environment = if include_env {
+        aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX)
+    } else {
+        aster_forge_config::environment::EnvironmentKeys::default()
+    };
+    refuse_environment_collisions(&environment)?;
+    migrate_config_file(config_path, &environment)?;
     ensure_default_config_exists(config_path, &Config::default())?;
     // Loading the content the write-back returned (not the file again)
     // guarantees a key generated now is the key persisted.
-    let config_content = ensure_generated_auth_secrets(config_path, include_env)?;
+    let config_content = ensure_generated_auth_secrets(config_path, &environment)?;
 
     let mut builder =
         RawConfig::builder().add_source(File::from_str(&config_content, FileFormat::Toml));
@@ -265,15 +273,14 @@ fn load_from(
 /// Rewrites the keys earlier releases wrote in `config_path` (after saving a backup), before
 /// anything else reads or writes the file. Refuses an environment override of an old key, since
 /// overrides are never rewritten.
-fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
-    let environment = aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX);
-    if include_env {
-        refuse_environment_collisions(&environment)?;
-    }
+fn migrate_config_file(
+    config_path: &Path,
+    environment: &aster_forge_config::environment::EnvironmentKeys,
+) -> Result<()> {
     let report = aster_forge_config::config_migrations::migrate_config(
         config_path,
         &migrations::CONFIG_MIGRATIONS,
-        |path| include_env && environment.sets(path),
+        |path| environment.sets(path),
         &aster_forge_utils::time::SystemClock,
     )
     .map_err(|error| {
@@ -341,6 +348,10 @@ fn ensure_default_config_exists(config_path: &Path, default: &Config) -> Result<
     create_default_config(config_path, default)
 }
 
+/// Writes the default file, without the generated `[auth]` secrets (`AuthConfig` never
+/// serializes them; [`ensure_generated_auth_secrets`] adds them). It appears complete and
+/// private or not at all: a private temporary file is renamed in unless the name is taken. A
+/// start that loses that race uses the other start's file.
 fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
     // Spell the default database out so the generated file shows where the data lives.
     let mut default = default.clone();
@@ -358,17 +369,29 @@ fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
          {toml_str}"
     );
 
-    if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent).map_aster_err_ctx(
-            &format!("failed to create config dir '{}'", parent.display()),
-            AsterError::config_error,
-        )?;
-    }
-
-    std::fs::write(config_path, &content).map_aster_err_ctx(
-        &format!("failed to write {}", config_path.display()),
+    let parent = match config_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    std::fs::create_dir_all(parent).map_aster_err_ctx(
+        &format!("failed to create config dir '{}'", parent.display()),
         AsterError::config_error,
     )?;
+
+    let write_failed = format!("failed to write {}", config_path.display());
+    // Mode `0600` on Unix; on Windows the file inherits the directory's ACL.
+    let mut file = tempfile::NamedTempFile::new_in(parent)
+        .map_aster_err_ctx(&write_failed, AsterError::config_error)?;
+    file.write_all(content.as_bytes())
+        .and_then(|()| file.as_file().sync_all())
+        .map_aster_err_ctx(&write_failed, AsterError::config_error)?;
+    match file.persist_noclobber(config_path) {
+        Ok(_) => {}
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(error) => {
+            return Err(error.error).map_aster_err_ctx(&write_failed, AsterError::config_error);
+        }
+    }
 
     eprintln!(
         "[INFO] Default configuration written to: {}",
@@ -380,7 +403,8 @@ fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
 
 /// `[auth]` secrets generated on first start. A key the environment supplies is
 /// never generated or written back.
-const GENERATED_AUTH_SECRETS: [&str; 3] = [
+const GENERATED_AUTH_SECRETS: [&str; 4] = [
+    "jwt_secret",
     "mfa_secret_key",
     "signature_key_secret_key",
     "verification_secret_key",
@@ -388,10 +412,12 @@ const GENERATED_AUTH_SECRETS: [&str; 3] = [
 
 /// Fills missing `[auth]` secrets with generated master keys and persists them
 /// through Forge's write-back (atomic, durable, `0600`, refusing links and
-/// read-only files), then returns the file's content to load. Environment
-/// overrides count only when the environment is layered in (`include_env`).
-fn ensure_generated_auth_secrets(config_path: &Path, include_env: bool) -> Result<String> {
-    let environment = aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX);
+/// read-only files), then returns the file's content to load. A key
+/// `environment` sets is left out of the file.
+fn ensure_generated_auth_secrets(
+    config_path: &Path,
+    environment: &aster_forge_config::environment::EnvironmentKeys,
+) -> Result<String> {
     let generate = || {
         aster_forge_crypto::MasterKey::generate()
             .expose_secret()
@@ -402,15 +428,13 @@ fn ensure_generated_auth_secrets(config_path: &Path, include_env: bool) -> Resul
         key,
         generate: &generate,
     });
-    let report = ensure_generated_secrets(config_path, &secrets, |path| {
-        include_env && environment.sets(path)
-    })
-    .map_err(|error| {
-        AsterError::config_error(format!(
-            "failed to persist generated secrets: {error}; fix the configuration file \
+    let report = ensure_generated_secrets(config_path, &secrets, |path| environment.sets(path))
+        .map_err(|error| {
+            AsterError::config_error(format!(
+                "failed to persist generated secrets: {error}; fix the configuration file \
              before starting"
-        ))
-    })?;
+            ))
+        })?;
     // stderr on purpose: this runs before logging is initialised. The report's Display names
     // keys and files, never values.
     if !report.is_empty() {
@@ -503,6 +527,8 @@ fn absolutize_sqlite_url(base_dir: &Path, url: String) -> String {
     }
 }
 
+#[cfg(test)]
+mod generated_secrets_tests;
 #[cfg(test)]
 mod tests;
 

@@ -30,17 +30,12 @@ pool_size = 10
 retry_count = 3
 
 [auth]
-jwt_secret = "replace-with-a-long-random-secret"
-mfa_secret_key = "replace-with-another-long-random-secret"
-# Master key sealing the Yggdrasil signature private key in the database.
-# Generated on first start when missing; at least 32 printable ASCII
-# characters. Back it up together with the database: losing it makes the
-# stored signature key unreadable.
-signature_key_secret_key = "replace-with-64-hex-characters-from-32-random-bytes"
-# Master key of the activation, password reset and email change links and
-# their send cooldowns. Generated on first start when missing; at least 32
-# printable ASCII characters. Replacing it only ends running cooldowns early.
-verification_secret_key = "replace-with-other-64-hex-characters"
+# No secrets here on purpose: the first start generates `jwt_secret`,
+# `mfa_secret_key`, `signature_key_secret_key` and `verification_secret_key`
+# and writes them into this file (mode 0600), unless an ASTER__AUTH__* variable
+# supplies them. Back the file up together with the database: without
+# `signature_key_secret_key` the stored Yggdrasil signature key is unreadable.
+# Several instances on one database need the same four values.
 # Per-process cap for concurrent Argon2 hash/verify jobs. Each job reserves
 # about 64 MiB of working memory, so 2 allows roughly 128 MiB of concurrent
 # Argon2 memory. Small instances can use 1; restart required. The default

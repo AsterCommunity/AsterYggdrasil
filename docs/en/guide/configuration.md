@@ -34,7 +34,7 @@ Relative paths resolve against the directory containing `data/config.toml`. The 
 
 ### Generated Secrets
 
-Missing `[auth]` keys `mfa_secret_key`, `signature_key_secret_key` and `verification_secret_key` are generated on the first start and written back to `config.toml` (atomically, mode `0600`, never overwriting a value, and never written back when an `ASTER__AUTH__*` variable supplies them). `signature_key_secret_key` seals the Yggdrasil signature private key (see Signing Keys below); `verification_secret_key` keys the activation, password reset and email change links and their send cooldowns, and replacing it only ends running cooldowns early: links already mailed stay valid. Both must be at least 32 printable ASCII characters, or the server refuses to start.
+Missing `[auth]` keys `jwt_secret`, `mfa_secret_key`, `signature_key_secret_key` and `verification_secret_key` are generated on the first start and written back to `config.toml` (atomically, mode `0600`, never overwriting a value, and never written back when an `ASTER__AUTH__*` variable supplies them). `signature_key_secret_key` seals the Yggdrasil signature private key (see Signing Keys below); `verification_secret_key` keys the activation, password reset and email change links and their send cooldowns, and replacing it only ends running cooldowns early: links already mailed stay valid. Both must be at least 32 printable ASCII characters, or the server refuses to start.
 
 ### Argon2 Concurrency
 

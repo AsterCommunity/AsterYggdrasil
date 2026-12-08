@@ -2,7 +2,7 @@ use super::load_from_dir;
 use crate::utils::paths::{DEFAULT_CONFIG_PATH, DEFAULT_SQLITE_DATABASE_PATH, DEFAULT_TEMP_DIR};
 use std::path::{Path, PathBuf};
 
-fn make_temp_dir(test_name: &str) -> PathBuf {
+pub(super) fn make_temp_dir(test_name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "asteryggdrasil-config-loader-{test_name}-{}",
         uuid::Uuid::new_v4()
@@ -11,7 +11,7 @@ fn make_temp_dir(test_name: &str) -> PathBuf {
     dir
 }
 
-fn write(path: &Path, content: &[u8]) {
+pub(super) fn write(path: &Path, content: &[u8]) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).unwrap();
     }
@@ -661,6 +661,8 @@ fn shipped_example_config_loads() {
         config.logging,
         aster_forge_logging::LoggingConfig::default()
     );
+    config.auth.signature_key_master_key().unwrap();
+    config.auth.verification_master_key().unwrap();
 
     let _ = std::fs::remove_dir_all(instance);
 }
