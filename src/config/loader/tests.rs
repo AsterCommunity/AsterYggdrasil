@@ -188,6 +188,22 @@ fn load_creates_default_config_under_data_dir() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// An Argon2 budget outside Forge's range refuses startup with an error that
+/// names the allowed range.
+#[test]
+fn load_refuses_password_hash_concurrency_outside_forge_range() {
+    let dir = make_temp_dir("hash-concurrency");
+    write(
+        &dir.join(DEFAULT_CONFIG_PATH),
+        b"[auth]\npassword_hash_max_concurrency = 65\n",
+    );
+
+    let error = load_from_dir(&dir, None, false).unwrap_err();
+    assert!(error.message().contains("1 and 64"), "{}", error.message());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn load_ignores_root_config_file_and_creates_data_config() {
     let dir = make_temp_dir("legacy-config");
@@ -801,7 +817,7 @@ fn environment_values_reach_key_material_verbatim_and_still_parse_typed_fields()
 
     assert_eq!(config.server.host, LEADING_ZERO);
     assert_eq!(config.server.port, 8081);
-    assert_eq!(config.auth.password_hash_max_concurrency, 3);
+    assert_eq!(config.auth.password_hash_max_concurrency.get(), 3);
     assert!(!config.rate_limit.enabled);
 }
 

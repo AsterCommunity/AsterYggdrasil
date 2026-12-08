@@ -84,9 +84,9 @@ pub async fn install_runtime_config(
 ) -> Arc<aster_yggdrasil::config::RuntimeConfig> {
     let runtime_config = Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
-        .reload(&stores.system_config)
+        .load_at_startup(&stores.system_config)
         .await
-        .expect("runtime config should reload");
+        .expect("runtime config should load");
     runtime_config
         .install_auth_runtimes(
             config.auth.jwt_secret.expose_secret(),
@@ -133,13 +133,13 @@ pub fn seal_new_signature_key(state: &AppState) -> String {
 pub fn expire_verification_links(state: &AppState, clock: &ManualClock) {
     let policy = aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
-    )
-    .expect("the verification policy should load");
+    );
     let longest = policy
         .register_activation_ttl
+        .ttl()
         .as_secs()
-        .max(policy.contact_change_ttl.as_secs())
-        .max(policy.password_reset_ttl.as_secs());
+        .max(policy.contact_change_ttl.ttl().as_secs())
+        .max(policy.password_reset_ttl.ttl().as_secs());
     clock.advance(seconds(longest) + chrono::TimeDelta::seconds(1));
 }
 
@@ -149,8 +149,7 @@ pub fn expire_verification_links(state: &AppState, clock: &ManualClock) {
 pub fn clear_verification_cooldowns(state: &AppState, clock: &ManualClock) {
     let policy = aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
         state.runtime_config(),
-    )
-    .expect("the verification policy should load");
+    );
     let longest = policy
         .resend_cooldown
         .as_secs()

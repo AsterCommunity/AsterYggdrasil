@@ -8,7 +8,7 @@
 //! an account by it.
 //!
 //! Every write takes the account row lock first, then the cooldown, then the token, in one
-//! `with_auth_transaction` call (Forge's lock order), and mail is queued in the same
+//! auth transaction (Forge's lock order), and mail is queued in the same
 //! transaction, so a rolled-back request sends nothing and starts no cooldown.
 
 mod links;
@@ -18,8 +18,9 @@ use aster_forge_auth::stage::{Cooldown, NoAccount, Open, Token};
 use aster_forge_auth::verification::{
     CooldownDecision, CooldownSubject, LinkSecret, VerificationSubject, VerificationTarget,
 };
-use aster_forge_auth::{AccountId, AuthTxn, with_auth_transaction};
+use aster_forge_auth::{AccountId, AuthConnection, AuthTxn};
 use aster_forge_db::lock::Locked;
+use aster_forge_db::transaction::with_transaction;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::auth::VerificationPurpose;
@@ -93,11 +94,14 @@ where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let normalized = NormalizedEmail::parse(new_email)?;
-    with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
-        let txn = auth.transaction();
-        let existing = lock_active_user(&txn, user_id).await?;
-        record_email_change(state, auth, &existing, &normalized).await
-    })
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<_> {
+            let txn = auth.transaction();
+            let existing = lock_active_user(&txn, user_id).await?;
+            record_email_change(state, auth, &existing, &normalized).await
+        },
+    )
     .await
 }
 
@@ -109,17 +113,20 @@ pub async fn resend_email_change<S>(state: &S, user_id: i64) -> Result<Option<Em
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
-        let txn = auth.transaction();
-        let existing = lock_active_user(&txn, user_id).await?;
-        let Some(pending_email) = existing.pending_email.as_deref() else {
-            return Ok(None);
-        };
-        let normalized = NormalizedEmail::parse(pending_email)?;
-        record_email_change(state, auth, &existing, &normalized)
-            .await
-            .map(Some)
-    })
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<_> {
+            let txn = auth.transaction();
+            let existing = lock_active_user(&txn, user_id).await?;
+            let Some(pending_email) = existing.pending_email.as_deref() else {
+                return Ok(None);
+            };
+            let normalized = NormalizedEmail::parse(pending_email)?;
+            record_email_change(state, auth, &existing, &normalized)
+                .await
+                .map(Some)
+        },
+    )
     .await
 }
 
@@ -140,10 +147,9 @@ where
         state.runtime_config(),
     )
     .check(normalized.as_str())?;
-    let policy =
-        crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-            state.runtime_config(),
-        )?;
+    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+        state.runtime_config(),
+    );
     let lifetime = policy.contact_change_ttl;
     let period = policy.resend_cooldown;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
@@ -279,68 +285,73 @@ where
     };
     let account = found.subject().account().ok_or_else(invalid)?;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
-        // Locked read: both branches write the user row, so the decision serializes against
-        // concurrent admin writes and other confirmations.
-        let txn = auth.transaction();
-        let user = user_repo::lock_by_id(&txn, account.get())
-            .await?
-            .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
-        if !user.status.is_active() {
-            return Err(AsterError::auth_forbidden_code(
-                AsterErrorCode::AuthUserDisabled,
-                "user is disabled",
-            ));
-        }
-        let token = auth.account_locked(account).advance::<Token>();
-        let record = tokens
-            .consume_link_in(&token, found)
-            .await?
-            .ok_or_else(|| {
-                AsterError::contact_verification_invalid(
-                    "contact verification link has already been used",
-                )
-            })?;
-        let target = record
-            .target()
-            .map(|target| target.value().to_owned())
-            .ok_or_else(invalid)?;
-        match purpose {
-            VerificationPurpose::RegisterActivation => {
-                if user.email != target {
-                    return Err(AsterError::contact_verification_invalid(
-                        "contact verification target mismatch",
-                    ));
-                }
-                if user.email_verified_at.is_none() {
-                    // Read after the account lock: the time dates the activation.
-                    let now = state.clock().now(&user)?;
-                    user::Entity::update_many()
-                        .col_expr(
-                            user::Column::EmailVerifiedAt,
-                            sea_orm::sea_query::Expr::value(Some(now)),
-                        )
-                        .col_expr(
-                            user::Column::UpdatedAt,
-                            sea_orm::sea_query::Expr::value(Some(now)),
-                        )
-                        .filter(user::Column::Id.eq(user.id))
-                        .exec(&txn)
-                        .await
-                        .map_aster_err(AsterError::database_operation)?;
-                }
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<_> {
+            // Locked read: both branches write the user row, so the decision serializes against
+            // concurrent admin writes and other confirmations.
+            let txn = auth.transaction();
+            let user = user_repo::lock_by_id(&txn, account.get())
+                .await?
+                .ok_or_else(|| {
+                    AsterError::contact_verification_invalid("account no longer exists")
+                })?;
+            if !user.status.is_active() {
+                return Err(AsterError::auth_forbidden_code(
+                    AsterErrorCode::AuthUserDisabled,
+                    "user is disabled",
+                ));
             }
-            VerificationPurpose::ContactChange => {
-                confirm_email_change(state, &token, &user, &target, &site_name).await?;
+            let token = auth.account_locked(account).advance::<Token>();
+            let record = tokens
+                .consume_link_in(&token, found)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::contact_verification_invalid(
+                        "contact verification link has already been used",
+                    )
+                })?;
+            let target = record
+                .target()
+                .map(|target| target.value().to_owned())
+                .ok_or_else(invalid)?;
+            match purpose {
+                VerificationPurpose::RegisterActivation => {
+                    if user.email != target {
+                        return Err(AsterError::contact_verification_invalid(
+                            "contact verification target mismatch",
+                        ));
+                    }
+                    if user.email_verified_at.is_none() {
+                        // Read after the account lock: the time dates the activation.
+                        let now = state.clock().now(&user)?;
+                        user::Entity::update_many()
+                            .col_expr(
+                                user::Column::EmailVerifiedAt,
+                                sea_orm::sea_query::Expr::value(Some(now)),
+                            )
+                            .col_expr(
+                                user::Column::UpdatedAt,
+                                sea_orm::sea_query::Expr::value(Some(now)),
+                            )
+                            .filter(user::Column::Id.eq(user.id))
+                            .exec(&txn)
+                            .await
+                            .map_aster_err(AsterError::database_operation)?;
+                    }
+                }
+                VerificationPurpose::ContactChange => {
+                    confirm_email_change(state, &token, &user, &target, &site_name).await?;
+                }
+                VerificationPurpose::PasswordReset => return Err(invalid()),
             }
-            VerificationPurpose::PasswordReset => return Err(invalid()),
-        }
-        Ok(ContactVerificationConfirmResult {
-            purpose,
-            user_id: user.id,
-            target,
-        })
-    })
+            Ok(ContactVerificationConfirmResult {
+                purpose,
+                user_id: user.id,
+                target,
+            })
+        },
+    )
     .await
 }
 
@@ -411,32 +422,6 @@ pub async fn cleanup_expired_contact_verification_tokens<S: DatabaseRuntimeState
     let tokens = stores.verification_tokens.delete_expired(limit).await?;
     let cooldowns = stores.verification_cooldowns.delete_expired(limit).await?;
     Ok(tokens.saturating_add(cooldowns))
-}
-
-/// Revokes every verification token of a deleted account, after the deletion committed. The
-/// account row is gone, so no request can lock it and issue a new token meanwhile; without
-/// this, a link mailed before the deletion would name the id of an account that may reuse it.
-/// Failures are logged: the tokens stay unusable while no account has the id.
-pub async fn revoke_verification_tokens_of_deleted_account<S: DatabaseRuntimeState>(
-    state: &S,
-    user_id: i64,
-) {
-    let tokens = &state.forge_stores().verification_tokens;
-    let result = with_auth_transaction(state.writer_db(), async |auth| -> Result<u64> {
-        let token = auth
-            .account_locked(AccountId::new(user_id))
-            .advance::<Token>();
-        let subject = VerificationSubject::account_of(&token)?;
-        Ok(tokens.revoke_subject_in(&token, &subject).await?)
-    })
-    .await;
-    if let Err(error) = result {
-        tracing::warn!(
-            user_id,
-            error = %error,
-            "failed to revoke the verification tokens of a deleted account"
-        );
-    }
 }
 
 /// One email change step, decided inside the transaction.

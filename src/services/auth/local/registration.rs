@@ -232,55 +232,58 @@ where
     validate_identity_input(username, email, password)?;
     let password_hash =
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
-    let user = aster_forge_auth::with_auth_transaction(state.writer_db(), async |auth| {
-        // Bound by reference: the lent transaction outlives the stage moves below.
-        let txn = &auth.transaction();
-        // Held until the transaction ends.
-        let _registration_lock = state
-            .forge_stores()
-            .system_config
-            .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
-            .await?;
-        let is_first_user = user_repo::count_all(txn).await? == 0;
-        let role = if is_first_user {
-            UserRole::Admin
-        } else {
-            UserRole::User
-        };
-        tracing::debug!(username, role = ?role, "creating local user");
-        if auth_policy.register_activation_enabled && !is_first_user {
-            let user = super::shared::create_user_with_role(
-                txn,
+    let user = aster_forge_db::transaction::with_transaction(
+        &aster_forge_auth::AuthConnection::new(state.writer_db()),
+        async |auth| {
+            // Bound by reference: the lent transaction outlives the stage moves below.
+            let txn = &auth.transaction();
+            // Held until the transaction ends.
+            let _registration_lock = state
+                .forge_stores()
+                .system_config
+                .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
+                .await?;
+            let is_first_user = user_repo::count_all(txn).await? == 0;
+            let role = if is_first_user {
+                UserRole::Admin
+            } else {
+                UserRole::User
+            };
+            tracing::debug!(username, role = ?role, "creating local user");
+            if auth_policy.register_activation_enabled && !is_first_user {
+                let user = super::shared::create_user_with_role(
+                    txn,
+                    state,
+                    super::shared::CreateUserWithRoleInput {
+                        username,
+                        email,
+                        password,
+                        password_hash: Some(password_hash.clone()),
+                        role,
+                        status: UserStatus::Active,
+                        must_change_password: false,
+                        email_verified_at: None,
+                    },
+                )
+                .await?;
+                // The insert holds the new row's lock: the account comes first in Forge's lock
+                // order, then the activation cooldown and link.
+                let account = auth.account_locked(aster_forge_auth::AccountId::new(user.id));
+                issue_activation_link(state, account, &user).await?;
+                return Ok(user);
+            }
+            super::shared::create_user_prehashed(
                 state,
-                super::shared::CreateUserWithRoleInput {
-                    username,
-                    email,
-                    password,
-                    password_hash: Some(password_hash.clone()),
-                    role,
-                    status: UserStatus::Active,
-                    must_change_password: false,
-                    email_verified_at: None,
-                },
+                txn,
+                username,
+                email,
+                password,
+                password_hash,
+                role,
             )
-            .await?;
-            // The insert holds the new row's lock: the account comes first in Forge's lock
-            // order, then the activation cooldown and link.
-            let account = auth.account_locked(aster_forge_auth::AccountId::new(user.id));
-            issue_activation_link(state, account, &user).await?;
-            return Ok(user);
-        }
-        super::shared::create_user_prehashed(
-            state,
-            txn,
-            username,
-            email,
-            password,
-            password_hash,
-            role,
-        )
-        .await
-    })
+            .await
+        },
+    )
     .await?;
     let audit_ctx = audit::AuditContext::from_request(req, user.id);
     audit::log(

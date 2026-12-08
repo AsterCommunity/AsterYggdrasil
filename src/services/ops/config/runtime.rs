@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use aster_forge_config::{
-    ConfigReloadObservation, ConfigSyncConnectionObservation, ConfigSyncRuntime,
+    ConfigCheck, ConfigReloadObservation, ConfigSyncConnectionObservation, ConfigSyncRuntime,
 };
 use aster_forge_metrics::SharedMetricsRecorder;
 use tokio_util::sync::CancellationToken;
@@ -17,7 +17,11 @@ use tokio_util::sync::CancellationToken;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
 
-/// Runs the config reload subscription worker until shutdown.
+/// Runs the config reload subscription worker until shutdown. Besides the
+/// notifications, it compares the cached configuration with the database
+/// about every 3 minutes, so a change whose notification was lost still
+/// applies. Every reload rebuilds the whole cache, so nothing here depends on
+/// the keys a notification names.
 pub async fn run_config_reload_subscription<S>(
     state: Arc<S>,
     runtime: ConfigSyncRuntime,
@@ -44,10 +48,14 @@ where
         );
     };
     let reconcile_state = state.clone();
+    let check_state = state.clone();
 
     runtime
-        .run_reload_subscription_with_reconcile_and_observers(
-            shutdown,
+        .reload_subscription(
+            ConfigCheck {
+                store: &check_state.forge_stores().system_config,
+                cache: check_state.runtime_config().values(),
+            },
             move || {
                 let state = reconcile_state.clone();
                 async move {
@@ -68,9 +76,10 @@ where
                     reload_runtime_config_from_writer(state.as_ref()).await
                 }
             },
-            Some(&reload_observer),
-            Some(&connection_observer),
         )
+        .reload_observer(&reload_observer)
+        .connection_observer(&connection_observer)
+        .run(shutdown)
         .await
         .map_err(map_config_core_error)
 }
@@ -85,6 +94,7 @@ where
         .runtime_config()
         .reload(&state.forge_stores().system_config)
         .await
+        .map(drop)
         .map_err(aster_forge_config::ConfigCoreError::store)
 }
 

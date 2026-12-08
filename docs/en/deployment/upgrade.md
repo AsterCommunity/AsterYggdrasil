@@ -46,6 +46,15 @@ The new release refuses to start, with an error naming the setting, when any of 
 | `network_trust.trusted_proxies` | An entry is not a valid IP address or CIDR range | Fix or remove the entry |
 | `[cache]` | The backend is unknown, the Redis URL is malformed, or Redis refuses the login, in every deployment profile | Fix the setting. A `single` instance still starts on a memory cache while Redis is only unreachable |
 | `rate_limit.redis_eviction` (default `require_no_eviction`) | The Redis cache may evict keys (`maxmemory` set with a policy other than `noeviction`) | Set `maxmemory-policy noeviction` on Redis, or set `rate_limit.redis_eviction = "accept_eviction_risk"` |
+| `auth.password_hash_max_concurrency` | It is outside 1 to 64 (earlier releases refused only 0) | Set a value from 1 to 64; the default is 2 |
+
+One check runs after the database migrations, because it reads the runtime settings from the database:
+
+| Setting | Refused when | What to do |
+| --- | --- | --- |
+| `auth_access_token_ttl_secs`, `auth_refresh_token_ttl_secs` | The stored value is not a whole number of seconds from 1 to 31536000 (365 days). Earlier releases accepted any positive number and used the default for anything else |
+| `auth_register_activation_ttl_secs`, `auth_contact_change_ttl_secs`, `auth_password_reset_ttl_secs`, `auth_user_invitation_ttl_secs`, `auth_email_code_login_ttl_secs` | The stored value is not a whole number of seconds from 1 to 2592000 (30 days) | Same as above |
+| `auth_contact_verification_resend_cooldown_secs`, `auth_password_reset_request_cooldown_secs`, `auth_email_code_login_resend_cooldown_secs` | The stored value is not a whole number of seconds from 1 to 86400 (one day) | Same as above | Set a valid value in the `aster_forge_system_config` table (the error names each key and its default), then start again. A running instance that loads such a value keeps its last valid one and logs a warning; the admin settings refuse to save one |
 
 ### Config Changes Migrated Automatically
 

@@ -325,8 +325,7 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
     }
     let (state, clock) = common::auth::with_manual_clock(&base).await;
     let alice = create_user(&state, "alice", "alice@example.test").await;
-    let policy =
-        RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config()).unwrap();
+    let policy = RuntimeContactVerificationPolicy::from_runtime_config(state.runtime_config());
 
     let held_for = TimeDelta::hours(1);
     let acquired = state
@@ -350,7 +349,7 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
         StampedTimes {
             link_issued_at: acquired,
             link_expires_at: acquired
-                + TimeDelta::seconds(i64::from(policy.contact_change_ttl.as_secs())),
+                + TimeDelta::seconds(i64::from(policy.contact_change_ttl.ttl().as_secs())),
             cooldowns_end_at: vec![cooldown_end, cooldown_end],
             account_updated_at: acquired,
         }

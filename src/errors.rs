@@ -764,8 +764,10 @@ impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
             | ExternalAuthError::DriverAlreadyRegistered { .. }
             | ExternalAuthError::DriverDescriptorMismatch { .. }
             | ExternalAuthError::ProtocolMismatch { .. } => Self::config_error(message),
+            // The message is the failure's fixed `Display` (step, problem, HTTP status, `OAuth2`
+            // error code), never the provider's reply text.
             ExternalAuthError::Provider(failure) => {
-                provider_failure_error(failure.step(), failure.problem(), message)
+                provider_failure_error(failure.class(), message)
             }
             ExternalAuthError::InvalidStored { .. }
             | ExternalAuthError::HttpClient(_)
@@ -774,42 +776,29 @@ impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
     }
 }
 
-/// Classifies a provider failure by who is at fault:
+/// Maps a provider failure by Forge's class, which says who has to act:
 ///
-/// - the provider (unreachable, a 5xx status, a reply that is not the expected document):
-///   `503` with `ExternalAuthError`, at any step;
-/// - the provider configuration (any other discovery or JWKS failure): a config error;
-/// - the sign-in itself (a refusal, a 4xx status, a missing or rejected claim or token):
-///   invalid credentials.
+/// - `Unavailable`, the provider (unreachable, an outage, a rate limit): `503` with
+///   `ExternalAuthError`; trying again later can work;
+/// - `Invalid`, the provider configuration or the provider's reply: `503` with
+///   `ExternalAuthProviderMisconfigured`, for every user until an administrator fixes it. The
+///   administrator's provider test answers it with `400` instead
+///   ([`crate::services::auth::external::test_provider`]);
+/// - `Refused`, this sign-in (a refused grant, an identity that failed a check): invalid
+///   credentials.
 fn provider_failure_error(
-    step: aster_forge_external_auth::ProviderStep,
-    problem: aster_forge_external_auth::ProviderProblem,
+    class: aster_forge_external_auth::ProviderFailureClass,
     message: String,
 ) -> AsterError {
-    use aster_forge_external_auth::ProviderProblem;
+    use aster_forge_external_auth::ProviderFailureClass;
 
-    match problem {
-        ProviderProblem::Request | ProviderProblem::InvalidResponse => {
-            AsterError::external_auth_error(message)
-        }
-        ProviderProblem::Status { status, .. } if status >= 500 => {
-            AsterError::external_auth_error(message)
-        }
-        ProviderProblem::Status { .. }
-        | ProviderProblem::Refused { .. }
-        | ProviderProblem::MissingField { .. }
-        | ProviderProblem::UnsupportedTokenType
-        | ProviderProblem::InvalidClaim { .. }
-        | ProviderProblem::IssuerMismatch
-        | ProviderProblem::UntrustedIssuer
-        | ProviderProblem::ClientIdMismatch
-        | ProviderProblem::IdTokenRejected => {
-            if step.is_discovery() {
-                AsterError::config_error(message)
-            } else {
-                AsterError::auth_invalid_credentials(message)
-            }
-        }
+    match class {
+        ProviderFailureClass::Unavailable => AsterError::external_auth_error(message),
+        ProviderFailureClass::Invalid => AsterError::service_unavailable_code(
+            AsterErrorCode::ExternalAuthProviderMisconfigured,
+            message,
+        ),
+        ProviderFailureClass::Refused => AsterError::auth_invalid_credentials(message),
     }
 }
 

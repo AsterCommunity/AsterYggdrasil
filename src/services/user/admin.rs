@@ -14,6 +14,7 @@ use crate::services::commit_effects::CommitEffects;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 use crate::services::{auth::local, texture, yggdrasil::session_flow};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_auth::{AccountId, AuthConnection, stage};
 use aster_forge_db::transaction::with_effects;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::{user, user_profile};
@@ -406,7 +407,7 @@ where
             now,
             local::parse_username(&username)?.as_str(),
             &email,
-            &password_hash,
+            password_hash.as_str(),
             role,
             status,
             must_change_password,
@@ -472,7 +473,11 @@ where
     let password_hash = match password {
         Some(password) => {
             local::validate_password(&password)?;
-            Some(crate::services::auth::local::hash_password_with_runtime(state, &password).await?)
+            Some(
+                crate::services::auth::local::hash_password_with_runtime(state, &password)
+                    .await?
+                    .into_string(),
+            )
         }
         None => None,
     };
@@ -562,8 +567,9 @@ where
 }
 
 /// Deletes an account together with all dependent state: Minecraft profiles
-/// and their textures, every asset the account owns, auth sessions, and
-/// Yggdrasil tokens. All database changes commit in **one** transaction: a
+/// and their textures, every asset the account owns, auth sessions,
+/// Yggdrasil tokens, and the account's verification links and cooldowns. All
+/// database changes commit in **one** transaction: a
 /// failure that rolled back leaves the account intact. When the commit
 /// outcome is unknown the error is returned although the account may already
 /// be deleted; caches are invalidated in that case too. Stored objects are
@@ -587,9 +593,10 @@ where
     tracing::debug!(user_id, "deleting admin user");
     let user = get_user(state, user_id).await?;
     let teardown = with_effects(
-        state.writer_db(),
+        &AuthConnection::new(state.writer_db()),
         CommitEffects::new(state),
-        async |txn, effects| -> Result<_> {
+        async |auth, effects| -> Result<_> {
+            let txn = &auth.transaction();
             let user = user_repo::lock_by_id(txn, user_id)
                 .await?
                 .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))?;
@@ -615,6 +622,20 @@ where
                 yggdrasil_token_repo::revoke_all_for_user_returning_hashes(txn, now, user_id)
                     .await?;
             effects.invalidate_tokens(token_hashes);
+            // A later account with the same id (after `database-migrate`) must not inherit the
+            // account's links or cooldowns.
+            let stores = state.forge_stores();
+            let cooldown = auth
+                .account_locked(AccountId::new(user_id))
+                .advance::<stage::Cooldown>();
+            stores
+                .verification_cooldowns
+                .delete_account_in(&cooldown)
+                .await?;
+            stores
+                .verification_tokens
+                .delete_account_in(&cooldown.advance::<stage::Token>())
+                .await?;
             user_repo::delete_by_id(txn, user_id).await?;
             Ok(DeletedUserTeardown {
                 avatar_profile,
@@ -627,10 +648,6 @@ where
         },
     )
     .await?;
-    // TODO(AF #477): revoke inside the deleting transaction once Forge can combine an auth
-    // witness with commit effects.
-    crate::services::auth::local::revoke_verification_tokens_of_deleted_account(state, user_id)
-        .await;
     if let Some(avatar_profile) = teardown.avatar_profile.as_ref() {
         profile::delete_upload_objects(state, avatar_profile).await;
     }

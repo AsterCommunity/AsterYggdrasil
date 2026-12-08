@@ -16,9 +16,8 @@ use aster_yggdrasil_model::types::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    ExprTrait, ModelTrait, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
-    Set,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ExprTrait, ModelTrait,
+    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
 };
 use std::ops::Deref;
 
@@ -272,7 +271,7 @@ pub struct UpdateWardrobeTextureMetadata {
 /// Acquires the blob reference and inserts the asset as two statements, so it
 /// takes a transaction: a failed insert must roll the reference back.
 pub async fn create(
-    db: &DatabaseTransaction,
+    db: &impl InTransaction,
     now: DateTime<Utc>,
     input: CreateMinecraftTexture,
 ) -> Result<TextureAsset> {
@@ -1095,7 +1094,7 @@ pub async fn lock_by_id<C: InTransaction>(
 /// invalidation side effects. Deleting the row and releasing its blob
 /// reference are two statements, so it takes a transaction.
 pub(crate) async fn delete_by_id_admin(
-    db: &DatabaseTransaction,
+    db: &impl InTransaction,
     now: DateTime<Utc>,
     id: i64,
 ) -> Result<Option<TextureAsset>> {

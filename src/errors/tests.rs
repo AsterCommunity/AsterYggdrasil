@@ -221,32 +221,27 @@ fn system_config_store_errors_map_by_variant_with_the_key_as_data() {
 }
 
 #[test]
-fn external_auth_provider_failures_map_by_who_is_at_fault() {
+fn external_auth_provider_failures_map_by_forge_class() {
     use aster_forge_external_auth::{
-        ExternalAuthError, OAuth2ErrorCode, ProviderFailure, ProviderProblem, ProviderStep,
+        ExternalAuthError, OAuth2ErrorCode, ProviderFailure, ProviderFailureClass, ProviderProblem,
+        ProviderStep,
     };
 
     let unavailable = (
         StatusCode::SERVICE_UNAVAILABLE,
         AsterErrorCode::ExternalAuthError,
     );
-    let config = (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        AsterErrorCode::ConfigError,
+    let invalid = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        AsterErrorCode::ExternalAuthProviderMisconfigured,
     );
-    let credentials = (
+    let refused = (
         StatusCode::UNAUTHORIZED,
         AsterErrorCode::AuthCredentialsFailed,
     );
-    let server_error = ProviderProblem::Status {
-        status: 503,
-        error_code: None,
-    };
-    let client_error = ProviderProblem::Status {
-        status: 400,
-        error_code: None,
-    };
+    let status = |status, error_code| ProviderProblem::Status { status, error_code };
     let cases = [
+        // Unavailable: the provider can't answer now.
         (
             ProviderStep::Discovery,
             ProviderProblem::Request,
@@ -257,64 +252,92 @@ fn external_auth_provider_failures_map_by_who_is_at_fault() {
             ProviderProblem::Request,
             unavailable,
         ),
-        (ProviderStep::TokenExchange, server_error, unavailable),
-        (ProviderStep::Userinfo, server_error, unavailable),
-        (ProviderStep::Jwks, server_error, unavailable),
+        (ProviderStep::TokenExchange, status(503, None), unavailable),
+        (ProviderStep::Userinfo, status(429, None), unavailable),
+        // An outage reported with a 400 is still an outage.
+        (
+            ProviderStep::TokenExchange,
+            status(400, Some(OAuth2ErrorCode::TemporarilyUnavailable)),
+            unavailable,
+        ),
+        // Invalid: every sign-in fails until an administrator acts.
         (
             ProviderStep::IdToken,
             ProviderProblem::InvalidResponse,
-            unavailable,
+            invalid,
         ),
         (
             ProviderStep::Discovery,
             ProviderProblem::IssuerMismatch,
-            config,
+            invalid,
         ),
-        (ProviderStep::Jwks, client_error, config),
-        (ProviderStep::TokenExchange, client_error, credentials),
-        // A refused grant is the sign-in's failure, in an error status or an error document.
+        (ProviderStep::Jwks, status(400, None), invalid),
         (
             ProviderStep::TokenExchange,
-            ProviderProblem::Status {
-                status: 400,
-                error_code: Some(OAuth2ErrorCode::InvalidGrant),
-            },
-            credentials,
+            status(401, Some(OAuth2ErrorCode::InvalidClient)),
+            invalid,
+        ),
+        // A refused grant is decided by its code, even with a 5xx status.
+        (
+            ProviderStep::TokenExchange,
+            status(500, Some(OAuth2ErrorCode::InvalidGrant)),
+            refused,
         ),
         (
             ProviderStep::TokenExchange,
             ProviderProblem::Refused {
                 error_code: Some(OAuth2ErrorCode::InvalidGrant),
             },
-            credentials,
+            refused,
         ),
         (
             ProviderStep::TokenExchange,
             ProviderProblem::Refused { error_code: None },
-            credentials,
+            refused,
         ),
         (
             ProviderStep::IdToken,
             ProviderProblem::IdTokenRejected,
-            credentials,
+            refused,
         ),
         (
             ProviderStep::Userinfo,
             ProviderProblem::InvalidClaim { claim: "subject" },
-            credentials,
+            refused,
         ),
         (
             ProviderStep::OpenId,
             ProviderProblem::ClientIdMismatch,
-            credentials,
+            refused,
         ),
     ];
     for (step, problem, (status, code)) in cases {
-        let error = AsterError::from(ExternalAuthError::Provider(ProviderFailure::new(
-            step, problem,
-        )));
-        assert_eq!(error.status_code(), status, "{step:?} {problem:?}");
-        assert_eq!(error.api_error_code(), code, "{step:?} {problem:?}");
+        let failure = ProviderFailure::new(step, problem);
+        let class = failure.class();
+        let error = AsterError::from(ExternalAuthError::Provider(failure));
+        assert_eq!(
+            error.status_code(),
+            status,
+            "{step:?} {problem:?} {class:?}"
+        );
+        assert_eq!(
+            error.api_error_code(),
+            code,
+            "{step:?} {problem:?} {class:?}"
+        );
+    }
+    // Every class is covered above.
+    for class in [
+        ProviderFailureClass::Unavailable,
+        ProviderFailureClass::Invalid,
+        ProviderFailureClass::Refused,
+    ] {
+        assert!(
+            cases
+                .iter()
+                .any(|(step, problem, _)| ProviderFailure::new(*step, *problem).class() == class),
+            "{class:?}"
+        );
     }
 }
 

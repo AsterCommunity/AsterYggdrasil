@@ -419,36 +419,24 @@ fn normalize_email_code_login_bool(
     )
 }
 
-fn normalize_token_ttl(
+/// A bounded auth setting ([`auth_runtime::AuthSettings`]): refused outside
+/// Forge's range for `S`.
+fn normalize_bounded<S: aster_forge_auth::BoundedSetting>(
     _lookup: &dyn ConfigValueLookup,
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
-    map_normalizer_result(
-        key,
-        auth_runtime::normalize_token_ttl_config_value(key, value),
-    )
+    map_normalizer_result(key, auth_runtime::normalize_bounded::<S>(key, value))
 }
 
-fn normalize_verification_lifetime(
+fn normalize_positive_seconds(
     _lookup: &dyn ConfigValueLookup,
     key: &str,
     value: &str,
 ) -> ConfigCoreResult<String> {
     map_normalizer_result(
         key,
-        auth_runtime::normalize_verification_lifetime_config_value(key, value),
-    )
-}
-
-fn normalize_cooldown_period(
-    _lookup: &dyn ConfigValueLookup,
-    key: &str,
-    value: &str,
-) -> ConfigCoreResult<String> {
-    map_normalizer_result(
-        key,
-        auth_runtime::normalize_cooldown_period_config_value(key, value),
+        aster_forge_config::normalize_positive_u64_config_value(key, value).map_err(Into::into),
     )
 }
 
@@ -810,7 +798,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_SESSION,
         description: "Access token lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::TokenLifetimeBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -823,7 +811,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_SESSION,
         description: "Refresh token lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::TokenLifetimeBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -862,7 +850,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_REGISTRATION,
         description: "Registration activation token lifetime in seconds",
-        normalize_fn: Some(normalize_verification_lifetime),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::verification::TokenTtlBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -877,7 +865,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_REGISTRATION,
         description: "User invitation token lifetime in seconds",
-        normalize_fn: Some(normalize_verification_lifetime),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::verification::TokenTtlBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -890,7 +878,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Contact change confirmation token lifetime in seconds",
-        normalize_fn: Some(normalize_verification_lifetime),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::verification::TokenTtlBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -903,7 +891,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Password reset token lifetime in seconds",
-        normalize_fn: Some(normalize_verification_lifetime),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::verification::TokenTtlBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -916,7 +904,9 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Minimum cooldown between contact verification sends in seconds",
-        normalize_fn: Some(normalize_cooldown_period),
+        normalize_fn: Some(
+            normalize_bounded::<aster_forge_auth::verification::CooldownPeriodBounds>,
+        ),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -929,7 +919,9 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_RECOVERY,
         description: "Minimum cooldown between password reset requests in seconds",
-        normalize_fn: Some(normalize_cooldown_period),
+        normalize_fn: Some(
+            normalize_bounded::<aster_forge_auth::verification::CooldownPeriodBounds>,
+        ),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -1046,7 +1038,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_CAPTCHA,
         description: "Captcha challenge lifetime in seconds",
-        normalize_fn: Some(normalize_token_ttl),
+        normalize_fn: Some(normalize_positive_seconds),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -1098,7 +1090,7 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_LOGIN,
         description: "Email login code lifetime in seconds",
-        normalize_fn: Some(normalize_verification_lifetime),
+        normalize_fn: Some(normalize_bounded::<aster_forge_auth::verification::TokenTtlBounds>),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {
@@ -1111,7 +1103,9 @@ pub static ALL_CONFIGS: &[ConfigDefinition] = &[
         is_sensitive: false,
         category: CONFIG_CATEGORY_AUTH_LOGIN,
         description: "Minimum cooldown between email login code sends in seconds",
-        normalize_fn: Some(normalize_cooldown_period),
+        normalize_fn: Some(
+            normalize_bounded::<aster_forge_auth::verification::CooldownPeriodBounds>,
+        ),
         ..ConfigDefinition::private_system()
     },
     ConfigDefinition {

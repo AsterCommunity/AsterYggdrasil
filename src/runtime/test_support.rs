@@ -83,7 +83,7 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
     .expect("test cache should build");
     let runtime_config = Arc::new(RuntimeConfig::new());
     runtime_config
-        .reload(&stores.system_config)
+        .load_at_startup(&stores.system_config)
         .await
         .expect("runtime config should load in test state");
     runtime_config

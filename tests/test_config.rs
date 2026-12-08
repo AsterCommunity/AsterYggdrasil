@@ -296,11 +296,12 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
 }
 
 /// Verification lifetimes and send cooldowns take Forge's ranges when saved: a value Forge's
-/// `Lifetime` or `CooldownPeriod` refuses is answered `400` and leaves the running value alone,
+/// `TokenTtl` or `CooldownPeriod` refuses is answered `400` and leaves the running value alone,
 /// and the largest value Forge accepts is saved as is.
 #[actix_web::test]
 async fn admin_config_refuses_verification_settings_outside_forge_ranges() {
-    use aster_forge_auth::verification::{MAX_COOLDOWN_SECS, MAX_LIFETIME_SECS};
+    use aster_forge_auth::BoundedSetting;
+    use aster_forge_auth::verification::{CooldownPeriodBounds, TokenTtlBounds};
     use aster_yggdrasil::config::definitions::{
         AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY, AUTH_PASSWORD_RESET_TTL_SECS_KEY,
     };
@@ -311,10 +312,10 @@ async fn admin_config_refuses_verification_settings_outside_forge_ranges() {
     let token = setup_admin!(app);
 
     for (key, maximum) in [
-        (AUTH_PASSWORD_RESET_TTL_SECS_KEY, MAX_LIFETIME_SECS),
+        (AUTH_PASSWORD_RESET_TTL_SECS_KEY, TokenTtlBounds::MAX),
         (
             AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
-            MAX_COOLDOWN_SECS,
+            CooldownPeriodBounds::MAX,
         ),
     ] {
         let before = state_for_assert.runtime_config().get(key);

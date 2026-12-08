@@ -26,7 +26,7 @@ pub const DEFAULT_AUTH_CSRF_HEADER_NAME: &str = "X-CSRF-Token";
 
 /// Default per-process limit for concurrent Argon2 password hash/verify jobs,
 /// sourced from `aster_forge_auth` so Aster product defaults stay coherent.
-pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: usize =
+pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: aster_forge_auth::PasswordHashConcurrency =
     aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
 
 /// Root of the static TOML configuration file. Every section defaults so a
@@ -200,10 +200,11 @@ pub struct AuthConfig {
     pub verification_secret_key: secrecy::SecretString,
     /// Per-process cap for concurrent Argon2 password hash/verify jobs.
     ///
-    /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
-    /// value requires a restart.
+    /// Each job reserves about 64 MiB of Argon2 working memory. From 1 to 64;
+    /// a value outside refuses startup. Changing this value requires a
+    /// restart.
     #[serde(default = "AuthConfig::default_password_hash_max_concurrency")]
-    pub password_hash_max_concurrency: usize,
+    pub password_hash_max_concurrency: aster_forge_auth::PasswordHashConcurrency,
     /// Whether the first system_config seed should set auth_cookie_secure to false.
     #[serde(default = "AuthConfig::default_bootstrap_insecure_cookies")]
     pub bootstrap_insecure_cookies: bool,
@@ -292,7 +293,7 @@ impl AuthConfig {
             &self.verification_secret_key,
         )
     }
-    fn default_password_hash_max_concurrency() -> usize {
+    fn default_password_hash_max_concurrency() -> aster_forge_auth::PasswordHashConcurrency {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
     }
     fn default_bootstrap_insecure_cookies() -> bool {
@@ -321,16 +322,10 @@ fn master_key(
         .map_err(|problem| crate::errors::AsterError::config_error(format!("{name}: {problem}")))
 }
 
+// `password_hash_max_concurrency` is checked while it is parsed: it is Forge's
+// bounded `PasswordHashConcurrency`.
 impl ValidatableConfig for AuthConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
-        if self.password_hash_max_concurrency == 0 {
-            return Err(ConfigCoreError::invalid_section(
-                "auth",
-                crate::errors::AsterError::config_error(
-                    "auth.password_hash_max_concurrency must be positive",
-                ),
-            ));
-        }
         // The master keys are checked where startup uses them
         // (`signature_key_master_key`, `verification_master_key`), with the
         // full actionable message: commands that never use them do not need
@@ -560,20 +555,20 @@ mod tests {
         );
     }
 
-    /// A zero Argon2 budget is a startup-blocking section failure: the loader
-    /// pipeline must refuse to hand back the configuration.
+    /// An Argon2 budget outside Forge's range does not parse.
     #[test]
-    fn auth_section_rejects_zero_password_hash_concurrency() {
-        let config: Config = toml::from_str("[auth]\npassword_hash_max_concurrency = 0\n").unwrap();
-        let error = aster_forge_config::load_config(|| Ok::<_, std::convert::Infallible>(config))
-            .unwrap_err();
-        assert!(
-            error
-                .operator_detail()
-                .to_string()
-                .contains("password_hash_max_concurrency must be positive"),
-            "{}",
-            error.operator_detail()
-        );
+    fn auth_section_rejects_password_hash_concurrency_outside_forge_range() {
+        for refused in ["0", "65"] {
+            assert!(
+                toml::from_str::<Config>(&format!(
+                    "[auth]\npassword_hash_max_concurrency = {refused}\n"
+                ))
+                .is_err(),
+                "{refused}"
+            );
+        }
+        let accepted: Config =
+            toml::from_str("[auth]\npassword_hash_max_concurrency = 64\n").unwrap();
+        assert_eq!(accepted.auth.password_hash_max_concurrency.get(), 64);
     }
 }

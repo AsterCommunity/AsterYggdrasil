@@ -29,9 +29,11 @@ Notes:
 
 `RuntimeConfig` (`src/config/runtime_config.rs`) wraps `SyncRuntimeConfig<system_config::Model>` and adds:
 
-- `install_auth_runtimes` — builds `AuthRuntimes` (Forge `JwtSigner`/`JwtVerifier` with the boot-time secret and snapshot TTLs, a bounded `PasswordHashRuntime`, and a dummy-hash credential) after the first reload.
-- `apply`/`remove` — hot-reload a single key from the admin config API and Redis config-sync notifications.
-- Audit-log allowlist settings — rebuilt on apply/remove of audit keys.
+- `load_at_startup` — the first load; refuses startup while a stored token lifetime is outside Forge's `TokenLifetime` range. `reload` replaces the snapshot later and returns what changed.
+- `install_auth_runtimes` — builds `AuthRuntimes` (Forge `JwtSigner`/`JwtVerifier` with the boot-time secret, a bounded `PasswordHashRuntime`, and a dummy-hash credential).
+- `apply`/`remove` — hot-reload a single key from the admin config API.
+- `token_lifetimes` — the access and refresh lifetimes each issuance passes to the signer. A changed key is parsed when it arrives; an invalid one keeps the last valid value and logs a warning.
+- Values derived with Forge's `DerivedConfig` (the audit-log allowlist and the CORS policy) — built from the snapshot on first use after each change.
 
 TTL keys (`auth_access_token_ttl_secs`, `auth_refresh_token_ttl_secs`, ...) hot-reload. The JWT secret does not.
 
@@ -41,4 +43,4 @@ TTL keys (`auth_access_token_ttl_secs`, `auth_refresh_token_ttl_secs`, ...) hot-
 
 ## Config Sync
 
-Multi-instance deployments enable `config_sync` (`redis` backend). Admin mutations publish reload notifications through `aster_forge_config::ConfigSyncRuntime`; followers apply them into their own `RuntimeConfig` snapshot. The message namespace is `com.astercosm.yggdrasil` (`src/components.rs`); Forge derives the reload topic `com.astercosm.yggdrasil.config_reload` from it, and the Redis channel adds the endpoint's database number (`com:astercosm:yggdrasil:config_reload:db<N>`). There is no topic setting.
+Multi-instance deployments enable `config_sync` (`redis` backend). Admin mutations publish reload notifications through `aster_forge_config::ConfigSyncRuntime`; other instances reload their own `RuntimeConfig` snapshot from the database, and also compare it with the database about every 3 minutes (`ConfigCheck`), so a lost notification is caught. The message namespace is `com.astercosm.yggdrasil` (`src/components.rs`); Forge derives the reload topic `com.astercosm.yggdrasil.config_reload` from it, and the Redis channel adds the endpoint's database number (`com:astercosm:yggdrasil:config_reload:db<N>`). There is no topic setting.

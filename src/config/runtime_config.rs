@@ -3,16 +3,20 @@
 use std::sync::Arc;
 
 use aster_forge_auth::{
-    CredentialVerifier, JwtKey, JwtPolicy, JwtSigner, JwtVerifier, LoginBackoff,
-    PasswordHashRuntime, RandomIdSource,
+    CredentialVerifier, JwtDomain, JwtKey, JwtLeeway, JwtSigner, JwtVerifier, LoginBackoff,
+    PasswordHashConcurrency, PasswordHashRuntime, RandomIdSource, TokenLifetimes,
 };
-use aster_forge_config::{SyncConfigSnapshot, SyncRuntimeConfig};
+use aster_forge_config::{
+    DerivedConfig, RuntimeConfigChange, SyncConfigSnapshot, SyncRuntimeConfig,
+};
 use aster_forge_crypto::{MasterKey, SecretSealer};
+use aster_forge_middleware::actix::cors::RuntimeCorsPolicy;
 use aster_forge_utils::time::TimeSource;
 use aster_forge_validation::username::UsernamePolicy;
 use parking_lot::RwLock;
 
 use crate::config::audit::{self, AuditLogRuntimeSettings};
+use crate::config::auth_runtime;
 use crate::errors::{AsterError, Result};
 use aster_forge_config::{SystemConfigEntry, SystemConfigStore};
 
@@ -20,38 +24,25 @@ use aster_forge_config::{SystemConfigEntry, SystemConfigStore};
 pub const JWT_ISSUER: &str = "aster_yggdrasil";
 /// Fixed `aud` claim stamped into every JWT issued by this service.
 pub const JWT_AUDIENCE: &str = "aster_yggdrasil";
+/// Clock skew accepted when a JWT is verified: none.
+pub const JWT_LEEWAY: JwtLeeway = JwtLeeway::secs::<0>();
 
-/// The JWT policy of this service's issuer and audience with the access and
-/// refresh lifetimes in seconds.
+/// The issuer and audience every JWT of this service carries.
 ///
 /// # Errors
-/// Returns an error when a lifetime is zero or does not fit a JWT expiry.
-fn jwt_policy(access_ttl_secs: u64, refresh_ttl_secs: u64) -> Result<JwtPolicy> {
-    JwtPolicy::new(JWT_ISSUER, JWT_AUDIENCE, access_ttl_secs, refresh_ttl_secs)
-        .map_err(|error| AsterError::internal_error(format!("jwt policy: {error}")))
-}
-
-/// The JWT policy tokens are verified under. Verification reads only the
-/// issuer, audience, algorithm and the token's own `exp`, never the policy's
-/// lifetimes, so the lifetimes here are placeholders.
-///
-/// # Errors
-/// Returns an error when Forge refuses the policy.
-pub fn jwt_verification_policy() -> Result<JwtPolicy> {
-    jwt_policy(1, 1)
+/// Returns an error when Forge refuses the issuer or audience.
+pub fn jwt_domain() -> Result<JwtDomain> {
+    JwtDomain::new(JWT_ISSUER, JWT_AUDIENCE)
+        .map_err(|error| AsterError::internal_error(format!("jwt domain: {error}")))
 }
 
 /// Forge auth runtimes built from the static `[auth]` secrets and the static
 /// password-hash concurrency limit, installed once during startup: the JWT
-/// key and verifier, the password hash runtime, the credential verifier and
-/// the signature key sealer.
-///
-/// Token lifetimes are runtime settings that apply without a restart, so no
-/// signer is kept: [`AuthRuntimes::jwt_signer`] builds one per issuance from
-/// the lifetimes the caller read.
+/// signer and verifier, the password hash runtime, the credential verifier
+/// and the signature key sealer. Token lifetimes are runtime settings: each
+/// issuance passes the ones in use ([`RuntimeConfig::token_lifetimes`]).
 pub struct AuthRuntimes {
-    jwt_key: JwtKey,
-    time_source: Arc<dyn TimeSource>,
+    jwt_signer: JwtSigner,
     jwt_verifier: JwtVerifier,
     password_hash_runtime: PasswordHashRuntime,
     credential_verifier: CredentialVerifier<UsernamePolicy>,
@@ -65,25 +56,26 @@ impl AuthRuntimes {
     /// process's one time source, which the JWT signer and verifier read.
     ///
     /// # Errors
-    /// Returns an error when the secret is invalid for Forge JWT, when Forge
-    /// rejects the password hash concurrency, or when the credential verifier
-    /// cannot hash its dummy password.
+    /// Returns an error when the secret is invalid for Forge JWT or when the
+    /// credential verifier cannot hash its dummy password.
     pub async fn new(
         jwt_secret: &str,
-        password_hash_max_concurrency: usize,
+        password_hash_max_concurrency: PasswordHashConcurrency,
         login_backoff: LoginBackoff,
         signature_key: MasterKey,
         time_source: Arc<dyn TimeSource>,
     ) -> Result<Arc<Self>> {
-        let jwt_key = JwtKey::hmac(jwt_secret)
+        let key = JwtKey::hmac(jwt_secret)
             .map_err(|error| AsterError::internal_error(format!("jwt key: {error}")))?;
-        let jwt_verifier = JwtVerifier::new(
-            jwt_key.clone(),
-            jwt_verification_policy()?,
+        let domain = jwt_domain()?;
+        let jwt_signer = JwtSigner::new(
+            key.clone(),
+            domain.clone(),
             time_source.clone(),
+            Arc::new(RandomIdSource),
         );
-        let password_hash_runtime = PasswordHashRuntime::new(password_hash_max_concurrency)
-            .map_err(|error| AsterError::config_error(format!("password hash runtime: {error}")))?;
+        let jwt_verifier = JwtVerifier::new(key, domain, JWT_LEEWAY, time_source);
+        let password_hash_runtime = PasswordHashRuntime::new(password_hash_max_concurrency);
         let credential_verifier = CredentialVerifier::new(
             password_hash_runtime.clone(),
             login_backoff,
@@ -92,8 +84,7 @@ impl AuthRuntimes {
         .await
         .map_err(|error| AsterError::internal_error(format!("credential verifier: {error}")))?;
         Ok(Arc::new(Self {
-            jwt_key,
-            time_source,
+            jwt_signer,
             jwt_verifier,
             password_hash_runtime,
             credential_verifier,
@@ -101,20 +92,8 @@ impl AuthRuntimes {
         }))
     }
 
-    /// The signer of one token pair whose access and refresh tokens live
-    /// `access_ttl_secs` and `refresh_ttl_secs`: the lifetimes the caller read
-    /// from the runtime config for this issuance, the same values it reports
-    /// as `expires_in` and sets as cookie lifetimes.
-    ///
-    /// # Errors
-    /// Returns an error when a lifetime is zero or does not fit a JWT expiry.
-    pub fn jwt_signer(&self, access_ttl_secs: u64, refresh_ttl_secs: u64) -> Result<JwtSigner> {
-        Ok(JwtSigner::new(
-            self.jwt_key.clone(),
-            jwt_policy(access_ttl_secs, refresh_ttl_secs)?,
-            self.time_source.clone(),
-            Arc::new(RandomIdSource),
-        ))
+    pub fn jwt_signer(&self) -> &JwtSigner {
+        &self.jwt_signer
     }
 
     pub fn jwt_verifier(&self) -> &JwtVerifier {
@@ -138,37 +117,46 @@ impl AuthRuntimes {
 }
 
 /// Process-wide cache of the `system_config` table plus the auth runtimes and
-/// precompiled audit settings derived from it. Values are refreshed by
+/// the values derived from it. Values are refreshed by
 /// [`RuntimeConfig::reload`] or updated in place via [`RuntimeConfig::apply`].
 pub struct RuntimeConfig {
-    snapshot: SyncRuntimeConfig<SystemConfigEntry>,
-    audit_log_settings: RwLock<AuditLogRuntimeSettings>,
+    snapshot: Arc<SyncRuntimeConfig<SystemConfigEntry>>,
+    audit_log_settings: DerivedConfig<AuditLogRuntimeSettings>,
+    cors_policy: DerivedConfig<RuntimeCorsPolicy>,
+    // Not derived from the snapshot alone: an invalid new value keeps the last valid one.
+    auth_settings: RwLock<auth_runtime::AuthSettings>,
     auth_runtimes: RwLock<Option<Arc<AuthRuntimes>>>,
 }
 
 impl RuntimeConfig {
     /// Creates an empty store holding only defaults; call
-    /// [`RuntimeConfig::reload`] (server path) or [`RuntimeConfig::apply`]
-    /// (tests) to populate it.
+    /// [`RuntimeConfig::load_at_startup`] (server path) or
+    /// [`RuntimeConfig::apply`] (tests) to populate it.
     pub fn new() -> Self {
+        let snapshot = Arc::new(SyncRuntimeConfig::new());
         Self {
-            snapshot: SyncRuntimeConfig::new(),
-            audit_log_settings: RwLock::new(AuditLogRuntimeSettings::default()),
+            audit_log_settings: DerivedConfig::new(snapshot.clone(), build_audit_log_settings),
+            cors_policy: DerivedConfig::new(
+                snapshot.clone(),
+                crate::config::cors::runtime_cors_policy,
+            ),
+            snapshot,
+            auth_settings: RwLock::new(auth_runtime::AuthSettings::default()),
             auth_runtimes: RwLock::new(None),
         }
     }
 
     /// Installs the auth runtimes at startup. Their inputs are static
-    /// configuration; token lifetimes are read per issuance (see
-    /// [`AuthRuntimes::jwt_signer`]).
+    /// configuration; token lifetimes are passed per issuance
+    /// ([`Self::token_lifetimes`]).
     ///
     /// # Errors
-    /// Returns an error when the JWT secret or the password hash concurrency
-    /// is invalid.
+    /// Returns an error when the JWT secret is invalid or the credential
+    /// verifier cannot hash its dummy password.
     pub async fn install_auth_runtimes(
         &self,
         jwt_secret: &str,
-        password_hash_max_concurrency: usize,
+        password_hash_max_concurrency: PasswordHashConcurrency,
         login_backoff: LoginBackoff,
         signature_key: MasterKey,
         time_source: Arc<dyn TimeSource>,
@@ -197,15 +185,65 @@ impl RuntimeConfig {
         })
     }
 
-    /// Replaces the whole snapshot with the current `system_config` rows and
-    /// rebuilds the precompiled audit settings.
-    pub async fn reload(&self, store: &SystemConfigStore) -> Result<()> {
+    /// The cached rows, for the periodic check of config sync.
+    pub(crate) fn values(&self) -> &SyncRuntimeConfig<SystemConfigEntry> {
+        &self.snapshot
+    }
+
+    /// The first load of a starting instance. A stored value the instance
+    /// cannot run with refuses startup here; [`Self::reload`] keeps a running
+    /// instance on its last valid value instead.
+    ///
+    /// # Errors
+    /// Returns an error when the rows cannot be read or a stored bounded auth
+    /// setting is outside its range ([`auth_runtime::AuthSettings`]).
+    pub async fn load_at_startup(&self, store: &SystemConfigStore) -> Result<()> {
         let configs = store.list_all().await?;
-        let next_snapshot = SyncConfigSnapshot::from_configs(configs.clone());
-        let audit_log_settings = build_audit_log_settings(&next_snapshot);
-        self.snapshot.replace(configs);
-        *self.audit_log_settings.write() = audit_log_settings;
+        auth_runtime::AuthSettings::from_stored(&configs)?;
+        self.replace(configs);
         Ok(())
+    }
+
+    /// Replaces the whole snapshot with the current `system_config` rows and
+    /// returns what changed.
+    pub async fn reload(&self, store: &SystemConfigStore) -> Result<Vec<RuntimeConfigChange>> {
+        Ok(self.replace(store.list_all().await?))
+    }
+
+    fn replace(&self, configs: Vec<SystemConfigEntry>) -> Vec<RuntimeConfigChange> {
+        let changes = self.snapshot.replace(configs);
+        self.update_auth_settings(&changes);
+        changes
+    }
+
+    /// Takes over the bounded auth settings named in `changes`. An invalid
+    /// one is logged when it arrives, and the last valid one stays in use.
+    fn update_auth_settings(&self, changes: &[RuntimeConfigChange]) {
+        // Read under the lock, so of two concurrent changes the newer value stays.
+        self.auth_settings.write().update(
+            |key| {
+                changes.iter().any(|change| match change {
+                    RuntimeConfigChange::Upserted(config) => config.key == key,
+                    RuntimeConfigChange::Removed(removed) => removed == key,
+                })
+            },
+            |key| self.snapshot.get(key),
+        );
+    }
+
+    /// The bounded auth settings in use.
+    pub fn auth_settings(&self) -> auth_runtime::AuthSettings {
+        *self.auth_settings.read()
+    }
+
+    /// The token lifetimes in use.
+    pub fn token_lifetimes(&self) -> TokenLifetimes {
+        self.auth_settings.read().token_lifetimes
+    }
+
+    /// The CORS policy of the current configuration.
+    pub fn cors_policy(&self) -> Arc<RuntimeCorsPolicy> {
+        self.cors_policy.get()
     }
 
     /// Returns the full stored row for `key`, including metadata such as
@@ -248,14 +286,6 @@ impl RuntimeConfig {
         self.snapshot.get_bool_or(key, default)
     }
 
-    /// Returns whether the precompiled audit settings record `action`.
-    pub fn should_record_audit_action(
-        &self,
-        action: aster_yggdrasil_model::types::audit::AuditAction,
-    ) -> bool {
-        self.audit_log_settings.read().should_record(action)
-    }
-
     /// Returns the stored numeric value for `key` as `i64`, or `default` when
     /// missing or not a valid number.
     pub fn get_i64_or(&self, key: &str, default: i64) -> i64 {
@@ -268,23 +298,27 @@ impl RuntimeConfig {
         self.snapshot.get_u64_or(key, default)
     }
 
+    /// Returns whether the audit settings of the current configuration
+    /// record `action`.
+    pub fn should_record_audit_action(
+        &self,
+        action: aster_yggdrasil_model::types::audit::AuditAction,
+    ) -> bool {
+        self.audit_log_settings.get().should_record(action)
+    }
+
     /// Applies a single stored row to the snapshot. Rows flagged
-    /// `requires_restart` keep their previous value until restart; audit keys
-    /// additionally rebuild the precompiled audit settings.
+    /// `requires_restart` keep their previous value until restart.
     pub fn apply(&self, config: SystemConfigEntry) {
-        let is_audit_runtime_key = audit::is_audit_runtime_key(&config.key);
-        let changed = self.snapshot.apply(config).is_some();
-        if changed && is_audit_runtime_key {
-            *self.audit_log_settings.write() = build_audit_log_settings(&self.snapshot.snapshot());
+        if let Some(change) = self.snapshot.apply(config) {
+            self.update_auth_settings(std::slice::from_ref(&change));
         }
     }
 
-    /// Removes `key` from the snapshot so reads fall back to defaults; audit
-    /// keys additionally rebuild the precompiled audit settings.
+    /// Removes `key` from the snapshot so reads fall back to defaults.
     pub fn remove(&self, key: &str) {
-        let removed = self.snapshot.remove(key).is_some();
-        if removed && audit::is_audit_runtime_key(key) {
-            *self.audit_log_settings.write() = build_audit_log_settings(&self.snapshot.snapshot());
+        if let Some(change) = self.snapshot.remove(key) {
+            self.update_auth_settings(std::slice::from_ref(&change));
         }
     }
 }
@@ -367,6 +401,44 @@ mod tests {
         assert_eq!(runtime_config.get(AUTH_COOKIE_SECURE_KEY), None);
     }
 
+    fn token_lifetime(value: &str) -> aster_forge_config::SystemConfigUpsert<'_> {
+        aster_forge_config::SystemConfigUpsert {
+            key: AUTH_ACCESS_TOKEN_TTL_SECS_KEY,
+            value,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        }
+    }
+
+    /// A running instance keeps its last valid token lifetime when an
+    /// invalid one is stored; the next start refuses and names the key.
+    #[tokio::test]
+    async fn invalid_stored_token_lifetime_keeps_the_last_valid_one_and_refuses_the_next_start() {
+        let test_db = setup_db().await;
+        let store = &test_db.stores.system_config;
+        let running = RuntimeConfig::new();
+        running.load_at_startup(store).await.unwrap();
+
+        store.upsert(token_lifetime("120")).await.unwrap();
+        running.reload(store).await.unwrap();
+        assert_eq!(running.token_lifetimes().access.as_secs(), 120);
+
+        store.upsert(token_lifetime("0")).await.unwrap();
+        running.reload(store).await.unwrap();
+        assert_eq!(running.token_lifetimes().access.as_secs(), 120);
+
+        let error = RuntimeConfig::new()
+            .load_at_startup(store)
+            .await
+            .unwrap_err();
+        assert!(
+            error.message().contains(AUTH_ACCESS_TOKEN_TTL_SECS_KEY),
+            "{}",
+            error.message()
+        );
+    }
+
     #[tokio::test]
     async fn apply_updates_existing_runtime_values() {
         let test_db = setup_db().await;
@@ -432,7 +504,7 @@ mod tests {
     async fn third_password_job_waits_for_a_permit() {
         let runtimes = AuthRuntimes::new(
             crate::config::TEST_JWT_SECRET,
-            2,
+            aster_forge_auth::PasswordHashConcurrency::new::<2>(),
             aster_forge_auth::LoginBackoff::disabled(),
             aster_forge_crypto::MasterKey::generate(),
             Arc::new(aster_forge_utils::time::SystemClock),
@@ -499,22 +571,8 @@ mod tests {
             third
                 .await
                 .unwrap()
+                .as_str()
                 .starts_with("$argon2id$v=19$m=65536,t=3,p=4$")
-        );
-    }
-
-    #[tokio::test]
-    async fn auth_runtimes_rejects_zero_password_hash_concurrency() {
-        assert!(
-            AuthRuntimes::new(
-                crate::config::TEST_JWT_SECRET,
-                0,
-                aster_forge_auth::LoginBackoff::disabled(),
-                aster_forge_crypto::MasterKey::generate(),
-                Arc::new(aster_forge_utils::time::SystemClock),
-            )
-            .await
-            .is_err()
         );
     }
 }

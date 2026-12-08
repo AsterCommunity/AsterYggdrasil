@@ -6,11 +6,10 @@ use crate::runtime::{
 };
 use crate::services::commit_effects::CommitEffects;
 use crate::services::{texture, user};
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::{InTransaction, with_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::YggdrasilProfile;
-use sea_orm::DatabaseTransaction;
 use serde::Serialize;
 
 /// Outcome of deleting a Minecraft profile: the profile snapshot plus the
@@ -260,7 +259,7 @@ where
 /// cache invalidations are recorded in `effects`, so a committed-but-unreported
 /// deletion never leaves cached tokens or properties behind.
 pub(crate) async fn delete_profile_on(
-    txn: &DatabaseTransaction,
+    txn: &impl InTransaction,
     clock: &crate::runtime::clock::Clock,
     effects: &mut CommitEffects,
     profile: &minecraft_profile::Model,

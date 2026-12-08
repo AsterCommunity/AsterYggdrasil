@@ -10,30 +10,31 @@ use super::{
     AUTH_PASSKEY_LOGIN_ENABLED_KEY, AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
     AUTH_PASSWORD_RESET_TTL_SECS_KEY, AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
     AUTH_REGISTER_ACTIVATION_ENABLED_KEY, AUTH_REGISTER_ACTIVATION_TTL_SECS_KEY,
-    AUTH_USER_INVITATION_TTL_SECS_KEY, CaptchaRenderPreset, DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS,
-    DEFAULT_AUTH_ALLOW_USER_REGISTRATION, DEFAULT_AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED,
-    DEFAULT_AUTH_CAPTCHA_LENGTH, DEFAULT_AUTH_CAPTCHA_LOGIN_REQUIRED,
-    DEFAULT_AUTH_CAPTCHA_MAX_ATTEMPTS, DEFAULT_AUTH_CAPTCHA_PRESET,
-    DEFAULT_AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED,
+    AUTH_USER_INVITATION_TTL_SECS_KEY, AuthSettings, CaptchaRenderPreset,
+    DEFAULT_AUTH_ACCESS_TOKEN_TTL, DEFAULT_AUTH_ALLOW_USER_REGISTRATION,
+    DEFAULT_AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED, DEFAULT_AUTH_CAPTCHA_LENGTH,
+    DEFAULT_AUTH_CAPTCHA_LOGIN_REQUIRED, DEFAULT_AUTH_CAPTCHA_MAX_ATTEMPTS,
+    DEFAULT_AUTH_CAPTCHA_PRESET, DEFAULT_AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED,
     DEFAULT_AUTH_CAPTCHA_REGISTER_REQUIRED, DEFAULT_AUTH_CAPTCHA_TTL_SECS,
     DEFAULT_AUTH_CONTACT_CHANGE_TTL_SECS, DEFAULT_AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
     DEFAULT_AUTH_COOKIE_SECURE, DEFAULT_AUTH_EMAIL_CODE_LOGIN_ALLOW_TOTP_FALLBACK,
     DEFAULT_AUTH_EMAIL_CODE_LOGIN_ENABLED, DEFAULT_AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS,
     DEFAULT_AUTH_EMAIL_CODE_LOGIN_TTL_SECS, DEFAULT_AUTH_PASSKEY_LOGIN_ENABLED,
     DEFAULT_AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, DEFAULT_AUTH_PASSWORD_RESET_TTL_SECS,
-    DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS, DEFAULT_AUTH_REGISTER_ACTIVATION_ENABLED,
+    DEFAULT_AUTH_REFRESH_TOKEN_TTL, DEFAULT_AUTH_REGISTER_ACTIVATION_ENABLED,
     DEFAULT_AUTH_REGISTER_ACTIVATION_TTL_SECS, DEFAULT_AUTH_USER_INVITATION_TTL_SECS,
     MAX_AUTH_CAPTCHA_LENGTH, MAX_AUTH_CAPTCHA_MAX_ATTEMPTS, MIN_AUTH_CAPTCHA_LENGTH,
     MIN_AUTH_CAPTCHA_MAX_ATTEMPTS, RuntimeAuthPolicy, RuntimeCaptchaPolicy,
     RuntimeContactVerificationPolicy, RuntimeEmailCodeLoginPolicy,
-    normalize_auth_bool_config_value, normalize_captcha_length_config_value,
+    normalize_auth_bool_config_value, normalize_bounded, normalize_captcha_length_config_value,
     normalize_captcha_max_attempts_config_value, normalize_captcha_preset_config_value,
-    normalize_cooldown_period_config_value, normalize_email_code_login_bool_config_value,
-    normalize_verification_lifetime_config_value, user_invitation_lifetime,
+    normalize_email_code_login_bool_config_value, user_invitation_lifetime,
 };
 use crate::config::RuntimeConfig;
 use crate::config::definitions::CONFIG_CATEGORY_AUTH_SESSION;
 use crate::runtime::test_support::wall_now;
+use aster_forge_auth::verification::{CooldownPeriodBounds, TokenTtlBounds};
+use aster_forge_auth::{BoundedSetting, TokenLifetimeBounds};
 use aster_forge_config::SystemConfigEntry;
 
 fn config_model(key: &str, value: &str) -> SystemConfigEntry {
@@ -72,14 +73,8 @@ fn runtime_auth_policy_uses_defaults_when_config_missing() {
         policy.passkey_login_enabled,
         DEFAULT_AUTH_PASSKEY_LOGIN_ENABLED
     );
-    assert_eq!(
-        policy.access_token_ttl_secs,
-        DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS
-    );
-    assert_eq!(
-        policy.refresh_token_ttl_secs,
-        DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS
-    );
+    assert_eq!(policy.access_token_ttl, DEFAULT_AUTH_ACCESS_TOKEN_TTL);
+    assert_eq!(policy.refresh_token_ttl, DEFAULT_AUTH_REFRESH_TOKEN_TTL);
 }
 
 #[test]
@@ -98,8 +93,8 @@ fn runtime_auth_policy_reads_runtime_values() {
     assert!(!policy.allow_user_registration);
     assert!(!policy.register_activation_enabled);
     assert!(!policy.passkey_login_enabled);
-    assert_eq!(policy.access_token_ttl_secs, 120);
-    assert_eq!(policy.refresh_token_ttl_secs, 3600);
+    assert_eq!(policy.access_token_ttl.as_secs(), 120);
+    assert_eq!(policy.refresh_token_ttl.as_secs(), 3600);
 }
 
 #[test]
@@ -145,12 +140,12 @@ fn runtime_contact_verification_policy_reads_values_and_defaults_invalid_input()
         "bad",
     ));
 
-    let policy = RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config).unwrap();
+    let policy = RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config);
 
-    assert_eq!(policy.register_activation_ttl.as_secs(), 120);
-    assert_eq!(policy.contact_change_ttl.as_secs(), 240);
+    assert_eq!(policy.register_activation_ttl.ttl().as_secs(), 120);
+    assert_eq!(policy.contact_change_ttl.ttl().as_secs(), 240);
     assert_eq!(
-        policy.password_reset_ttl.as_secs(),
+        policy.password_reset_ttl.ttl().as_secs(),
         DEFAULT_AUTH_PASSWORD_RESET_TTL_SECS
     );
     assert_eq!(policy.resend_cooldown.as_secs(), 30);
@@ -163,18 +158,18 @@ fn runtime_contact_verification_policy_reads_values_and_defaults_invalid_input()
 #[test]
 fn runtime_contact_verification_policy_uses_defaults_when_config_missing() {
     let runtime_config = RuntimeConfig::new();
-    let policy = RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config).unwrap();
+    let policy = RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config);
 
     assert_eq!(
-        policy.register_activation_ttl.as_secs(),
+        policy.register_activation_ttl.ttl().as_secs(),
         DEFAULT_AUTH_REGISTER_ACTIVATION_TTL_SECS
     );
     assert_eq!(
-        policy.contact_change_ttl.as_secs(),
+        policy.contact_change_ttl.ttl().as_secs(),
         DEFAULT_AUTH_CONTACT_CHANGE_TTL_SECS
     );
     assert_eq!(
-        policy.password_reset_ttl.as_secs(),
+        policy.password_reset_ttl.ttl().as_secs(),
         DEFAULT_AUTH_PASSWORD_RESET_TTL_SECS
     );
     assert_eq!(
@@ -190,14 +185,17 @@ fn runtime_contact_verification_policy_uses_defaults_when_config_missing() {
 #[test]
 fn runtime_email_code_login_policy_uses_safe_defaults() {
     let runtime_config = RuntimeConfig::new();
-    let policy = RuntimeEmailCodeLoginPolicy::from_runtime_config(&runtime_config).unwrap();
+    let policy = RuntimeEmailCodeLoginPolicy::from_runtime_config(&runtime_config);
 
     assert_eq!(policy.enabled, DEFAULT_AUTH_EMAIL_CODE_LOGIN_ENABLED);
     assert_eq!(
         policy.allow_totp_fallback,
         DEFAULT_AUTH_EMAIL_CODE_LOGIN_ALLOW_TOTP_FALLBACK
     );
-    assert_eq!(policy.ttl.as_secs(), DEFAULT_AUTH_EMAIL_CODE_LOGIN_TTL_SECS);
+    assert_eq!(
+        policy.ttl.ttl().as_secs(),
+        DEFAULT_AUTH_EMAIL_CODE_LOGIN_TTL_SECS
+    );
     assert_eq!(
         policy.resend_cooldown.as_secs(),
         DEFAULT_AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS
@@ -218,11 +216,11 @@ fn runtime_email_code_login_policy_reads_valid_values() {
         "60",
     ));
 
-    let policy = RuntimeEmailCodeLoginPolicy::from_runtime_config(&runtime_config).unwrap();
+    let policy = RuntimeEmailCodeLoginPolicy::from_runtime_config(&runtime_config);
 
     assert!(policy.enabled);
     assert!(policy.allow_totp_fallback);
-    assert_eq!(policy.ttl.as_secs(), 1);
+    assert_eq!(policy.ttl.ttl().as_secs(), 1);
     assert_eq!(policy.resend_cooldown.as_secs(), 60);
 }
 
@@ -240,11 +238,14 @@ fn runtime_email_code_login_policy_rejects_invalid_values_to_defaults() {
         "not-a-number",
     ));
 
-    let policy = RuntimeEmailCodeLoginPolicy::from_runtime_config(&runtime_config).unwrap();
+    let policy = RuntimeEmailCodeLoginPolicy::from_runtime_config(&runtime_config);
 
     assert!(!policy.enabled);
     assert!(!policy.allow_totp_fallback);
-    assert_eq!(policy.ttl.as_secs(), DEFAULT_AUTH_EMAIL_CODE_LOGIN_TTL_SECS);
+    assert_eq!(
+        policy.ttl.ttl().as_secs(),
+        DEFAULT_AUTH_EMAIL_CODE_LOGIN_TTL_SECS
+    );
     assert_eq!(
         policy.resend_cooldown.as_secs(),
         DEFAULT_AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS
@@ -274,78 +275,121 @@ fn runtime_email_code_login_normalizers_enforce_boolean_and_positive_ttl() {
         .is_err()
     );
     assert_eq!(
-        normalize_verification_lifetime_config_value(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "60")
-            .unwrap(),
+        normalize_bounded::<TokenTtlBounds>(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "60").unwrap(),
         "60"
     );
-    assert!(
-        normalize_verification_lifetime_config_value(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "0")
-            .is_err()
-    );
+    assert!(normalize_bounded::<TokenTtlBounds>(AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY, "0").is_err());
 }
 
-/// The verification lifetimes and cooldowns take Forge's ranges on save: 1 second to 30 days
-/// for a lifetime and 1 second to one day for a cooldown, both inclusive; anything outside,
-/// a value beyond `u32` included, is refused rather than clamped.
+/// The bounded settings take Forge's ranges on save: 1 second to 365 days for a token
+/// lifetime, 1 second to 30 days for a verification lifetime and 1 second to one day for a
+/// cooldown, all inclusive; anything outside, a value beyond `u32` included, is refused rather
+/// than clamped, and the error names the key and the range, never the value.
 #[test]
-fn verification_settings_take_forge_ranges_on_save() {
-    use aster_forge_auth::verification::{MAX_COOLDOWN_SECS, MAX_LIFETIME_SECS};
-
-    let lifetime = |value: &str| {
-        normalize_verification_lifetime_config_value(AUTH_PASSWORD_RESET_TTL_SECS_KEY, value)
-    };
-    assert_eq!(lifetime(" 1 ").unwrap(), "1");
-    assert_eq!(
-        lifetime(&MAX_LIFETIME_SECS.to_string()).unwrap(),
-        MAX_LIFETIME_SECS.to_string()
-    );
-    for refused in [
-        "0",
-        &(MAX_LIFETIME_SECS + 1).to_string(),
-        &u64::MAX.to_string(),
-        "soon",
-    ] {
-        assert!(lifetime(refused).is_err(), "{refused}");
+fn bounded_settings_take_forge_ranges_on_save() {
+    fn check<S: BoundedSetting>(key: &str) {
+        let normalize = |value: &str| normalize_bounded::<S>(key, value);
+        assert_eq!(normalize(" 1 ").unwrap(), "1");
+        assert_eq!(normalize(&S::MAX.to_string()).unwrap(), S::MAX.to_string());
+        for refused in [
+            "0",
+            &(u64::from(S::MAX) + 1).to_string(),
+            &u64::MAX.to_string(),
+            "soon",
+        ] {
+            let message = normalize(refused).unwrap_err().message().to_owned();
+            assert!(message.contains(key), "{refused}: {message}");
+            assert!(
+                message.contains(&S::MAX.to_string()),
+                "{refused}: {message}"
+            );
+        }
     }
-
-    let cooldown = |value: &str| {
-        normalize_cooldown_period_config_value(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY, value)
-    };
-    assert_eq!(cooldown("60").unwrap(), "60");
-    assert_eq!(
-        cooldown(&MAX_COOLDOWN_SECS.to_string()).unwrap(),
-        MAX_COOLDOWN_SECS.to_string()
-    );
-    for refused in ["0", &(MAX_COOLDOWN_SECS + 1).to_string(), "172800"] {
-        assert!(cooldown(refused).is_err(), "{refused}");
-    }
+    check::<TokenLifetimeBounds>(AUTH_ACCESS_TOKEN_TTL_SECS_KEY);
+    check::<TokenTtlBounds>(AUTH_PASSWORD_RESET_TTL_SECS_KEY);
+    check::<CooldownPeriodBounds>(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY);
 }
 
-/// A value stored before the Forge ranges applied is read through the same rule and falls
-/// back to the default, never clamped.
+/// A value outside its range that arrives while the instance runs keeps the last valid one;
+/// removing the key returns to the default. Nothing is clamped.
 #[test]
-fn out_of_range_stored_values_read_as_their_defaults() {
+fn out_of_range_values_keep_the_last_valid_one() {
     let runtime_config = RuntimeConfig::new();
+    runtime_config.apply(config_model(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, "120"));
+    runtime_config.apply(config_model(AUTH_PASSWORD_RESET_TTL_SECS_KEY, "600"));
+    runtime_config.apply(config_model(AUTH_USER_INVITATION_TTL_SECS_KEY, "7200"));
+    runtime_config.apply(config_model(
+        AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
+        "90",
+    ));
+    for invalid in ["0", "-1", "abc", "31536001"] {
+        runtime_config.apply(config_model(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, invalid));
+    }
     runtime_config.apply(config_model(AUTH_PASSWORD_RESET_TTL_SECS_KEY, "2592001"));
+    runtime_config.apply(config_model(AUTH_USER_INVITATION_TTL_SECS_KEY, "2592001"));
     runtime_config.apply(config_model(
         AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
         "172800",
     ));
-    runtime_config.apply(config_model(AUTH_USER_INVITATION_TTL_SECS_KEY, "2592001"));
 
-    let policy = RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config).unwrap();
     assert_eq!(
-        policy.password_reset_ttl.as_secs(),
+        RuntimeAuthPolicy::from_runtime_config(&runtime_config)
+            .access_token_ttl
+            .as_secs(),
+        120
+    );
+    let policy = RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config);
+    assert_eq!(policy.password_reset_ttl.ttl().as_secs(), 600);
+    assert_eq!(policy.password_reset_request_cooldown.as_secs(), 90);
+    assert_eq!(
+        user_invitation_lifetime(&runtime_config).ttl().as_secs(),
+        7200
+    );
+
+    runtime_config.remove(AUTH_PASSWORD_RESET_TTL_SECS_KEY);
+    assert_eq!(
+        RuntimeContactVerificationPolicy::from_runtime_config(&runtime_config)
+            .password_reset_ttl
+            .ttl()
+            .as_secs(),
         DEFAULT_AUTH_PASSWORD_RESET_TTL_SECS
     );
+}
+
+/// A stored value outside its range refuses startup and names every such key, never the
+/// stored value; valid and missing values start.
+#[test]
+fn stored_values_out_of_range_refuse_startup() {
     assert_eq!(
-        policy.password_reset_request_cooldown.as_secs(),
-        DEFAULT_AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS
+        AuthSettings::from_stored(&[
+            config_model(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, "900"),
+            config_model(AUTH_PASSWORD_RESET_TTL_SECS_KEY, "3600"),
+        ])
+        .unwrap(),
+        AuthSettings::default()
     );
-    assert_eq!(
-        user_invitation_lifetime(&runtime_config).unwrap().as_secs(),
-        DEFAULT_AUTH_USER_INVITATION_TTL_SECS
+
+    let error = AuthSettings::from_stored(&[
+        config_model(AUTH_ACCESS_TOKEN_TTL_SECS_KEY, "0"),
+        config_model(AUTH_REFRESH_TOKEN_TTL_SECS_KEY, "99999999999"),
+        config_model(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY, "172800"),
+        config_model(AUTH_CONTACT_CHANGE_TTL_SECS_KEY, "600"),
+    ])
+    .unwrap_err();
+    let message = error.message();
+    for key in [
+        AUTH_ACCESS_TOKEN_TTL_SECS_KEY,
+        AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
+        AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
+    ] {
+        assert!(message.contains(key), "{key}: {message}");
+    }
+    assert!(
+        !message.contains(AUTH_CONTACT_CHANGE_TTL_SECS_KEY),
+        "{message}"
     );
+    assert!(!message.contains("99999999999"), "{message}");
+    assert!(!message.contains("172800"), "{message}");
 }
 
 #[test]

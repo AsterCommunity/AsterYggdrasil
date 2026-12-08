@@ -134,7 +134,12 @@ pub fn verify_typed_token(
     use aster_forge_auth::{JwtKey, JwtVerifier};
     let key = JwtKey::hmac(jwt_secret)
         .map_err(|error| AsterError::internal_error(format!("jwt key: {error}")))?;
-    let verifier = JwtVerifier::new(key, crate::config::jwt_verification_policy()?, time_source);
+    let verifier = JwtVerifier::new(
+        key,
+        crate::config::jwt_domain()?,
+        crate::config::JWT_LEEWAY,
+        time_source,
+    );
     let verified = verifier
         .verify(token, expected)
         .map_err(|error| AsterError::auth_token_invalid(error.to_string()))?;

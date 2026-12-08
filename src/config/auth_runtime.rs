@@ -6,11 +6,16 @@ use std::str::FromStr;
 use crate::config::RuntimeConfig;
 use crate::errors::{AsterError, Result};
 use aster_forge_auth::verification::{CooldownPeriod, Lifetime};
+use aster_forge_auth::{TokenLifetime, TokenLifetimes};
+
+mod settings;
+
 use aster_forge_config::{
     normalize_bool_config_value, normalize_bounded_u64_config_value,
-    normalize_positive_u64_config_value, parse_single_string_enum_selection,
-    read_bool as forge_read_bool, read_bounded_u64, read_positive_u64 as forge_read_positive_u64,
+    parse_single_string_enum_selection, read_bool as forge_read_bool, read_bounded_u64,
+    read_positive_u64 as forge_read_positive_u64,
 };
+pub use settings::{AuthSettings, normalize_bounded};
 
 pub use crate::config::definitions::{
     AUTH_ACCESS_TOKEN_TTL_SECS_KEY, AUTH_ALLOW_USER_REGISTRATION_KEY, AUTH_CAPTCHA_ENABLED_KEY,
@@ -50,12 +55,12 @@ pub const DEFAULT_AUTH_ALLOW_USER_REGISTRATION: bool = true;
 /// `auth_register_activation_enabled` is unset; defaults to true so
 /// sign-ups prove email ownership out of the box.
 pub const DEFAULT_AUTH_REGISTER_ACTIVATION_ENABLED: bool = true;
-/// Access token lifetime, in seconds, when `auth_access_token_ttl_secs` is
-/// unset; short lived (15 minutes) so stolen access tokens expire quickly.
-pub const DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS: u64 = 900;
-/// Refresh token lifetime, in seconds, when `auth_refresh_token_ttl_secs` is
-/// unset; one week, balancing convenience against long-lived credentials.
-pub const DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS: u64 = 604800;
+/// Access token lifetime when `auth_access_token_ttl_secs` is unset; short
+/// lived (15 minutes) so stolen access tokens expire quickly.
+pub const DEFAULT_AUTH_ACCESS_TOKEN_TTL: TokenLifetime = TokenLifetime::secs::<900>();
+/// Refresh token lifetime when `auth_refresh_token_ttl_secs` is unset; one
+/// week, balancing convenience against long-lived credentials.
+pub const DEFAULT_AUTH_REFRESH_TOKEN_TTL: TokenLifetime = TokenLifetime::secs::<604800>();
 /// Register activation link lifetime, in seconds, when
 /// `auth_register_activation_ttl_secs` is unset; one day.
 pub const DEFAULT_AUTH_REGISTER_ACTIVATION_TTL_SECS: u32 = 86_400;
@@ -234,15 +239,14 @@ pub struct RuntimeAuthPolicy {
     pub passkey_login_enabled: bool,
     /// Whether new accounts must activate via emailed link.
     pub register_activation_enabled: bool,
-    /// Access token lifetime, in seconds.
-    pub access_token_ttl_secs: u64,
-    /// Refresh token lifetime, in seconds.
-    pub refresh_token_ttl_secs: u64,
+    /// Access token lifetime.
+    pub access_token_ttl: TokenLifetime,
+    /// Refresh token lifetime.
+    pub refresh_token_ttl: TokenLifetime,
 }
 
 /// Email verification budgets for contact-change, register activation, and
-/// password reset flows, as Forge's verification types: a stored value is
-/// parsed by the same rules its normalizer applied when it was saved.
+/// password reset flows, as Forge's verification types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeContactVerificationPolicy {
     /// Register activation link lifetime.
@@ -296,8 +300,9 @@ pub struct RuntimeCaptchaPolicy {
 }
 
 impl RuntimeAuthPolicy {
-    /// Resolves the core auth switches and token TTLs from the runtime config
-    /// store, applying documented defaults for missing or invalid values.
+    /// Resolves the core auth switches from the runtime config store, applying
+    /// documented defaults for missing or invalid values, and the token
+    /// lifetimes in use ([`RuntimeConfig::token_lifetimes`]).
     pub fn from_runtime_config(runtime_config: &RuntimeConfig) -> Self {
         let cookie_secure = forge_read_bool(
             runtime_config,
@@ -320,78 +325,41 @@ impl RuntimeAuthPolicy {
             DEFAULT_AUTH_PASSKEY_LOGIN_ENABLED,
         );
 
-        let access_token_ttl_secs = forge_read_positive_u64(
-            runtime_config,
-            AUTH_ACCESS_TOKEN_TTL_SECS_KEY,
-            DEFAULT_AUTH_ACCESS_TOKEN_TTL_SECS,
-        );
-
-        let refresh_token_ttl_secs = forge_read_positive_u64(
-            runtime_config,
-            AUTH_REFRESH_TOKEN_TTL_SECS_KEY,
-            DEFAULT_AUTH_REFRESH_TOKEN_TTL_SECS,
-        );
+        let TokenLifetimes {
+            access: access_token_ttl,
+            refresh: refresh_token_ttl,
+        } = runtime_config.token_lifetimes();
 
         Self {
             cookie_secure,
             allow_user_registration,
             passkey_login_enabled,
             register_activation_enabled,
-            access_token_ttl_secs,
-            refresh_token_ttl_secs,
+            access_token_ttl,
+            refresh_token_ttl,
         }
     }
 }
 
 impl RuntimeContactVerificationPolicy {
-    /// Resolves the email verification budgets from the runtime config store.
-    /// A missing or unparsable value falls back to its documented default.
-    ///
-    /// # Errors
-    /// Returns an error only when a default is outside Forge's range.
-    pub fn from_runtime_config(runtime_config: &RuntimeConfig) -> Result<Self> {
-        Ok(Self {
-            register_activation_ttl: read_verification_setting(
-                runtime_config,
-                AUTH_REGISTER_ACTIVATION_TTL_SECS_KEY,
-                DEFAULT_AUTH_REGISTER_ACTIVATION_TTL_SECS,
-                parse_verification_lifetime,
-            )?,
-            contact_change_ttl: read_verification_setting(
-                runtime_config,
-                AUTH_CONTACT_CHANGE_TTL_SECS_KEY,
-                DEFAULT_AUTH_CONTACT_CHANGE_TTL_SECS,
-                parse_verification_lifetime,
-            )?,
-            resend_cooldown: read_verification_setting(
-                runtime_config,
-                AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
-                DEFAULT_AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
-                parse_cooldown_period,
-            )?,
-            password_reset_ttl: read_verification_setting(
-                runtime_config,
-                AUTH_PASSWORD_RESET_TTL_SECS_KEY,
-                DEFAULT_AUTH_PASSWORD_RESET_TTL_SECS,
-                parse_verification_lifetime,
-            )?,
-            password_reset_request_cooldown: read_verification_setting(
-                runtime_config,
-                AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
-                DEFAULT_AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS,
-                parse_cooldown_period,
-            )?,
-        })
+    /// The email verification budgets in use ([`RuntimeConfig::auth_settings`]).
+    pub fn from_runtime_config(runtime_config: &RuntimeConfig) -> Self {
+        let settings = runtime_config.auth_settings();
+        Self {
+            register_activation_ttl: Lifetime::new(settings.register_activation_ttl),
+            contact_change_ttl: Lifetime::new(settings.contact_change_ttl),
+            resend_cooldown: settings.contact_verification_resend_cooldown,
+            password_reset_ttl: Lifetime::new(settings.password_reset_ttl),
+            password_reset_request_cooldown: settings.password_reset_request_cooldown,
+        }
     }
 }
 
 impl RuntimeEmailCodeLoginPolicy {
-    /// Resolves the email-code login settings from the runtime config store,
-    /// applying documented defaults for missing or invalid values.
-    ///
-    /// # Errors
-    /// Returns an error only when a default is outside Forge's range.
-    pub fn from_runtime_config(runtime_config: &RuntimeConfig) -> Result<Self> {
+    /// Resolves the email-code login switches from the runtime config store,
+    /// applying documented defaults for missing or invalid values, and the
+    /// lifetimes in use ([`RuntimeConfig::auth_settings`]).
+    pub fn from_runtime_config(runtime_config: &RuntimeConfig) -> Self {
         let enabled = forge_read_bool(
             runtime_config,
             AUTH_EMAIL_CODE_LOGIN_ENABLED_KEY,
@@ -402,25 +370,14 @@ impl RuntimeEmailCodeLoginPolicy {
             AUTH_EMAIL_CODE_LOGIN_ALLOW_TOTP_FALLBACK_KEY,
             DEFAULT_AUTH_EMAIL_CODE_LOGIN_ALLOW_TOTP_FALLBACK,
         );
-        let ttl = read_verification_setting(
-            runtime_config,
-            AUTH_EMAIL_CODE_LOGIN_TTL_SECS_KEY,
-            DEFAULT_AUTH_EMAIL_CODE_LOGIN_TTL_SECS,
-            parse_verification_lifetime,
-        )?;
-        let resend_cooldown = read_verification_setting(
-            runtime_config,
-            AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS_KEY,
-            DEFAULT_AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS,
-            parse_cooldown_period,
-        )?;
+        let settings = runtime_config.auth_settings();
 
-        Ok(Self {
+        Self {
             enabled,
             allow_totp_fallback,
-            ttl,
-            resend_cooldown,
-        })
+            ttl: Lifetime::new(settings.email_code_login_ttl),
+            resend_cooldown: settings.email_code_login_resend_cooldown,
+        }
     }
 }
 
@@ -547,82 +504,6 @@ pub fn normalize_auth_bool_config_value(key: &str, value: &str) -> Result<String
     normalize_bool_config_value(key, value).map_err(Into::into)
 }
 
-/// Validates a stored auth TTL value as a positive integer number of seconds.
-pub fn normalize_token_ttl_config_value(key: &str, value: &str) -> Result<String> {
-    normalize_positive_u64_config_value(key, value).map_err(Into::into)
-}
-
-/// Parses a verification link or code lifetime setting into Forge's
-/// [`Lifetime`]: whole seconds from 1 to
-/// [`MAX_LIFETIME_SECS`](aster_forge_auth::verification::MAX_LIFETIME_SECS).
-///
-/// # Errors
-/// Returns a validation error for a value that is not a positive integer or
-/// that Forge refuses.
-pub fn parse_verification_lifetime(key: &str, value: &str) -> Result<Lifetime> {
-    Lifetime::from_secs(parse_whole_seconds(key, value)?)
-        .map_err(|error| AsterError::validation_error(format!("{key}: {error}")))
-}
-
-/// Parses a send cooldown setting into Forge's [`CooldownPeriod`]: whole
-/// seconds from 1 to
-/// [`MAX_COOLDOWN_SECS`](aster_forge_auth::verification::MAX_COOLDOWN_SECS).
-///
-/// # Errors
-/// Returns a validation error for a value that is not a positive integer or
-/// that Forge refuses.
-pub fn parse_cooldown_period(key: &str, value: &str) -> Result<CooldownPeriod> {
-    CooldownPeriod::from_secs(parse_whole_seconds(key, value)?)
-        .map_err(|error| AsterError::validation_error(format!("{key}: {error}")))
-}
-
-/// Validates a stored verification lifetime through
-/// [`parse_verification_lifetime`], so an out-of-range value is refused when
-/// it is saved.
-pub fn normalize_verification_lifetime_config_value(key: &str, value: &str) -> Result<String> {
-    Ok(parse_verification_lifetime(key, value)?
-        .as_secs()
-        .to_string())
-}
-
-/// Validates a stored send cooldown through [`parse_cooldown_period`], so an
-/// out-of-range value is refused when it is saved.
-pub fn normalize_cooldown_period_config_value(key: &str, value: &str) -> Result<String> {
-    Ok(parse_cooldown_period(key, value)?.as_secs().to_string())
-}
-
-/// A positive integer number of seconds. A value beyond `u32` saturates, so
-/// Forge's range check reports it like any other value over its maximum.
-fn parse_whole_seconds(key: &str, value: &str) -> Result<u32> {
-    let secs = normalize_positive_u64_config_value(key, value)?
-        .parse::<u64>()
-        .map_err(|error| AsterError::validation_error(format!("{key}: {error}")))?;
-    Ok(u32::try_from(secs).unwrap_or(u32::MAX))
-}
-
-/// Reads a verification setting through `parse`, the rule its normalizer
-/// applied on save. A missing value, or one stored before the rule existed
-/// that it refuses, falls back to `default_secs` through the same rule.
-fn read_verification_setting<T>(
-    runtime_config: &RuntimeConfig,
-    key: &str,
-    default_secs: u32,
-    parse: fn(&str, &str) -> Result<T>,
-) -> Result<T> {
-    if let Some(raw) = runtime_config.get(key) {
-        match parse(key, &raw) {
-            Ok(value) => return Ok(value),
-            Err(error) => tracing::warn!(
-                key,
-                value = %raw,
-                error = %error,
-                "invalid runtime verification setting; using default"
-            ),
-        }
-    }
-    parse(key, &default_secs.to_string())
-}
-
 /// Validates a stored `auth_captcha_length` value within
 /// [`MIN_AUTH_CAPTCHA_LENGTH`]..=[`MAX_AUTH_CAPTCHA_LENGTH`].
 pub fn normalize_captcha_length_config_value(value: &str) -> Result<String> {
@@ -654,19 +535,10 @@ pub fn normalize_captcha_max_attempts_config_value(value: &str) -> Result<String
     .map_err(Into::into)
 }
 
-/// The invitation acceptance link lifetime, parsed like the other
-/// verification lifetimes; a missing or unparsable value falls back to
-/// [`DEFAULT_AUTH_USER_INVITATION_TTL_SECS`].
-///
-/// # Errors
-/// Returns an error only when the default is outside Forge's range.
-pub fn user_invitation_lifetime(runtime_config: &RuntimeConfig) -> Result<Lifetime> {
-    read_verification_setting(
-        runtime_config,
-        AUTH_USER_INVITATION_TTL_SECS_KEY,
-        DEFAULT_AUTH_USER_INVITATION_TTL_SECS,
-        parse_verification_lifetime,
-    )
+/// The invitation acceptance link lifetime in use
+/// ([`RuntimeConfig::auth_settings`]).
+pub fn user_invitation_lifetime(runtime_config: &RuntimeConfig) -> Lifetime {
+    Lifetime::new(runtime_config.auth_settings().user_invitation_ttl)
 }
 
 fn read_captcha_render_preset_from<F>(get: &F) -> CaptchaRenderPreset

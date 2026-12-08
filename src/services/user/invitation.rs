@@ -88,8 +88,11 @@ where
 
     let token = aster_forge_utils::id::new_short_token();
     let token_hash: String = aster_forge_crypto::TokenHash::of(&token).into();
-    let ttl_secs =
-        i64::from(auth_runtime::user_invitation_lifetime(state.runtime_config())?.as_secs());
+    let ttl_secs = i64::from(
+        auth_runtime::user_invitation_lifetime(state.runtime_config())
+            .ttl()
+            .as_secs(),
+    );
     let invitation_url = invitation_url(state.runtime_config(), &token);
     let expires_in = format_mail_duration_seconds(ttl_secs);
     let site_name = branding::title_or_default(state.runtime_config());

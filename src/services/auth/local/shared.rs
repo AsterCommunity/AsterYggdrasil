@@ -1,5 +1,7 @@
 //! Local authentication and session service.
 
+use aster_forge_auth::PasswordHash;
+
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{user_operator_scope_repo, user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
@@ -162,7 +164,7 @@ pub(super) async fn create_user_prehashed<C, S>(
     username: &str,
     email: &str,
     password: &str,
-    password_hash: String,
+    password_hash: PasswordHash,
     role: UserRole,
 ) -> Result<user::Model>
 where
@@ -238,7 +240,7 @@ pub struct CreateUserWithRoleInput<'a> {
     /// stored as-is so no hashing runs inside the caller's transaction or
     /// lock. The plaintext is still policy-validated, so callers must pass
     /// the password the hash was derived from.
-    pub password_hash: Option<String>,
+    pub password_hash: Option<PasswordHash>,
     /// Role assigned to the new account.
     pub role: UserRole,
     /// Initial account status.
@@ -300,7 +302,8 @@ where
                 .map_err(|error| {
                     AsterError::internal_error(format!("password hashing failed: {error}"))
                 })?,
-        }),
+        }
+        .into_string()),
         role: Set(input.role),
         status: Set(input.status),
         must_change_password: Set(input.must_change_password),
@@ -342,7 +345,7 @@ pub(super) async fn store_password_hash_in_connection<C>(
     db: &C,
     now: DateTime<Utc>,
     user_id: i64,
-    new_hash: String,
+    new_hash: PasswordHash,
 ) -> Result<()>
 where
     C: ConnectionTrait,
@@ -350,7 +353,10 @@ where
     use sea_orm::sea_query::Expr;
     use sea_orm::sea_query::ExprTrait;
     let outcome = user::Entity::update_many()
-        .col_expr(user::Column::PasswordHash, Expr::value(new_hash))
+        .col_expr(
+            user::Column::PasswordHash,
+            Expr::value(new_hash.into_string()),
+        )
         .col_expr(user::Column::MustChangePassword, Expr::value(false))
         .col_expr(
             user::Column::SessionVersion,
@@ -396,7 +402,7 @@ where
 ///
 /// # Errors
 /// Returns an internal error when hashing fails.
-pub async fn hash_password_with_runtime<S>(state: &S, password: &str) -> Result<String>
+pub async fn hash_password_with_runtime<S>(state: &S, password: &str) -> Result<PasswordHash>
 where
     S: RuntimeConfigRuntimeState,
 {

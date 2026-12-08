@@ -577,11 +577,7 @@ where
     // The lifetimes are read once per issuance: the pair is signed with them and they are
     // reported as `expires_in` and set as the cookie lifetimes, so a changed setting reaches
     // the next pair without a restart.
-    // FIXME(AF#475): the token lifetime settings are only checked to be positive, so a value
-    // JWT expiry or the session row cannot hold is saved and then fails every issuance; adopt
-    // Forge's checked token lifetime type in their normalizer and here at the next bump.
-    let auth_policy =
-        crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let lifetimes = state.runtime_config().token_lifetimes();
     let runtimes = state.runtime_config().auth_runtimes()?;
     let session = SessionId::new(
         session_id
@@ -594,15 +590,13 @@ where
         AsterError::internal_error("session version must be non-negative for jwt claims")
     })?);
     let pair = runtimes
-        .jwt_signer(
-            auth_policy.access_token_ttl_secs,
-            auth_policy.refresh_token_ttl_secs,
-        )?
+        .jwt_signer()
         .issue(
             subject,
             session.clone(),
             version,
             forge_restriction(password_change),
+            lifetimes,
         )
         .map_err(|error| {
             AsterError::internal_error(format!("forge jwt issuance failed: {error}"))
@@ -617,8 +611,8 @@ where
         session_id: session.as_str().to_owned(),
         refresh_jti: pair.refresh_jti.as_str().to_owned(),
         refresh_expires_at,
-        access_expires_in: auth_policy.access_token_ttl_secs,
-        refresh_expires_in: auth_policy.refresh_token_ttl_secs,
+        access_expires_in: u64::from(lifetimes.access.as_secs()),
+        refresh_expires_in: u64::from(lifetimes.refresh.as_secs()),
     })
 }
 

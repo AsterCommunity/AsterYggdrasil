@@ -1,5 +1,6 @@
 use sea_orm::{ActiveValue::Set, IntoActiveModel};
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
@@ -799,7 +800,7 @@ pub async fn test_provider(
         .map_err(AsterError::from)?
         .test_provider(&external_auth_provider_config(&provider))
         .await
-        .map_err(AsterError::from)?;
+        .map_err(provider_test_error)?;
     external_auth_provider_repo::touch_updated_at(
         state.writer_db(),
         id,
@@ -821,6 +822,26 @@ pub async fn test_provider_params(
         .map_err(AsterError::from)?
         .test_provider(&provider)
         .await
-        .map_err(AsterError::from)?;
+        .map_err(provider_test_error)?;
     Ok(map_driver_test_result(result))
+}
+
+/// A failed provider test. A failure an administrator has to fix (Forge's
+/// `Invalid` class: a wrong setting, or a reply that is not what the settings
+/// promise) is a `400` on the tested settings, not the `503` a sign-in
+/// answers; everything else maps as in a sign-in.
+fn provider_test_error(error: aster_forge_external_auth::ExternalAuthError) -> AsterError {
+    use aster_forge_external_auth::{ExternalAuthError, ProviderFailureClass};
+
+    match &error {
+        ExternalAuthError::Provider(failure)
+            if failure.class() == ProviderFailureClass::Invalid =>
+        {
+            AsterError::validation_error_code(
+                AsterErrorCode::ExternalAuthProviderMisconfigured,
+                error.to_string(),
+            )
+        }
+        _ => AsterError::from(error),
+    }
 }
