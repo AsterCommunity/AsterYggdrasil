@@ -5,7 +5,7 @@ description: "这一页用于把 AsterYggdrasil 在本机跑起来，并确认 Y
 
 这一页用于把 AsterYggdrasil 在本机跑起来，并确认 Yggdrasil metadata、账号、profile 和材质路径可以正常工作。
 
-如果你已经准备好正式上线，可以先跑完这一页，再去看 [Docker 部署](/deployment/docker)。先把本地链路跑通，能减少后续排查公开 URL、反向代理和启动器接入问题的成本。
+如果你已经准备好正式上线，可以先跑完这一页，再去看 [Docker 部署](/deployment/docker/)。先把本地链路跑通，能减少后续排查公开 URL、反向代理和启动器接入问题的成本。
 
 ## 前置条件
 
@@ -167,8 +167,8 @@ bun run docs:build
 
 ## 下一步
 
-- [Yggdrasil API](./yggdrasil-api)
-- [启动器登录](./launcher-login)
-- [玩家档案](./profiles)
-- [材质处理](./yggdrasil-textures)
-- [配置和密钥](./configuration)
+- [Yggdrasil API](/guide/yggdrasil-api/)
+- [启动器登录](/guide/launcher-login/)
+- [玩家档案](/guide/profiles/)
+- [材质处理](/guide/yggdrasil-textures/)
+- [配置和密钥](/guide/configuration/)

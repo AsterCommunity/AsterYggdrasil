@@ -104,9 +104,9 @@ One sentence describing the boundary. Avoid repeating neighboring pages.
 Prefer absolute internal links:
 
 ```md
-[Config and Keys](/en/guide/configuration)
-[Yggdrasil API](/en/guide/yggdrasil-api)
-[Docker Deployment](/en/deployment/docker)
+[Config and Keys](/en/guide/configuration/)
+[Yggdrasil API](/en/guide/yggdrasil-api/)
+[Docker Deployment](/en/deployment/docker/)
 ```
 
 Same-directory links are acceptable, but avoid complex `../guide/...` paths across directories. Absolute links are easier to read and safer when files move.

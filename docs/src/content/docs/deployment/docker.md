@@ -5,7 +5,7 @@ description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证
 
 这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证服务器的生产部署关注点。
 
-如果尚未梳理上线检查顺序，请先看 [部署总览](/deployment)。这页聚焦 Docker 场景下需要挂载和配置的内容。
+如果尚未梳理上线检查顺序，请先看 [部署总览](/deployment/)。这页聚焦 Docker 场景下需要挂载和配置的内容。
 
 ## 持久化目录
 

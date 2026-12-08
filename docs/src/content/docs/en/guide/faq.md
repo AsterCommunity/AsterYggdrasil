@@ -59,8 +59,8 @@ The account has no Minecraft profile. Sign in to the site, create a profile, the
 
 ## Which page should I read first?
 
-- First run: [Getting Started](/en/guide/getting-started)
-- Player usage: [User Guide](/en/guide/user-guide)
-- Launcher setup: [Launcher Setup](/en/guide/launcher-setup)
-- Production deployment: [Deployment Overview](/en/deployment)
-- Problems: [Troubleshooting](/en/guide/troubleshooting)
+- First run: [Getting Started](/en/guide/getting-started/)
+- Player usage: [User Guide](/en/guide/user-guide/)
+- Launcher setup: [Launcher Setup](/en/guide/launcher-setup/)
+- Production deployment: [Deployment Overview](/en/deployment/)
+- Problems: [Troubleshooting](/en/guide/troubleshooting/)

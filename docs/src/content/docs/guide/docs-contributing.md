@@ -105,9 +105,9 @@ description: 用一句话说明这页的用途和边界。
 站内链接优先用绝对路径：
 
 ```md
-[配置和密钥](/guide/configuration)
-[Yggdrasil API](/guide/yggdrasil-api)
-[Docker 部署](/deployment/docker)
+[配置和密钥](/guide/configuration/)
+[Yggdrasil API](/guide/yggdrasil-api/)
+[Docker 部署](/deployment/docker/)
 ```
 
 同目录短链接也能用，但跨目录应避免复杂的 `../guide/...`。绝对路径更容易读，后续移动文件也更稳。

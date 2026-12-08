@@ -4,7 +4,7 @@ description: AsterYggdrasil administrator guide covering users, profiles, textur
 ---
 
 :::tip[What this covers]
-This page follows administrator workflows. It does not replace detailed configuration docs; for config details, read [Config and Keys](/en/guide/configuration).
+This page follows administrator workflows. It does not replace detailed configuration docs; for config details, read [Config and Keys](/en/guide/configuration/).
 :::
 
 ## What Admins Manage
@@ -61,7 +61,7 @@ POST   /api/v1/admin/user-bans/{ban_id}/revoke
 GET    /api/v1/admin/user-bans/{ban_id}/events
 ```
 
-One ban record can contain multiple scopes. The account page defaults to showing only currently effective restrictions and does not show revoked or expired records. For scope details and error codes, read [Capability Bans](/en/guide/user-bans).
+One ban record can contain multiple scopes. The account page defaults to showing only currently effective restrictions and does not show revoked or expired records. For scope details and error codes, read [Capability Bans](/en/guide/user-bans/).
 
 ## Users and Profiles
 

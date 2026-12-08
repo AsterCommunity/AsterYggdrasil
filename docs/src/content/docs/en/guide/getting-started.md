@@ -5,7 +5,7 @@ description: "This page does one thing: run AsterYggdrasil locally and verify th
 
 This page does one thing: run AsterYggdrasil locally and verify that Yggdrasil metadata, accounts, profiles, and texture paths actually work.
 
-If you are preparing a production deployment, run through this page first, then continue to [Docker Deployment](/en/deployment/docker). Starting directly in production is possible, but validating the local flow first saves time.
+If you are preparing a production deployment, run through this page first, then continue to [Docker Deployment](/en/deployment/docker/). Starting directly in production is possible, but validating the local flow first saves time.
 
 ## Requirements
 
@@ -167,8 +167,8 @@ bun run docs:build
 
 ## Next
 
-- [Yggdrasil API](./yggdrasil-api)
-- [Launcher Login](./launcher-login)
-- [Minecraft Profiles](./profiles)
-- [Textures](./yggdrasil-textures)
-- [Config and Keys](./configuration)
+- [Yggdrasil API](/en/guide/yggdrasil-api/)
+- [Launcher Login](/en/guide/launcher-login/)
+- [Minecraft Profiles](/en/guide/profiles/)
+- [Textures](/en/guide/yggdrasil-textures/)
+- [Config and Keys](/en/guide/configuration/)

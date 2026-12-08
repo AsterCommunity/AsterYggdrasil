@@ -4,7 +4,7 @@ description: AsterYggdrasil 管理员指南，说明管理员需要维护的用�
 ---
 
 :::tip[这一篇覆盖什么]
-这页按管理员日常工作组织，不替代具体配置页。配置细节看 [配置和密钥](/guide/configuration)。
+这页按管理员日常工作组织，不替代具体配置页。配置细节看 [配置和密钥](/guide/configuration/)。
 :::
 
 ## 管理员要管什么
@@ -61,7 +61,7 @@ POST   /api/v1/admin/user-bans/{ban_id}/revoke
 GET    /api/v1/admin/user-bans/{ban_id}/events
 ```
 
-一条封禁记录可以包含多个 scope。用户账户页默认只展示当前有效的能力限制，不展示已撤销或已过期记录。详细 scope 和错误码见 [能力封禁](/guide/user-bans)。
+一条封禁记录可以包含多个 scope。用户账户页默认只展示当前有效的能力限制，不展示已撤销或已过期记录。详细 scope 和错误码见 [能力封禁](/guide/user-bans/)。
 
 ## 管用户和 profile
 

@@ -4,18 +4,18 @@ description: AsterYggdrasil deployment overview covering launch checks, public U
 ---
 
 :::tip[What this covers]
-This page helps you decide what to check before going live. For concrete Docker setup, read [Docker Deployment](/en/deployment/docker).
+This page helps you decide what to check before going live. For concrete Docker setup, read [Docker Deployment](/en/deployment/docker/).
 :::
 
 ## Quick Routing
 
 | What you want to do | Where to go |
 | --- | --- |
-| Run it locally first | [Getting Started](/en/guide/getting-started) |
-| Deploy with Docker | [Docker Deployment](/en/deployment/docker) |
-| Configure public URLs | [Config and Keys](/en/guide/configuration) |
-| Diagnose launcher, skin, or join issues | [Troubleshooting](/en/guide/troubleshooting) |
-| Understand texture and uploaded-avatar persistence | [Object Storage](/en/guide/storage) |
+| Run it locally first | [Getting Started](/en/guide/getting-started/) |
+| Deploy with Docker | [Docker Deployment](/en/deployment/docker/) |
+| Configure public URLs | [Config and Keys](/en/guide/configuration/) |
+| Diagnose launcher, skin, or join issues | [Troubleshooting](/en/guide/troubleshooting/) |
+| Understand texture and uploaded-avatar persistence | [Object Storage](/en/guide/storage/) |
 
 ## Check Before Launch
 
@@ -32,9 +32,9 @@ Before launch, verify:
 
 ## Recommended Path
 
-1. Complete [Getting Started](/en/guide/getting-started) locally for accounts, profiles, and textures.
+1. Complete [Getting Started](/en/guide/getting-started/) locally for accounts, profiles, and textures.
 2. Prepare a domain name and HTTPS.
-3. Mount `/data` using [Docker Deployment](/en/deployment/docker).
+3. Mount `/data` using [Docker Deployment](/en/deployment/docker/).
 4. Configure `public_site_url`; use `yggdrasil_public_base_url` only when you need an advanced path or host override.
 5. Log in with a real launcher and join a test server once.
 6. Back up the database, `config.toml`, and object storage backend.

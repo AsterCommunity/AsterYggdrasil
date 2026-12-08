@@ -4,7 +4,7 @@ description: AsterYggdrasil 为什么存在、现在能做什么、适合谁，�
 ---
 
 :::tip[这一页不是接入手册]
-如果你只是想先把服务跑起来，去 [快速开始](./getting-started)。
+如果你只是想先把服务跑起来，去 [快速开始](/guide/getting-started/)。
 
 如果你想知道这个项目现在到底是什么、能不能拿来给自己的 Minecraft 服务器用，继续往下看。
 :::
@@ -57,7 +57,7 @@ AsterYggdrasil 是一个自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-in
 
 ## 从哪里开始
 
-- 想先跑起来：看 [快速开始](./getting-started)。
-- 想知道普通用户怎么用：看 [用户手册](./user-guide)。
-- 想接启动器或服务端：看 [Yggdrasil API](./yggdrasil-api) 和 [启动器登录](./launcher-login)。
-- 想上线部署：看 [Docker 部署](/deployment/docker)。
+- 想先跑起来：看 [快速开始](/guide/getting-started/)。
+- 想知道普通用户怎么用：看 [用户手册](/guide/user-guide/)。
+- 想接启动器或服务端：看 [Yggdrasil API](/guide/yggdrasil-api/) 和 [启动器登录](/guide/launcher-login/)。
+- 想上线部署：看 [Docker 部署](/deployment/docker/)。

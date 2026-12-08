@@ -4,7 +4,7 @@ description: Launcher setup guide for players and server owners covering API add
 ---
 
 :::tip[What this covers]
-This page explains what address to put into launchers and servers. For protocol details, read [Launcher Login](/en/guide/launcher-login) and [Yggdrasil API](/en/guide/yggdrasil-api).
+This page explains what address to put into launchers and servers. For protocol details, read [Launcher Login](/en/guide/launcher-login/) and [Yggdrasil API](/en/guide/yggdrasil-api/).
 :::
 
 ## Get the Correct Address
@@ -76,6 +76,6 @@ After successful login, the launcher should receive:
 - `availableProfiles`
 - `selectedProfile`
 
-If login succeeds but joining fails, read [Troubleshooting](/en/guide/troubleshooting#login-succeeds-but-joining-fails).
+If login succeeds but joining fails, read [Troubleshooting](/en/guide/troubleshooting/#login-succeeds-but-joining-fails).
 
-If joining works but skins do not show, read [Troubleshooting](/en/guide/troubleshooting#skins-or-capes-do-not-show).
+If joining works but skins do not show, read [Troubleshooting](/en/guide/troubleshooting/#skins-or-capes-do-not-show).

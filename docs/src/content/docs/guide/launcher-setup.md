@@ -4,7 +4,7 @@ description: 面向玩家和服主的启动器填写指南，说明 API 地址�
 ---
 
 :::tip[这一篇覆盖什么]
-这页只讲启动器和服务端该填什么地址。协议字段细节看 [启动器登录](/guide/launcher-login) 和 [Yggdrasil API](/guide/yggdrasil-api)。
+这页只讲启动器和服务端该填什么地址。协议字段细节看 [启动器登录](/guide/launcher-login/) 和 [Yggdrasil API](/guide/yggdrasil-api/)。
 :::
 
 ## 先拿到正确地址
@@ -76,6 +76,6 @@ enforce-secure-profile=true
 - `availableProfiles`
 - `selectedProfile`
 
-如果能登录但不能进服，看 [故障排查](/guide/troubleshooting#启动器登录成功但不能进服)。
+如果能登录但不能进服，看 [故障排查](/guide/troubleshooting/#启动器登录成功但不能进服)。
 
-如果能进服但皮肤不显示，看 [故障排查](/guide/troubleshooting#皮肤或披风不显示)。
+如果能进服但皮肤不显示，看 [故障排查](/guide/troubleshooting/#皮肤或披风不显示)。

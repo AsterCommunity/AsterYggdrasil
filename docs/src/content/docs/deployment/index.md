@@ -4,18 +4,18 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 ---
 
 :::tip[这一篇覆盖什么]
-这页用于梳理上线前检查项。具体 Docker 配置看 [Docker 部署](/deployment/docker)。
+这页用于梳理上线前检查项。具体 Docker 配置看 [Docker 部署](/deployment/docker/)。
 :::
 
 ## 入口速查
 
 | 你想做什么 | 去哪里 |
 | --- | --- |
-| 先在本机跑通 | [快速开始](/guide/getting-started) |
-| 用 Docker 上线 | [Docker 部署](/deployment/docker) |
-| 配公开访问地址 | [配置和密钥](/guide/configuration) |
-| 排查启动器、皮肤、进服问题 | [故障排查](/guide/troubleshooting) |
-| 理解材质和上传头像保存在哪里 | [对象存储](/guide/storage) |
+| 先在本机跑通 | [快速开始](/guide/getting-started/) |
+| 用 Docker 上线 | [Docker 部署](/deployment/docker/) |
+| 配公开访问地址 | [配置和密钥](/guide/configuration/) |
+| 排查启动器、皮肤、进服问题 | [故障排查](/guide/troubleshooting/) |
+| 理解材质和上传头像保存在哪里 | [对象存储](/guide/storage/) |
 
 ## 上线前先确认
 
@@ -32,9 +32,9 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 
 ## 推荐部署路径
 
-1. 先按 [快速开始](/guide/getting-started) 本地跑通账号、profile 和材质。
+1. 先按 [快速开始](/guide/getting-started/) 本地跑通账号、profile 和材质。
 2. 准备域名和 HTTPS。
-3. 按 [Docker 部署](/deployment/docker) 挂载 `/data`。
+3. 按 [Docker 部署](/deployment/docker/) 挂载 `/data`。
 4. 配置 `public_site_url`，需要高级路径时再配 `yggdrasil_public_base_url`。
 5. 用真实启动器登录一次，并进一次测试服务器。
 6. 备份数据库、`config.toml` 和 object storage backend。

@@ -4,7 +4,7 @@ description: Why AsterYggdrasil exists, what it can do today, who it is for, and
 ---
 
 :::tip[This is not the integration guide]
-If you only want to run the service first, start with [Getting Started](./getting-started).
+If you only want to run the service first, start with [Getting Started](/en/guide/getting-started/).
 
 If you want to know whether this project is the right fit for your Minecraft server or skin site, keep reading.
 :::
@@ -57,7 +57,7 @@ Do not hand-edit the signing private key in the database. Use the admin config a
 
 ## Where To Start
 
-- Run it first: [Getting Started](./getting-started).
-- Learn the user flow: [User Guide](./user-guide).
-- Integrate launchers and servers: [Yggdrasil API](./yggdrasil-api) and [Launcher Login](./launcher-login).
-- Deploy it: [Docker Deployment](/en/deployment/docker).
+- Run it first: [Getting Started](/en/guide/getting-started/).
+- Learn the user flow: [User Guide](/en/guide/user-guide/).
+- Integrate launchers and servers: [Yggdrasil API](/en/guide/yggdrasil-api/) and [Launcher Login](/en/guide/launcher-login/).
+- Deploy it: [Docker Deployment](/en/deployment/docker/).

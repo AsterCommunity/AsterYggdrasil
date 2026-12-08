@@ -59,8 +59,8 @@ authlib-injector 会检查材质 URL 的 host 是否在 metadata `skinDomains` �
 
 ## 我应该先看哪篇？
 
-- 第一次运行：[快速开始](/guide/getting-started)
-- 玩家操作：[用户手册](/guide/user-guide)
-- 启动器填写：[启动器填写](/guide/launcher-setup)
-- 生产部署：[部署总览](/deployment)
-- 出问题：[故障排查](/guide/troubleshooting)
+- 第一次运行：[快速开始](/guide/getting-started/)
+- 玩家操作：[用户手册](/guide/user-guide/)
+- 启动器填写：[启动器填写](/guide/launcher-setup/)
+- 生产部署：[部署总览](/deployment/)
+- 出问题：[故障排查](/guide/troubleshooting/)

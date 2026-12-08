@@ -5,7 +5,7 @@ description: "This page covers production deployment concerns for AsterYggdrasil
 
 This page covers production deployment concerns for AsterYggdrasil as a Minecraft skin site and Yggdrasil authentication server.
 
-If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deployment). This page focuses on what to mount and configure for Docker.
+If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deployment/). This page focuses on what to mount and configure for Docker.
 
 ## Persistent Data
 
