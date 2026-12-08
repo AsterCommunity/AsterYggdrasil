@@ -356,3 +356,62 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
         }
     );
 }
+
+/// A resend decides on the locked account row: when a newer change lands while the resend
+/// waits for the account lock, the resend mails the newer pending address and leaves it
+/// pending, never the address the account showed before the lock. `PostgreSQL` and `MySQL`
+/// only: `SQLite` write transactions take the database lock before their first read.
+#[actix_web::test]
+async fn a_resend_that_waited_for_the_account_lock_uses_the_newer_pending_address() {
+    use aster_yggdrasil_model::entities::user;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
+    let (base, peer, _guard) = common::setup_instance_pair().await;
+    if base.writer_db().get_database_backend() == sea_orm::DatabaseBackend::Sqlite {
+        return;
+    }
+    let (state, clock) = common::auth::with_manual_clock(&base).await;
+    let alice = create_user(&state, "alice", "alice@example.test").await;
+    request_change(&state, &clock, alice, "first@example.test")
+        .await
+        .expect("the first change mails a link");
+    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender).unwrap();
+    let before = sender.messages().len();
+
+    let outcome = common::auth::while_account_row_held(
+        &state,
+        &peer,
+        alice,
+        local::resend_email_change(&state, alice),
+        async |holder| {
+            // A newer change commits while the resend waits for the account row.
+            user::Entity::update_many()
+                .col_expr(
+                    user::Column::PendingEmail,
+                    sea_orm::sea_query::Expr::value(Some("second@example.test".to_owned())),
+                )
+                .filter(user::Column::Id.eq(alice))
+                .exec(&holder)
+                .await
+                .expect("the newer change writes the pending address");
+        },
+    )
+    .await;
+    let Some(EmailChangeOutcome::Requested(info)) = outcome.unwrap() else {
+        panic!("the resend should be recorded");
+    };
+    assert_eq!(info.pending_email.as_deref(), Some("second@example.test"));
+    assert_eq!(
+        user_repo::find_by_id(state.writer_db(), alice)
+            .await
+            .unwrap()
+            .pending_email
+            .as_deref(),
+        Some("second@example.test")
+    );
+    common::flush_mail_outbox(&state).await;
+    let sent = sender.messages();
+    let resent = sent.get(before..).unwrap_or_default();
+    assert_eq!(resent.len(), 1, "the resend mails once");
+    assert_eq!(resent[0].to.address, "second@example.test");
+}

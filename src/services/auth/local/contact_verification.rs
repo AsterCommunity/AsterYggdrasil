@@ -102,22 +102,29 @@ where
 }
 
 /// Sends the email change the account last asked for again: the same request to the
-/// displayed pending address, under the same cooldown. `None` when no change is pending.
+/// displayed pending address, under the same cooldown. The pending address is read from the
+/// locked account row, so a resend never replaces a newer request with an older address.
+/// `None` when no change is pending.
 pub async fn resend_email_change<S>(state: &S, user_id: i64) -> Result<Option<EmailChangeOutcome>>
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    let Some(pending_email) = user.pending_email else {
-        return Ok(None);
-    };
-    request_email_change(state, user_id, &pending_email)
-        .await
-        .map(Some)
+    with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
+        let txn = auth.transaction();
+        let existing = lock_active_user(&txn, user_id).await?;
+        let Some(pending_email) = existing.pending_email.as_deref() else {
+            return Ok(None);
+        };
+        let normalized = NormalizedEmail::parse(pending_email)?;
+        record_email_change(state, auth, &existing, &normalized)
+            .await
+            .map(Some)
+    })
+    .await
 }
 
-/// The email change step, run inside the request's transaction after locking the account
-/// row (`existing`): the checks, both cooldowns, the displayed pending address, the
+/// The email change step both entry points run inside their transaction, after locking the
+/// account row (`existing`): the checks, both cooldowns, the displayed pending address, the
 /// link or notice and its mail, and the answer, built in the transaction so a committed
 /// change never answers with a read error.
 async fn record_email_change<S>(
