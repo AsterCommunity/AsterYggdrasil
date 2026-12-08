@@ -88,6 +88,7 @@ format = "text"
 - **导入前检查 public id。** 迁移 `m20261207_000001_require_canonical_public_ids` 发现任一 `users.public_uuid` 不是规范的小写 UUID v4 时会停止升级，并列出最多 20 个用户 id，此时还没有导入旧表。SQLite 和 PostgreSQL 会回滚整个迁移，数据库保持不变。MySQL 的 DDL 会随执行提交，Forge 的新表和检查之前已执行的产品迁移会保留。修正列出的账号后重新启动新版本；如要退回旧版本，请先恢复备份。
 - **Forge 表导入不可逆。** 迁移 `m20261208_000001` 到 `000005` 把数据复制进 `aster_forge_*` 表并删除旧表。回滚只能恢复备份。
 - **所有用户需要重新登录一次。** 迁移 `m20261208_000006_end_integer_subject_sessions` 会删除所有已保存的 refresh session，每个网页会话都会失效一次。Yggdrasil 启动器 token 不受影响。
+- **环境变量中的密钥按原样读取。** 通过环境变量设置、看起来像数字或布尔值的 HMAC 密钥（例如 `ASTER__AUTH__JWT_SECRET`）以前会被强制转换，现在按原样读取，用它们签发的 token 将无法再通过验证；本版本的一次性重新登录已覆盖这一影响。
 - **Redis 不能淘汰 key。** 使用 Redis cache 时，限流在所有实例间共享，启动时会检查 Redis 的淘汰策略（见上表）。托管 Redis 常默认使用 `volatile-lru` 等会淘汰 key 的策略。
 - **面板地址移到 `/app`。** 升级前发出的重置密码和邀请邮件仍指向旧路径，升级后请重新发送。
 

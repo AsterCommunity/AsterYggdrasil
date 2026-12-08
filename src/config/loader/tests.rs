@@ -633,3 +633,79 @@ topic = "aster_yggdrasil.config_reload"
 
     let _ = std::fs::remove_dir_all(instance);
 }
+
+/// Every key-material field of the static config, set through `ASTER__` variables to values
+/// config-rs would coerce with `try_parsing` (a leading zero, a boolean word, a number too long
+/// for an `i64`), arrives byte for byte; typed fields still parse from the same strings.
+#[test]
+fn environment_values_reach_key_material_verbatim_and_still_parse_typed_fields() {
+    use secrecy::ExposeSecret;
+
+    const LEADING_ZERO: &str = "007123";
+    const BOOLEAN_WORD: &str = "TRUE";
+    const LONG_NUMBER: &str = "1234567890123456789012345";
+
+    let environment = super::process_environment().source(Some(
+        [
+            ("ASTER__AUTH__JWT_SECRET", LEADING_ZERO),
+            ("ASTER__AUTH__MFA_SECRET_KEY", LONG_NUMBER),
+            ("ASTER__OBJECT_STORAGE__S3__SECRET_ACCESS_KEY", BOOLEAN_WORD),
+            (
+                "ASTER__DATABASE__URL__BASE_URL",
+                "postgres://db.example/aster",
+            ),
+            ("ASTER__DATABASE__URL__PASSWORD", LONG_NUMBER),
+            (
+                "ASTER__CACHE__ENDPOINT__BASE_URL",
+                "redis://cache.example:6379/0",
+            ),
+            ("ASTER__CACHE__ENDPOINT__PASSWORD", LEADING_ZERO),
+            (
+                "ASTER__CONFIG_SYNC__ENDPOINT__BASE_URL",
+                "redis://cache.example:6379/1",
+            ),
+            ("ASTER__CONFIG_SYNC__ENDPOINT__PASSWORD", BOOLEAN_WORD),
+            ("ASTER__SERVER__HOST", LEADING_ZERO),
+            ("ASTER__SERVER__PORT", "8081"),
+            ("ASTER__AUTH__PASSWORD_HASH_MAX_CONCURRENCY", "3"),
+            ("ASTER__RATE_LIMIT__ENABLED", "false"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect(),
+    ));
+    let config: super::Config = config::Config::builder()
+        .add_source(environment)
+        .build()
+        .unwrap()
+        .try_deserialize()
+        .unwrap();
+
+    assert_eq!(config.auth.jwt_secret.expose_secret(), LEADING_ZERO);
+    assert_eq!(config.auth.mfa_secret_key.expose_secret(), LONG_NUMBER);
+    assert_eq!(
+        config.texture_storage.s3.secret_access_key.expose_secret(),
+        BOOLEAN_WORD
+    );
+    let Some(aster_forge_db::DatabaseUrl::Credentials { password, .. }) = &config.database.url
+    else {
+        panic!("the database URL should read as base URL plus credentials");
+    };
+    assert_eq!(password.as_deref(), Some(LONG_NUMBER));
+    let aster_forge_cache::CacheEndpoint::Credentials { password, .. } = &config.cache.endpoint
+    else {
+        panic!("the cache endpoint should read as base URL plus credentials");
+    };
+    assert_eq!(password.as_deref(), Some(LEADING_ZERO));
+    let aster_forge_config::ConfigSyncEndpoint::Credentials { password, .. } =
+        &config.config_sync.endpoint
+    else {
+        panic!("the config sync endpoint should read as base URL plus credentials");
+    };
+    assert_eq!(password.as_deref(), Some(BOOLEAN_WORD));
+
+    assert_eq!(config.server.host, LEADING_ZERO);
+    assert_eq!(config.server.port, 8081);
+    assert_eq!(config.auth.password_hash_max_concurrency, 3);
+    assert!(!config.rate_limit.enabled);
+}
