@@ -1332,9 +1332,10 @@ mod tests {
         let operator_model = user_repo::find_by_id(ctx.state.reader_db(), operator.id)
             .await
             .unwrap();
-        let operator_info = local::auth_user_info(&ctx.state, operator_model)
-            .await
-            .unwrap();
+        let operator_info =
+            local::auth_user_info(&ctx.state, ctx.state.reader_db(), operator_model)
+                .await
+                .unwrap();
         assert_eq!(
             operator_info.operator_scopes,
             vec![permission::admin::TEXTURE_LIBRARY]
@@ -1343,7 +1344,9 @@ mod tests {
         let user_model = user_repo::find_by_id(ctx.state.reader_db(), user.id)
             .await
             .unwrap();
-        let user_info = local::auth_user_info(&ctx.state, user_model).await.unwrap();
+        let user_info = local::auth_user_info(&ctx.state, ctx.state.reader_db(), user_model)
+            .await
+            .unwrap();
         assert!(user_info.operator_scopes.is_empty());
     }
 

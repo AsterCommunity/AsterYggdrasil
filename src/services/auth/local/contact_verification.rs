@@ -14,11 +14,11 @@
 mod links;
 mod recovery;
 
-use aster_forge_auth::stage::{Cooldown, Token};
+use aster_forge_auth::stage::{Cooldown, NoAccount, Open, Token};
 use aster_forge_auth::verification::{
     CooldownDecision, CooldownSubject, LinkSecret, VerificationSubject, VerificationTarget,
 };
-use aster_forge_auth::{AccountId, with_auth_transaction};
+use aster_forge_auth::{AccountId, AuthTxn, with_auth_transaction};
 use aster_forge_db::lock::Locked;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::user;
@@ -42,8 +42,8 @@ pub use links::{CONTACT_CHANGE, PASSWORD_RESET, REGISTER_ACTIVATION};
 use links::{lock_active_user, map_confirmed_email_write_error, retry_after_seconds};
 pub(super) use recovery::issue_activation_link;
 pub use recovery::{
-    PasswordResetRequestResult, RegisterActivationResendOutcome, confirm_password_reset,
-    request_password_reset, resend_register_activation,
+    PasswordResetRequestResult, RecoveryAccount, RegisterActivationResendOutcome,
+    confirm_password_reset, request_password_reset, resend_register_activation,
 };
 
 /// Rows one expired-token cleanup pass removes at most, per table.
@@ -93,131 +93,12 @@ where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let normalized = NormalizedEmail::parse(new_email)?;
-    crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-        state.runtime_config(),
-    )
-    .check(normalized.as_str())?;
-    let policy =
-        crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-            state.runtime_config(),
-        )?;
-    let lifetime = policy.contact_change_ttl;
-    let period = policy.resend_cooldown;
-    let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    let stores = state.forge_stores();
-    let outcome = with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
+    with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
         let txn = auth.transaction();
         let existing = lock_active_user(&txn, user_id).await?;
-        if !is_email_verified(&existing) {
-            return Err(AsterError::auth_forbidden_code(
-                AsterErrorCode::AuthPendingActivation,
-                "account must be activated before changing email",
-            ));
-        }
-        if existing.email == normalized.as_str() {
-            return Err(AsterError::validation_error(
-                "new email must be different from current email",
-            ));
-        }
-        let account = auth.account_locked(AccountId::new(existing.id));
-        let subject = VerificationSubject::account_of(&account)?;
-        let owned_elsewhere = user_repo::find_by_email(&txn, normalized.as_str())
-            .await?
-            .is_some();
-        let cooling = account.advance::<Cooldown>();
-        let cooldowns = &stores.verification_cooldowns;
-        if let CooldownDecision::CoolingDown { retry_after } = cooldowns
-            .try_start_in(
-                &cooling,
-                &CONTACT_CHANGE,
-                &[CooldownSubject::Subject(&subject)],
-                period,
-            )
-            .await?
-        {
-            return Ok(EmailChangeStep::CoolingDown(retry_after_seconds(
-                retry_after,
-            )));
-        }
-        let address_ready = matches!(
-            cooldowns
-                .try_start_in(
-                    &cooling,
-                    &CONTACT_CHANGE,
-                    &[CooldownSubject::Address(&normalized)],
-                    period,
-                )
-                .await?,
-            CooldownDecision::Started
-        );
-        let token = cooling.advance::<Token>();
-        // Read after the account lock: the time dates the displayed pending address.
-        let now = state.clock().now(&existing)?;
-        // Targeted update: only the displayed pending address changes; a
-        // full-row write-back would revert concurrent admin changes.
-        user::Entity::update_many()
-            .col_expr(
-                user::Column::PendingEmail,
-                sea_orm::sea_query::Expr::value(Some(normalized.as_str().to_owned())),
-            )
-            .col_expr(
-                user::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(Some(now)),
-            )
-            .filter(user::Column::Id.eq(existing.id))
-            .exec(&txn)
-            .await
-            .map_aster_err(AsterError::database_operation)?;
-        let tokens = &stores.verification_tokens;
-        if owned_elsewhere {
-            // Another account owns the address: no link can ever confirm it, so the earlier
-            // change link is revoked and the address learns someone tried to use it.
-            tokens.revoke_in(&token, &CONTACT_CHANGE, &subject).await?;
-            if address_ready {
-                enqueue(
-                    state,
-                    &txn,
-                    normalized.as_str(),
-                    None,
-                    MailTemplatePayload::contact_change_address_in_use(
-                        normalized.as_str(),
-                        &site_name,
-                    ),
-                )
-                .await?;
-            }
-        } else {
-            let target = VerificationTarget::new(normalized.as_str())?;
-            let issued = tokens
-                .issue_link_in(&token, &CONTACT_CHANGE, &subject, Some(&target), lifetime)
-                .await?;
-            if address_ready {
-                enqueue(
-                    state,
-                    &txn,
-                    normalized.as_str(),
-                    Some(&existing.username),
-                    MailTemplatePayload::contact_change_confirmation(
-                        &existing.username,
-                        issued.secret().expose(),
-                        &site_name,
-                    ),
-                )
-                .await?;
-            }
-        }
-        let updated = user_repo::find_by_id(&txn, existing.id).await?;
-        Ok(EmailChangeStep::Requested(updated))
+        record_email_change(state, auth, &existing, &normalized).await
     })
-    .await?;
-    match outcome {
-        EmailChangeStep::Requested(user) => Ok(EmailChangeOutcome::Requested(
-            auth_user_info(state, user).await?,
-        )),
-        EmailChangeStep::CoolingDown(retry_after_seconds) => Ok(EmailChangeOutcome::CoolingDown {
-            retry_after_seconds,
-        }),
-    }
+    .await
 }
 
 /// Sends the email change the account last asked for again: the same request to the
@@ -233,6 +114,133 @@ where
     request_email_change(state, user_id, &pending_email)
         .await
         .map(Some)
+}
+
+/// The email change step, run inside the request's transaction after locking the account
+/// row (`existing`): the checks, both cooldowns, the displayed pending address, the
+/// link or notice and its mail, and the answer, built in the transaction so a committed
+/// change never answers with a read error.
+async fn record_email_change<S>(
+    state: &S,
+    auth: AuthTxn<'_, Open, NoAccount>,
+    existing: &Locked<'_, user::Model>,
+    normalized: &NormalizedEmail,
+) -> Result<EmailChangeOutcome>
+where
+    S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
+{
+    crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
+        state.runtime_config(),
+    )
+    .check(normalized.as_str())?;
+    let policy =
+        crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
+            state.runtime_config(),
+        )?;
+    let lifetime = policy.contact_change_ttl;
+    let period = policy.resend_cooldown;
+    let site_name = crate::config::branding::title_or_default(state.runtime_config());
+    let stores = state.forge_stores();
+    let txn = auth.transaction();
+    if !is_email_verified(existing) {
+        return Err(AsterError::auth_forbidden_code(
+            AsterErrorCode::AuthPendingActivation,
+            "account must be activated before changing email",
+        ));
+    }
+    if existing.email == normalized.as_str() {
+        return Err(AsterError::validation_error(
+            "new email must be different from current email",
+        ));
+    }
+    let account = auth.account_locked(AccountId::new(existing.id));
+    let subject = VerificationSubject::account_of(&account)?;
+    let owned_elsewhere = user_repo::find_by_email(&txn, normalized.as_str())
+        .await?
+        .is_some();
+    let cooling = account.advance::<Cooldown>();
+    let cooldowns = &stores.verification_cooldowns;
+    if let CooldownDecision::CoolingDown { retry_after } = cooldowns
+        .try_start_in(
+            &cooling,
+            &CONTACT_CHANGE,
+            &[CooldownSubject::Subject(&subject)],
+            period,
+        )
+        .await?
+    {
+        return Ok(EmailChangeOutcome::CoolingDown {
+            retry_after_seconds: retry_after_seconds(retry_after),
+        });
+    }
+    let address_ready = matches!(
+        cooldowns
+            .try_start_in(
+                &cooling,
+                &CONTACT_CHANGE,
+                &[CooldownSubject::Address(normalized)],
+                period,
+            )
+            .await?,
+        CooldownDecision::Started
+    );
+    let token = cooling.advance::<Token>();
+    // Read after the account lock: the time dates the displayed pending address.
+    let now = state.clock().now(existing)?;
+    // Targeted update: only the displayed pending address changes; a
+    // full-row write-back would revert concurrent admin changes.
+    user::Entity::update_many()
+        .col_expr(
+            user::Column::PendingEmail,
+            sea_orm::sea_query::Expr::value(Some(normalized.as_str().to_owned())),
+        )
+        .col_expr(
+            user::Column::UpdatedAt,
+            sea_orm::sea_query::Expr::value(Some(now)),
+        )
+        .filter(user::Column::Id.eq(existing.id))
+        .exec(&txn)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    let tokens = &stores.verification_tokens;
+    if owned_elsewhere {
+        // Another account owns the address: no link can ever confirm it, so the earlier
+        // change link is revoked and the address learns someone tried to use it.
+        tokens.revoke_in(&token, &CONTACT_CHANGE, &subject).await?;
+        if address_ready {
+            enqueue(
+                state,
+                &txn,
+                normalized.as_str(),
+                None,
+                MailTemplatePayload::contact_change_address_in_use(normalized.as_str(), &site_name),
+            )
+            .await?;
+        }
+    } else {
+        let target = VerificationTarget::new(normalized.as_str())?;
+        let issued = tokens
+            .issue_link_in(&token, &CONTACT_CHANGE, &subject, Some(&target), lifetime)
+            .await?;
+        if address_ready {
+            enqueue(
+                state,
+                &txn,
+                normalized.as_str(),
+                Some(&existing.username),
+                MailTemplatePayload::contact_change_confirmation(
+                    &existing.username,
+                    issued.secret().expose(),
+                    &site_name,
+                ),
+            )
+            .await?;
+        }
+    }
+    let updated = user_repo::find_by_id(&txn, existing.id).await?;
+    Ok(EmailChangeOutcome::Requested(
+        auth_user_info(state, &txn, updated).await?,
+    ))
 }
 
 /// Consumes a register-activation or email-change link. Register activation marks the
@@ -425,10 +433,5 @@ pub async fn revoke_verification_tokens_of_deleted_account<S: DatabaseRuntimeSta
 }
 
 /// One email change step, decided inside the transaction.
-enum EmailChangeStep {
-    Requested(user::Model),
-    CoolingDown(u64),
-}
-
 #[cfg(test)]
 mod tests;

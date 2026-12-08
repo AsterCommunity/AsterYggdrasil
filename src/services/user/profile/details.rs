@@ -25,17 +25,20 @@ fn normalize_display_name(value: &str) -> Result<Option<String>> {
     Ok(Some(trimmed.to_string()))
 }
 
-/// Loads the display profile for one account, resolving avatar URLs for the
+/// Loads the display profile for one account on `db` (a pool, or the
+/// transaction that wrote the account), resolving avatar URLs for the
 /// requested audience.
-pub async fn get_profile_info<S>(
+pub async fn get_profile_info<S, C>(
     state: &S,
+    db: &C,
     user: &user::Model,
     audience: AvatarAudience,
 ) -> Result<UserProfileInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState,
+    C: sea_orm::ConnectionTrait,
 {
-    let profile = user_profile_repo::find_by_user_id(state.reader_db(), user.id).await?;
+    let profile = user_profile_repo::find_by_user_id(db, user.id).await?;
     let gravatar_base_url = resolve_gravatar_base_url(state);
     tracing::debug!(
         user_id = user.id,

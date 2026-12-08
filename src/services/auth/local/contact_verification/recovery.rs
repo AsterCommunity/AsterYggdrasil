@@ -11,8 +11,8 @@ use aster_forge_validation::login::LoginIdentifier;
 use aster_yggdrasil_model::entities::user;
 
 use super::super::shared::{
-    AuthUserInfo, auth_user_info, hash_password_with_runtime, is_email_verified,
-    store_password_hash_in_connection, validate_password,
+    AuthUserInfo, hash_password_with_runtime, is_email_verified, store_password_hash_in_connection,
+    validate_password,
 };
 use super::links::{PASSWORD_RESET, REGISTER_ACTIVATION};
 use crate::api::error_code::AsterErrorCode;
@@ -24,14 +24,34 @@ use crate::runtime::{
 use crate::services::mail::outbox::enqueue;
 use crate::services::mail::template::MailTemplatePayload;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// The account a password reset request or confirmation acted on: what the
+/// route audits. Taken from the row the transaction locked, so nothing is read
+/// after the commit.
+pub struct RecoveryAccount {
+    /// The account id.
+    pub id: i64,
+    /// The username at the time of the request.
+    pub username: String,
+}
+
+impl From<user::Model> for RecoveryAccount {
+    fn from(user: user::Model) -> Self {
+        Self {
+            id: user.id,
+            username: user.username,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 /// Internal result of a password reset request; the route layer replies
 /// identically regardless of whether the account exists (anti-enumeration).
 pub struct PasswordResetRequestResult {
-    /// Account info for audit logging when a reset email was sent (or the
+    /// The account for audit logging when a reset email was sent (or the
     /// request hit the cooldown); `None` when the address is unknown,
     /// the account is ineligible, and no email went out.
-    pub user: Option<AuthUserInfo>,
+    pub user: Option<RecoveryAccount>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,7 +126,7 @@ where
             )
             .await?;
         if let CooldownDecision::CoolingDown { .. } = decision {
-            return Ok(Some(user));
+            return Ok(Some(RecoveryAccount::from(user)));
         }
         let token = cooling.advance::<Token>();
         let target = VerificationTarget::new(user.email.clone())?;
@@ -126,14 +146,10 @@ where
             ),
         )
         .await?;
-        Ok(Some(user))
+        Ok(Some(RecoveryAccount::from(user)))
     })
     .await?;
-    let user = match eligible {
-        Some(user) => Some(auth_user_info(state, user).await?),
-        None => None,
-    };
-    Ok(PasswordResetRequestResult { user })
+    Ok(PasswordResetRequestResult { user: eligible })
 }
 
 /// Consumes a single-use password reset link, sets the new password
@@ -143,7 +159,7 @@ pub async fn confirm_password_reset<S>(
     state: &S,
     token: &str,
     new_password: &str,
-) -> Result<AuthUserInfo>
+) -> Result<RecoveryAccount>
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
@@ -161,7 +177,7 @@ where
     // lock below is held.
     let new_hash = hash_password_with_runtime(state, new_password).await?;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
-    let updated = with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
+    with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
         let txn = auth.transaction();
         let existing_user = user_repo::lock_by_id(&txn, account.get())
             .await?
@@ -192,21 +208,19 @@ where
         // Read after the account lock: the time dates the new password hash.
         let now = state.clock().now(&existing_user)?;
         store_password_hash_in_connection(&txn, now, existing_user.id, new_hash).await?;
-        // Re-read so the response carries the post-write
-        // must_change_password=false.
-        let updated = user_repo::find_by_id(&txn, existing_user.id).await?;
+        let existing_user = existing_user.into_row();
         enqueue(
             state,
             &txn,
-            &updated.email,
-            Some(&updated.username),
-            MailTemplatePayload::password_reset_notice(&updated.username, &site_name),
+            &existing_user.email,
+            Some(&existing_user.username),
+            MailTemplatePayload::password_reset_notice(&existing_user.username, &site_name),
         )
         .await?;
-        Ok(updated)
+        // The answer comes from the locked row: a committed reset never answers with an error.
+        Ok(RecoveryAccount::from(existing_user))
     })
-    .await?;
-    auth_user_info(state, updated).await
+    .await
 }
 
 /// Resends the registration activation email for an unverified account,

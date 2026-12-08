@@ -252,7 +252,7 @@ pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResp
         "auth me request received"
     );
     let user = local::current_user(state.get_ref(), &req).await?;
-    let info = local::auth_user_info(state.get_ref(), user).await?;
+    let info = local::auth_user_info(state.get_ref(), state.reader_db(), user).await?;
     tracing::debug!(user_id = info.id, "auth me request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(info)))
 }

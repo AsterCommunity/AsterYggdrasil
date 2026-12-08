@@ -83,13 +83,17 @@ fn default_user_profile_info() -> UserProfileInfo {
 }
 
 /// Builds the full auth user view: profile info for the self audience
-/// (display name + avatar) and operator scopes when the user is an operator.
-pub async fn auth_user_info<S>(state: &S, user: user::Model) -> Result<AuthUserInfo>
+/// (display name + avatar) and operator scopes when the user is an operator,
+/// read on `db`. A flow that writes the account passes its transaction, so the
+/// view is built before the commit and a committed write never answers with a
+/// read error.
+pub async fn auth_user_info<S, C>(state: &S, db: &C, user: user::Model) -> Result<AuthUserInfo>
 where
-    S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
+    S: PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
+    C: ConnectionTrait,
 {
-    let profile = profile::get_profile_info(state, &user, AvatarAudience::SelfUser).await?;
-    let operator_scopes = auth_user_operator_scopes(state, &user).await?;
+    let profile = profile::get_profile_info(state, db, &user, AvatarAudience::SelfUser).await?;
+    let operator_scopes = auth_user_operator_scopes(state, db, &user).await?;
     Ok(AuthUserInfo {
         id: user.id,
         username: user.username,
@@ -110,21 +114,26 @@ pub async fn auth_request_user_info<S>(state: &S, user: user::Model) -> Result<A
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    let operator_scopes = auth_user_operator_scopes(state, &user).await?;
+    let operator_scopes = auth_user_operator_scopes(state, state.reader_db(), &user).await?;
     Ok(AuthUserInfo {
         operator_scopes,
         ..AuthUserInfo::from(user)
     })
 }
 
-async fn auth_user_operator_scopes<S>(state: &S, user: &user::Model) -> Result<Vec<PermissionId>>
+async fn auth_user_operator_scopes<S, C>(
+    state: &S,
+    db: &C,
+    user: &user::Model,
+) -> Result<Vec<PermissionId>>
 where
-    S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
+    S: PermissionRegistryRuntimeState,
+    C: ConnectionTrait,
 {
     if user.role != UserRole::Operator {
         return Ok(Vec::new());
     }
-    let stored = user_operator_scope_repo::list_for_user(state.reader_db(), user.id).await?;
+    let stored = user_operator_scope_repo::list_for_user(db, user.id).await?;
     // Only registry-recognized identifiers may participate in authorization
     // gates; stray rows (manual SQL, future deprecations) never match.
     let registry = state.permission_registry();

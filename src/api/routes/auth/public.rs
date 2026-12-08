@@ -520,6 +520,6 @@ pub async fn accept_user_invitation(
         None,
     )
     .await;
-    let user_info = local::auth_user_info(state.get_ref(), user).await?;
+    let user_info = local::auth_user_info(state.get_ref(), state.reader_db(), user).await?;
     Ok(HttpResponse::Created().json(ApiResponse::ok(user_info)))
 }

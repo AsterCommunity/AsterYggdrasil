@@ -52,7 +52,7 @@ where
 {
     let verified = verify_password_change(state, user_id, current_password, new_password).await?;
     let user = commit_password_change(state, verified).await?;
-    local::auth_user_info(state, user).await
+    local::auth_user_info(state, state.reader_db(), user).await
 }
 
 /// Credentials verified outside the row lock, with the new hash computed.
