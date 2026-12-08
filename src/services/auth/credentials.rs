@@ -128,6 +128,13 @@ pub fn client_source<S: AppConfigRuntimeState>(state: &S, req: &HttpRequest) -> 
         })
 }
 
+/// The login identifier `input` names under the product's username policy, as
+/// the credential verifier parses it; `None` when it can name no account.
+/// Limits on a login name key on this value, never on their own normalization.
+pub fn parse_identifier(input: &str) -> Option<LoginIdentifier> {
+    LoginIdentifier::parse(input, &crate::config::auth_runtime::USERNAME_POLICY).ok()
+}
+
 /// Finds the account an identifier names: by username for a username, by
 /// confirmed email for an address. The login key is the stored column value,
 /// so a collation that matches more spellings never reaches another bucket.

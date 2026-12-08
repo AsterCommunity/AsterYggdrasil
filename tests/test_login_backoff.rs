@@ -1,5 +1,5 @@
-//! Per-account login failure backoff on the web login and Yggdrasil
-//! `authenticate`: engagement, enumeration safety, recovery, reset on success,
+//! Login failure backoff (per identifier and client source) on the web login
+//! and Yggdrasil `authenticate`: engagement, enumeration safety, recovery, reset on success,
 //! and its order relative to the captcha.
 
 #[macro_use]

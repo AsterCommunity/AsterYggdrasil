@@ -6281,6 +6281,29 @@ async fn yggdrasil_signout_rate_limit_uses_protocol_error_body() {
     assert_yggdrasil_rate_limited(limited_resp).await;
 }
 
+/// Every spelling that the login lookup resolves to one account shares its username bucket.
+#[actix_web::test]
+async fn yggdrasil_username_limits_follow_the_parsed_login_identifier() {
+    for (first, other_spelling) in [
+        ("limited@example.com", "limited@\u{ff45}xample.com"),
+        ("limited@example.com", " Limited@EXAMPLE.com "),
+        ("limited", " LIMITED "),
+    ] {
+        let state = setup_yggdrasil_with_strict_auth_rate_limit().await;
+        let app = create_test_app!(state);
+
+        let resp = ygg_authenticate_attempt(&app, first).await;
+        assert_yggdrasil_error(resp, 403, "ForbiddenOperationException").await;
+        let resp = ygg_authenticate_attempt(&app, other_spelling).await;
+        assert_yggdrasil_rate_limited(resp).await;
+
+        let resp = ygg_signout_attempt(&app, first).await;
+        assert_yggdrasil_error(resp, 403, "ForbiddenOperationException").await;
+        let resp = ygg_signout_attempt(&app, other_spelling).await;
+        assert_yggdrasil_rate_limited(resp).await;
+    }
+}
+
 #[actix_web::test]
 async fn yggdrasil_authenticate_and_signout_rate_limits_are_independent() {
     let state = setup_yggdrasil_with_strict_auth_rate_limit().await;

@@ -6,7 +6,7 @@ pub(crate) mod texture;
 use crate::api::dto::validate_request;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::runtime::AppState;
-use crate::services::auth::credentials::CredentialCheck;
+use crate::services::auth::credentials::{self, CredentialCheck};
 use crate::services::{
     ops::audit::AuditRequestInfo,
     yggdrasil::session_flow::{self, YggdrasilError, YggdrasilErrorKind},
@@ -166,13 +166,17 @@ pub async fn authenticate(
         request_user = body.request_user,
         "received yggdrasil authenticate request"
     );
-    if let Some(rejection) = state
-        .yggdrasil_rate_limiter()
-        .check_authenticate(&body.username)
-        .await
+    // A name that does not parse reaches no account: the credential verifier
+    // refuses it before any lookup or hash, so it needs no bucket, and the
+    // per-IP limit bounds such requests.
+    if let Some(identifier) = credentials::parse_identifier(&body.username)
+        && let Some(rejection) = state
+            .yggdrasil_rate_limiter()
+            .check_authenticate(&identifier)
+            .await
     {
         tracing::warn!(
-            username_hash = %aster_forge_crypto::sha256_hex(body.username.trim().to_ascii_lowercase().as_bytes()),
+            username_hash = %aster_forge_crypto::sha256_hex(identifier.canonical().as_bytes()),
             retry_after_seconds = rejection.retry_after_seconds(),
             "yggdrasil authenticate request rate limited"
         );
@@ -378,13 +382,17 @@ pub async fn signout(
         username_len = body.username.len(),
         "received yggdrasil signout request"
     );
-    if let Some(rejection) = state
-        .yggdrasil_rate_limiter()
-        .check_signout(&body.username)
-        .await
+    // A name that does not parse reaches no account: the credential verifier
+    // refuses it before any lookup or hash, so it needs no bucket, and the
+    // per-IP limit bounds such requests.
+    if let Some(identifier) = credentials::parse_identifier(&body.username)
+        && let Some(rejection) = state
+            .yggdrasil_rate_limiter()
+            .check_signout(&identifier)
+            .await
     {
         tracing::warn!(
-            username_hash = %aster_forge_crypto::sha256_hex(body.username.trim().to_ascii_lowercase().as_bytes()),
+            username_hash = %aster_forge_crypto::sha256_hex(identifier.canonical().as_bytes()),
             retry_after_seconds = rejection.retry_after_seconds(),
             "yggdrasil signout request rate limited"
         );

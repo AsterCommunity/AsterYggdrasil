@@ -5,6 +5,7 @@ use crate::config::RateLimitConfig;
 use crate::errors::Result;
 use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::actix::rate_limit::{NormalizedStringRateLimiter, RateLimitRejection};
+use aster_forge_validation::login::LoginIdentifier;
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
 use std::sync::Arc;
 
@@ -12,8 +13,9 @@ use std::sync::Arc;
 /// plain-text account identifier.
 ///
 /// Keeps separate buckets for authenticate and signout so one exhausted flow
-/// cannot lock the other out; usernames are normalized before bucketing so
-/// case and whitespace variants share a quota.
+/// cannot lock the other out. A bucket is keyed on the parsed
+/// [`LoginIdentifier`], the value the account lookup uses, so every spelling
+/// that reaches one account shares its quota.
 #[derive(Clone)]
 pub struct YggdrasilRateLimiter {
     authenticate: Arc<NormalizedStringRateLimiter>,
@@ -42,25 +44,31 @@ impl YggdrasilRateLimiter {
         })
     }
 
-    /// Consumes one authenticate slot for the given username, returning a
-    /// rejection when the bucket is exhausted.
-    pub async fn check_authenticate(&self, username: &str) -> Option<YggdrasilRateLimitRejection> {
-        check(&self.authenticate, username).await
+    /// Consumes one authenticate slot of `identifier`, returning a rejection
+    /// when the bucket is exhausted.
+    pub async fn check_authenticate(
+        &self,
+        identifier: &LoginIdentifier,
+    ) -> Option<YggdrasilRateLimitRejection> {
+        check(&self.authenticate, identifier).await
     }
 
-    /// Consumes one signout slot for the given username, returning a
-    /// rejection when the bucket is exhausted.
-    pub async fn check_signout(&self, username: &str) -> Option<YggdrasilRateLimitRejection> {
-        check(&self.signout, username).await
+    /// Consumes one signout slot of `identifier`, returning a rejection when
+    /// the bucket is exhausted.
+    pub async fn check_signout(
+        &self,
+        identifier: &LoginIdentifier,
+    ) -> Option<YggdrasilRateLimitRejection> {
+        check(&self.signout, identifier).await
     }
 }
 
 async fn check(
     limiter: &NormalizedStringRateLimiter,
-    username: &str,
+    identifier: &LoginIdentifier,
 ) -> Option<YggdrasilRateLimitRejection> {
     limiter
-        .check(username)
+        .check(identifier.canonical())
         .await
         .map(|inner| YggdrasilRateLimitRejection { inner })
 }
@@ -85,8 +93,8 @@ impl YggdrasilRateLimitRejection {
 }
 
 /// The Yggdrasil `429` (`TooManyRequestsException` + `Retry-After`), shared
-/// by the per-IP limiter, the per-username token bucket and the per-account
-/// failure backoff so a launcher sees one shape for all of them.
+/// by the per-IP limiter, the per-username token bucket and the login failure
+/// backoff so a launcher sees one shape for all of them.
 pub fn too_many_requests_response(retry_after_seconds: u64) -> actix_web::HttpResponse {
     actix_web::HttpResponse::TooManyRequests()
         .insert_header(("Retry-After", retry_after_seconds.to_string()))
@@ -114,7 +122,12 @@ fn too_many_requests_body(retry_after_seconds: u64) -> YggdrasilErrorBody {
 mod tests {
     use super::YggdrasilRateLimiter;
     use crate::config::{RateLimitConfig, RateLimitTier};
+    use aster_forge_validation::login::LoginIdentifier;
     use std::num::{NonZeroU32, NonZeroU64};
+
+    fn identifier(input: &str) -> LoginIdentifier {
+        LoginIdentifier::parse(input, &crate::config::auth_runtime::USERNAME_POLICY).unwrap()
+    }
 
     fn strict_config(enabled: bool) -> RateLimitConfig {
         RateLimitConfig {
@@ -137,18 +150,28 @@ mod tests {
 
         assert!(
             limiter
-                .check_authenticate("admin@example.com")
+                .check_authenticate(&identifier("admin@example.com"))
                 .await
                 .is_none()
         );
         assert!(
             limiter
-                .check_authenticate("admin@example.com")
+                .check_authenticate(&identifier("admin@example.com"))
                 .await
                 .is_none()
         );
-        assert!(limiter.check_signout("admin@example.com").await.is_none());
-        assert!(limiter.check_signout("admin@example.com").await.is_none());
+        assert!(
+            limiter
+                .check_signout(&identifier("admin@example.com"))
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_signout(&identifier("admin@example.com"))
+                .await
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -161,22 +184,32 @@ mod tests {
 
         assert!(
             limiter
-                .check_authenticate("admin@example.com")
+                .check_authenticate(&identifier("admin@example.com"))
                 .await
                 .is_none()
         );
         assert!(
             limiter
-                .check_authenticate("admin@example.com")
+                .check_authenticate(&identifier("admin@example.com"))
                 .await
                 .is_some()
         );
-        assert!(limiter.check_signout("admin@example.com").await.is_none());
-        assert!(limiter.check_signout("admin@example.com").await.is_some());
+        assert!(
+            limiter
+                .check_signout(&identifier("admin@example.com"))
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_signout(&identifier("admin@example.com"))
+                .await
+                .is_some()
+        );
     }
 
     #[tokio::test]
-    async fn authenticate_bucket_is_keyed_by_normalized_username() {
+    async fn authenticate_bucket_is_keyed_by_the_parsed_identifier() {
         let limiter = YggdrasilRateLimiter::from_config(
             &strict_config(true),
             &crate::runtime::test_support::memory_rate_limiter().await,
@@ -185,34 +218,49 @@ mod tests {
 
         assert!(
             limiter
-                .check_authenticate("Admin@Example.com")
+                .check_authenticate(&identifier("Admin@Example.com"))
                 .await
                 .is_none()
         );
         assert!(
             limiter
-                .check_authenticate("other@example.com")
+                .check_authenticate(&identifier("other@example.com"))
                 .await
                 .is_none()
         );
         assert!(
             limiter
-                .check_authenticate(" admin@example.com ")
+                .check_authenticate(&identifier(" admin@example.com "))
                 .await
                 .is_some()
         );
     }
 
     #[tokio::test]
-    async fn signout_bucket_is_keyed_by_normalized_username() {
+    async fn signout_bucket_is_keyed_by_the_parsed_identifier() {
         let limiter = YggdrasilRateLimiter::from_config(
             &strict_config(true),
             &crate::runtime::test_support::memory_rate_limiter().await,
         )
         .unwrap();
 
-        assert!(limiter.check_signout("Admin@Example.com").await.is_none());
-        assert!(limiter.check_signout("other@example.com").await.is_none());
-        assert!(limiter.check_signout(" admin@example.com ").await.is_some());
+        assert!(
+            limiter
+                .check_signout(&identifier("Admin@Example.com"))
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_signout(&identifier("other@example.com"))
+                .await
+                .is_none()
+        );
+        assert!(
+            limiter
+                .check_signout(&identifier(" admin@example.com "))
+                .await
+                .is_some()
+        );
     }
 }
