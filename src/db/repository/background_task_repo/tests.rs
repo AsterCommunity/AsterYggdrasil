@@ -8,7 +8,7 @@ use super::{
     refresh_system_runtime_success, release_processing, reset_for_manual_retry, set_display_name,
     set_runtime_json, touch_heartbeat, try_claim,
 };
-use aster_forge_utils::time::{Clock, SystemClock};
+use crate::runtime::test_support::wall_now;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
@@ -133,7 +133,7 @@ async fn reload(
 #[tokio::test]
 async fn create_and_find_by_id_round_trip_task_record() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = insert_task(&db, BackgroundTaskStatus::Pending, "Created task", now).await;
 
     let stored = find_by_id(&db, task.id).await.unwrap();
@@ -151,7 +151,7 @@ async fn create_and_find_by_id_round_trip_task_record() {
 #[tokio::test]
 async fn list_and_count_queries_use_task_statuses() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let oldest = insert_task(
         &db,
         BackgroundTaskStatus::Succeeded,
@@ -225,7 +225,7 @@ async fn list_and_count_queries_use_task_statuses() {
 #[tokio::test]
 async fn find_cursor_filtered_applies_status_filter() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let alpha = insert_task(&db, BackgroundTaskStatus::Failed, "Alpha task", now).await;
     let beta = insert_task(&db, BackgroundTaskStatus::Failed, "Beta task", now).await;
     insert_task(&db, BackgroundTaskStatus::Pending, "Gamma task", now).await;
@@ -257,7 +257,7 @@ async fn find_cursor_filtered_applies_status_filter() {
 #[tokio::test]
 async fn latest_lookup_helpers_match_payload_and_display_name() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let first = insert_task(
         &db,
         BackgroundTaskStatus::Succeeded,
@@ -296,7 +296,7 @@ async fn latest_lookup_helpers_match_payload_and_display_name() {
 #[tokio::test]
 async fn claimable_queries_include_due_and_stale_processing_tasks() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let due = insert_task(
         &db,
         BackgroundTaskStatus::Pending,
@@ -393,7 +393,7 @@ async fn claimable_queries_include_due_and_stale_processing_tasks() {
 #[tokio::test]
 async fn try_claim_uses_token_and_claimable_fences() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = insert_task(
         &db,
         BackgroundTaskStatus::Pending,
@@ -462,7 +462,7 @@ async fn try_claim_uses_token_and_claimable_fences() {
 #[tokio::test]
 async fn touch_heartbeat_uses_processing_token_fence() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = insert_task(&db, BackgroundTaskStatus::Processing, "Heartbeat task", now).await;
     let task = set_processing_lease(&db, task, 7, now, now + Duration::seconds(30)).await;
 
@@ -498,7 +498,7 @@ async fn touch_heartbeat_uses_processing_token_fence() {
 #[tokio::test]
 async fn count_active_processing_by_kinds_only_counts_unexpired_leases() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let active = insert_task(&db, BackgroundTaskStatus::Processing, "Active lease", now).await;
     set_processing_lease(&db, active, 1, now, now + Duration::seconds(30)).await;
     let stale = insert_task(&db, BackgroundTaskStatus::Processing, "Stale lease", now).await;
@@ -530,7 +530,7 @@ async fn count_active_processing_by_kinds_only_counts_unexpired_leases() {
 #[tokio::test]
 async fn mark_progress_runtime_display_name_and_release_are_token_fenced() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = insert_task(&db, BackgroundTaskStatus::Processing, "Mutable task", now).await;
     let task = set_processing_lease(&db, task, 7, now, now + Duration::seconds(30)).await;
 
@@ -659,7 +659,7 @@ async fn mark_progress_runtime_display_name_and_release_are_token_fenced() {
 #[tokio::test]
 async fn mark_success_retry_failed_and_manual_retry_update_expected_fields() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
 
     let success = insert_task(&db, BackgroundTaskStatus::Processing, "Success task", now).await;
     let success = set_processing_lease(&db, success, 11, now, now + Duration::seconds(30)).await;
@@ -692,7 +692,7 @@ async fn mark_success_retry_failed_and_manual_retry_update_expected_fields() {
     assert!(
         mark_retry(
             &db,
-            SystemClock.now(),
+            wall_now(),
             retry.id,
             retry.processing_token,
             2,
@@ -778,7 +778,7 @@ async fn mark_success_retry_failed_and_manual_retry_update_expected_fields() {
 #[tokio::test]
 async fn refresh_system_runtime_success_only_updates_matching_success_rows() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let task = insert_task(
         &db,
         BackgroundTaskStatus::Succeeded,
@@ -835,7 +835,7 @@ async fn refresh_system_runtime_success_only_updates_matching_success_rows() {
 #[tokio::test]
 async fn cleanup_queries_remove_only_matching_terminal_tasks() {
     let db = build_test_db().await;
-    let now = SystemClock.now();
+    let now = wall_now();
     let expired_success = insert_task(
         &db,
         BackgroundTaskStatus::Succeeded,

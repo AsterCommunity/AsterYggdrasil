@@ -27,8 +27,13 @@ async fn wait_for_redis_cache(endpoint: String) -> Arc<dyn aster_forge_cache::Ca
     };
 
     loop {
-        let cache = create_cache(&config, aster_forge_cache::CacheMetrics::disabled()).await;
-        if cache.backend_name() == "redis" {
+        if let Ok(cache) = create_cache(
+            &config,
+            aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+            aster_forge_cache::CacheMetrics::disabled(),
+        )
+        .await
+        {
             return cache;
         }
         assert!(
@@ -40,43 +45,27 @@ async fn wait_for_redis_cache(endpoint: String) -> Arc<dyn aster_forge_cache::Ca
 }
 
 #[tokio::test]
-async fn unknown_cache_backend_uses_memory_backend() {
-    let cache = create_cache(
+async fn unknown_cache_backend_is_refused_even_with_the_memory_fallback() {
+    let error = create_cache(
         &cache_config("unknown-backend", 60),
+        aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
-
-    assert_eq!(cache.backend_name(), "memory");
-    cache.health_check().await.unwrap();
-    cache.set_bytes("stored", b"value".to_vec(), Some(60)).await;
-    assert_eq!(cache.get_bytes("stored").await, Some(b"value".to_vec()));
-    assert!(
-        cache
-            .set_bytes_if_absent("reservation", b"first".to_vec(), Some(60))
-            .await
-    );
-    assert!(
-        !cache
-            .set_bytes_if_absent("reservation", b"second".to_vec(), Some(60))
-            .await
-    );
-
-    cache.delete("reservation").await;
-    assert!(
-        cache
-            .set_bytes_if_absent("reservation", b"third".to_vec(), Some(60))
-            .await
-    );
+    .await
+    .err()
+    .expect("an unknown backend is a configuration error");
+    assert!(!error.is_unavailable(), "{error}");
 }
 
 #[tokio::test]
 async fn memory_cache_round_trips_json_and_ignores_invalid_json() {
     let cache = create_cache(
         &cache_config("memory", 60),
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
+    .await
+    .expect("test cache should build");
 
     assert_eq!(cache.backend_name(), "memory");
     cache.set("json", &vec!["alpha", "beta"], Some(60)).await;
@@ -93,9 +82,11 @@ async fn memory_cache_round_trips_json_and_ignores_invalid_json() {
 async fn memory_cache_delete_and_invalidate_prefix_remove_entries_and_reservations() {
     let cache = create_cache(
         &cache_config("memory", 60),
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
+    .await
+    .expect("test cache should build");
 
     cache.set_bytes("folder:1", b"one".to_vec(), Some(60)).await;
     cache.set_bytes("folder:2", b"two".to_vec(), Some(60)).await;
@@ -127,9 +118,11 @@ async fn memory_cache_delete_and_invalidate_prefix_remove_entries_and_reservatio
 async fn memory_cache_set_if_absent_is_atomic_for_concurrent_callers() {
     let cache = create_cache(
         &cache_config("memory", 60),
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
+    .await
+    .expect("test cache should build");
     let mut tasks = Vec::new();
 
     for i in 0..24 {
@@ -156,9 +149,11 @@ async fn memory_cache_set_if_absent_is_atomic_for_concurrent_callers() {
 async fn memory_cache_zero_ttl_entries_expire_immediately() {
     let cache = create_cache(
         &cache_config("memory", 60),
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
+    .await
+    .expect("test cache should build");
 
     cache.set_bytes("expired", b"value".to_vec(), Some(0)).await;
     assert_eq!(cache.get_bytes("expired").await, None);
@@ -177,22 +172,51 @@ async fn memory_cache_zero_ttl_entries_expire_immediately() {
 }
 
 #[tokio::test]
-async fn redis_backend_with_invalid_url_falls_back_to_memory() {
-    let cache = create_cache(
+async fn redis_backend_with_invalid_url_is_refused_even_with_the_memory_fallback() {
+    let error = create_cache(
         &CacheConfig {
             backend: "redis".to_string(),
             endpoint: "not a redis url".into(),
             default_ttl: 60,
         },
+        aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
+    .await
+    .err()
+    .expect("an invalid Redis URL is a configuration error");
+    assert!(!error.is_unavailable(), "{error}");
+}
 
+#[tokio::test]
+async fn unreachable_redis_falls_back_to_memory_only_when_allowed() {
+    let config = CacheConfig {
+        backend: "redis".to_string(),
+        endpoint: "redis://127.0.0.1:1/0".into(),
+        default_ttl: 60,
+    };
+    let cache = create_cache(
+        &config,
+        aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
+    .expect("an unreachable Redis falls back under FallbackToMemory");
     assert_eq!(cache.backend_name(), "memory");
     cache
         .set_bytes("fallback", b"value".to_vec(), Some(60))
         .await;
     assert_eq!(cache.get_bytes("fallback").await, Some(b"value".to_vec()));
+
+    let error = create_cache(
+        &config,
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
+    .err()
+    .expect("an unreachable Redis is an error under ReturnError");
+    assert!(error.is_unavailable(), "{error}");
 }
 
 #[tokio::test]

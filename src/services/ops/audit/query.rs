@@ -124,23 +124,24 @@ pub async fn cleanup_expired<S>(state: &S) -> crate::errors::Result<u64>
 where
     S: SharedRuntimeState,
 {
+    const SECONDS_PER_DAY: u64 = 86_400;
     let retention_days = state
         .runtime_config()
         .get_i64("audit_log_retention_days")
+        .and_then(|days| u64::try_from(days).ok())
         .filter(|days| *days > 0)
         .unwrap_or(90);
-    let cutoff = state.clock().now() - chrono::Duration::days(retention_days);
+    // The store subtracts the retention from its own clock reading.
+    let retention = std::time::Duration::from_secs(retention_days.saturating_mul(SECONDS_PER_DAY));
     Ok(state
         .forge_stores()
         .audit_logs
-        .delete_before(cutoff)
+        .delete_expired(retention)
         .await?)
 }
 
 #[cfg(test)]
 mod tests {
-    use aster_forge_utils::time::{Clock, SystemClock};
-
     use super::super::context::AuditContext;
     use super::super::filters::{AuditLogFilterQuery, AuditLogFilters};
     use super::super::manager::{AuditLogInput, log_with_writer_and_config};
@@ -162,7 +163,6 @@ mod tests {
             log_with_writer_and_config(
                 state.audit_writer(),
                 &runtime_config,
-                SystemClock.now(),
                 AuditLogInput {
                     ctx: &ctx,
                     action: AuditAction::SystemSetup,
@@ -262,7 +262,6 @@ mod tests {
                             details: None,
                             ip_address: None,
                             user_agent: None,
-                            created_at: SystemClock.now(),
                         },
                     )
                     .await

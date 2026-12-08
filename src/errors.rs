@@ -600,6 +600,14 @@ impl From<aster_forge_api::ApiError> for AsterError {
     }
 }
 
+impl From<aster_forge_utils::time::TimestampProblem> for AsterError {
+    /// The clock read a time no backend stores: a host clock before the Unix epoch, past the
+    /// year 9999 or inside a leap second (AF #404). A misconfigured host, not a request error.
+    fn from(value: aster_forge_utils::time::TimestampProblem) -> Self {
+        Self::internal_error(format!("the clock read a time no database stores: {value}"))
+    }
+}
+
 impl From<aster_forge_utils::UtilsError> for AsterError {
     fn from(value: aster_forge_utils::UtilsError) -> Self {
         Self::internal_error(value.to_string())
@@ -628,6 +636,8 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
             ConfigCoreError::InvalidDefinition { .. }
             | ConfigCoreError::InvalidSetting { .. }
             | ConfigCoreError::Load(_) => Self::config_error(value.to_string()),
+            // A product constant (the namespace) too long for its reload topic; a test pins it.
+            ConfigCoreError::ReloadTopic(_) => Self::internal_error(value.to_string()),
             ConfigCoreError::Notification(_) => Self::internal_error(value.to_string()),
         }
     }
@@ -666,7 +676,8 @@ impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
             MailOutboxStoreError::Database(error) => Self::from(error),
             MailOutboxStoreError::InvalidEntry { .. }
             | MailOutboxStoreError::IdempotencyConflict
-            | MailOutboxStoreError::Clock(_) => Self::internal_error(value.to_string()),
+            | MailOutboxStoreError::Clock(_)
+            | MailOutboxStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }
@@ -677,9 +688,10 @@ impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
 
         match value {
             AuditLogStoreError::Database(error) => Self::from(error),
-            AuditLogStoreError::InvalidEntry { .. } | AuditLogStoreError::IdempotencyConflict => {
-                Self::internal_error(value.to_string())
-            }
+            AuditLogStoreError::InvalidEntry { .. }
+            | AuditLogStoreError::IdempotencyConflict
+            | AuditLogStoreError::Clock(_)
+            | AuditLogStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }
@@ -704,6 +716,7 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
             | TaskCoreError::InvalidClaim { .. }
             | TaskCoreError::UnknownStep { .. }
             | TaskCoreError::ShutdownBudgetTooLong { .. }
+            | TaskCoreError::HeartbeatTooSlow { .. }
             | TaskCoreError::Io { .. } => return Self::internal_error(value.to_string()),
         };
         Self::TaskInterrupted {

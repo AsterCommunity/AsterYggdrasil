@@ -51,8 +51,13 @@ async fn redis_cache(endpoint: &str) -> Arc<dyn aster_forge_cache::CacheBackend>
     };
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let cache = create_cache(&config, aster_forge_cache::CacheMetrics::disabled()).await;
-        if cache.backend_name() == "redis" {
+        if let Ok(cache) = create_cache(
+            &config,
+            aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+            aster_forge_cache::CacheMetrics::disabled(),
+        )
+        .await
+        {
             return cache;
         }
         assert!(
@@ -70,9 +75,13 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
         enabled: true,
         ..Default::default()
     };
-    let limiter = GcraLimiter::new(redis_cache(&endpoint).await, config.redis_eviction)
-        .await
-        .expect("the Redis container passes the GCRA startup checks");
+    let limiter = GcraLimiter::new(
+        redis_cache(&endpoint).await,
+        config.redis_eviction,
+        Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await
+    .expect("the Redis container passes the GCRA startup checks");
     let limits = IpRateLimits::from_config(&config, &TrustedProxies::default(), &limiter)
         .expect("the default tiers build");
     let usernames = YggdrasilRateLimiter::from_config(&config, &limiter)
@@ -160,9 +169,13 @@ async fn an_evicting_redis_is_refused_unless_the_risk_is_accepted() {
         RedisEvictionPolicy::RequireNoEviction
     );
     assert!(
-        GcraLimiter::new(Arc::clone(&cache), default.redis_eviction)
-            .await
-            .is_err(),
+        GcraLimiter::new(
+            Arc::clone(&cache),
+            default.redis_eviction,
+            Arc::new(aster_forge_utils::time::SystemClock)
+        )
+        .await
+        .is_err(),
         "the default policy must refuse a Redis that may evict buckets"
     );
 
@@ -172,9 +185,13 @@ async fn an_evicting_redis_is_refused_unless_the_risk_is_accepted() {
         accepted.redis_eviction,
         RedisEvictionPolicy::AcceptEvictionRisk
     );
-    GcraLimiter::new(cache, accepted.redis_eviction)
-        .await
-        .expect("an accepted eviction risk starts");
+    GcraLimiter::new(
+        cache,
+        accepted.redis_eviction,
+        Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await
+    .expect("an accepted eviction risk starts");
 
     assert!(
         toml::from_str::<RateLimitConfig>("redis_eviction = \"evict\"").is_err(),

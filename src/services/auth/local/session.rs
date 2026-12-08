@@ -155,9 +155,14 @@ where
             let revoked_current = current_refresh_jti
                 .as_deref()
                 .is_some_and(|refresh_jti| refresh_jti == session.current_refresh_jti);
-            auth_session_repo::revoke_by_id_for_user(txn, user_id, session_id, state.clock().now())
-                .await
-                .map(|_| revoked_current)
+            auth_session_repo::revoke_by_id_for_user(
+                txn,
+                user_id,
+                session_id,
+                crate::runtime::clock::unlocked_write_time(state.clock())?,
+            )
+            .await
+            .map(|_| revoked_current)
         })
         .await?;
 
@@ -219,7 +224,7 @@ where
             txn,
             user_id,
             &current_session.id,
-            state.clock().now(),
+            crate::runtime::clock::unlocked_write_time(state.clock())?,
         )
         .await
     })
@@ -398,7 +403,11 @@ where
 /// Deletes sessions whose refresh tokens have expired. Returns the number of
 /// rows removed; intended for the cleanup task.
 pub async fn cleanup_expired_auth_sessions<S: DatabaseRuntimeState>(state: &S) -> Result<u64> {
-    auth_session_repo::delete_expired(state.writer_db(), state.clock().now()).await
+    auth_session_repo::delete_expired(
+        state.writer_db(),
+        crate::runtime::clock::cleanup_time(state.clock(), "a session refresh rotation")?,
+    )
+    .await
 }
 
 /// Creates a token pair for `user` and persists its session row through `db`, which may be the
@@ -421,7 +430,14 @@ where
         None,
         password_change_required,
     )?;
-    persist_auth_session(db, state.clock().now(), user.id, &tokens, req).await?;
+    persist_auth_session(
+        db,
+        crate::runtime::clock::unlocked_write_time(state.clock())?,
+        user.id,
+        &tokens,
+        req,
+    )
+    .await?;
     tracing::debug!(
         user_id = user.id,
         session_id = %tokens.session_id,
@@ -511,7 +527,8 @@ where
         tokens.refresh_expires_at,
         next_ip.as_deref(),
         next_user_agent.as_deref(),
-        state.clock().now(),
+        // Dates the rotation, whose compare-and-swap on the old refresh id decides it.
+        crate::runtime::clock::unlocked_write_time(state.clock())?,
     )
     .await?
     {

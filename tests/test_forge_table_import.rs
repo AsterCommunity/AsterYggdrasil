@@ -7,6 +7,7 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::system_clock;
 use aster_forge_db::ExecuteSql;
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
@@ -23,10 +24,6 @@ const LEGACY_TABLES: [&str; 5] = [
     "runtime_leases",
 ];
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "seeds the old release's schema by applying only the migrations before the Forge adoption"
-)]
 async fn old_release_database(url: &str) -> DatabaseConnection {
     let mut options = sea_orm::ConnectOptions::new(url);
     options
@@ -37,7 +34,7 @@ async fn old_release_database(url: &str) -> DatabaseConnection {
         .iter()
         .position(|migration| migration.name() == FIRST_FORGE_ADOPTION)
         .unwrap();
-    Migrator::up(&db, Some(u32::try_from(before).unwrap()))
+    crate::common::migrator::migrate_through(&db, u32::try_from(before).unwrap())
         .await
         .unwrap();
     db
@@ -66,7 +63,7 @@ async fn seed_legacy_rows(db: &DatabaseConnection) {
          (43,'password_reset','owner@example.test','Owner','{\"code\":\"x\"}','pending',0,'2026-11-01 00:00:00','2026-11-01 00:00:00','2026-11-01 00:00:00')"
             .to_owned(),
         "INSERT INTO scheduled_tasks (task_id,namespace,task_name,display_name,next_run_at,created_at,updated_at) VALUES \
-         ('legacy-cleanup','aster_yggdrasil','task_cleanup','Task cleanup','2026-11-01 00:00:00','2026-11-01 00:00:00','2026-11-01 00:00:00')"
+         ('aster_yggdrasil:task_cleanup','aster_yggdrasil','task_cleanup','Task cleanup','2026-11-01 00:00:00','2026-11-01 00:00:00','2026-11-01 00:00:00')"
             .to_owned(),
         "INSERT INTO runtime_leases (lease_id,owner_id,expires_at,last_renewed_at,created_at,updated_at) VALUES \
          ('aster_yggdrasil.background_tasks','old-instance','2026-11-01 00:00:00','2026-11-01 00:00:00','2026-11-01 00:00:00','2026-11-01 00:00:00')"
@@ -95,6 +92,8 @@ async fn count(db: &DatabaseConnection, table: &str) -> i64 {
     .unwrap()
 }
 
+// Raw reads on purpose: this test checks what the import wrote into the tables, which no
+// store API reports.
 async fn assert_imported(db: &DatabaseConnection) {
     assert_eq!(
         text(
@@ -126,12 +125,12 @@ async fn assert_imported(db: &DatabaseConnection) {
     assert_eq!(
         text(
             db,
-            "SELECT namespace FROM aster_forge_scheduled_tasks WHERE task_id = 'legacy-cleanup'"
+            "SELECT task_id FROM aster_forge_scheduled_tasks WHERE task_name = 'task_cleanup'"
         )
         .await
         .as_deref(),
-        Some("com.astercosm.yggdrasil"),
-        "the scheduled task namespace is renamed"
+        Some("com.astercosm.yggdrasil:task_cleanup"),
+        "the scheduled task namespace, and the task id built from it, are renamed"
     );
     assert_eq!(
         text(
@@ -156,7 +155,7 @@ async fn exercise_import(url: &str) {
     let db = old_release_database(url).await;
     seed_legacy_rows(&db).await;
 
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
     assert_imported(&db).await;
     let rows = [
         count(&db, "aster_forge_system_config WHERE id = 41").await,
@@ -168,7 +167,7 @@ async fn exercise_import(url: &str) {
     assert_eq!(rows, [1, 1, 1, 1, 1]);
 
     // A second run, as after a restart, finds nothing pending and changes nothing.
-    Migrator::run(&db).await.unwrap();
+    Migrator::run(&db, system_clock()).await.unwrap();
     assert_imported(&db).await;
     assert_eq!(
         [

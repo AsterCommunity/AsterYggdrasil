@@ -40,7 +40,7 @@ pub fn create_provider(
         .create_provider(aster_forge_metrics::MetricsIdentity {
             service_name: "asteryggdrasil".into(),
             service_version: env!("CARGO_PKG_VERSION").into(),
-            profile_namespace: crate::components::PRODUCT_NAMESPACE.as_str().into(),
+            profile_namespace: crate::components::PRODUCT_NAMESPACE,
             role: "server".into(),
             node_mode: None,
             instance_id: instance_id.to_owned(),

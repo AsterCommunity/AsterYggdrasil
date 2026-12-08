@@ -66,7 +66,6 @@ where
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
 
-    let now = state.clock().now();
     let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
         state.runtime_config(),
     );
@@ -74,11 +73,6 @@ where
         MinecraftTextureLibraryRoundStatus::PendingReview
     } else {
         MinecraftTextureLibraryRoundStatus::Published
-    };
-    let reviewed_at = if policy.review_required {
-        None
-    } else {
-        Some(now)
     };
     // The eligibility checks (ownership, wardrobe membership, public
     // visibility) run on the **locked** asset row inside the submit
@@ -99,6 +93,10 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
+            // Read after the asset lock: the time dates this transaction's writes.
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            let reviewed_at = (!policy.review_required).then_some(now);
             let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .ok_or_else(|| {
@@ -209,6 +207,9 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
+            // Read after the asset lock: the time dates this transaction's writes.
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .ok_or_else(|| {
@@ -235,7 +236,7 @@ where
                 MinecraftTextureLibraryRoundStatus::Withdrawn,
                 active.status,
                 active.submitted_at,
-                state.clock().now(),
+                now,
                 None,
                 None,
             )
@@ -314,7 +315,6 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let reviewed_at = state.clock().now();
     let note = normalize_review_note_optional(review_note)?;
     // The review decision, the tag replacement, and the listing-order touch
     // commit together: a failed tag write rolls the publication back instead
@@ -340,6 +340,9 @@ where
         let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
             .await?
             .ok_or_else(|| AsterError::record_not_found(format!("texture #{source_texture_id}")))?;
+        // Read after the asset lock: the time dates this transaction's writes.
+        let now = state.clock().now(&texture)?;
+        let texture = texture.into_row();
         if texture.visibility != MinecraftTextureVisibility::Public {
             return Err(AsterError::validation_error_code(
                 crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
@@ -358,7 +361,7 @@ where
             MinecraftTextureLibraryRoundStatus::Published,
             MinecraftTextureLibraryRoundStatus::PendingReview,
             locked_round.submitted_at,
-            reviewed_at,
+            now,
             Some(reviewer_user_id),
             note.as_deref(),
         )
@@ -370,7 +373,7 @@ where
             )
         })?;
         if let Some(tag_ids) = tag_ids {
-            replace_library_texture_tags_on(txn, state.clock().now(), texture.id, tag_ids).await?;
+            replace_library_texture_tags_on(txn, now, texture.id, tag_ids).await?;
         }
         let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
         let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
@@ -417,7 +420,6 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_required(review_note)?;
-    let reviewed_at = state.clock().now();
     // Same shape as the approve path: texture row locked first, round
     // re-read and verified under the lock, decision conditional on the
     // exact round, all response rows carried out.
@@ -436,6 +438,9 @@ where
         let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
             .await?
             .ok_or_else(|| AsterError::record_not_found(format!("texture #{source_texture_id}")))?;
+        // Read after the asset lock: the time dates this transaction's writes.
+        let now = state.clock().now(&texture)?;
+        let texture = texture.into_row();
         let locked_round = require_round_status_locked(
             txn,
             round_id,
@@ -448,7 +453,7 @@ where
             MinecraftTextureLibraryRoundStatus::Rejected,
             MinecraftTextureLibraryRoundStatus::PendingReview,
             locked_round.submitted_at,
-            reviewed_at,
+            now,
             Some(reviewer_user_id),
             Some(note.as_str()),
         )
@@ -503,7 +508,6 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_optional(review_note)?;
-    let now = state.clock().now();
     // The takedown and the auto-acceptance of the texture's pending reports
     // commit together — and the report disposition only runs after the
     // conditional review update is confirmed to have landed, so a miss
@@ -529,6 +533,9 @@ where
         let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
             .await?
             .ok_or_else(|| AsterError::record_not_found(format!("texture #{source_texture_id}")))?;
+        // Read after the asset lock: the time dates this transaction's writes.
+        let now = state.clock().now(&texture)?;
+        let texture = texture.into_row();
         let locked_round = require_round_status_locked(
             txn,
             round_id,
@@ -557,7 +564,7 @@ where
         // pending decision.
         minecraft_texture_report_repo::handle_pending_for_round(
             txn,
-            state.clock().now(),
+            now,
             round_id,
             minecraft_texture_report_repo::HandleTextureReport {
                 status: MinecraftTextureReportStatus::Accepted,

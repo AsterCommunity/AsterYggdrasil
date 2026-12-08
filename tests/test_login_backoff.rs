@@ -5,7 +5,7 @@
 #[macro_use]
 mod common;
 
-use aster_forge_utils::time::{Clock, SystemClock};
+use crate::common::clock::wall_now;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
@@ -38,10 +38,16 @@ async fn setup_with_backoff() -> AppState {
             default_ttl: 60,
             ..Default::default()
         },
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
+    .await
+    .expect("test cache should build");
+    let rate_limiter = common::memory_rate_limiter(
+        cache.clone(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+    )
     .await;
-    let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
     let state = common::rebuild_state(&base, |parts| {
         parts.config = std::sync::Arc::new(config);
         parts.cache = cache;
@@ -316,7 +322,7 @@ async fn web_login_hides_disabled_accounts_behind_the_password_check() {
             .unwrap();
     aster_yggdrasil::db::repository::user_repo::create_with_options(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "disabled-player",
         "disabled-player@example.com",
         &password_hash,
@@ -350,7 +356,7 @@ async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
             .unwrap();
     aster_yggdrasil::db::repository::user_repo::create_with_options(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "disabled-launcher",
         "disabled-launcher@example.com",
         &password_hash,

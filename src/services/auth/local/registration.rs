@@ -129,7 +129,8 @@ where
     // rolls the whole bootstrap back.
     let (user, saved_site_url) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            state
+            // Held until the transaction ends; no time is read under it.
+            let _registration_lock = state
                 .forge_stores()
                 .system_config
                 .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
@@ -235,7 +236,8 @@ where
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let user =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            state
+            // Held until the transaction ends; no time is read under it.
+            let _registration_lock = state
                 .forge_stores()
                 .system_config
                 .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION_KEY)
@@ -268,7 +270,7 @@ where
                 .await?;
                 let token = issue_contact_verification_token(
                     txn,
-                    state.clock().now(),
+                    state.clock(),
                     user.id,
                     VerificationPurpose::RegisterActivation,
                     &user.email,

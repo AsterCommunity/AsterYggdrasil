@@ -82,7 +82,7 @@ where
     };
 
     let normalized = normalize_display_name(&display_name)?;
-    let now = state.clock().now();
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     tracing::debug!(
         user_id,
         existing_profile = existing.is_some(),

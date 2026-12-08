@@ -46,7 +46,9 @@ where
         "building yggdrasil profile properties"
     );
     let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let value = texture_property_value(&policy, state.clock().now(), profile, &textures)?;
+    // The textures property's timestamp leaves the database: clients and servers read it.
+    let now = crate::runtime::clock::read_time(state.clock()).map_err(YggdrasilError::from)?;
+    let value = texture_property_value(&policy, now, profile, &textures)?;
     let signature = if signed {
         signature::sign_texture_property(&policy, &value).map_err(YggdrasilError::from)?
     } else {

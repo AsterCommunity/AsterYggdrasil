@@ -540,9 +540,9 @@ fn skin_domain_matches_host(domain: &str, host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::test_support::wall_now;
     use aster_forge_config::SystemConfigEntry;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_utils::time::{Clock, SystemClock};
     fn config_model(key: &str, value: &str) -> SystemConfigEntry {
         SystemConfigEntry {
             id: 1,
@@ -556,7 +556,7 @@ mod tests {
             namespace: String::new(),
             category: String::new(),
             description: String::new(),
-            updated_at: SystemClock.now(),
+            updated_at: wall_now(),
             updated_by: None,
         }
     }

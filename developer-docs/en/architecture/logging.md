@@ -22,6 +22,7 @@ The same event may appear in both, with different fields and audiences. Never su
 - `level` defaults to `info`; per-module levels go in `targets`; a valid `RUST_LOG` (`target=level` directives) replaces both and is reported once at INFO
 - `[[logging.outputs]]` lists the outputs: `kind = "console"` with `format = "text" | "json"`, and `kind = "file"` with `path`, `format`, `rotation` (`never` / `hourly` / `daily`) and `retention` (rotated files kept, or `"all"`)
 - Startup fails, with no fallback, on an unopenable log file, an invalid `RUST_LOG`, unknown `[logging]` keys or an already-installed subscriber
+- The earlier flat keys (`format`, `file`, `enable_rotation`, `max_backups`) never reach the loader: `src/config/loader/migrations.rs` declares Forge's `LEGACY_LOGGING_OUTPUTS` config migration, which rewrites them in `config.toml` at startup (after a backup) and in memory for the read-only CLI
 - Tests capture events with `aster_forge_logging::test_support::CapturedLogs`
 
 No per-log configuration is needed; tune `RUST_LOG` when debugging.

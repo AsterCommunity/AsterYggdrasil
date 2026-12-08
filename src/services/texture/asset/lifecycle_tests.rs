@@ -2,9 +2,9 @@
 
 use super::tests::{png, test_state};
 use crate::db::repository::{minecraft_texture_repo, texture_blob_repo, user_repo};
+use crate::runtime::test_support::wall_now;
 use crate::services::texture::*;
 use aster_forge_db::ExecuteSql;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::types::{
     user::UserRole,
@@ -20,7 +20,7 @@ pub(super) async fn state_and_owner() -> (crate::runtime::AppState, i64, std::pa
     let state = test_state(root.to_string_lossy().into_owned()).await;
     let user = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "blob-owner",
         "blob-owner@example.test",
         "hash",
@@ -143,25 +143,21 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
     assert!(
         texture_blob_repo::decrement_ref_count(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             first.texture.blob_id
         )
         .await
         .unwrap()
     );
     assert!(
-        texture_blob_repo::claim_cleanup(
-            state.writer_db(),
-            SystemClock.now(),
-            first.texture.blob_id
-        )
-        .await
-        .unwrap()
+        texture_blob_repo::claim_cleanup(state.writer_db(), wall_now(), first.texture.blob_id)
+            .await
+            .unwrap()
     );
     assert!(
         !texture_blob_repo::increment_ref_count(
             state.writer_db(),
-            SystemClock.now(),
+            wall_now(),
             first.texture.blob_id
         )
         .await
@@ -198,7 +194,7 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
     let (state, _, root) = state_and_owner().await;
     let blob = texture_blob_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         texture_blob_repo::CreateTextureBlob {
             hash: "test-count",
             storage_key: "test-count.png",
@@ -209,12 +205,12 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
     .await
     .unwrap();
     assert!(
-        !texture_blob_repo::decrement_ref_count(state.writer_db(), SystemClock.now(), blob.id)
+        !texture_blob_repo::decrement_ref_count(state.writer_db(), wall_now(), blob.id)
             .await
             .unwrap()
     );
     assert!(
-        texture_blob_repo::increment_ref_count(state.writer_db(), SystemClock.now(), blob.id)
+        texture_blob_repo::increment_ref_count(state.writer_db(), wall_now(), blob.id)
             .await
             .unwrap()
     );
@@ -224,7 +220,7 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
         .unwrap();
     assert!(active.cleanup_pending_since.is_none());
     assert!(
-        texture_blob_repo::decrement_ref_count(state.writer_db(), SystemClock.now(), blob.id)
+        texture_blob_repo::decrement_ref_count(state.writer_db(), wall_now(), blob.id)
             .await
             .unwrap()
     );
@@ -240,12 +236,12 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
     active.ref_count = Set(i32::MAX);
     active.update(state.writer_db()).await.unwrap();
     assert!(
-        !texture_blob_repo::increment_ref_count(state.writer_db(), SystemClock.now(), blob.id)
+        !texture_blob_repo::increment_ref_count(state.writer_db(), wall_now(), blob.id)
             .await
             .unwrap()
     );
     assert!(
-        !texture_blob_repo::claim_cleanup(state.writer_db(), SystemClock.now(), blob.id)
+        !texture_blob_repo::claim_cleanup(state.writer_db(), wall_now(), blob.id)
             .await
             .unwrap()
     );
@@ -259,7 +255,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
     let key = crate::services::texture::shared::object_storage_key(&hash);
     let blob = texture_blob_repo::reserve_upload(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         texture_blob_repo::CreateTextureBlob {
             hash: &hash,
             storage_key: &key,
@@ -278,7 +274,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
     texture_blob::Entity::update_many()
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(SystemClock.now() - chrono::Duration::hours(2)),
+            sea_orm::sea_query::Expr::value(wall_now() - chrono::Duration::hours(2)),
         )
         .filter(texture_blob::Column::Id.eq(blob.id))
         .exec(state.writer_db())
@@ -293,7 +289,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
             .is_none()
     );
     assert!(
-        !texture_blob_repo::activate_upload(state.writer_db(), SystemClock.now(), blob.id, &hash)
+        !texture_blob_repo::activate_upload(state.writer_db(), wall_now(), blob.id, &hash)
             .await
             .unwrap()
     );
@@ -335,7 +331,7 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         owner,
         "44444444444444444444444444444444",
         "Binder",
@@ -384,7 +380,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         owner,
         "22222222222222222222222222222222",
         "Rollback",
@@ -395,7 +391,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     .unwrap();
     minecraft_profile_texture_repo::upsert_for_profile(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
             profile_id: profile.id,
             texture_id: stored.texture.id,
@@ -409,8 +405,8 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         stored.texture.id,
         MinecraftTextureLibraryRoundOrigin::UserSubmission,
         MinecraftTextureLibraryRoundStatus::Published,
-        SystemClock.now(),
-        Some(SystemClock.now()),
+        wall_now(),
+        Some(wall_now()),
     )
     .await
     .unwrap();
@@ -473,7 +469,7 @@ async fn failed_asset_insert_rolls_back_blob_reference_acquisition() {
     let outcome = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         minecraft_texture_repo::create(
             txn,
-            SystemClock.now(),
+            wall_now(),
             minecraft_texture_repo::CreateMinecraftTexture {
                 user_id: owner + 1,
                 blob_id: stored.texture.blob_id,
@@ -522,7 +518,7 @@ async fn delete_recording_orphan_cleanup(
         async |txn, effects| {
             super::deletion::delete_asset_on(
                 txn,
-                SystemClock.now(),
+                state.clock(),
                 effects,
                 texture_id,
                 super::deletion::AssetDeletionGuard::AdminWardrobe,
@@ -552,7 +548,7 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
     let asset = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let orphan = texture_blob_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         texture_blob_repo::CreateTextureBlob {
             hash: "commit-outcome-orphan",
             storage_key: "commit-outcome-orphan.png",

@@ -17,6 +17,7 @@ use crate::db::repository::{
     texture_library_round_repo, wardrobe_item_repo,
 };
 use crate::errors::Result;
+use crate::runtime::clock::Clock;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
@@ -24,7 +25,6 @@ use crate::services::user;
 use aster_forge_db::transaction::with_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
-use chrono::{DateTime, Utc};
 use sea_orm::DatabaseTransaction;
 
 use crate::services::texture::*;
@@ -56,7 +56,7 @@ pub(in crate::services::texture) type DeletedAsset = (
 /// rejects it.
 pub(in crate::services::texture) async fn delete_asset_on(
     txn: &DatabaseTransaction,
-    now: DateTime<Utc>,
+    clock: &Clock,
     effects: &mut CommitEffects,
     texture_id: i64,
     guard: AssetDeletionGuard,
@@ -65,6 +65,9 @@ pub(in crate::services::texture) async fn delete_asset_on(
     let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
         return Ok(None);
     };
+    // Read after the asset lock: the time dates the blob reference this deletion releases.
+    let now = clock.now(&texture)?;
+    let texture = texture.into_row();
     let wardrobe = wardrobe_item_repo::exists_for_texture(txn, texture_id).await?;
     match guard {
         AssetDeletionGuard::OwnedWardrobe(user_id) if texture.user_id != user_id || !wardrobe => {
@@ -112,7 +115,7 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| {
-            delete_asset_on(txn, state.clock().now(), effects, texture_id, guard, reason).await
+            delete_asset_on(txn, state.clock(), effects, texture_id, guard, reason).await
         },
     )
     .await
@@ -127,7 +130,7 @@ where
 /// deadlock on PostgreSQL/MySQL.
 async fn unbind_profile_texture_on(
     txn: &DatabaseTransaction,
-    now: DateTime<Utc>,
+    clock: &Clock,
     effects: &mut CommitEffects,
     profile_id: i64,
     texture_type: MinecraftTextureType,
@@ -154,7 +157,7 @@ async fn unbind_profile_texture_on(
     }
     delete_asset_on(
         txn,
-        now,
+        clock,
         effects,
         current.texture.id,
         AssetDeletionGuard::Unreferenced,
@@ -181,7 +184,7 @@ where
         async |txn, effects| -> Result<_> {
             unbind_profile_texture_on(
                 txn,
-                state.clock().now(),
+                state.clock(),
                 effects,
                 profile_id,
                 texture_type,
@@ -299,7 +302,7 @@ where
                 // and membership regardless of who owns or collected it.
                 let Some((_, bindings)) = delete_asset_on(
                     txn,
-                    state.clock().now(),
+                    state.clock(),
                     effects,
                     row.id,
                     AssetDeletionGuard::OwnerDeletion(row.user_id),
@@ -330,7 +333,7 @@ where
 /// Returns the bindings that were removed.
 pub(crate) async fn delete_all_textures_for_profile_on(
     txn: &DatabaseTransaction,
-    now: DateTime<Utc>,
+    clock: &Clock,
     effects: &mut CommitEffects,
     profile_id: i64,
 ) -> Result<Vec<minecraft_profile_texture_repo::ProfileTexture>> {
@@ -338,7 +341,7 @@ pub(crate) async fn delete_all_textures_for_profile_on(
     for texture in minecraft_profile_texture_repo::list_by_profile(txn, profile_id).await? {
         if let Some(removed) = unbind_profile_texture_on(
             txn,
-            now,
+            clock,
             effects,
             profile_id,
             texture.binding.texture_type,
@@ -374,7 +377,7 @@ pub(crate) struct DeletedUserAssets {
 /// counts, leaking the stored objects forever.
 pub(crate) async fn delete_all_assets_for_user_on(
     txn: &DatabaseTransaction,
-    now: DateTime<Utc>,
+    clock: &Clock,
     effects: &mut CommitEffects,
     user_id: i64,
 ) -> Result<DeletedUserAssets> {
@@ -383,7 +386,7 @@ pub(crate) async fn delete_all_assets_for_user_on(
         let collected = wardrobe_item_repo::exists_for_texture(txn, texture_id).await?;
         if delete_asset_on(
             txn,
-            now,
+            clock,
             effects,
             texture_id,
             AssetDeletionGuard::OwnerDeletion(user_id),

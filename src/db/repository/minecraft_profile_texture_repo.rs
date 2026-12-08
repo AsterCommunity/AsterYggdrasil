@@ -304,7 +304,7 @@ mod tests {
         minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo, user_repo,
     };
     use crate::errors::AsterError;
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::types::{
         user::UserRole,
         yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
@@ -321,7 +321,7 @@ mod tests {
             let db = test_db.db.clone();
             let user_id = user_repo::create(
                 &db,
-                SystemClock.now(),
+                wall_now(),
                 "binding-owner",
                 "binding-owner@example.test",
                 "hash",
@@ -336,7 +336,7 @@ mod tests {
         async fn profile(&self, uuid_digit: char, name: &str) -> i64 {
             minecraft_profile_repo::create(
                 &self.db,
-                SystemClock.now(),
+                wall_now(),
                 self.user_id,
                 &uuid_digit.to_string().repeat(32),
                 name,
@@ -351,7 +351,7 @@ mod tests {
         async fn texture(&self, hash: &str, texture_type: MinecraftTextureType) -> i64 {
             let blob = texture_blob_repo::create(
                 &self.db,
-                SystemClock.now(),
+                wall_now(),
                 texture_blob_repo::CreateTextureBlob {
                     hash,
                     storage_key: &format!("{}/{hash}.png", &hash[..2]),
@@ -364,7 +364,7 @@ mod tests {
             aster_forge_db::transaction::with_transaction(&self.db, async |txn| {
                 minecraft_texture_repo::create(
                     txn,
-                    SystemClock.now(),
+                    wall_now(),
                     minecraft_texture_repo::CreateMinecraftTexture {
                         user_id: self.user_id,
                         texture_type,
@@ -390,7 +390,7 @@ mod tests {
         ) -> crate::errors::Result<super::ProfileTexture> {
             upsert_for_profile(
                 &self.db,
-                SystemClock.now(),
+                wall_now(),
                 UpsertMinecraftProfileTexture {
                     profile_id,
                     texture_id,
@@ -473,7 +473,7 @@ mod tests {
         assert!(
             !rebind_if_current(
                 &fx.db,
-                SystemClock.now(),
+                wall_now(),
                 profile,
                 MinecraftTextureType::Skin,
                 duplicate,
@@ -491,7 +491,7 @@ mod tests {
         assert!(
             !rebind_if_current(
                 &fx.db,
-                SystemClock.now(),
+                wall_now(),
                 profile,
                 MinecraftTextureType::Cape,
                 duplicate,
@@ -510,7 +510,7 @@ mod tests {
         assert!(
             rebind_if_current(
                 &fx.db,
-                SystemClock.now(),
+                wall_now(),
                 profile,
                 MinecraftTextureType::Skin,
                 player_choice,

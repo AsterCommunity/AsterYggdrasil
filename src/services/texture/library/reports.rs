@@ -46,6 +46,8 @@ where
         let texture = minecraft_texture_repo::lock_by_id(txn, texture_id).await?
             .filter(|texture| texture.visibility == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Public)
             .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer public"))?;
+        // Read after the asset lock: the time dates the report this transaction files.
+        let now = state.clock().now(&texture)?;
         let round = texture_library_round_repo::find_active_by_texture(txn, texture_id).await?
             .filter(|round| round.status == MinecraftTextureLibraryRoundStatus::Published)
             .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer published"))?;
@@ -55,7 +57,7 @@ where
         if minecraft_texture_report_repo::find_pending_for_reporter_and_texture(txn, reporter_user_id, texture_id).await?.is_some() {
             return Err(AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportPendingExists, "a pending report already exists for this texture"));
         }
-        minecraft_texture_report_repo::create(txn, state.clock().now(), minecraft_texture_report_repo::CreateTextureReport {
+        minecraft_texture_report_repo::create(txn, now, minecraft_texture_report_repo::CreateTextureReport {
             texture_id, round_id: round.id, reporter_user_id, reason, message,
         }).await
     }).await?;
@@ -118,7 +120,6 @@ where
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
-    let now = state.clock().now();
     // The takedown and the report disposition commit together. The asset
     // row is locked first (shared lock order with the submission path), then
     // the report's own round is read under lock. When that round is still
@@ -133,7 +134,13 @@ where
             async move |txn| -> Result<
                 aster_yggdrasil_model::entities::minecraft_texture_report::Model,
             > {
-                minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                let texture = minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                // Read after the asset lock. A report whose texture is already gone decides
+                // nothing by time: its conditional update only dates the disposition.
+                let now = match &texture {
+                    Some(texture) => state.clock().now(texture)?,
+                    None => crate::runtime::clock::unlocked_write_time(state.clock())?,
+                };
                 // An old report may resolve its own publication only. It
                 // must never take down a newer reviewed publication.
                 if let Some(round_id) = report.round_id
@@ -162,7 +169,7 @@ where
                 }
                 minecraft_texture_report_repo::handle(
                     txn,
-                    state.clock().now(),
+                    now,
                     report,
                     minecraft_texture_report_repo::HandleTextureReport {
                         status: MinecraftTextureReportStatus::Accepted,
@@ -198,17 +205,19 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
+    // The update is conditional on the report still being pending; no stored time decides it.
+    let now = crate::runtime::clock::unlocked_write_time(state.clock())?;
     // The conditional UPDATE only lands while the report is still pending;
     // a concurrent resolution surfaces as a friendly not-pending error.
     let report = minecraft_texture_report_repo::handle(
         state.writer_db(),
-        state.clock().now(),
+        now,
         report,
         minecraft_texture_report_repo::HandleTextureReport {
             status: MinecraftTextureReportStatus::Rejected,
             admin_note: normalize_admin_report_note(admin_note)?,
             handled_by_user_id: handler_user_id,
-            handled_at: state.clock().now(),
+            handled_at: now,
         },
     )
     .await?

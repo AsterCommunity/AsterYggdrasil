@@ -388,7 +388,7 @@ mod tests {
         revoke_all_for_user_returning_hashes, revoke_by_access_hash,
     };
     use crate::db::repository::user_repo;
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::types::user::UserRole;
     use chrono::{Duration, Utc};
 
@@ -399,7 +399,7 @@ mod tests {
     async fn insert_user(db: &sea_orm::DatabaseConnection) -> i64 {
         user_repo::create(
             db,
-            SystemClock.now(),
+            wall_now(),
             "ygg-token-cleanup-user",
             "ygg-token-cleanup@example.com",
             "password-hash",
@@ -416,7 +416,7 @@ mod tests {
         hash: &str,
         expires_at: chrono::DateTime<Utc>,
     ) {
-        let now = SystemClock.now();
+        let now = wall_now();
         create(
             db,
             CreateYggdrasilToken {
@@ -438,11 +438,11 @@ mod tests {
     async fn delete_expired_or_revoked_removes_only_unusable_tokens() {
         let db = build_test_db().await;
         let user_id = insert_user(&db).await;
-        let now = SystemClock.now();
+        let now = wall_now();
         insert_token(&db, user_id, "expired", now - Duration::seconds(1)).await;
         insert_token(&db, user_id, "revoked", now + Duration::hours(1)).await;
         insert_token(&db, user_id, "active", now + Duration::hours(1)).await;
-        revoke_by_access_hash(&db, SystemClock.now(), "revoked")
+        revoke_by_access_hash(&db, wall_now(), "revoked")
             .await
             .unwrap();
 
@@ -475,7 +475,7 @@ mod tests {
         let user_id = insert_user(&db).await;
         let other_user_id = user_repo::create(
             &db,
-            SystemClock.now(),
+            wall_now(),
             "other-ygg-token-user",
             "other-ygg-token@example.com",
             "password-hash",
@@ -484,19 +484,18 @@ mod tests {
         .await
         .expect("other user should insert")
         .id;
-        let now = SystemClock.now();
+        let now = wall_now();
         insert_token(&db, user_id, "active-1", now + Duration::hours(1)).await;
         insert_token(&db, user_id, "active-2", now + Duration::hours(1)).await;
         insert_token(&db, user_id, "already-revoked", now + Duration::hours(1)).await;
         insert_token(&db, other_user_id, "other-active", now + Duration::hours(1)).await;
-        revoke_by_access_hash(&db, SystemClock.now(), "already-revoked")
+        revoke_by_access_hash(&db, wall_now(), "already-revoked")
             .await
             .unwrap();
 
-        let (revoked, hashes) =
-            revoke_all_for_user_returning_hashes(&db, SystemClock.now(), user_id)
-                .await
-                .unwrap();
+        let (revoked, hashes) = revoke_all_for_user_returning_hashes(&db, wall_now(), user_id)
+            .await
+            .unwrap();
 
         assert_eq!(revoked, 2);
         assert!(hashes.contains(&"active-1".to_string()));
@@ -534,10 +533,9 @@ mod tests {
         let db = build_test_db().await;
         let user_id = insert_user(&db).await;
 
-        let (revoked, hashes) =
-            revoke_all_for_user_returning_hashes(&db, SystemClock.now(), user_id)
-                .await
-                .unwrap();
+        let (revoked, hashes) = revoke_all_for_user_returning_hashes(&db, wall_now(), user_id)
+            .await
+            .unwrap();
 
         assert_eq!(revoked, 0);
         assert!(hashes.is_empty());

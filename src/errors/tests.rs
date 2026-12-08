@@ -223,7 +223,7 @@ fn system_config_store_errors_map_by_variant_with_the_key_as_data() {
 #[test]
 fn external_auth_provider_failures_map_by_who_is_at_fault() {
     use aster_forge_external_auth::{
-        ExternalAuthError, ProviderFailure, ProviderProblem, ProviderStep,
+        ExternalAuthError, OAuth2ErrorCode, ProviderFailure, ProviderProblem, ProviderStep,
     };
 
     let unavailable = (
@@ -257,6 +257,7 @@ fn external_auth_provider_failures_map_by_who_is_at_fault() {
             ProviderProblem::Request,
             unavailable,
         ),
+        (ProviderStep::TokenExchange, server_error, unavailable),
         (ProviderStep::Userinfo, server_error, unavailable),
         (ProviderStep::Jwks, server_error, unavailable),
         (
@@ -271,6 +272,22 @@ fn external_auth_provider_failures_map_by_who_is_at_fault() {
         ),
         (ProviderStep::Jwks, client_error, config),
         (ProviderStep::TokenExchange, client_error, credentials),
+        // A refused grant is the sign-in's failure, in an error status or an error document.
+        (
+            ProviderStep::TokenExchange,
+            ProviderProblem::Status {
+                status: 400,
+                error_code: Some(OAuth2ErrorCode::InvalidGrant),
+            },
+            credentials,
+        ),
+        (
+            ProviderStep::TokenExchange,
+            ProviderProblem::Refused {
+                error_code: Some(OAuth2ErrorCode::InvalidGrant),
+            },
+            credentials,
+        ),
         (
             ProviderStep::TokenExchange,
             ProviderProblem::Refused { error_code: None },

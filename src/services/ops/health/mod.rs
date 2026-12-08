@@ -152,27 +152,27 @@ mod tests {
     use super::{HealthStatus, core_health_component};
     use crate::config::Config;
     use crate::db::ForgeStores;
+    use crate::runtime::clock::Clock;
     use crate::runtime::{
         AppConfigRuntimeState, CacheRuntimeState, ClockRuntimeState, DatabaseRuntimeState,
         MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
     use aster_forge_runtime::RuntimeComponentBundle;
-    use aster_forge_utils::time::Clock;
     use sea_orm::DatabaseConnection;
     use std::sync::Arc;
 
     struct HealthState {
         db: DatabaseConnection,
         stores: ForgeStores,
-        clock: Arc<dyn Clock>,
+        clock: Clock,
         config: Arc<Config>,
         cache: Arc<dyn CacheBackend>,
         metrics: aster_forge_metrics::SharedMetricsRecorder,
     }
 
     impl ClockRuntimeState for HealthState {
-        fn clock(&self) -> &Arc<dyn Clock> {
+        fn clock(&self) -> &Clock {
             &self.clock
         }
     }
@@ -196,7 +196,7 @@ mod tests {
         HealthState {
             db: database.db,
             stores: database.stores,
-            clock: Arc::new(aster_forge_utils::time::SystemClock),
+            clock: Clock::new(Arc::new(aster_forge_utils::time::SystemClock)),
             config: Arc::new(config),
             cache: Arc::new(aster_forge_cache::MemoryCache::new(
                 60,

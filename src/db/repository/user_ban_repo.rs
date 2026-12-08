@@ -134,16 +134,12 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<us
 pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<user_ban::Model>> {
+) -> Result<Option<aster_forge_db::lock::Locked<'_, user_ban::Model>>> {
     UserBan::find_by_id(id)
         .one_for_update(db)
         .await
         .map_err(AsterError::from)
-        .map(|locked| {
-            locked
-                .into_option()
-                .map(aster_forge_db::lock::Locked::into_row)
-        })
+        .map(aster_forge_db::lock::LockedOne::into_option)
 }
 
 /// Finds a ban against a user currently in force for one capability scope.

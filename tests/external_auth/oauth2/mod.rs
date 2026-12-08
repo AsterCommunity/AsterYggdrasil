@@ -2,8 +2,8 @@ pub mod mock;
 
 pub use mock::{GitHubEmailEntry, TokenAuthObservation, start_mock_oauth2_provider};
 
+use crate::common::clock::wall_now;
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::entities::{external_auth_provider, user};
 use aster_yggdrasil::runtime::SharedRuntimeState;
 use chrono::Utc;
@@ -318,7 +318,7 @@ pub fn external_auth_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = SystemClock.now();
+    let now = wall_now();
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),
@@ -360,7 +360,7 @@ pub fn generic_oauth2_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = SystemClock.now();
+    let now = wall_now();
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),
@@ -402,7 +402,7 @@ pub fn github_external_auth_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = SystemClock.now();
+    let now = wall_now();
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),
@@ -443,7 +443,7 @@ pub fn qq_external_auth_provider_model(
     enabled: bool,
     require_email_verified: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = SystemClock.now();
+    let now = wall_now();
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),

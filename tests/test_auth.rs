@@ -3,8 +3,8 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{
@@ -35,6 +35,7 @@ fn decode_test_claims(
         token,
         "test-secret-key-for-integration-tests",
         expected,
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .expect("test token should verify")
 }
@@ -985,7 +986,7 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
         .unwrap()
         .expect("activation token record should exist");
     let mut active: contact_verification_token::ActiveModel = record.into();
-    active.expires_at = Set(SystemClock.now() - Duration::seconds(1));
+    active.expires_at = Set(wall_now() - Duration::seconds(1));
     active.update(state.writer_db()).await.unwrap();
 
     let req = test::TestRequest::get()
@@ -1058,7 +1059,7 @@ async fn contact_verification_tokens_allow_only_one_unconsumed_token_per_purpose
         .await
         .unwrap()
         .expect("admin user should exist");
-    let now = SystemClock.now();
+    let now = wall_now();
 
     contact_verification_token_repo::create(
         &db,
@@ -1096,7 +1097,7 @@ async fn contact_verification_tokens_allow_only_one_unconsumed_token_per_purpose
 
     let first = contact_verification_token_repo::find_latest_active_for_user(
         &db,
-        SystemClock.now(),
+        wall_now(),
         user.id,
         VerificationChannel::Email,
         VerificationPurpose::RegisterActivation,
@@ -1105,7 +1106,7 @@ async fn contact_verification_tokens_allow_only_one_unconsumed_token_per_purpose
     .unwrap()
     .expect("first token should still be active");
     assert!(
-        contact_verification_token_repo::mark_consumed_if_unused(&db, SystemClock.now(), first.id)
+        contact_verification_token_repo::mark_consumed_if_unused(&db, wall_now(), first.id)
             .await
             .unwrap()
     );
@@ -1889,7 +1890,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     let _ = setup_admin!(app);
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
     let user_id = admin_user_id(state.writer_db()).await;
-    let now = SystemClock.now();
+    let now = wall_now();
     for index in 0..3 {
         passkey::ActiveModel {
             user_id: Set(user_id),
@@ -3136,7 +3137,7 @@ async fn cleanup_expired_auth_sessions_removes_only_expired_sessions() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
-    let now = SystemClock.now();
+    let now = wall_now();
 
     let expired = auth_session::ActiveModel {
         id: Set("expired-session".to_string()),
@@ -3383,7 +3384,7 @@ async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
         .unwrap()
         .expect("password reset token record should exist");
     let mut active = record.into_active_model();
-    active.expires_at = Set(SystemClock.now() - Duration::seconds(1));
+    active.expires_at = Set(wall_now() - Duration::seconds(1));
     active.update(&db).await.unwrap();
 
     let req = test::TestRequest::post()
@@ -4086,7 +4087,7 @@ async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
     }
     let winner = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "racewinner",
         "race-winner@example.com",
         "hash",
@@ -4096,7 +4097,7 @@ async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
     .unwrap();
     let loser = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "raceloser",
         "race-loser@example.com",
         "hash",
@@ -4177,7 +4178,7 @@ async fn concurrent_email_change_requests_for_one_address_admit_exactly_one() {
     let (state, peer, _guard) = contending_instances().await;
     let first = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "concurrent1",
         "concurrent-1@example.com",
         "hash",
@@ -4187,7 +4188,7 @@ async fn concurrent_email_change_requests_for_one_address_admit_exactly_one() {
     .unwrap();
     let second = user_repo::create(
         state.writer_db(),
-        SystemClock.now(),
+        wall_now(),
         "concurrent2",
         "concurrent-2@example.com",
         "hash",

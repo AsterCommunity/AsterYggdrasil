@@ -3,8 +3,8 @@
 #[macro_use]
 mod common;
 
+use crate::common::clock::wall_now;
 use actix_web::test;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
 use aster_yggdrasil::entities::user_invitation;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
@@ -117,39 +117,27 @@ async fn count_invitations_by_status(
         .expect("invitation count should succeed")
 }
 
-/// The newest queued invitation mail, read from Forge's outbox table: the store has no
-/// listing, and the test checks what the row stores.
-struct QueuedInvitationMail {
-    to_address: String,
-    template_code: String,
-    payload_json: String,
-}
-
-async fn latest_invitation_outbox(db: &sea_orm::DatabaseConnection) -> QueuedInvitationMail {
-    use sea_orm::ConnectionTrait;
-    use sea_orm::sea_query::{Alias, Expr, ExprTrait, Order, Query};
-
-    let select = Query::select()
-        .columns([
-            Alias::new("to_address"),
-            Alias::new("template_code"),
-            Alias::new("payload_json"),
-        ])
-        .from(Alias::new("aster_forge_mail_outbox"))
-        .and_where(Expr::col(Alias::new("template_code")).eq(MailTemplate::UserInvitation.as_str()))
-        .order_by(Alias::new("id"), Order::Desc)
-        .limit(1)
-        .to_owned();
-    let row = db
-        .query_one_raw(db.get_database_backend().build(&select))
+/// The newest queued invitation mail, in whatever state dispatch left it.
+async fn latest_invitation_outbox(
+    outbox: &aster_forge_mail::MailOutboxStore,
+) -> QueuedInvitationMail {
+    let entry = outbox
+        .find_latest(&[MailTemplate::UserInvitation.code()])
         .await
         .expect("mail outbox lookup should succeed")
         .expect("user invitation outbox row should exist");
     QueuedInvitationMail {
-        to_address: row.try_get_by_index(0).unwrap(),
-        template_code: row.try_get_by_index(1).unwrap(),
-        payload_json: row.try_get_by_index(2).unwrap(),
+        to_address: entry.to_address,
+        template_code: entry.template_code.as_str().to_owned(),
+        payload_json: entry.payload_json.into(),
     }
+}
+
+/// The fields of a queued invitation mail the tests check.
+struct QueuedInvitationMail {
+    to_address: String,
+    template_code: String,
+    payload_json: String,
 }
 
 async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
@@ -159,7 +147,7 @@ async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
         .expect("invitation lookup should succeed")
         .expect("invitation row should exist")
         .into_active_model();
-    active.expires_at = Set(SystemClock.now() - Duration::minutes(1));
+    active.expires_at = Set(wall_now() - Duration::minutes(1));
     active
         .update(db)
         .await
@@ -170,6 +158,7 @@ async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
 async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     let state = common::setup().await;
     let db = state.writer_db().clone();
+    let outbox_store = state.forge_stores.mail_outbox.clone();
     let mail_sender = state.mail_sender.clone();
     let drain_state = state.clone();
     state.runtime_config.apply(common::system_config_model(
@@ -196,7 +185,7 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
         .expect("new pending invitation should be listed");
     assert!(listed.get("invitation_url").is_none());
 
-    let outbox = latest_invitation_outbox(&db).await;
+    let outbox = latest_invitation_outbox(&outbox_store).await;
     assert_eq!(outbox.to_address, "invited@example.com");
     assert_eq!(outbox.template_code, MailTemplate::UserInvitation.as_str());
     assert!(
@@ -250,7 +239,7 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
 #[actix_web::test]
 async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
+    let outbox_store = state.forge_stores.mail_outbox.clone();
     state.runtime_config.apply(common::system_config_model(
         auth_runtime::AUTH_USER_INVITATION_TTL_SECS_KEY,
         "3600",
@@ -267,7 +256,7 @@ async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
         .with_timezone(&Utc);
     assert_eq!(expires_at - created_at, Duration::seconds(3600));
 
-    let outbox = latest_invitation_outbox(&db).await;
+    let outbox = latest_invitation_outbox(&outbox_store).await;
     let payload: Value =
         serde_json::from_str(&outbox.payload_json).expect("payload should be JSON");
     assert_eq!(payload["expires_in"], "1 hour");
@@ -687,9 +676,9 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
 /// rewritten row.
 #[actix_web::test]
 async fn test_invitation_expiry_follows_the_injected_clock() {
-    let clock = aster_forge_utils::time::ManualClock::new(SystemClock.now());
+    let clock = aster_forge_utils::time::ManualClock::new(wall_now());
     let state = common::rebuild_state(&common::setup().await, |parts| {
-        parts.clock = std::sync::Arc::new(clock.clone());
+        parts.clock = aster_forge_db::clock::Clock::new(std::sync::Arc::new(clock.clone()));
     });
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
@@ -712,4 +701,226 @@ async fn test_invitation_expiry_follows_the_injected_clock() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "auth.invitation_expired");
+}
+
+/// A pending invitation for `token`, issued by a fresh admin: the race tests accept it through
+/// the service, so they need the raw token, which the API only puts into the mail.
+async fn insert_pending_invitation(
+    state: &aster_yggdrasil::runtime::AppState,
+    token: &str,
+    email: &str,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+) -> i64 {
+    let inviter = aster_yggdrasil::db::repository::user_repo::create(
+        state.writer_db(),
+        created_at,
+        "race_inviter",
+        "race-inviter@example.com",
+        "hash",
+        aster_yggdrasil::types::user::UserRole::Admin,
+    )
+    .await
+    .expect("the inviter should be created");
+    user_invitation::ActiveModel {
+        email: Set(email.to_owned()),
+        token_hash: Set(aster_forge_crypto::TokenHash::of(token).into()),
+        status: Set(UserInvitationStatus::Pending),
+        invited_by: Set(inviter.id),
+        accepted_user_id: Set(None),
+        expires_at: Set(expires_at),
+        created_at: Set(created_at),
+        updated_at: Set(created_at),
+        accepted_at: Set(None),
+        revoked_at: Set(None),
+        ..Default::default()
+    }
+    .insert(state.writer_db())
+    .await
+    .expect("the invitation should be inserted")
+    .id
+}
+
+/// A connection of its own, to watch the lock-wait view while both instance pools are busy.
+async fn lock_observer(state: &aster_yggdrasil::runtime::AppState) -> sea_orm::DatabaseConnection {
+    aster_yggdrasil::db::open_database(
+        &state.config.database_config().expect("database config"),
+        &aster_forge_metrics::NoopMetrics::arc(),
+    )
+    .await
+    .expect("the observer should connect")
+    .writer()
+    .clone()
+}
+
+/// Two acceptances of one invitation race (`PostgreSQL`, `MySQL`): the first holds the
+/// invitation row lock, the second is seen waiting for it, and once the first commits the
+/// second decides on the accepted row and is refused. Exactly one account is created. `SQLite`
+/// serializes the two write transactions at `BEGIN IMMEDIATE`, so there is no wait to observe.
+#[actix_web::test]
+async fn concurrent_acceptances_of_one_invitation_admit_exactly_one() {
+    use aster_forge_db::interleave::Scenario;
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
+    use aster_yggdrasil::api::error_code::AsterErrorCode;
+    use aster_yggdrasil::services::user::invitation::accept_invitation;
+
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    let Some(session) = Session::of(peer.writer_db())
+        .await
+        .expect("the peer session should be read")
+    else {
+        return;
+    };
+    let now = wall_now();
+    let invitation_id = insert_pending_invitation(
+        &state,
+        "race-token",
+        "race-invitee@example.com",
+        now,
+        now + Duration::hours(1),
+    )
+    .await;
+
+    let scenario = Scenario::new();
+    let after_lock = scenario
+        .arm("user_invitation_accept.after_lock")
+        .expect("the pause point arms");
+    let first_state = state.clone();
+    let first = scenario.spawn("first", async move {
+        accept_invitation(&first_state, "race-token", "first_invitee", "password123").await
+    });
+    let first_paused = after_lock
+        .reached()
+        .await
+        .expect("the first acceptance holds the invitation lock");
+    let mut second = tokio::spawn(async move {
+        accept_invitation(&peer, "race-token", "second_invitee", "password123").await
+    });
+    let observer = lock_observer(&state).await;
+    wait_for_lock_waiter(
+        &observer,
+        &[session],
+        &mut second,
+        "the second acceptance waits for the invitation lock",
+    )
+    .await;
+    first_paused.release();
+
+    let accepted = first
+        .join()
+        .await
+        .expect("the first acceptance finishes")
+        .expect("the first acceptance creates the account");
+    let error = second
+        .await
+        .expect("the second acceptance finishes")
+        .expect_err("the second acceptance is refused");
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::AuthInvitationAccepted
+    );
+
+    let row = user_invitation::Entity::find_by_id(invitation_id)
+        .one(state.writer_db())
+        .await
+        .expect("invitation lookup should succeed")
+        .expect("invitation row should exist");
+    assert_eq!(row.status, UserInvitationStatus::Accepted);
+    assert_eq!(row.accepted_user_id, Some(accepted.id));
+    assert!(
+        aster_yggdrasil::db::repository::user_repo::find_by_username(
+            state.writer_db(),
+            "second_invitee"
+        )
+        .await
+        .expect("user lookup should succeed")
+        .is_none(),
+        "the refused acceptance creates no account"
+    );
+    observer.close().await.expect("the observer closes");
+}
+
+/// An invitation that expires while an acceptance waits for its row lock is refused
+/// (`PostgreSQL`, `MySQL`): another transaction holds the invitation `FOR UPDATE`; the
+/// acceptance's clock reads before the expiry while the lock is held and after it once released
+/// (`LockAwareClock`), so the acceptance must read it after the lock and refuse.
+#[actix_web::test]
+async fn an_invitation_expiring_while_the_acceptance_waits_is_refused() {
+    use aster_forge_db::clock::LockAwareClock;
+    use aster_forge_db::lock::LockingSelect as _;
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
+    use aster_yggdrasil::api::error_code::AsterErrorCode;
+    use aster_yggdrasil::services::user::invitation::accept_invitation;
+
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    let Some(session) = Session::of(peer.writer_db())
+        .await
+        .expect("the peer session should be read")
+    else {
+        return;
+    };
+    let t0 = wall_now().timestamp();
+    let at = |seconds: i64| DateTime::<Utc>::from_timestamp(seconds, 0).expect("a valid timestamp");
+    insert_pending_invitation(
+        &state,
+        "expiring-token",
+        "expiring-invitee@example.com",
+        at(t0),
+        at(t0 + 60),
+    )
+    .await;
+    let clock = std::sync::Arc::new(LockAwareClock::new(t0 + 30, t0 + 120));
+    let waiter = common::rebuild_state(&peer, |parts| {
+        parts.clock = aster_forge_db::clock::Clock::new(clock.clone());
+    });
+
+    let holding = aster_forge_db::transaction::begin(state.writer_db())
+        .await
+        .expect("the holder begins");
+    let locked = user_invitation::Entity::find()
+        .filter(user_invitation::Column::Email.eq("expiring-invitee@example.com"))
+        .one_for_update(&holding)
+        .await
+        .expect("the holder locks the invitation");
+    assert!(locked.into_option().is_some(), "the invitation is locked");
+    let mut accepting = tokio::spawn(async move {
+        accept_invitation(&waiter, "expiring-token", "late_invitee", "password123").await
+    });
+    let observer = lock_observer(&state).await;
+    wait_for_lock_waiter(
+        &observer,
+        &[session],
+        &mut accepting,
+        "the acceptance waits for the invitation lock",
+    )
+    .await;
+    clock.release();
+    aster_forge_db::transaction::commit(holding)
+        .await
+        .expect("the holder releases the invitation");
+
+    let error = accepting
+        .await
+        .expect("the acceptance finishes")
+        .expect_err("an invitation expired after the wait is refused");
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::AuthInvitationExpired
+    );
+    assert_eq!(
+        clock.reads_while_held(),
+        0,
+        "the acceptance reads the clock only after the invitation lock"
+    );
+    assert!(
+        aster_yggdrasil::db::repository::user_repo::find_by_username(
+            state.writer_db(),
+            "late_invitee"
+        )
+        .await
+        .expect("user lookup should succeed")
+        .is_none(),
+        "the refused acceptance creates no account"
+    );
+    observer.close().await.expect("the observer closes");
 }

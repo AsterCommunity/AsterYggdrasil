@@ -48,7 +48,8 @@ pub async fn send_test_email(
     email: &str,
     triggered_by: Option<&str>,
 ) -> Result<()> {
-    let timestamp = state.clock().now().to_rfc3339();
+    // Shown in the test mail only.
+    let timestamp = crate::runtime::clock::read_time(state.clock())?.to_rfc3339();
     let site_url = site_url::public_site_url(state.runtime_config())
         .unwrap_or_else(|| "(not configured)".to_string());
     let triggered_by = triggered_by.unwrap_or("admin");

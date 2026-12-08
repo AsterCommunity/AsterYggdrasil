@@ -7,7 +7,7 @@ use aster_forge_tasks::TaskLease;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::BackgroundTaskKind;
 
-use super::TASK_PROCESSING_STALE_SECS;
+use super::TASK_LEASE_TTL;
 use super::lane::{TaskLane, TaskLaneConfig, task_lane};
 
 struct BackgroundTaskClaimStore<'a, State> {
@@ -26,9 +26,9 @@ where
     ///
     /// Selection, the shared concurrency quota recheck, and the per-row
     /// processing-token CAS all run inside one transaction: the shared quota
-    /// row is locked first, the currently active task count is rechecked
-    /// against `lane_config.limit`, and only then are due rows claimed with
-    /// fenced token updates.
+    /// row is locked first, the clock is read again under the lock, the
+    /// currently active task count is rechecked against `lane_config.limit`,
+    /// and only then are due rows claimed with fenced token updates.
     async fn claim(
         &self,
         request: aster_forge_tasks::TaskClaimRequest<BackgroundTaskKind, TaskLane>,
@@ -37,17 +37,21 @@ where
         let claim_limit = aster_forge_tasks::claim_limit_to_u64(request.max_claim);
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
-            self.state
+            aster_forge_db::pause_point!("background_task_claim.before_quota_lock");
+            let quota = self
+                .state
                 .forge_stores()
                 .system_config
                 .lock_key_in(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
                 .await?;
-            let active = background_task_repo::count_active_processing_by_kinds(
-                txn,
-                request.now,
-                lane_config.kinds,
-            )
-            .await?;
+            // Read after the quota lock, which may have waited behind another claim: the claim
+            // times derive from this reading, never from one taken before the lock (#169).
+            let now = self.state.clock().now(&quota)?;
+            let stale_before = request.lease_ttl.stale_before(now);
+            let lease_expires_at = request.lease_ttl.expires_at(now);
+            let active =
+                background_task_repo::count_active_processing_by_kinds(txn, now, lane_config.kinds)
+                    .await?;
             let available = aster_forge_tasks::available_lane_capacity(lane_config.limit, active);
             if available == 0 {
                 tracing::debug!(
@@ -61,8 +65,8 @@ where
 
             let due = background_task_repo::list_claimable_by_kinds(
                 txn,
-                request.now,
-                request.stale_before,
+                now,
+                stale_before,
                 lane_config.kinds,
                 claim_limit,
             )
@@ -79,10 +83,10 @@ where
                     txn,
                     candidate.task_id,
                     candidate.expected_processing_token,
-                    request.now,
-                    request.stale_before,
+                    now,
+                    stale_before,
                     candidate.next_processing_token,
-                    request.lease_expires_at,
+                    lease_expires_at,
                 )
                 .await?;
                 if !did_claim {
@@ -112,9 +116,8 @@ pub(super) async fn claim_due_for_lane(
         &BackgroundTaskClaimStore { state },
         lane_config,
         max_claim,
-        TASK_PROCESSING_STALE_SECS,
+        TASK_LEASE_TTL,
         task_lane,
-        state.clock().as_ref(),
     )
     .await
 }

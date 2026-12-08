@@ -1019,7 +1019,7 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     let Some(texture) = lock_by_id(db, texture.id).await? else {
         return Ok(None);
     };
-    let mut active: minecraft_texture::ActiveModel = texture.texture.into();
+    let mut active: minecraft_texture::ActiveModel = texture.into_row().texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
     }
@@ -1064,21 +1064,24 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
 /// concurrent rows referencing this asset via foreign-key checks (e.g. a
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<aster_forge_db::lock::Locked<'_, TextureAsset>>> {
     let texture = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .one_for_update(db)
         .await
-        .map_aster_err(AsterError::database_operation)
-        .map(|locked| {
-            locked
-                .into_option()
-                .map(aster_forge_db::lock::Locked::into_row)
+        .map_aster_err(AsterError::database_operation)?;
+    let Some(texture) = texture.into_option() else {
+        return Ok(None);
+    };
+    let blob = crate::db::repository::texture_blob_repo::find_by_id(db, texture.blob_id)
+        .await?
+        .ok_or_else(|| {
+            AsterError::record_not_found(format!("texture blob '{}'", texture.blob_id))
         })?;
-    match texture {
-        Some(row) => Ok(Some(attach_blob(db, row).await?)),
-        None => Ok(None),
-    }
+    Ok(Some(texture.map(|row| TextureAsset::from_parts(row, blob))))
 }
 
 /// Deletes any texture asset row by id for administrative cleanup, returning
@@ -1163,7 +1166,7 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
 mod tests {
     use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
     use crate::db::repository::{texture_blob_repo, user_repo};
-    use aster_forge_utils::time::{Clock, SystemClock};
+    use crate::runtime::test_support::wall_now;
     use aster_yggdrasil_model::entities::minecraft_texture;
     use aster_yggdrasil_model::types::{
         user::UserRole,
@@ -1178,7 +1181,7 @@ mod tests {
     async fn owner(db: &sea_orm::DatabaseConnection) -> i64 {
         user_repo::create(
             db,
-            SystemClock.now(),
+            wall_now(),
             "texture-repo-owner",
             "texture-repo-owner@example.test",
             "hash",
@@ -1192,7 +1195,7 @@ mod tests {
     async fn blob(db: &sea_orm::DatabaseConnection, hash: &str) -> i64 {
         texture_blob_repo::create(
             db,
-            SystemClock.now(),
+            wall_now(),
             texture_blob_repo::CreateTextureBlob {
                 hash,
                 storage_key: &format!("{}/{hash}.png", &hash[..2]),
@@ -1231,7 +1234,7 @@ mod tests {
             let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
                 create(
                     txn,
-                    SystemClock.now(),
+                    wall_now(),
                     CreateMinecraftTexture {
                         visibility,
                         ..texture_input(user_id, shared)
@@ -1276,7 +1279,7 @@ mod tests {
         let mut expected = Vec::new();
         for blob_id in [shared, other, shared, shared] {
             let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-                create(txn, SystemClock.now(), texture_input(user_id, blob_id)).await
+                create(txn, wall_now(), texture_input(user_id, blob_id)).await
             })
             .await
             .unwrap();
@@ -1307,12 +1310,12 @@ mod tests {
 
         let claimed = blob(&db, "cc33").await;
         assert!(
-            texture_blob_repo::claim_cleanup(&db, SystemClock.now(), claimed)
+            texture_blob_repo::claim_cleanup(&db, wall_now(), claimed)
                 .await
                 .unwrap()
         );
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, SystemClock.now(), texture_input(user_id, claimed)).await
+            create(txn, wall_now(), texture_input(user_id, claimed)).await
         })
         .await
         .unwrap_err();
@@ -1327,7 +1330,7 @@ mod tests {
                 .unwrap()
         );
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, SystemClock.now(), texture_input(user_id, claimed)).await
+            create(txn, wall_now(), texture_input(user_id, claimed)).await
         })
         .await
         .unwrap_err();
@@ -1339,7 +1342,7 @@ mod tests {
         // An unpublished reservation is caller misuse, not a lost race.
         let reserved = texture_blob_repo::reserve_upload(
             &db,
-            SystemClock.now(),
+            wall_now(),
             texture_blob_repo::CreateTextureBlob {
                 hash: "dd44",
                 storage_key: "dd/dd44/0.png",
@@ -1350,7 +1353,7 @@ mod tests {
         .await
         .unwrap();
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, SystemClock.now(), texture_input(user_id, reserved.id)).await
+            create(txn, wall_now(), texture_input(user_id, reserved.id)).await
         })
         .await
         .unwrap_err();

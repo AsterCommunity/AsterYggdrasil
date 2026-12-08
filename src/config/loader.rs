@@ -10,6 +10,52 @@ use secrecy::ExposeSecret;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, value};
 
+/// The `config.toml` keys earlier releases wrote, declared for Forge's config migrations.
+mod migrations;
+
+/// The prefix of the `ASTER__*` environment overrides.
+const ENV_PREFIX: &str = "ASTER";
+
+/// One reading of the environment for a read-only load: config-rs takes the overrides from it
+/// and Forge's `EnvironmentKeys` answers the config migrations' probe from the same variables,
+/// so the two never disagree about what is set.
+#[cfg(feature = "operations-cli")]
+pub(crate) struct EnvironmentSnapshot(config::Map<String, String>);
+
+#[cfg(feature = "operations-cli")]
+impl EnvironmentSnapshot {
+    /// The process environment. A variable whose name or value is not valid Unicode is skipped:
+    /// config-rs cannot read it either.
+    pub(crate) fn from_process() -> Self {
+        Self(
+            std::env::vars_os()
+                .filter_map(|(name, value)| {
+                    Some((name.into_string().ok()?, value.into_string().ok()?))
+                })
+                .collect(),
+        )
+    }
+
+    /// The given variables only, for tests.
+    #[cfg(test)]
+    pub(crate) fn from_pairs(values: &[(&str, &str)]) -> Self {
+        Self(
+            values
+                .iter()
+                .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+        )
+    }
+
+    fn source(&self) -> Environment {
+        process_environment().source(Some(self.0.clone()))
+    }
+
+    fn keys(&self) -> aster_forge_config::environment::EnvironmentKeys {
+        aster_forge_config::environment::EnvironmentKeys::from_names(ENV_PREFIX, self.0.keys())
+    }
+}
+
 /// Loads the static config for the current working directory, layering
 /// `ASTER__*` environment overrides on top of `./data/config.toml`.
 pub fn load() -> Result<Config> {
@@ -62,7 +108,7 @@ impl ConfigLocation {
     pub(crate) fn load_read_only(
         &self,
         database_url: Option<&str>,
-        environment: Environment,
+        environment: EnvironmentSnapshot,
     ) -> Result<Config> {
         if database_url.is_some_and(|url| url.trim().is_empty()) {
             return Err(AsterError::validation_error(
@@ -75,8 +121,10 @@ impl ConfigLocation {
                 self.path.display(),
             ))
         };
+        let environment_keys = environment.keys();
+        refuse_environment_collisions(&environment_keys)?;
         let environment = RawConfig::builder()
-            .add_source(environment)
+            .add_source(environment.source())
             .build()
             .map_err(|_| invalid_config())?;
         let env_database_url = environment.get_string("database.url").ok();
@@ -86,31 +134,23 @@ impl ConfigLocation {
                     .as_deref()
                     .is_some_and(|url| !url.trim().is_empty()));
         let mut builder = RawConfig::builder();
-        match std::fs::metadata(&self.path) {
-            Ok(metadata) if metadata.is_file() => {
-                let content = std::fs::read_to_string(&self.path).map_aster_err_ctx(
-                    &format!("failed to read {}", self.path.display()),
-                    AsterError::config_error,
-                )?;
-                // The parser can include raw TOML lines in diagnostics.
-                builder = builder.add_source(File::from_str(&content, FileFormat::Toml));
+        // Read the file as the next start will migrate it, without writing. Migration errors
+        // name keys and variables, never values.
+        let migrated = aster_forge_config::config_migrations::migrate_config_read_only(
+            &self.path,
+            &migrations::CONFIG_MIGRATIONS,
+            |path| environment_keys.sets(path),
+        )
+        .map_err(|error| AsterError::config_error(error.to_string()))?;
+        match migrated {
+            // The parser can include raw TOML lines in diagnostics.
+            Some(migrated) => {
+                builder = builder.add_source(File::from_str(migrated.content(), FileFormat::Toml));
             }
-            Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            None if allow_missing => {}
+            None => {
                 return Err(AsterError::config_error(format!(
                     "configuration file '{}' does not exist; specify --config-file/--data-dir or --database-url",
-                    self.path.display(),
-                )));
-            }
-            Err(error) => {
-                return Err(AsterError::config_error(format!(
-                    "cannot access configuration file '{}': {error}",
-                    self.path.display(),
-                )));
-            }
-            Ok(_) => {
-                return Err(AsterError::config_error(format!(
-                    "configuration path '{}' is not a file",
                     self.path.display(),
                 )));
             }
@@ -196,6 +236,7 @@ fn load_from(
     env_database_url: Option<&str>,
     include_env: bool,
 ) -> Result<Config> {
+    migrate_config_file(config_path, include_env)?;
     ensure_default_config_exists(config_path, &Config::default())?;
     let stable_defaults_config = ensure_stable_default_config_keys(config_path, None)?;
 
@@ -233,10 +274,56 @@ fn load_from(
     Ok(cfg)
 }
 
+/// Rewrites the keys earlier releases wrote in `config_path` (after saving a backup), before
+/// anything else reads or writes the file. Refuses an environment override of an old key, since
+/// overrides are never rewritten.
+fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
+    let environment = aster_forge_config::environment::EnvironmentKeys::from_process(ENV_PREFIX);
+    if include_env {
+        refuse_environment_collisions(&environment)?;
+    }
+    let report = aster_forge_config::config_migrations::migrate_config(
+        config_path,
+        &migrations::CONFIG_MIGRATIONS,
+        |path| include_env && environment.sets(path),
+        &aster_forge_utils::time::SystemClock,
+    )
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "failed to migrate {}: {error}",
+            config_path.display()
+        ))
+    })?;
+    // stderr on purpose: this runs before logging is initialised, so a tracing event would be
+    // dropped. The report's Display is the operator's message (keys and files, never values).
+    if !report.is_empty() {
+        eprintln!("{report}");
+    }
+    Ok(())
+}
+
+/// Refuses `ASTER__` variables that set one key more than once (`ASTER__AUTH__JWT_SECRET` and
+/// `aster__auth.jwt_secret`, or a key and a key below it): config-rs applies them in `HashMap`
+/// order, so the value it loads would be random (AF #432). The message names the variables and
+/// the key, never a value.
+fn refuse_environment_collisions(
+    keys: &aster_forge_config::environment::EnvironmentKeys,
+) -> Result<()> {
+    let collisions: Vec<String> = keys
+        .collisions()
+        .map(|collision| collision.to_string())
+        .collect();
+    if collisions.is_empty() {
+        return Ok(());
+    }
+    Err(AsterError::config_error(collisions.join("; ")))
+}
+
 pub(crate) fn process_environment() -> Environment {
-    Environment::with_prefix("ASTER")
-        .separator("__")
-        .try_parsing(true)
+    // No `try_parsing`: it rewrites every value that looks like a bool or a number before
+    // serde sees it (`007123` → `7123`, `1.50` → `1.5`), corrupting string fields such as
+    // secrets. config-rs still parses a string for a numeric or bool field.
+    Environment::with_prefix(ENV_PREFIX).separator("__")
 }
 
 fn deserialize_config(raw: RawConfig, base_dir: &Path, config_path: &Path) -> Result<Config> {

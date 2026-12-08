@@ -40,10 +40,16 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
             default_ttl: 60,
             ..Default::default()
         },
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
+    .await
+    .expect("test cache should build");
+    let rate_limiter = common::memory_rate_limiter(
+        cache.clone(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+    )
     .await;
-    let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
     let state = common::rebuild_state(&base, |parts| {
         parts.config = std::sync::Arc::new(config);
         parts.cache = cache;
