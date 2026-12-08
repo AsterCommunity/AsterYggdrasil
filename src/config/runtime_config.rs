@@ -186,22 +186,30 @@ impl RuntimeConfig {
     }
 
     fn replace(&self, configs: Vec<SystemConfigEntry>) -> Vec<RuntimeConfigChange> {
+        let mut lifetimes = self.token_lifetimes.write();
         let changes = self.snapshot.replace(configs);
-        self.update_token_lifetimes(&changes);
+        self.update_token_lifetimes(&mut lifetimes, &changes);
         changes
     }
 
     /// Takes over the token lifetimes named in `changes`. An invalid one is
     /// logged when it arrives, and the last valid one stays in use.
-    fn update_token_lifetimes(&self, changes: &[RuntimeConfigChange]) {
+    ///
+    /// Every snapshot write holds the lifetime lock across the write and this
+    /// update (`lifetimes` is its guard), so the value read here is the one
+    /// that change wrote: a valid value can't be lost to a concurrent invalid
+    /// one, and of two changes the later one stays.
+    fn update_token_lifetimes(
+        &self,
+        lifetimes: &mut TokenLifetimes,
+        changes: &[RuntimeConfigChange],
+    ) {
         let changed = |key: &str| {
             changes.iter().any(|change| match change {
                 RuntimeConfigChange::Upserted(config) => config.key == key,
                 RuntimeConfigChange::Removed(removed) => removed == key,
             })
         };
-        let mut guard = self.token_lifetimes.write();
-        let lifetimes = &mut *guard;
         for (key, default, lifetime) in [
             (
                 auth_runtime::AUTH_ACCESS_TOKEN_TTL_SECS_KEY,
@@ -217,7 +225,6 @@ impl RuntimeConfig {
             if !changed(key) {
                 continue;
             }
-            // Read under the lock, so of two concurrent changes the newer value stays.
             match self
                 .snapshot
                 .get(key)
@@ -309,15 +316,17 @@ impl RuntimeConfig {
     /// Applies a single stored row to the snapshot. Rows flagged
     /// `requires_restart` keep their previous value until restart.
     pub fn apply(&self, config: SystemConfigEntry) {
+        let mut lifetimes = self.token_lifetimes.write();
         if let Some(change) = self.snapshot.apply(config) {
-            self.update_token_lifetimes(std::slice::from_ref(&change));
+            self.update_token_lifetimes(&mut lifetimes, std::slice::from_ref(&change));
         }
     }
 
     /// Removes `key` from the snapshot so reads fall back to defaults.
     pub fn remove(&self, key: &str) {
+        let mut lifetimes = self.token_lifetimes.write();
         if let Some(change) = self.snapshot.remove(key) {
-            self.update_token_lifetimes(std::slice::from_ref(&change));
+            self.update_token_lifetimes(&mut lifetimes, std::slice::from_ref(&change));
         }
     }
 }
