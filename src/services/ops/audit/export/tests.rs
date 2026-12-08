@@ -2,6 +2,7 @@ use futures::StreamExt;
 
 use super::*;
 use crate::runtime::AppState;
+use crate::runtime::test_support::wall_now;
 use aster_forge_audit::{AUDIT_CSV_BATCH_SIZE, AuditLogCreate};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
@@ -19,7 +20,7 @@ fn unfiltered() -> AuditLogFilters {
 /// Stores `count` entries in one transaction, `entity_id` counting from 1.
 async fn insert_entries(state: &AppState, count: i64, action: AuditAction) {
     let store = &state.forge_stores.audit_logs;
-    let created_at = state.clock.now();
+    let created_at = wall_now();
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         for entity_id in 1..=count {
             let outcome = store

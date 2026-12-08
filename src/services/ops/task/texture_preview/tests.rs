@@ -44,9 +44,11 @@ async fn ensure(state: &AppState) -> TexturePreviewTaskState {
 #[tokio::test]
 async fn first_request_enqueues_one_pending_task_for_the_variant() {
     let state = crate::runtime::test_support::setup_state().await;
+    let mut wakes = state.background_task_dispatch_wakeup().observe();
 
     assert_eq!(ensure(&state).await, TexturePreviewTaskState::Pending);
 
+    assert!(wakes.take(), "an enqueued task wakes the dispatcher");
     let tasks = tasks(&state).await;
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].status, BackgroundTaskStatus::Pending);
@@ -62,8 +64,8 @@ async fn first_request_enqueues_one_pending_task_for_the_variant() {
 }
 
 /// The latest task's status decides the outcome, as Forge's state contract
-/// prescribes, through the product's own lookup, insert and status mapping.
-// TODO(AF #429): assert the wake contract with the Forge test observer
+/// prescribes, through the product's own lookup, insert and status mapping:
+/// an enqueued or still active task wakes the dispatcher, a failed one does not.
 #[tokio::test]
 async fn every_latest_status_follows_the_forge_state_contract() {
     use BackgroundTaskStatus::{Canceled, Failed, Pending, Processing, Retry, Succeeded};
@@ -72,15 +74,21 @@ async fn every_latest_status_follows_the_forge_state_contract() {
         ensure(&state).await;
         let first = tasks(&state).await.remove(0);
         set_status(&state, first.id, status).await;
+        let mut wakes = state.background_task_dispatch_wakeup().observe();
 
         let outcome = ensure(&state).await;
 
-        let (expected, rows) = match status {
-            Pending | Processing | Retry => (TexturePreviewTaskState::Pending, 1),
-            Failed => (TexturePreviewTaskState::Failed, 1),
-            Succeeded | Canceled => (TexturePreviewTaskState::Pending, 2),
+        let (expected, rows, wakes_dispatcher) = match status {
+            Pending | Processing | Retry => (TexturePreviewTaskState::Pending, 1, true),
+            Failed => (TexturePreviewTaskState::Failed, 1, false),
+            Succeeded | Canceled => (TexturePreviewTaskState::Pending, 2, true),
         };
         assert_eq!(outcome, expected, "{status:?}");
+        assert_eq!(
+            wakes.take(),
+            wakes_dispatcher,
+            "{status:?}: dispatcher wake"
+        );
         let tasks = tasks(&state).await;
         assert_eq!(tasks.len(), rows, "{status:?}");
         assert_eq!(
@@ -143,7 +151,12 @@ async fn concurrent_first_requests_enqueue_twice_then_later_requests_reuse_a_tas
         .expect("ensure should succeed")
     };
 
+    let mut wakes = state.background_task_dispatch_wakeup().observe();
+
     let (first, second) = tokio::join!(request(), request());
+
+    // Wakes coalesce, so the race can only show that one happened.
+    assert!(wakes.take(), "the racing inserts wake the dispatcher");
 
     for outcome in [first, second] {
         assert!(

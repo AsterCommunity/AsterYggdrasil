@@ -166,7 +166,7 @@ pub async fn prepare_csv_export<S: SharedRuntimeState>(
     ensure_export_size(export.total())?;
     let file_name = format!(
         "asteryggdrasil-audit-{}.csv",
-        state.clock().now().format("%Y%m%dT%H%M%SZ")
+        crate::runtime::clock::read_time(state.clock())?.format("%Y%m%dT%H%M%SZ")
     );
     Ok(AuditCsvDownload { export, file_name })
 }

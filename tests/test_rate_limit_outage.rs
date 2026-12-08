@@ -206,9 +206,13 @@ async fn an_evicting_redis_is_refused_unless_the_risk_is_accepted() {
 /// One instance's GCRA limiter on its own Redis connection, under the
 /// configured eviction policy, as startup builds it.
 async fn instance(endpoint: &str, config: &RateLimitConfig) -> GcraLimiter {
-    GcraLimiter::new(redis_cache(endpoint).await, config.redis_eviction)
-        .await
-        .expect("the Redis container passes the GCRA startup checks")
+    GcraLimiter::new(
+        redis_cache(endpoint).await,
+        config.redis_eviction,
+        Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await
+    .expect("the Redis container passes the GCRA startup checks")
 }
 
 #[tokio::test]

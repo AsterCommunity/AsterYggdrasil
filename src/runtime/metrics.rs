@@ -47,15 +47,6 @@ mod tests {
     use actix_web::web;
     use actix_web::{App, http::StatusCode, test as actix_test};
 
-    /// Production shape: the HTTP component registers one process-wide
-    /// checker (api/http.rs); tests that mount the scrape route do the same.
-    #[cfg(feature = "metrics")]
-    fn scrape_auth_data(
-        prometheus: &aster_forge_metrics::PrometheusSettings,
-    ) -> web::Data<aster_forge_middleware::actix::metrics_auth::MetricsBasicAuth> {
-        crate::api::routes::health::metrics_basic_auth(prometheus).unwrap()
-    }
-
     fn test_frontend() -> actix_web::web::Data<crate::api::routes::frontend::FrontendSite> {
         actix_web::web::Data::new(crate::api::routes::frontend::FrontendSite::embedded())
     }
@@ -115,7 +106,9 @@ mod tests {
         let app = actix_test::init_service(
             App::new()
                 .app_data(web::Data::new(recorder.provider().unwrap()))
-                .app_data(scrape_auth_data(&config.prometheus))
+                .app_data(crate::api::routes::health::metrics_basic_auth(
+                    &config.prometheus,
+                ))
                 .configure(|cfg| {
                     crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
@@ -232,7 +225,9 @@ mod tests {
 
             let app = App::new().app_data(web::Data::new(provider.clone()));
             #[cfg(feature = "metrics")]
-            let app = app.app_data(scrape_auth_data(&config.prometheus));
+            let app = app.app_data(crate::api::routes::health::metrics_basic_auth(
+                &config.prometheus,
+            ));
             let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
             let app = actix_test::init_service(app.configure(|cfg| {
                 crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
@@ -290,7 +285,9 @@ mod tests {
             App::new()
                 .app_data(web::Data::new(state))
                 .app_data(web::Data::new(recorder.provider().unwrap()))
-                .app_data(scrape_auth_data(&config.prometheus))
+                .app_data(crate::api::routes::health::metrics_basic_auth(
+                    &config.prometheus,
+                ))
                 .configure(|cfg| {
                     crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
