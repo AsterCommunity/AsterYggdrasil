@@ -736,6 +736,50 @@ async fn admin_external_auth_provider_test_reports_unreachable_issuer_as_unavail
     );
 }
 
+/// An issuer an administrator has to fix (Forge's `Invalid` class: here its
+/// discovery document is missing) fails the provider test with a 400 on the
+/// tested settings, not with the 503 of an outage.
+#[actix_web::test]
+async fn admin_external_auth_provider_test_reports_a_wrong_issuer_as_invalid_settings() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("listener should bind");
+    let issuer_url = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().expect("listener address").port()
+    );
+    let server = actix_web::HttpServer::new(|| {
+        actix_web::App::new().default_service(actix_web::web::to(|| async {
+            actix_web::HttpResponse::NotFound().finish()
+        }))
+    })
+    .workers(1)
+    .listen(listener)
+    .expect("issuer stub should listen")
+    .run();
+    let issuer = server.handle();
+    tokio::spawn(server);
+
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers/test")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "oidc",
+            "issuer_url": issuer_url,
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "external_auth.provider_misconfigured");
+
+    issuer.stop(true).await;
+}
+
 #[actix_web::test]
 async fn start_login_requires_public_site_url_for_callback_redirect_uri() {
     let (mock_provider, server) = start_mock_external_auth_provider().await;

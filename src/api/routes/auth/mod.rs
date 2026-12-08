@@ -24,7 +24,6 @@ use crate::services::auth::local;
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_middleware::actix::csrf::{RequestSourceMode, build_csrf_token};
-use aster_forge_utils::numbers::u64_to_i64;
 use serde::Serialize;
 
 use self::cookies::{build_access_cookie, build_csrf_cookie, build_refresh_cookie};
@@ -184,8 +183,8 @@ pub(super) fn authenticated_response_with_body<T: Serialize>(
     let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
     let secure = auth_policy.cookie_secure;
     let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
+    let access_ttl = i64::from(auth_policy.access_token_ttl.as_secs());
+    let refresh_ttl = i64::from(auth_policy.refresh_token_ttl.as_secs());
 
     Ok(HttpResponse::Ok()
         .cookie_0_18(build_access_cookie(
@@ -218,8 +217,8 @@ pub(super) fn authenticated_redirect_response(
     let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
     let secure = auth_policy.cookie_secure;
     let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
+    let access_ttl = i64::from(auth_policy.access_token_ttl.as_secs());
+    let refresh_ttl = i64::from(auth_policy.refresh_token_ttl.as_secs());
 
     Ok(HttpResponse::Found()
         .append_header((header::LOCATION, location))

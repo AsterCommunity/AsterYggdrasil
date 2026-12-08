@@ -20,7 +20,6 @@ use futures::future::Ready;
 
 use self::constants::{ALLOWED_HEADERS, ALLOWED_METHODS, EXPOSE_HEADERS};
 use crate::api::middleware::csrf;
-use crate::config::cors;
 use crate::errors::AsterError;
 use crate::runtime::AppState;
 
@@ -54,9 +53,7 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
             let state = req
                 .app_data::<web::Data<AppState>>()
                 .ok_or_else(|| AsterError::internal_error("AppState not found"))?;
-            Ok(cors::runtime_cors_policy(
-                state.get_ref().runtime_config.as_ref(),
-            ))
+            Ok(state.get_ref().runtime_config.cors_policy())
         },
         is_cors_exempt_path,
         map_cors_error,

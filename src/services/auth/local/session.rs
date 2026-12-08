@@ -576,8 +576,7 @@ where
 {
     use aster_forge_auth::{SessionId, SessionVersion};
 
-    let auth_policy =
-        crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let lifetimes = state.runtime_config().token_lifetimes();
     let runtimes = state.runtime_config().auth_runtimes()?;
     let session = SessionId::new(
         session_id
@@ -596,6 +595,7 @@ where
             session.clone(),
             version,
             forge_restriction(password_change),
+            lifetimes,
         )
         .map_err(|error| {
             AsterError::internal_error(format!("forge jwt issuance failed: {error}"))
@@ -610,7 +610,7 @@ where
         session_id: session.as_str().to_owned(),
         refresh_jti: pair.refresh_jti.as_str().to_owned(),
         refresh_expires_at,
-        access_expires_in: auth_policy.access_token_ttl_secs,
+        access_expires_in: u64::from(lifetimes.access.as_secs()),
     })
 }
 

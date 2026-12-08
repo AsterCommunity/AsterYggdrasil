@@ -34,7 +34,7 @@ Relative paths resolve against the directory containing `data/config.toml`. The 
 
 ### Argon2 Concurrency
 
-`auth.password_hash_max_concurrency` caps the number of Argon2 hash/verify jobs per process. The default is `2`, sourced from Forge's `DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY`. Each job reserves about 64 MiB of working memory, so the default allows roughly 128 MiB of concurrent Argon2 memory. Small instances can use `1`; before increasing it, account for instance memory and concurrent logins. This is static config and requires a restart.
+`auth.password_hash_max_concurrency` caps the number of Argon2 hash/verify jobs per process. The default is `2`, sourced from Forge's `DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY`. Each job reserves about 64 MiB of working memory, so the default allows roughly 128 MiB of concurrent Argon2 memory. Small instances can use `1`; before increasing it, account for instance memory and concurrent logins. Values from 1 to 64 are accepted; anything else refuses startup. This is static config and requires a restart.
 
 `config_sync` synchronizes runtime-config reload hints in multi-process deployments. It is disabled by
 default and is not needed for single-process deployments. The currently implemented backend is
@@ -43,7 +43,9 @@ the Redis database number in `endpoint` (`com:astercosm:yggdrasil:config_reload:
 deployments sharing one Redis server stay apart by using different database numbers. There is no
 `topic` setting: a `topic` in `config.toml` is removed at startup, and `ASTER__CONFIG_SYNC__TOPIC`
 refuses startup. Notifications only carry reload hints and changed keys; other
-processes reload runtime config from the database instead of trusting values from pub/sub. Forge
+processes reload runtime config from the database instead of trusting values from pub/sub. Every
+process also compares its cached runtime config with the database about every 3 minutes, so a change
+whose notification was lost still applies within that time. Forge
 generates a process-level runtime ID automatically to ignore local notification echoes; products do
 not configure it.
 When the metrics feature is enabled, config writes, deletes, signing-key rotation, and remote reload
