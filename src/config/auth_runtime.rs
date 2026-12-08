@@ -8,8 +8,8 @@ use crate::errors::{AsterError, Result};
 use aster_forge_auth::{BoundedSetting, TokenLifetime, TokenLifetimeBounds, TokenLifetimes};
 use aster_forge_config::{
     SystemConfigEntry, normalize_bool_config_value, normalize_bounded_u64_config_value,
-    parse_single_string_enum_selection, read_bool as forge_read_bool, read_bounded_u64,
-    read_positive_u64 as forge_read_positive_u64,
+    normalize_positive_u64_config_value, parse_single_string_enum_selection,
+    read_bool as forge_read_bool, read_bounded_u64, read_positive_u64 as forge_read_positive_u64,
 };
 
 pub use crate::config::definitions::{
@@ -521,9 +521,14 @@ pub fn normalize_auth_bool_config_value(key: &str, value: &str) -> Result<String
     normalize_bool_config_value(key, value).map_err(Into::into)
 }
 
+/// Validates a stored number of seconds as a positive integer.
+pub fn normalize_positive_seconds_config_value(key: &str, value: &str) -> Result<String> {
+    normalize_positive_u64_config_value(key, value).map_err(Into::into)
+}
+
 /// Validates a token lifetime as Forge's [`TokenLifetime`] and stores it as a
 /// plain number of seconds.
-pub fn normalize_token_ttl_config_value(key: &str, value: &str) -> Result<String> {
+pub fn normalize_token_lifetime_config_value(key: &str, value: &str) -> Result<String> {
     value
         .parse::<TokenLifetime>()
         .map(|lifetime| lifetime.to_string())
