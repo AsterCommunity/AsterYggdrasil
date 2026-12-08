@@ -702,3 +702,225 @@ async fn test_invitation_expiry_follows_the_injected_clock() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "auth.invitation_expired");
 }
+
+/// A pending invitation for `token`, issued by a fresh admin: the race tests accept it through
+/// the service, so they need the raw token, which the API only puts into the mail.
+async fn insert_pending_invitation(
+    state: &aster_yggdrasil::runtime::AppState,
+    token: &str,
+    email: &str,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+) -> i64 {
+    let inviter = aster_yggdrasil::db::repository::user_repo::create(
+        state.writer_db(),
+        created_at,
+        "race_inviter",
+        "race-inviter@example.com",
+        "hash",
+        aster_yggdrasil::types::user::UserRole::Admin,
+    )
+    .await
+    .expect("the inviter should be created");
+    user_invitation::ActiveModel {
+        email: Set(email.to_owned()),
+        token_hash: Set(aster_forge_crypto::sha256_hex(token.as_bytes())),
+        status: Set(UserInvitationStatus::Pending),
+        invited_by: Set(inviter.id),
+        accepted_user_id: Set(None),
+        expires_at: Set(expires_at),
+        created_at: Set(created_at),
+        updated_at: Set(created_at),
+        accepted_at: Set(None),
+        revoked_at: Set(None),
+        ..Default::default()
+    }
+    .insert(state.writer_db())
+    .await
+    .expect("the invitation should be inserted")
+    .id
+}
+
+/// A connection of its own, to watch the lock-wait view while both instance pools are busy.
+async fn lock_observer(state: &aster_yggdrasil::runtime::AppState) -> sea_orm::DatabaseConnection {
+    aster_yggdrasil::db::open_database(
+        &state.config.database_config().expect("database config"),
+        &aster_forge_metrics::NoopMetrics::arc(),
+    )
+    .await
+    .expect("the observer should connect")
+    .writer()
+    .clone()
+}
+
+/// Two acceptances of one invitation race (`PostgreSQL`, `MySQL`): the first holds the
+/// invitation row lock, the second is seen waiting for it, and once the first commits the
+/// second decides on the accepted row and is refused. Exactly one account is created. `SQLite`
+/// serializes the two write transactions at `BEGIN IMMEDIATE`, so there is no wait to observe.
+#[actix_web::test]
+async fn concurrent_acceptances_of_one_invitation_admit_exactly_one() {
+    use aster_forge_db::interleave::Scenario;
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
+    use aster_yggdrasil::api::error_code::AsterErrorCode;
+    use aster_yggdrasil::services::user::invitation::accept_invitation;
+
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    let Some(session) = Session::of(peer.writer_db())
+        .await
+        .expect("the peer session should be read")
+    else {
+        return;
+    };
+    let now = wall_now();
+    let invitation_id = insert_pending_invitation(
+        &state,
+        "race-token",
+        "race-invitee@example.com",
+        now,
+        now + Duration::hours(1),
+    )
+    .await;
+
+    let scenario = Scenario::new();
+    let after_lock = scenario
+        .arm("user_invitation_accept.after_lock")
+        .expect("the pause point arms");
+    let first_state = state.clone();
+    let first = scenario.spawn("first", async move {
+        accept_invitation(&first_state, "race-token", "first_invitee", "password123").await
+    });
+    let first_paused = after_lock
+        .reached()
+        .await
+        .expect("the first acceptance holds the invitation lock");
+    let mut second = tokio::spawn(async move {
+        accept_invitation(&peer, "race-token", "second_invitee", "password123").await
+    });
+    let observer = lock_observer(&state).await;
+    wait_for_lock_waiter(
+        &observer,
+        &[session],
+        &mut second,
+        "the second acceptance waits for the invitation lock",
+    )
+    .await;
+    first_paused.release();
+
+    let accepted = first
+        .join()
+        .await
+        .expect("the first acceptance finishes")
+        .expect("the first acceptance creates the account");
+    let error = second
+        .await
+        .expect("the second acceptance finishes")
+        .expect_err("the second acceptance is refused");
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::AuthInvitationAccepted
+    );
+
+    let row = user_invitation::Entity::find_by_id(invitation_id)
+        .one(state.writer_db())
+        .await
+        .expect("invitation lookup should succeed")
+        .expect("invitation row should exist");
+    assert_eq!(row.status, UserInvitationStatus::Accepted);
+    assert_eq!(row.accepted_user_id, Some(accepted.id));
+    assert!(
+        aster_yggdrasil::db::repository::user_repo::find_by_username(
+            state.writer_db(),
+            "second_invitee"
+        )
+        .await
+        .expect("user lookup should succeed")
+        .is_none(),
+        "the refused acceptance creates no account"
+    );
+    observer.close().await.expect("the observer closes");
+}
+
+/// An invitation that expires while an acceptance waits for its row lock is refused
+/// (`PostgreSQL`, `MySQL`): another transaction holds the invitation `FOR UPDATE`; the
+/// acceptance's clock reads before the expiry while the lock is held and after it once released
+/// (`LockAwareClock`), so the acceptance must read it after the lock and refuse.
+#[actix_web::test]
+async fn an_invitation_expiring_while_the_acceptance_waits_is_refused() {
+    use aster_forge_db::clock::LockAwareClock;
+    use aster_forge_db::lock::LockingSelect as _;
+    use aster_forge_db::lock_wait::{Session, wait_for_lock_waiter};
+    use aster_yggdrasil::api::error_code::AsterErrorCode;
+    use aster_yggdrasil::services::user::invitation::accept_invitation;
+
+    let (state, peer, _guard) = common::setup_instance_pair().await;
+    let Some(session) = Session::of(peer.writer_db())
+        .await
+        .expect("the peer session should be read")
+    else {
+        return;
+    };
+    let t0 = wall_now().timestamp();
+    let at = |seconds: i64| DateTime::<Utc>::from_timestamp(seconds, 0).expect("a valid timestamp");
+    insert_pending_invitation(
+        &state,
+        "expiring-token",
+        "expiring-invitee@example.com",
+        at(t0),
+        at(t0 + 60),
+    )
+    .await;
+    let clock = std::sync::Arc::new(LockAwareClock::new(t0 + 30, t0 + 120));
+    let waiter = common::rebuild_state(&peer, |parts| {
+        parts.clock = aster_forge_db::clock::Clock::new(clock.clone());
+    });
+
+    let holding = aster_forge_db::transaction::begin(state.writer_db())
+        .await
+        .expect("the holder begins");
+    let locked = user_invitation::Entity::find()
+        .filter(user_invitation::Column::Email.eq("expiring-invitee@example.com"))
+        .one_for_update(&holding)
+        .await
+        .expect("the holder locks the invitation");
+    assert!(locked.into_option().is_some(), "the invitation is locked");
+    let mut accepting = tokio::spawn(async move {
+        accept_invitation(&waiter, "expiring-token", "late_invitee", "password123").await
+    });
+    let observer = lock_observer(&state).await;
+    wait_for_lock_waiter(
+        &observer,
+        &[session],
+        &mut accepting,
+        "the acceptance waits for the invitation lock",
+    )
+    .await;
+    clock.release();
+    aster_forge_db::transaction::commit(holding)
+        .await
+        .expect("the holder releases the invitation");
+
+    let error = accepting
+        .await
+        .expect("the acceptance finishes")
+        .expect_err("an invitation expired after the wait is refused");
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::AuthInvitationExpired
+    );
+    assert_eq!(
+        clock.reads_while_held(),
+        0,
+        "the acceptance reads the clock only after the invitation lock"
+    );
+    assert!(
+        aster_yggdrasil::db::repository::user_repo::find_by_username(
+            state.writer_db(),
+            "late_invitee"
+        )
+        .await
+        .expect("user lookup should succeed")
+        .is_none(),
+        "the refused acceptance creates no account"
+    );
+    observer.close().await.expect("the observer closes");
+}

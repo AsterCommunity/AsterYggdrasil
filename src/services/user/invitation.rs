@@ -242,6 +242,7 @@ where
         else {
             return Err(invitation_invalid_error());
         };
+        aster_forge_db::pause_point!("user_invitation_accept.after_lock");
         // Read after the invitation lock: an invitation that expires while this waits for a
         // concurrent acceptance is refused, and the time dates the new account.
         let now = state.clock().now(&invitation)?;
