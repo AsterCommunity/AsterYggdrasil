@@ -63,6 +63,7 @@ async fn first_request_enqueues_one_pending_task_for_the_variant() {
 
 /// The latest task's status decides the outcome, as Forge's state contract
 /// prescribes, through the product's own lookup, insert and status mapping.
+// TODO(AF #429): assert the wake contract with the Forge test observer
 #[tokio::test]
 async fn every_latest_status_follows_the_forge_state_contract() {
     use BackgroundTaskStatus::{Canceled, Failed, Pending, Processing, Retry, Succeeded};

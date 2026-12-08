@@ -23,6 +23,7 @@ const METRICS_REALM: &str = "AsterYggdrasil metrics";
 ///
 /// [`aster_forge_middleware::actix::metrics_auth::MetricsBasicAuthError`] when the realm cannot
 /// be sent in a challenge.
+// TODO(AF #428): drop the impossible-error mapping once MetricsBasicAuth::new is infallible
 #[cfg(feature = "metrics")]
 pub fn metrics_basic_auth(
     prometheus: &aster_forge_metrics::PrometheusSettings,
