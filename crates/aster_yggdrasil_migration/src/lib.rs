@@ -48,7 +48,7 @@ mod m20261208_000006_end_integer_subject_sessions;
 pub mod texture_search;
 mod time;
 
-pub use coordination::{MIGRATION_LOCK_NAMESPACE, MigrationRunError, forge_migrations};
+pub use coordination::{MIGRATION_LOCK_NAMESPACE, forge_migrations};
 
 /// Entry point for running the Yggdrasil schema migrations: [`Migrator::run`] at startup.
 pub struct Migrator;

@@ -402,7 +402,7 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
         error
             .operator_detail()
             .to_string()
-            .contains("single-connection writer pool")
+            .contains("writer pool of exactly one connection")
     );
     assert!(
         !SchemaManager::new(&db)

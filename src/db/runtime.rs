@@ -85,7 +85,7 @@ pub async fn prepare_database_handles(
 /// Writes the operator view of a failed startup migration: the step and the driver's own
 /// message. For stderr or the startup log only, never a response: it may quote SQL and values.
 fn report_migration_failure(
-    error: &aster_yggdrasil_migration::MigrationRunError,
+    error: &aster_forge_db_migration::ForgeMigrationsError,
     out: &mut impl std::io::Write,
 ) {
     if let Err(write_error) = writeln!(
