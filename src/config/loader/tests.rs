@@ -573,30 +573,63 @@ fn shipped_example_config_loads() {
 }
 
 #[test]
-fn earlier_logging_keys_are_refused_at_load() {
+fn earlier_logging_keys_and_the_config_sync_topic_are_migrated_at_load() {
     use super::ConfigLocation;
 
-    let instance = make_temp_dir("earlier-logging-keys");
-    write(
-        &instance.join("config.toml"),
-        br#"[logging]
+    let instance = make_temp_dir("earlier-config-keys");
+    let earlier = br#"[logging]
 level = "info"
 format = "text"
 file = ""
 enable_rotation = true
 max_backups = 5
-"#,
-    );
+
+[config_sync]
+backend = "disabled"
+endpoint = ""
+topic = "aster_yggdrasil.config_reload"
+"#;
+    write(&instance.join("config.toml"), earlier);
     let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
-    let error = super::load_at(&location).unwrap_err();
-    let message = error.message();
-    assert!(
-        message.contains(
-            "logging.format, logging.file, logging.enable_rotation, logging.max_backups in '"
-        ) && message.contains("belong to the earlier [logging] shape")
-            && message.contains("[[logging.outputs]]\nkind = \"console\"\nformat = \"text\"\n"),
-        "the error names the refused keys and the replacement: {message}"
+    let config = super::load_at(&location).expect("the earlier keys should be migrated");
+    assert_eq!(
+        config.logging,
+        aster_forge_logging::LoggingConfig::default()
     );
+
+    let rewritten = std::fs::read_to_string(instance.join("config.toml")).unwrap();
+    assert!(rewritten.contains("[[logging.outputs]]"), "{rewritten}");
+    assert!(!rewritten.contains("max_backups"), "{rewritten}");
+    assert!(!rewritten.contains("topic"), "{rewritten}");
+    let backups: Vec<_> = std::fs::read_dir(&instance)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("config.toml.bak-"))
+        })
+        .collect();
+    assert_eq!(
+        backups.len(),
+        1,
+        "one backup of the earlier file: {backups:?}"
+    );
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), earlier);
+
+    // A second start finds nothing to migrate and writes no further backup.
+    super::load_at(&location).expect("the migrated file should load");
+    let backup_count = std::fs::read_dir(&instance)
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("config.toml.bak-")
+        })
+        .count();
+    assert_eq!(backup_count, 1);
 
     let _ = std::fs::remove_dir_all(instance);
 }

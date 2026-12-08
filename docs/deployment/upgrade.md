@@ -15,7 +15,7 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 1. 阅读更新日志中对应版本的章节，尤其是 **Breaking Changes**。
 2. 把 `config.toml`、数据库和对象存储后端作为一套备份（见[备份对象](/deployment/#备份对象)）。
 3. 确认数据库账号可以建表和改表：启动时会执行迁移。
-4. 启动新版本**之前**，按下面列出的每一项修改 `config.toml`。
+4. 启动新版本**之前**，完成该版本列出的手动修改，并取消它会拒绝的环境变量。
 5. 停掉旧版本，启动新版本，观察日志直到服务正常监听且没有迁移错误。
 6. 按[升级后检查](#after-upgrading)逐项确认。
 
@@ -28,36 +28,44 @@ description: AsterYggdrasil 升级清单，覆盖升级前备份、会拒绝启�
 - 运行时配置、邮件 outbox、审计日志、定时任务和运行时 lease 移到 AsterForge 自己的表。迁移会复制数据并删除旧表，仍在运行的旧实例会丢失这些数据。
 - 维护任务 lease、配置 reload 消息和定时任务键改用 `com.astercosm.yggdrasil` 命名空间。新旧实例会各自拿到 lease，并互相忽略 reload 通知。
 
+### 升级起点 {#upgrade-floor}
+
+没有限制：所有已发布版本都可以直接升级到本版本。
+
 ### 会拒绝启动的配置变化 {#config-changes-that-refuse-startup}
 
 出现下列任一情况时，新版本拒绝启动，错误信息会指出对应设置。这些检查都在数据库迁移之前执行，被拒绝的启动不会改动数据库。
 
 | 设置 | 何时拒绝 | 处理方式 |
 | --- | --- | --- |
-| `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | `config.toml` 或 `ASTER__LOGGING__*` 覆盖中出现其中任一 key。旧版本会把它们写进生成的 `data/config.toml`，所以几乎所有实例都带有这些 key | 改写为 `[[logging.outputs]]`（见下表）。错误信息会按你的取值给出替换内容 |
+| `ASTER__LOGGING__FORMAT`、`ASTER__LOGGING__FILE`、`ASTER__LOGGING__ENABLE_ROTATION`、`ASTER__LOGGING__MAX_BACKUPS`、`ASTER__CONFIG_SYNC__TOPIC` | 设置了该环境变量。环境变量永远不会被自动改写 | 取消该变量；错误信息会说明替代项（`[[logging.outputs]]`，topic 则没有替代项） |
+| `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups` | 无法自动迁移：同时设置了 `outputs`、`format` 不是 `text` 或 `json`、`max_backups = 0`，或取值类型不对 | 按下表手动改写该节 |
+| `config.toml` | 需要迁移但文件是只读的或是链接 | 让文件可写，或按下面的说明手动修改 |
 | `network_trust.trusted_proxies` | 某一项不是合法的 IP 地址或 CIDR 网段 | 修正或删除该项 |
 | `[cache]` | 任一部署 profile 下，backend 未知、Redis URL 格式错误或 Redis 拒绝登录 | 修正配置。Redis 只是不可达时，`single` 实例仍会以 memory cache 启动 |
 | `rate_limit.redis_eviction`（默认 `require_no_eviction`） | Redis cache 可能淘汰 key（设置了 `maxmemory` 且策略不是 `noeviction`） | 把 Redis 设为 `maxmemory-policy noeviction`，或设置 `rate_limit.redis_eviction = "accept_eviction_risk"` |
 
 ### 自动迁移的配置变化 {#config-changes-migrated-automatically}
 
-本版本没有。下面每一项配置变化都需要手动修改。
-
-### 需要手动修改的配置 {#config-changes-that-need-a-manual-edit}
-
-`[logging]` 输出，旧 → 新：
+启动时会在加载前改写 `config.toml` 中的这些 key。改写前先把原文件保存为同目录下的 `config.toml.bak-<UTC 时间戳>`，保留注释，并逐项打印改动。已经是新结构的文件不会被改动。
 
 | 旧写法 | 新写法 |
 | --- | --- |
-| `format = "text"` 且 `file = ""` | `[[logging.outputs]]`，`kind = "console"`、`format = "text"` |
-| `format = "json"` | 在输出上写 `format = "json"`；旧版本中其他取值都按 text 处理 |
-| `file = "logs/aster.log"` | `[[logging.outputs]]`，`kind = "file"`、`path = "logs/aster.log"`，替换掉 console 输出（想同时保留控制台输出就再加一个 console 输出） |
+| `[logging]` 的 `format`、`file`、`enable_rotation`、`max_backups`。旧版本会把它们写进生成的 `data/config.toml`，所以几乎所有实例都带有这些 key | 一个 `[[logging.outputs]]` 条目（对照见下表）；`level` 保留 |
+| `[config_sync]` 的 `topic` | 移除。reload 通道由产品命名空间和 `config_sync.endpoint` 中的 Redis 数据库编号推导 |
+
+`[logging]` 各 key 的迁移方式：
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `file = ""`（或没有 `file`） | `kind = "console"`，`format` 不变 |
+| `file = "logs/aster.log"` | `kind = "file"`、`path = "logs/aster.log"`，`format` 不变，替换掉 console 输出（想同时保留控制台输出需手动再加一个 console 输出） |
+| `format = "text"` 或 `"json"` | 输出上写同样的 `format`。旧版本把其他取值都按 text 处理，现在会被拒绝 |
 | `enable_rotation = true`（旧默认值） | 文件输出上写 `rotation = "daily"` |
 | `enable_rotation = false` | `rotation = "never"`，不写 `retention` |
-| `max_backups = 5`（旧默认值） | 轮转的文件输出上写 `retention = 5` |
-| `level = "info"` | 不变：`level` 取 `off`、`error`、`warn`、`info`、`debug`、`trace` 之一；按模块的级别写在 `targets` |
+| `max_backups = 7` | 轮转的文件输出上写 `retention = 7`；没有 `max_backups` 时默认仍保留 5 个文件 |
 
-旧版本生成的默认配置改写后为：
+旧版本生成的默认配置会变为：
 
 ```toml
 [logging]
@@ -69,6 +77,10 @@ format = "text"
 ```
 
 依赖 Forge 事件字段的日志查询也要更新，例如 `task.name` 改为 `task`。
+
+### 需要手动修改的配置 {#config-changes-that-need-a-manual-edit}
+
+- 原先共用一台 Redis、靠 `config_sync.topic` 区分 reload 通知的两套部署，现在会互相收到通知。请在各自的 `config_sync.endpoint` URL 中使用不同的数据库编号（`redis://cache:6379/1`、`redis://cache:6379/2`）。
 
 ### 数据库迁移说明 {#database-migration-notes}
 

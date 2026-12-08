@@ -146,19 +146,40 @@ fn malformed_or_invalid_existing_configuration_is_rejected_without_writes() {
 }
 
 #[test]
-fn earlier_logging_keys_from_the_environment_are_refused_with_the_replacement() {
+fn earlier_keys_are_read_migrated_without_writing_and_their_variables_are_refused() {
     let root = root();
     let path = root.path().join("instance.toml");
-    std::fs::write(&path, "[database]\nurl = \"sqlite::memory:\"\n").unwrap();
+    let earlier = "[database]\nurl = \"sqlite::memory:\"\n\n[logging]\nformat = \"json\"\n\n[config_sync]\ntopic = \"aster_yggdrasil.config_reload\"\n";
+    std::fs::write(&path, earlier).unwrap();
     let location = ConfigLocation::resolve(Some(&path), None).unwrap();
-    let error = location
-        .load_read_only(None, env(&[("ASTER__LOGGING__FORMAT", "json")]))
-        .unwrap_err();
-    let message = error.message();
-    assert!(
-        message.contains("logging.format in '")
-            && message.contains("format = \"json\"")
-            && !message.contains("invalid configuration"),
-        "the operator CLI reports the earlier key and its replacement: {message}"
+
+    let cfg = location
+        .load_read_only(None, env(&[]))
+        .expect("the earlier keys should read as migrated");
+    let expected: aster_forge_logging::LoggingConfig =
+        toml::from_str("[[outputs]]\nkind = \"console\"\nformat = \"json\"\n").unwrap();
+    assert_eq!(cfg.logging, expected);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        earlier,
+        "nothing is written"
     );
+    assert_eq!(
+        std::fs::read_dir(root.path()).unwrap().count(),
+        1,
+        "no backup and no lock file"
+    );
+
+    for name in ["ASTER__LOGGING__FORMAT", "ASTER__CONFIG_SYNC__TOPIC"] {
+        let error = location
+            .load_read_only(None, env(&[(name, "json")]))
+            .unwrap_err();
+        assert!(
+            error
+                .message()
+                .contains(&format!("{name} is no longer read")),
+            "{name}: {}",
+            error.message()
+        );
+    }
 }

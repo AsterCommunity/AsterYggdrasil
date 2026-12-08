@@ -15,7 +15,7 @@ Upgrades run irreversible database migrations at startup. Back up `config.toml`,
 1. Read the version's section in the changelog, especially **Breaking Changes**.
 2. Back up `config.toml`, the database and the object storage backend as one set (see [What to Back Up](/en/deployment/#what-to-back-up)).
 3. Make sure the database account can create and alter tables: startup applies the migrations.
-4. Edit `config.toml` for every change listed below **before** starting the new release.
+4. Make the manual edits listed for the release **before** starting it, and unset the environment variables it refuses.
 5. Stop the old release, start the new one and watch the logs until the service is listening without migration errors.
 6. Run the checks under [After Upgrading](#after-upgrading).
 
@@ -28,36 +28,44 @@ This release is a hard cutover; a rolling upgrade is not supported. Stop every A
 - Runtime config, the mail outbox, audit logs, scheduled tasks and runtime leases move to AsterForge's own tables. The migration copies the rows and drops the old tables, so an old instance still running would lose them.
 - The maintenance lease, config reload messages and scheduled task keys move to the `com.astercosm.yggdrasil` namespace. Old and new instances would each take the lease and ignore each other's reload hints.
 
+### Upgrade Floor
+
+None: every released version upgrades directly to this one.
+
 ### Config Changes That Refuse Startup
 
 The new release refuses to start, with an error naming the setting, when any of these applies. Every one of these checks runs before the database migrations, so a refused start leaves the database as it was.
 
 | Setting | Refused when | What to do |
 | --- | --- | --- |
-| `[logging]` `format`, `file`, `enable_rotation`, `max_backups` | Any of these keys is present in `config.toml` or an `ASTER__LOGGING__*` override. Earlier releases wrote them into the generated `data/config.toml`, so almost every instance has them | Replace them with `[[logging.outputs]]` (table below). The error prints the replacement built from your values |
+| `ASTER__LOGGING__FORMAT`, `ASTER__LOGGING__FILE`, `ASTER__LOGGING__ENABLE_ROTATION`, `ASTER__LOGGING__MAX_BACKUPS`, `ASTER__CONFIG_SYNC__TOPIC` | The variable is set. Environment variables are never rewritten | Unset it; the error names what replaces it (`[[logging.outputs]]`, or nothing for the topic) |
+| `[logging]` `format`, `file`, `enable_rotation`, `max_backups` | They cannot be migrated: `outputs` is set as well, `format` is neither `text` nor `json`, `max_backups = 0`, or a value has the wrong type | Rewrite the section by hand (table below) |
+| `config.toml` | A migration applies but the file is read-only or a link | Make the file writable, or apply the changes below by hand |
 | `network_trust.trusted_proxies` | An entry is not a valid IP address or CIDR range | Fix or remove the entry |
 | `[cache]` | The backend is unknown, the Redis URL is malformed, or Redis refuses the login, in every deployment profile | Fix the setting. A `single` instance still starts on a memory cache while Redis is only unreachable |
 | `rate_limit.redis_eviction` (default `require_no_eviction`) | The Redis cache may evict keys (`maxmemory` set with a policy other than `noeviction`) | Set `maxmemory-policy noeviction` on Redis, or set `rate_limit.redis_eviction = "accept_eviction_risk"` |
 
 ### Config Changes Migrated Automatically
 
-None in this release. Every config change below needs a manual edit.
-
-### Config Changes That Need a Manual Edit
-
-`[logging]` outputs, before → after:
+Startup rewrites these keys in `config.toml` before loading it. It first saves the previous file as `config.toml.bak-<UTC timestamp>` next to it, keeps your comments, and prints each change. A file already in the new shape is left alone.
 
 | Before | After |
 | --- | --- |
-| `format = "text"` with `file = ""` | `[[logging.outputs]]` with `kind = "console"` and `format = "text"` |
-| `format = "json"` | `format = "json"` on the output; any other earlier value was text |
-| `file = "logs/aster.log"` | `[[logging.outputs]]` with `kind = "file"` and `path = "logs/aster.log"`, in place of the console output (add a console output as well to keep both) |
+| `[logging]` `format`, `file`, `enable_rotation`, `max_backups`. Earlier releases wrote them into the generated `data/config.toml`, so almost every instance has them | One `[[logging.outputs]]` entry (mapping below); `level` stays |
+| `[config_sync]` `topic` | Removed. The reload channel is derived from the product namespace and the Redis database number in `config_sync.endpoint` |
+
+How the `[logging]` keys are carried over:
+
+| Before | After |
+| --- | --- |
+| `file = ""` (or no `file`) | `kind = "console"` with the same `format` |
+| `file = "logs/aster.log"` | `kind = "file"` with `path = "logs/aster.log"` and the same `format`, in place of the console output (add a console output by hand to keep both) |
+| `format = "text"` or `"json"` | The same `format` on the output. Earlier releases wrote any other value as text; it is now refused |
 | `enable_rotation = true` (the earlier default) | `rotation = "daily"` on the file output |
 | `enable_rotation = false` | `rotation = "never"`, and no `retention` |
-| `max_backups = 5` (the earlier default) | `retention = 5` on a rotated file output |
-| `level = "info"` | Unchanged: `level` is one of `off`, `error`, `warn`, `info`, `debug`, `trace`; per-module levels go in `targets` |
+| `max_backups = 7` | `retention = 7` on a rotated file output; without `max_backups` the default stays 5 files |
 
-For the earlier generated defaults, the result is:
+The earlier generated defaults become:
 
 ```toml
 [logging]
@@ -69,6 +77,10 @@ format = "text"
 ```
 
 Log queries on fields that Forge events emit need updating too, for example `task.name` became `task`.
+
+### Config Changes That Need a Manual Edit
+
+- Two deployments that shared one Redis server and told their reload hints apart by `config_sync.topic` now hear each other. Give them different database numbers in their `config_sync.endpoint` URLs (`redis://cache:6379/1`, `redis://cache:6379/2`).
 
 ### Database Migration Notes
 

@@ -10,8 +10,8 @@ use secrecy::ExposeSecret;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, value};
 
-/// Earlier config shapes refused with their replacement.
-mod legacy_shapes;
+/// The `config.toml` keys earlier releases wrote, declared for Forge's config migrations.
+mod migrations;
 
 /// Loads the static config for the current working directory, layering
 /// `ASTER__*` environment overrides on top of `./data/config.toml`.
@@ -95,8 +95,17 @@ impl ConfigLocation {
                     &format!("failed to read {}", self.path.display()),
                     AsterError::config_error,
                 )?;
+                // Read the file as the next start will migrate it, without writing. Migration
+                // errors name keys and variables, never values.
+                let migrated = aster_forge_config::config_migrations::migrate_config_content(
+                    &self.path,
+                    &content,
+                    &migrations::CONFIG_MIGRATIONS,
+                    |name| migrations::environment_sets(&environment, name),
+                )
+                .map_err(|error| AsterError::config_error(error.to_string()))?;
                 // The parser can include raw TOML lines in diagnostics.
-                builder = builder.add_source(File::from_str(&content, FileFormat::Toml));
+                builder = builder.add_source(File::from_str(migrated.content(), FileFormat::Toml));
             }
             Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -125,7 +134,6 @@ impl ConfigLocation {
                 .map_aster_err(AsterError::config_error)?;
         }
         let raw = builder.build().map_err(|_| invalid_config())?;
-        legacy_shapes::refuse_earlier_shapes(&raw, &self.path)?;
         let cfg: Config = raw.try_deserialize().map_err(|_| invalid_config())?;
         if cfg
             .database
@@ -200,6 +208,7 @@ fn load_from(
     env_database_url: Option<&str>,
     include_env: bool,
 ) -> Result<Config> {
+    migrate_config_file(config_path, include_env)?;
     ensure_default_config_exists(config_path, &Config::default())?;
     let stable_defaults_config = ensure_stable_default_config_keys(config_path, None)?;
 
@@ -237,6 +246,43 @@ fn load_from(
     Ok(cfg)
 }
 
+/// Rewrites the keys earlier releases wrote in `config_path` (after saving a backup), before
+/// anything else reads or writes the file. Refuses an environment override of an old key, since
+/// overrides are never rewritten.
+fn migrate_config_file(config_path: &Path, include_env: bool) -> Result<()> {
+    let environment = if include_env {
+        RawConfig::builder()
+            .add_source(process_environment())
+            .build()
+            .map_aster_err(AsterError::config_error)?
+    } else {
+        RawConfig::default()
+    };
+    let report = aster_forge_config::config_migrations::migrate_config(
+        config_path,
+        &migrations::CONFIG_MIGRATIONS,
+        |name| migrations::environment_sets(&environment, name),
+        &aster_forge_utils::time::SystemClock,
+    )
+    .map_err(|error| {
+        AsterError::config_error(format!(
+            "failed to migrate {}: {error}",
+            config_path.display()
+        ))
+    })?;
+    // Logging is not up yet: report the rewrite the way the loader reports the file it reads.
+    for change in report.applied() {
+        eprintln!("[INFO] Configuration migrated: {change}");
+    }
+    if let Some(backup) = report.backup() {
+        eprintln!(
+            "[INFO] Previous configuration saved to: {}",
+            backup.display()
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn process_environment() -> Environment {
     Environment::with_prefix("ASTER")
         .separator("__")
@@ -244,7 +290,6 @@ pub(crate) fn process_environment() -> Environment {
 }
 
 fn deserialize_config(raw: RawConfig, base_dir: &Path, config_path: &Path) -> Result<Config> {
-    legacy_shapes::refuse_earlier_shapes(&raw, config_path)?;
     let cfg = raw
         .try_deserialize()
         .map_aster_err(AsterError::config_error)?;
