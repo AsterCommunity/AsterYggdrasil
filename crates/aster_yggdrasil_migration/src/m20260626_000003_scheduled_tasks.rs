@@ -1,8 +1,8 @@
 //! Scheduled task catalog table for multi-instance runtime jobs.
 //!
 //! TODO(1.0): creates the pre-Forge table through Forge's frozen `legacy` builders only for the
-//! Forge import to drop it; remove when the migration history is squashed into a 1.0 baseline
-//! that starts after the Forge adoption.
+//! Forge import to drop it; remove when the migration history is squashed into a baseline that
+//! starts after the Forge adoption (planned for 0.1.0).
 
 use sea_orm_migration::prelude::*;
 

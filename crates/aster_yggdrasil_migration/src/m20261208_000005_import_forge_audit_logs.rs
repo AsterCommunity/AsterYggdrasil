@@ -5,7 +5,7 @@
 //! legacy table. Irreversible: Forge owns the table from here on.
 //!
 //! TODO(1.0): imports the pre-Forge `audit_logs` table; remove when the migration history is
-//! squashed into a 1.0 baseline that starts after the Forge adoption.
+//! squashed into a baseline that starts after the Forge adoption (planned for 0.1.0).
 
 use sea_orm_migration::prelude::*;
 

@@ -4,8 +4,8 @@
 //! migrations create an empty legacy table and this drops it. Idempotent: a rerun finds no
 //! legacy table. Irreversible: Forge owns the table from here on.
 //!
-//! TODO(1.0): imports the pre-Forge `runtime_leases` table; remove when the migration history
-//! is squashed into a 1.0 baseline that starts after the Forge adoption.
+//! TODO(1.0): imports the pre-Forge `runtime_leases` table; remove when the migration history is
+//! squashed into a baseline that starts after the Forge adoption (planned for 0.1.0).
 
 use sea_orm_migration::prelude::*;
 

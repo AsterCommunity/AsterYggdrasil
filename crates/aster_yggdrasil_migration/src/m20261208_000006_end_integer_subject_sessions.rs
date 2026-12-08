@@ -7,8 +7,8 @@
 //! `public_uuid` before the Forge imports. Irreversible: the sessions are gone.
 //!
 //! TODO(1.0): ends the sessions issued with the integer subject before the public-id subject;
-//! remove when the migration history is squashed into a 1.0 baseline that starts after the
-//! Forge adoption.
+//! remove when the migration history is squashed into a baseline that starts after the Forge
+//! adoption (planned for 0.1.0).
 
 use sea_orm_migration::prelude::*;
 

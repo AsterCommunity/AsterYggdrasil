@@ -8,7 +8,8 @@
 //! migration changes nothing; `down` is a no-op.
 //!
 //! TODO(1.0): an upgrade check for databases from before the Forge adoption; remove when the
-//! migration history is squashed into a 1.0 baseline that starts after the Forge adoption.
+//! migration history is squashed into a baseline that starts after the Forge adoption (planned for
+//! 0.1.0).
 
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{ConnectionTrait, StatementBuilder};
