@@ -211,16 +211,25 @@ impl RuntimeConfig {
     }
 
     fn replace(&self, configs: Vec<SystemConfigEntry>) -> Vec<RuntimeConfigChange> {
+        let mut settings = self.auth_settings.write();
         let changes = self.snapshot.replace(configs);
-        self.update_auth_settings(&changes);
+        self.update_auth_settings(&mut settings, &changes);
         changes
     }
 
     /// Takes over the bounded auth settings named in `changes`. An invalid
     /// one is logged when it arrives, and the last valid one stays in use.
-    fn update_auth_settings(&self, changes: &[RuntimeConfigChange]) {
-        // Read under the lock, so of two concurrent changes the newer value stays.
-        self.auth_settings.write().update(
+    ///
+    /// Every snapshot write holds the settings lock across the write and this
+    /// update (`settings` is its guard), so the value read here is the one
+    /// that change wrote: a valid value can't be lost to a concurrent invalid
+    /// one, and of two changes the later one stays.
+    fn update_auth_settings(
+        &self,
+        settings: &mut auth_runtime::AuthSettings,
+        changes: &[RuntimeConfigChange],
+    ) {
+        settings.update(
             |key| {
                 changes.iter().any(|change| match change {
                     RuntimeConfigChange::Upserted(config) => config.key == key,
@@ -310,15 +319,17 @@ impl RuntimeConfig {
     /// Applies a single stored row to the snapshot. Rows flagged
     /// `requires_restart` keep their previous value until restart.
     pub fn apply(&self, config: SystemConfigEntry) {
+        let mut settings = self.auth_settings.write();
         if let Some(change) = self.snapshot.apply(config) {
-            self.update_auth_settings(std::slice::from_ref(&change));
+            self.update_auth_settings(&mut settings, std::slice::from_ref(&change));
         }
     }
 
     /// Removes `key` from the snapshot so reads fall back to defaults.
     pub fn remove(&self, key: &str) {
+        let mut settings = self.auth_settings.write();
         if let Some(change) = self.snapshot.remove(key) {
-            self.update_auth_settings(std::slice::from_ref(&change));
+            self.update_auth_settings(&mut settings, std::slice::from_ref(&change));
         }
     }
 }
