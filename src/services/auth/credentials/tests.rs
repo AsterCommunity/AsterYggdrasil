@@ -148,7 +148,11 @@ async fn accounts_are_found_by_canonical_username_or_confirmed_email() {
 #[test]
 fn identifiers_over_the_verifiers_limit_are_not_parsed() {
     let padded = |length: usize| format!("{:<length$}", "alice");
-    let limit = aster_forge_auth::DEFAULT_MAX_IDENTIFIER_BYTES;
+    let limit = aster_forge_utils::numbers::u32_to_usize(
+        aster_forge_auth::DEFAULT_MAX_IDENTIFIER_BYTES.get(),
+        "identifier limit",
+    )
+    .unwrap();
     assert!(parse_identifier(&padded(limit)).is_some());
     assert!(parse_identifier(&padded(limit + 1)).is_none());
 }

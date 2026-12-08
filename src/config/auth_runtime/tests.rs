@@ -180,6 +180,10 @@ fn runtime_contact_verification_policy_uses_defaults_when_config_missing() {
         policy.password_reset_request_cooldown.as_secs(),
         DEFAULT_AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS
     );
+    assert_eq!(
+        user_invitation_lifetime(&runtime_config).ttl().as_secs(),
+        DEFAULT_AUTH_USER_INVITATION_TTL_SECS
+    );
 }
 
 #[test]

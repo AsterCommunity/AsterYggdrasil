@@ -524,7 +524,8 @@ mod tests {
         .unwrap();
 
         let runtime = runtimes.password_hash_runtime();
-        let hash = &runtime.hash_password("probe-hash").await.unwrap();
+        let hash = runtime.hash_password("probe-hash").await.unwrap();
+        let hash = hash.as_str();
 
         // Two in-flight verifications hold both permits; the probe must then
         // observe a saturated pool immediately. Saturation is re-confirmed in

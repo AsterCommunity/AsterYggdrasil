@@ -27,7 +27,7 @@ async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
         common::clock::wall_now(),
         username,
         email,
-        &hash,
+        hash.as_str(),
         UserRole::User,
     )
     .await

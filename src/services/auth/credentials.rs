@@ -133,7 +133,9 @@ pub fn client_source<S: AppConfigRuntimeState>(state: &S, req: &HttpRequest) -> 
 /// it can name no account. Limits on a login name key on this value, never on
 /// their own normalization.
 pub fn parse_identifier(input: &str) -> Option<LoginIdentifier> {
-    if input.len() > aster_forge_auth::DEFAULT_MAX_IDENTIFIER_BYTES {
+    // A length beyond `u32` is over every limit Forge allows.
+    let limit = aster_forge_auth::DEFAULT_MAX_IDENTIFIER_BYTES.get();
+    if u32::try_from(input.len()).map_or(true, |length| length > limit) {
         return None;
     }
     LoginIdentifier::parse(input, &crate::config::auth_runtime::USERNAME_POLICY).ok()
