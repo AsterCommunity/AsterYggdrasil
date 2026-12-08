@@ -221,9 +221,11 @@ mod tests {
                     backend: "memory".to_string(),
                     ..Default::default()
                 },
+                aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
                 aster_forge_cache::CacheMetrics::disabled(),
             )
-            .await,
+            .await
+            .expect("test cache should build"),
             clock: Arc::new(SystemClock),
         }
     }

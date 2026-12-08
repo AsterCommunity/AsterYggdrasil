@@ -118,13 +118,16 @@ async fn prepare_state(
 async fn create_runtime_cache(
     config: &Config,
 ) -> Result<std::sync::Arc<dyn aster_forge_cache::CacheBackend>> {
+    // A cluster needs the shared cache, so an unavailable Redis refuses startup; a single
+    // instance may start on a memory cache while Redis is unreachable. A configuration error
+    // (bad URL, missing TLS, refused auth) refuses startup in either profile.
     let failure_policy = if config.deployment.requires_shared_runtime() {
         aster_forge_cache::CacheBackendFailurePolicy::ReturnError
     } else {
         aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
     };
 
-    aster_forge_cache::create_cache_with_policy(
+    aster_forge_cache::create_cache(
         &config.cache,
         failure_policy,
         aster_forge_cache::CacheMetrics::disabled(),
@@ -325,15 +328,41 @@ mod tests {
         assert_eq!(cache.backend_name(), "memory");
     }
 
-    /// The product selects the Redis TLS backend for every Forge crate that talks to Redis
-    /// (cache, config sync): a `rediss://` endpoint builds a client instead of being refused
-    /// as needing TLS this build lacks.
-    #[test]
-    fn rediss_endpoints_build_a_tls_client() {
-        aster_forge_redis::client(&aster_forge_redis::RedisEndpoint::Url(
-            "rediss://127.0.0.1:6380/0".into(),
-        ))
-        .expect("a rediss:// endpoint needs the Redis TLS backend");
+    #[tokio::test]
+    async fn single_profile_refuses_a_malformed_redis_url() {
+        let mut config = redis_config(DeploymentProfile::Single);
+        config.cache.endpoint = "not a redis url".into();
+        let error = match create_runtime_cache(&config).await {
+            Ok(cache) => panic!(
+                "a configuration error must not fall back to {}",
+                cache.backend_name()
+            ),
+            Err(error) => error,
+        };
+
+        assert!(
+            error.message().contains("cache backend"),
+            "{}",
+            error.message()
+        );
+    }
+
+    /// Forge's Redis clients (cache, config sync) build with rustls by default: a `rediss://`
+    /// endpoint gets a client instead of being refused as needing TLS this build lacks.
+    #[tokio::test]
+    async fn rediss_endpoints_get_past_the_tls_check() {
+        let mut config = redis_config(DeploymentProfile::Cluster);
+        config.cache.endpoint = "rediss://127.0.0.1:1/0".into();
+        let error = aster_forge_cache::create_cache(
+            &config.cache,
+            aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+            aster_forge_cache::CacheMetrics::disabled(),
+        )
+        .await
+        .err()
+        .expect("nothing listens on port 1");
+        // Unreachable, not refused as needing TLS this build lacks (a configuration error).
+        assert!(error.is_unavailable(), "{error}");
     }
 
     #[tokio::test]

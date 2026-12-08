@@ -51,8 +51,13 @@ async fn redis_cache(endpoint: &str) -> Arc<dyn aster_forge_cache::CacheBackend>
     };
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let cache = create_cache(&config, aster_forge_cache::CacheMetrics::disabled()).await;
-        if cache.backend_name() == "redis" {
+        if let Ok(cache) = create_cache(
+            &config,
+            aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+            aster_forge_cache::CacheMetrics::disabled(),
+        )
+        .await
+        {
             return cache;
         }
         assert!(

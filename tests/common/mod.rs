@@ -495,9 +495,13 @@ pub async fn setup_with_memory_cache() -> AppState {
         default_ttl: 60,
         ..Default::default()
     };
-    let cache =
-        aster_forge_cache::create_cache(&cache_config, aster_forge_cache::CacheMetrics::disabled())
-            .await;
+    let cache = aster_forge_cache::create_cache(
+        &cache_config,
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
+    .expect("test cache should build");
 
     rebuild_state(&base, |parts| {
         parts.cache = cache;
@@ -774,9 +778,13 @@ async fn build_state_for_handles(
         .await
         .expect("auth runtimes should install");
 
-    let cache =
-        aster_forge_cache::create_cache(&config.cache, aster_forge_cache::CacheMetrics::disabled())
-            .await;
+    let cache = aster_forge_cache::create_cache(
+        &config.cache,
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
+    .expect("test cache should build");
     let rate_limiter = memory_rate_limiter(cache.clone()).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)

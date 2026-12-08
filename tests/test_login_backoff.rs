@@ -38,9 +38,11 @@ async fn setup_with_backoff() -> AppState {
             default_ttl: 60,
             ..Default::default()
         },
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
+    .await
+    .expect("test cache should build");
     let rate_limiter = common::memory_rate_limiter(cache.clone()).await;
     let state = common::rebuild_state(&base, |parts| {
         parts.config = std::sync::Arc::new(config);

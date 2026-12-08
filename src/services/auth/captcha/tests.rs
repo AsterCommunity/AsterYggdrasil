@@ -25,9 +25,11 @@ async fn state(clock: &ManualClock) -> CaptchaState {
     CaptchaState {
         cache: create_cache(
             &CacheConfig::default(),
+            aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
             aster_forge_cache::CacheMetrics::disabled(),
         )
-        .await,
+        .await
+        .expect("test cache should build"),
         clock: Arc::new(clock.clone()),
     }
 }

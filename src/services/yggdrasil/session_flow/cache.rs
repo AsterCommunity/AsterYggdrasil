@@ -288,9 +288,11 @@ mod tests {
         CacheState {
             cache: create_cache(
                 &CacheConfig::default(),
+                aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
                 aster_forge_cache::CacheMetrics::disabled(),
             )
-            .await,
+            .await
+            .expect("test cache should build"),
             clock: Arc::new(SystemClock),
         }
     }
