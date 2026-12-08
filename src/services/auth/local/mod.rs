@@ -14,11 +14,11 @@ mod token_scope;
 mod tokens;
 
 pub use contact_verification::{
-    ContactVerificationConfirmResult, EmailChangeOutcome, PasswordResetRequestResult,
-    RegisterActivationResendOutcome, cleanup_expired_contact_verification_tokens,
-    confirm_contact_verification, confirm_password_reset, request_email_change,
-    request_password_reset, resend_email_change, resend_register_activation,
-    revoke_verification_tokens_of_deleted_account,
+    CONTACT_CHANGE, ContactVerificationConfirmResult, EmailChangeOutcome, PASSWORD_RESET,
+    PasswordResetRequestResult, REGISTER_ACTIVATION, RegisterActivationResendOutcome,
+    cleanup_expired_contact_verification_tokens, confirm_contact_verification,
+    confirm_password_reset, request_email_change, request_password_reset, resend_email_change,
+    resend_register_activation, revoke_verification_tokens_of_deleted_account,
 };
 pub use login::{login, logout, refresh};
 pub use password_change::{change_password, change_password_with_audit};

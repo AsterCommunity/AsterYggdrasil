@@ -171,7 +171,8 @@ where
             role,
             status: UserStatus::Active,
             must_change_password: false,
-            email_verified_at: Some(state.clock().now()),
+            // An insert's own stamp: nothing compares it with the reading.
+            email_verified_at: Some(crate::runtime::clock::unlocked_write_time(state.clock())?),
         },
     )
     .await

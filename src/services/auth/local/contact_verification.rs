@@ -19,6 +19,7 @@ use aster_forge_auth::verification::{
     CooldownDecision, CooldownSubject, LinkSecret, VerificationSubject, VerificationTarget,
 };
 use aster_forge_auth::{AccountId, with_auth_transaction};
+use aster_forge_db::lock::Locked;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::auth::VerificationPurpose;
@@ -37,9 +38,10 @@ use crate::runtime::{
 use crate::services::mail::outbox::enqueue;
 use crate::services::mail::template::MailTemplatePayload;
 
+pub use links::{CONTACT_CHANGE, PASSWORD_RESET, REGISTER_ACTIVATION};
 use links::{
-    CONTACT_CHANGE, REGISTER_ACTIVATION, cooldown_period, link_lifetime, lock_active_user,
-    map_confirmed_email_write_error, retry_after_seconds,
+    cooldown_period, link_lifetime, lock_active_user, map_confirmed_email_write_error,
+    retry_after_seconds,
 };
 pub(super) use recovery::issue_activation_link;
 pub use recovery::{
@@ -106,7 +108,8 @@ where
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let stores = state.forge_stores();
     let outcome = with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
-        let existing = lock_active_user(auth.transaction(), user_id).await?;
+        let txn = auth.transaction();
+        let existing = lock_active_user(&txn, user_id).await?;
         if !is_email_verified(&existing) {
             return Err(AsterError::auth_forbidden_code(
                 AsterErrorCode::AuthPendingActivation,
@@ -120,7 +123,7 @@ where
         }
         let account = auth.account_locked(AccountId::new(existing.id));
         let subject = VerificationSubject::account_of(&account)?;
-        let owned_elsewhere = user_repo::find_by_email(account.transaction(), normalized.as_str())
+        let owned_elsewhere = user_repo::find_by_email(&txn, normalized.as_str())
             .await?
             .is_some();
         let cooling = account.advance::<Cooldown>();
@@ -150,7 +153,8 @@ where
             CooldownDecision::Started
         );
         let token = cooling.advance::<Token>();
-        let now = state.clock().now();
+        // Read after the account lock: the time dates the displayed pending address.
+        let now = state.clock().now(&existing)?;
         // Targeted update: only the displayed pending address changes; a
         // full-row write-back would revert concurrent admin changes.
         user::Entity::update_many()
@@ -163,7 +167,7 @@ where
                 sea_orm::sea_query::Expr::value(Some(now)),
             )
             .filter(user::Column::Id.eq(existing.id))
-            .exec(token.transaction())
+            .exec(&txn)
             .await
             .map_aster_err(AsterError::database_operation)?;
         let tokens = &stores.verification_tokens;
@@ -174,7 +178,7 @@ where
             if address_ready {
                 enqueue(
                     state,
-                    token.transaction(),
+                    &txn,
                     normalized.as_str(),
                     None,
                     MailTemplatePayload::contact_change_address_in_use(
@@ -192,7 +196,7 @@ where
             if address_ready {
                 enqueue(
                     state,
-                    token.transaction(),
+                    &txn,
                     normalized.as_str(),
                     Some(&existing.username),
                     MailTemplatePayload::contact_change_confirmation(
@@ -204,7 +208,7 @@ where
                 .await?;
             }
         }
-        let updated = user_repo::find_by_id(token.transaction(), existing.id).await?;
+        let updated = user_repo::find_by_id(&txn, existing.id).await?;
         Ok(EmailChangeStep::Requested(updated))
     })
     .await?;
@@ -265,7 +269,8 @@ where
     with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
         // Locked read: both branches write the user row, so the decision serializes against
         // concurrent admin writes and other confirmations.
-        let user = user_repo::lock_by_id(auth.transaction(), account.get())
+        let txn = auth.transaction();
+        let user = user_repo::lock_by_id(&txn, account.get())
             .await?
             .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
         if !user.status.is_active() {
@@ -287,7 +292,6 @@ where
             .target()
             .map(|target| target.value().to_owned())
             .ok_or_else(invalid)?;
-        let now = state.clock().now();
         match purpose {
             VerificationPurpose::RegisterActivation => {
                 if user.email != target {
@@ -296,6 +300,8 @@ where
                     ));
                 }
                 if user.email_verified_at.is_none() {
+                    // Read after the account lock: the time dates the activation.
+                    let now = state.clock().now(&user)?;
                     user::Entity::update_many()
                         .col_expr(
                             user::Column::EmailVerifiedAt,
@@ -306,7 +312,7 @@ where
                             sea_orm::sea_query::Expr::value(Some(now)),
                         )
                         .filter(user::Column::Id.eq(user.id))
-                        .exec(token.transaction())
+                        .exec(&txn)
                         .await
                         .map_aster_err(AsterError::database_operation)?;
                 }
@@ -327,11 +333,12 @@ where
 
 /// Writes a confirmed email change: the policy is checked again (a domain blocked since the
 /// request never lands), `users.email` takes the target with the unique index arbitrating, the
-/// displayed pending address is cleared, and the old address is notified.
+/// displayed pending address is cleared, and the old address is notified. `user` is the
+/// account row the caller locked; the clock is read under that lock.
 async fn confirm_email_change<S>(
     state: &S,
     token: &aster_forge_auth::AuthTxn<'_, Token>,
-    user: &user::Model,
+    user: &Locked<'_, user::Model>,
     target: &str,
     site_name: &str,
 ) -> Result<()>
@@ -346,7 +353,8 @@ where
     if user.email == target {
         return Ok(());
     }
-    let now = state.clock().now();
+    let now = state.clock().now(user)?;
+    let txn = token.transaction();
     // Targeted update: only the contact fields change.
     user::Entity::update_many()
         .col_expr(
@@ -366,12 +374,12 @@ where
             sea_orm::sea_query::Expr::value(Some(now)),
         )
         .filter(user::Column::Id.eq(user.id))
-        .exec(token.transaction())
+        .exec(&txn)
         .await
         .map_err(map_confirmed_email_write_error)?;
     enqueue(
         state,
-        token.transaction(),
+        &txn,
         &user.email,
         Some(&user.username),
         MailTemplatePayload::contact_change_notice(&user.username, &user.email, target, site_name),

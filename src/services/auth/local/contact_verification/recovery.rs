@@ -76,10 +76,13 @@ where
     // the request hit the cooldown; both are audited the same way.
     let eligible = with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
         // Eligibility and cooldown are decided on the locked row, so a concurrent email change
-        // cannot redirect the link to an address the account no longer owns.
-        let Some(user) = user_repo::lock_by_id(auth.transaction(), candidate.id).await? else {
+        // cannot redirect the link to an address the account no longer owns. The stores read
+        // their clock after their own locks; this flow reads none itself.
+        let txn = auth.transaction();
+        let Some(user) = user_repo::lock_by_id(&txn, candidate.id).await? else {
             return Ok(None);
         };
+        let user = user.into_row();
         if !user.status.is_active()
             || !is_email_verified(&user)
             || user.email != normalized.as_str()
@@ -112,7 +115,7 @@ where
             .await?;
         enqueue(
             state,
-            token.transaction(),
+            &txn,
             &user.email,
             Some(&user.username),
             MailTemplatePayload::password_reset(
@@ -158,7 +161,8 @@ where
     let new_hash = hash_password_with_runtime(state, new_password).await?;
     let site_name = crate::config::branding::title_or_default(state.runtime_config());
     let updated = with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
-        let existing_user = user_repo::lock_by_id(auth.transaction(), account.get())
+        let txn = auth.transaction();
+        let existing_user = user_repo::lock_by_id(&txn, account.get())
             .await?
             .ok_or_else(|| AsterError::contact_verification_invalid("account no longer exists"))?;
         if !existing_user.status.is_active() {
@@ -184,19 +188,15 @@ where
                 "password reset request no longer exists",
             ));
         }
-        store_password_hash_in_connection(
-            token.transaction(),
-            state.clock().now(),
-            existing_user.id,
-            new_hash,
-        )
-        .await?;
+        // Read after the account lock: the time dates the new password hash.
+        let now = state.clock().now(&existing_user)?;
+        store_password_hash_in_connection(&txn, now, existing_user.id, new_hash).await?;
         // Re-read so the response carries the post-write
         // must_change_password=false.
-        let updated = user_repo::find_by_id(token.transaction(), existing_user.id).await?;
+        let updated = user_repo::find_by_id(&txn, existing_user.id).await?;
         enqueue(
             state,
-            token.transaction(),
+            &txn,
             &updated.email,
             Some(&updated.username),
             MailTemplatePayload::password_reset_notice(&updated.username, &site_name),
@@ -233,9 +233,11 @@ where
     with_auth_transaction(state.writer_db(), async |auth| -> Result<_> {
         // Decided on the locked row: concurrent resends serialize here, so
         // only the first one passes the cooldown and sends a mail.
-        let Some(user) = user_repo::lock_by_id(auth.transaction(), candidate.id).await? else {
+        let txn = auth.transaction();
+        let Some(user) = user_repo::lock_by_id(&txn, candidate.id).await? else {
             return Ok(RegisterActivationResendOutcome::EmailNotFound);
         };
+        let user = user.into_row();
         if !user.status.is_active() {
             return Ok(RegisterActivationResendOutcome::AccountDisabled);
         }
@@ -294,6 +296,7 @@ where
         return Ok(false);
     }
     let token = cooling.advance::<Token>();
+    let txn = token.transaction();
     let target = VerificationTarget::new(user.email.clone())?;
     let issued = stores
         .verification_tokens
@@ -307,7 +310,7 @@ where
         .await?;
     enqueue(
         state,
-        token.transaction(),
+        &txn,
         &user.email,
         Some(&user.username),
         MailTemplatePayload::register_activation(

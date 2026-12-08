@@ -93,16 +93,18 @@ async fn the_backoff_follows_the_rate_limit_switch() {
             backend: "memory".to_owned(),
             ..Default::default()
         },
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
-    let clock: Arc<dyn aster_forge_utils::time::Clock> =
+    .await
+    .expect("test cache should build");
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let mut config = Config::default();
     config.rate_limit.enabled = true;
-    assert!(login_backoff(&config.rate_limit, cache.clone(), clock.clone()).is_enabled());
+    assert!(login_backoff(&config.rate_limit, cache.clone(), time_source.clone()).is_enabled());
     config.rate_limit.enabled = false;
-    assert!(!login_backoff(&config.rate_limit, cache, clock).is_enabled());
+    assert!(!login_backoff(&config.rate_limit, cache, time_source).is_enabled());
 }
 
 #[tokio::test]
@@ -110,7 +112,7 @@ async fn accounts_are_found_by_canonical_username_or_confirmed_email() {
     let db = crate::runtime::test_support::memory_database().await.db;
     let user = user_repo::create(
         &db,
-        aster_forge_utils::time::Clock::now(&aster_forge_utils::time::SystemClock),
+        crate::runtime::test_support::wall_now(),
         "alice-01",
         "alice@example.test",
         "hash",

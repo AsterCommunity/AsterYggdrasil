@@ -308,6 +308,7 @@ chrono = { workspace = true, default-features = false, features = ["clock"] }
 [dev-dependencies]
 sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
+aster_forge_auth = { workspace = true, features = ["test-support"] }
 aster_forge_db = { workspace = true, features = ["test-support"] }
 aster_forge_logging = { workspace = true, features = ["test-support"] }
 aster_forge_mail = { workspace = true, features = ["test-support"] }

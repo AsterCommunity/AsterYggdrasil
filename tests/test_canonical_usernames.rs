@@ -7,8 +7,8 @@
 mod common;
 
 use aster_forge_db::ExecuteSql;
-use aster_forge_utils::time::{Clock, SystemClock};
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
+use common::clock::{system_clock, wall_now};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
 const MIGRATION: &str = "m20261209_000002_canonical_logins";
@@ -58,7 +58,9 @@ async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
 /// gives the columns their earlier case-folding collation), so the next run applies it to the
 /// rows a test inserts.
 async fn migrate_to_before(db: &DatabaseConnection, backend: DbBackend) {
-    Migrator::run(db).await.expect("migrations should apply");
+    Migrator::run(db, system_clock())
+        .await
+        .expect("migrations should apply");
     db.execute_sql(&format!(
         "DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"
     ))
@@ -98,7 +100,7 @@ async fn insert_user(
              VALUES (?, ?, ?, ?, ?, 'hash', 'user', 'active', 1, ?, ?)"
         }
     };
-    let now = SystemClock.now();
+    let now = wall_now();
     db.execute_raw(Statement::from_sql_and_values(
         backend,
         sql,
@@ -127,7 +129,7 @@ async fn insert_invitation(db: &DatabaseConnection, backend: DbBackend, inviter:
              created_at, updated_at) VALUES (?, ?, 'pending', ?, ?, ?, ?)"
         }
     };
-    let now = SystemClock.now();
+    let now = wall_now();
     db.execute_raw(Statement::from_sql_and_values(
         backend,
         sql,
@@ -203,7 +205,7 @@ async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
     }
     insert_invitation(&db, backend, 1, "Invitee@Example.com").await;
 
-    Migrator::run(&db)
+    Migrator::run(&db, system_clock())
         .await
         .expect("the migration should apply");
 
@@ -260,7 +262,9 @@ async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
     ))
     .await
     .unwrap();
-    Migrator::run(&db).await.expect("a rerun should apply");
+    Migrator::run(&db, system_clock())
+        .await
+        .expect("a rerun should apply");
     assert_eq!(
         usernames(&db, backend).await,
         ["alice-01", "bob_02", "carol"]
@@ -294,7 +298,7 @@ async fn exercise_refusal(database_url: &str, backend: DbBackend) {
         insert_user(&db, backend, index, &user).await;
     }
 
-    let Err(error) = Migrator::run(&db).await else {
+    let Err(error) = Migrator::run(&db, system_clock()).await else {
         panic!("colliding and unparsable values must refuse the migration");
     };
     let message = error.operator_detail().to_string();
@@ -322,7 +326,7 @@ async fn exercise_refusal(database_url: &str, backend: DbBackend) {
     ] {
         db.execute_sql(fix).await.unwrap();
     }
-    Migrator::run(&db)
+    Migrator::run(&db, system_clock())
         .await
         .expect("the migration should apply");
     assert_eq!(usernames(&db, backend).await, ["alice", "alice2", "bob-1"]);
@@ -331,16 +335,12 @@ async fn exercise_refusal(database_url: &str, backend: DbBackend) {
 
 /// Applies the migrations the previous release had, stopping right before the preflight: the
 /// schema an operator upgrades from.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "seeds the previous release's schema; Migrator::run only migrates to the head"
-)]
 async fn migrate_to_previous_release(db: &DatabaseConnection) {
     let steps = Migrator::migrations()
         .iter()
         .position(|migration| migration.name() == PREFLIGHT)
         .expect("the preflight is registered");
-    Migrator::up(db, Some(u32::try_from(steps).unwrap()))
+    common::migrator::migrate_through(db, u32::try_from(steps).unwrap())
         .await
         .expect("the previous release's migrations should apply");
 }
@@ -370,7 +370,7 @@ async fn exercise_preflight_refusal(database_url: &str, backend: DbBackend) {
     )
     .await;
 
-    let Err(error) = Migrator::run(&db).await else {
+    let Err(error) = Migrator::run(&db, system_clock()).await else {
         panic!("a username outside the policy must refuse the upgrade");
     };
     let message = error.operator_detail().to_string();
@@ -431,7 +431,9 @@ async fn exercise_preflight_refusal(database_url: &str, backend: DbBackend) {
     db.execute_sql("UPDATE users SET username = 'abcd' WHERE id = 1")
         .await
         .unwrap();
-    Migrator::run(&db).await.expect("the upgrade should apply");
+    Migrator::run(&db, system_clock())
+        .await
+        .expect("the upgrade should apply");
     assert_eq!(usernames(&db, backend).await, ["abcd"]);
     assert!(
         !manager
@@ -512,7 +514,7 @@ async fn admin_user_search_ignores_letter_case() {
     let state = common::setup().await;
     let created = user_repo::create(
         state.writer_db(),
-        state.clock().now(),
+        wall_now(),
         "casefinder",
         "case.finder@example.com",
         "hash",

@@ -7,7 +7,9 @@
 #[macro_use]
 mod common;
 
-use aster_forge_utils::time::{Clock, ManualClock};
+use aster_forge_auth::verification::CooldownSubject;
+use aster_forge_utils::time::ManualClock;
+use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::auth_runtime::RuntimeContactVerificationPolicy;
 use aster_yggdrasil::db::repository::user_repo;
@@ -22,7 +24,7 @@ async fn create_user(state: &AppState, username: &str, email: &str) -> i64 {
         .unwrap();
     user_repo::create(
         state.writer_db(),
-        state.clock().now(),
+        common::clock::wall_now(),
         username,
         email,
         &hash,
@@ -263,38 +265,42 @@ async fn normalized_variants_of_an_owned_address_collide() {
     assert_eq!(body["code"], "auth.email_exists");
 }
 
-/// Reads the timestamps an email change stored: the link's issue and expiry, the end of each
-/// cooldown it started, and the account's `updated_at`.
-// TODO(AF #400): use the auth store test-support reads
-async fn stamped_times(state: &AppState, user_id: i64) -> StampedTimes {
-    use sea_orm::ConnectionTrait;
-    let db = state.writer_db();
-    let backend = db.get_database_backend();
-    let tokens = db
-        .query_all_raw(sea_orm::Statement::from_string(
-            backend,
-            "SELECT issued_at, expires_at FROM aster_forge_auth_verification_tokens",
-        ))
+/// Reads the timestamps an email change to `address` stored: the link's issue and expiry, the
+/// end of each cooldown it started (the account's, then the address's), and the account's
+/// `updated_at`.
+async fn stamped_times(state: &AppState, user_id: i64, address: &str) -> StampedTimes {
+    let stores = &state.forge_stores;
+    let tokens = stores
+        .verification_tokens
+        .list(&local::CONTACT_CHANGE)
         .await
         .unwrap();
     let [token] = tokens.as_slice() else {
         panic!("one link is stored, found {}", tokens.len());
     };
-    let cooldowns = db
-        .query_all_raw(sea_orm::Statement::from_string(
-            backend,
-            "SELECT available_at FROM aster_forge_auth_verification_cooldowns",
-        ))
-        .await
-        .unwrap()
-        .iter()
-        .map(|row| row.try_get("", "available_at").unwrap())
-        .collect();
+    let address = NormalizedEmail::parse(address).unwrap();
+    let mut cooldowns_end_at = Vec::new();
+    for subject in [
+        CooldownSubject::Subject(&token.subject),
+        CooldownSubject::Address(&address),
+    ] {
+        cooldowns_end_at.push(
+            stores
+                .verification_cooldowns
+                .find(&local::CONTACT_CHANGE, subject)
+                .await
+                .unwrap()
+                .expect("the email change started this cooldown"),
+        );
+    }
     StampedTimes {
-        link_issued_at: token.try_get("", "issued_at").unwrap(),
-        link_expires_at: token.try_get("", "expires_at").unwrap(),
-        cooldowns_end_at: cooldowns,
-        account_updated_at: user_repo::find_by_id(db, user_id).await.unwrap().updated_at,
+        link_issued_at: token.issued_at,
+        link_expires_at: token.expires_at,
+        cooldowns_end_at,
+        account_updated_at: user_repo::find_by_id(state.writer_db(), user_id)
+            .await
+            .unwrap()
+            .updated_at,
     }
 }
 
@@ -324,12 +330,18 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
     let holder = aster_forge_db::transaction::begin(state.writer_db())
         .await
         .unwrap();
+    // The row stays locked until `holder` commits; only the witness is given up here.
     user_repo::lock_by_id(&holder, alice)
         .await
         .unwrap()
+        .map(aster_forge_db::lock::Locked::into_row)
         .expect("alice exists");
     let held_for = TimeDelta::hours(1);
-    let acquired = clock.now() + held_for;
+    let acquired = state
+        .clock
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .unwrap()
+        + held_for;
     let (outcome, ()) = tokio::join!(
         local::request_email_change(&state, alice, "new@example.test"),
         async {
@@ -343,7 +355,7 @@ async fn an_email_change_is_stamped_with_the_time_it_got_the_account_lock() {
     let cooldown_end =
         acquired + TimeDelta::seconds(i64::try_from(policy.resend_cooldown_secs).unwrap());
     assert_eq!(
-        stamped_times(&state, alice).await,
+        stamped_times(&state, alice, "new@example.test").await,
         StampedTimes {
             link_issued_at: acquired,
             link_expires_at: acquired

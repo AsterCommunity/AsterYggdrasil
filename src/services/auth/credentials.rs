@@ -31,7 +31,7 @@ use aster_forge_auth::{
     CredentialAccount, CredentialAttempt, CredentialError, CredentialOutcome, LoginBackoff,
     LoginBackoffPolicy,
 };
-use aster_forge_utils::time::Clock;
+use aster_forge_utils::time::TimeSource;
 use aster_forge_validation::login::LoginIdentifier;
 use aster_yggdrasil_model::entities::user;
 use sea_orm::ConnectionTrait;
@@ -95,20 +95,21 @@ impl CredentialAccount for LocalAccount {
 
 /// The login failure backoff of this deployment: Forge's default schedule
 /// (from 3 failures in 15 minutes, 2 s doubling to 60 s) on the shared cache,
-/// or a disabled one when `rate_limit.enabled` is off.
+/// reading the process's one `time_source`, or a disabled one when
+/// `rate_limit.enabled` is off.
 pub fn login_backoff(
     rate_limit: &RateLimitConfig,
     cache: Arc<dyn aster_forge_cache::CacheBackend>,
-    clock: Arc<dyn Clock>,
+    time_source: Arc<dyn TimeSource>,
 ) -> LoginBackoff {
     if !rate_limit.enabled {
         return LoginBackoff::disabled();
     }
-    LoginBackoff::with_clock(
+    LoginBackoff::new(
         cache,
         LOGIN_BACKOFF_NAMESPACE.as_str(),
         LoginBackoffPolicy::default(),
-        clock,
+        time_source,
     )
 }
 

@@ -1,7 +1,7 @@
 //! Auth test helpers: the login failure backoff fixture, auth runtime installation, signature
 //! key sealing, verification link and cooldown manipulation, and login identifiers.
 
-use aster_forge_utils::time::{Clock, ManualClock, SystemClock};
+use aster_forge_utils::time::{ManualClock, TimeSource};
 use aster_yggdrasil::runtime::AppState;
 use secrecy::ExposeSecret;
 use std::sync::Arc;
@@ -14,11 +14,12 @@ pub(super) fn test_verification_key() -> aster_forge_crypto::MasterKey {
 
 /// Rate limiting on (the login failure backoff follows the static switch)
 /// with token buckets wide enough that only the backoff can reject, a memory
-/// cache, and auth runtimes whose backoff uses that cache and the returned
-/// manual clock: backoff windows pass only when a test advances it, however
-/// slow the password hashes run.
-pub async fn setup_with_login_backoff() -> (AppState, aster_forge_utils::time::ManualClock) {
-    let base = super::setup().await;
+/// cache, and one time source, the returned manual clock, for the state's
+/// clock, its Forge stores, the rate limiter, the login backoff and the JWT
+/// signer and verifier, as startup wires them: backoff windows pass only when a
+/// test advances it, however slow the password hashes run.
+pub async fn setup_with_login_backoff() -> (AppState, ManualClock) {
+    let (base, clock) = with_manual_clock(&super::setup().await).await;
     let mut config = (*base.config).clone();
     let wide = aster_yggdrasil::config::RateLimitTier {
         seconds_per_request: std::num::NonZeroU64::new(1).unwrap(),
@@ -38,22 +39,17 @@ pub async fn setup_with_login_backoff() -> (AppState, aster_forge_utils::time::M
             default_ttl: 60,
             ..Default::default()
         },
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
         aster_forge_cache::CacheMetrics::disabled(),
     )
-    .await;
-    let rate_limiter = super::memory_rate_limiter(cache.clone()).await;
-    let clock = aster_forge_utils::time::ManualClock::new(aster_forge_utils::time::Clock::now(
-        &aster_forge_utils::time::SystemClock,
-    ));
-    let runtime_config = install_runtime_config(
-        &base.forge_stores,
-        &config,
-        cache.clone(),
-        std::sync::Arc::new(clock.clone()),
-    )
-    .await;
+    .await
+    .expect("test cache should build");
+    let time_source: Arc<dyn TimeSource> = Arc::new(clock.clone());
+    let rate_limiter = super::memory_rate_limiter(cache.clone(), time_source.clone()).await;
+    let runtime_config =
+        install_runtime_config(&base.forge_stores, &config, cache.clone(), time_source).await;
     let state = super::rebuild_state(&base, |parts| {
-        parts.config = std::sync::Arc::new(config);
+        parts.config = Arc::new(config);
         parts.runtime_config = runtime_config;
         parts.cache = cache;
         parts.rate_limiter = rate_limiter;
@@ -77,15 +73,16 @@ pub async fn setup_with_login_backoff() -> (AppState, aster_forge_utils::time::M
 }
 
 /// A runtime config reloaded from `stores` with the auth runtimes of `config`
-/// installed: its signature master key and a login failure backoff on
-/// `cache` that follows `config.rate_limit.enabled`.
+/// installed: its signature master key, a login failure backoff on `cache`
+/// that follows `config.rate_limit.enabled`, and `time_source`, the one the
+/// state's clock wraps, for the backoff and the JWT signer and verifier.
 pub async fn install_runtime_config(
     stores: &aster_yggdrasil::db::ForgeStores,
     config: &aster_yggdrasil::config::Config,
-    cache: std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
-    backoff_clock: std::sync::Arc<dyn aster_forge_utils::time::Clock>,
-) -> std::sync::Arc<aster_yggdrasil::config::RuntimeConfig> {
-    let runtime_config = std::sync::Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
+    cache: Arc<dyn aster_forge_cache::CacheBackend>,
+    time_source: Arc<dyn TimeSource>,
+) -> Arc<aster_yggdrasil::config::RuntimeConfig> {
+    let runtime_config = Arc::new(aster_yggdrasil::config::RuntimeConfig::new());
     runtime_config
         .reload(&stores.system_config)
         .await
@@ -97,12 +94,13 @@ pub async fn install_runtime_config(
             aster_yggdrasil::services::auth::credentials::login_backoff(
                 &config.rate_limit,
                 cache,
-                backoff_clock,
+                time_source.clone(),
             ),
             config
                 .auth
                 .signature_key_master_key()
                 .expect("test config should carry a valid signature master key"),
+            time_source,
         )
         .await
         .expect("auth runtimes should install");
@@ -170,12 +168,14 @@ pub fn login_identifier(input: &str) -> aster_forge_validation::login::LoginIden
 }
 
 /// A state like `base` whose clock, and the clock its Forge stores read, is the returned manual
-/// clock. It starts at a whole second, so the timestamps a test stores compare exactly.
+/// clock. It starts at a whole second, so the timestamps a test stores compare exactly. The JWT
+/// runtimes, the login backoff and the rate limiter keep `base`'s system time source, so a
+/// session signed in before the test moves the clock past a link lifetime stays valid.
 pub async fn with_manual_clock(base: &AppState) -> (AppState, ManualClock) {
-    let start = chrono::DateTime::from_timestamp(SystemClock.now().timestamp(), 0)
+    let start = chrono::DateTime::from_timestamp(super::clock::wall_now().timestamp(), 0)
         .expect("the current second should be representable");
     let clock = ManualClock::new(start);
-    let shared: Arc<dyn Clock> = Arc::new(clock.clone());
+    let shared = aster_forge_db::clock::Clock::new(Arc::new(clock.clone()));
     let stores = super::preflight_forge_stores(base.writer_db(), shared.clone()).await;
     let state = super::rebuild_state(base, |parts| {
         parts.clock = shared;

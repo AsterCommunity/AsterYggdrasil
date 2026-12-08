@@ -129,8 +129,6 @@
           "src/services/auth/passkey.rs",
           "src/services/user/invitation.rs",
           "src/services/auth/captcha.rs",
-          "src/db/repository/contact_verification_token_repo.rs",
-          "crates/aster_yggdrasil_model/src/entities/contact_verification_token.rs",
           "crates/aster_yggdrasil_model/src/types/auth.rs"
         ]
       },

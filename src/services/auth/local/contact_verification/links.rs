@@ -5,6 +5,7 @@
 use aster_forge_auth::verification::{
     CooldownPeriod, Lifetime, MAX_COOLDOWN_SECS, MAX_LIFETIME_SECS, VerificationPurpose,
 };
+use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::InTransaction;
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil_model::entities::user;
@@ -15,14 +16,14 @@ use crate::errors::{AsterError, Result};
 
 /// Account activation after registration. A persistence contract: renaming it orphans every
 /// outstanding link.
-pub(super) const REGISTER_ACTIVATION: VerificationPurpose = VerificationPurpose::new(
-    ReverseDns::new("com.astercosm.yggdrasil.register-activation"),
-);
+pub const REGISTER_ACTIVATION: VerificationPurpose = VerificationPurpose::new(ReverseDns::new(
+    "com.astercosm.yggdrasil.register-activation",
+));
 /// Password reset.
-pub(super) const PASSWORD_RESET: VerificationPurpose =
+pub const PASSWORD_RESET: VerificationPurpose =
     VerificationPurpose::new(ReverseDns::new("com.astercosm.yggdrasil.password-reset"));
 /// Email change; the token's target is the address the confirmation writes.
-pub(super) const CONTACT_CHANGE: VerificationPurpose =
+pub const CONTACT_CHANGE: VerificationPurpose =
     VerificationPurpose::new(ReverseDns::new("com.astercosm.yggdrasil.contact-change"));
 
 /// A link lifetime from a runtime TTL, capped at Forge's 30 days.
@@ -45,11 +46,12 @@ pub(super) fn retry_after_seconds(retry_after: std::time::Duration) -> u64 {
 }
 
 /// Locks the user row inside the caller's transaction and requires an active
-/// account. Missing and inactive accounts both report `AuthUserDisabled`.
+/// account. Missing and inactive accounts both report `AuthUserDisabled`. The
+/// returned witness is what the caller reads its clock with.
 pub(super) async fn lock_active_user<C: InTransaction>(
     txn: &C,
     user_id: i64,
-) -> Result<user::Model> {
+) -> Result<Locked<'_, user::Model>> {
     user_repo::lock_by_id(txn, user_id)
         .await?
         .filter(|locked| locked.status.is_active())
