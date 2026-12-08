@@ -15,7 +15,7 @@ use aster_yggdrasil_model::entities::{
 };
 
 use super::normalize::{
-    email_domain_allowed, normalize_email_for_external_auth, normalize_flow_token, token_hash,
+    email_domain_allowed, normalize_email_for_external_auth, normalize_flow_token,
 };
 use super::resolution::{
     ExternalAuthUserClaims, claims_with_verified_local_email,
@@ -26,6 +26,7 @@ use super::{
     ExternalAuthEmailVerificationStartRequest, ExternalAuthEmailVerificationStartResponse,
     ExternalAuthPrimaryLogin, PendingExternalAuthEmailVerification,
 };
+use aster_forge_external_auth::normalize::token_hash;
 
 fn format_mail_duration_seconds(total_secs: i64) -> String {
     let total_secs = total_secs.max(1);
@@ -64,7 +65,7 @@ pub(super) async fn create_pending_email_verification_flow(
             display_name_snapshot: Set(claims.display_name.clone()),
             preferred_username_snapshot: Set(claims.preferred_username.clone()),
             return_path: Set(return_path.clone()),
-            flow_token_hash: Set(token_hash(&flow_token)),
+            flow_token_hash: Set(token_hash(&flow_token).into()),
             verification_token_hash: Set(None),
             email_requested_at: Set(None),
             created_at: Set(now),
@@ -97,7 +98,7 @@ pub async fn start_email_verification(
     )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_flow_token_hash(
         state.writer_db(),
-        &token_hash(&flow_token),
+        token_hash(&flow_token).as_str(),
         now,
     )
     .await?
@@ -156,7 +157,7 @@ pub async fn start_email_verification(
             &txn,
             flow,
             &email,
-            &verification_token_hash,
+            verification_token_hash.as_str(),
             now,
         )
         .await?
@@ -217,7 +218,7 @@ pub async fn confirm_email_verification(
     )?;
     let flow = external_auth_email_verification_flow_repo::find_active_by_verification_token_hash(
         state.writer_db(),
-        &token_hash(token),
+        token_hash(token).as_str(),
         now,
     )
     .await?
