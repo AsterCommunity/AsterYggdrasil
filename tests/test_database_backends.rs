@@ -395,12 +395,11 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 
     // The reverse path must fold namespaced ids back before narrowing the
     // column, or legacy applications cannot read the rolled-back rows. The
-    // migrations above it are rolled back or skipped first: the reversible
-    // texture search (m20261201_000001) and wardrobe fingerprint
-    // (m20261130_000001) migrations are reverted, and the
-    // irreversible m20261129_000001 — which does not touch the users
-    // permission columns — is removed from the ledger, so the second
-    // rollback step targets the permission-id migration itself.
+    // migrations above it are rolled back first, down to and including the
+    // permission-id migration: the reversible ones are reverted, and the
+    // irreversible m20261129_000001, which does not touch the permission
+    // columns, is removed from the ledger. The count comes from the ledger,
+    // so a migration added in between needs no change here.
     use aster_yggdrasil_migration::MigratorTrait;
     db.execute_sql(
         "DELETE FROM seaql_migrations \
@@ -408,9 +407,18 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     )
     .await
     .expect("irreversible migration should be removed from the ledger");
-    crate::common::migrator::roll_back(&db, 3)
+    let through_permission_ids = aster_yggdrasil_migration::Migrator::get_applied_migrations(&db)
         .await
-        .expect("namespaced permission migration rollback should apply");
+        .expect("the migration ledger should read")
+        .iter()
+        .filter(|migration| migration.name() >= "m20261126_000001_namespace_permission_ids")
+        .count();
+    crate::common::migrator::roll_back(
+        &db,
+        u32::try_from(through_permission_ids).expect("migration count fits u32"),
+    )
+    .await
+    .expect("namespaced permission migration rollback should apply");
     assert_legacy_permission_rows(&db, backend).await;
     assert_operator_scope_column_width(&db, backend, 32).await;
 

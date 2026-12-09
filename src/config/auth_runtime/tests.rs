@@ -295,18 +295,21 @@ fn bounded_settings_take_forge_ranges_on_save() {
         let normalize = |value: &str| normalize_bounded::<S>(key, value);
         assert_eq!(normalize(" 1 ").unwrap(), "1");
         assert_eq!(normalize(&S::MAX.to_string()).unwrap(), S::MAX.to_string());
-        for refused in [
-            "0",
-            &(u64::from(S::MAX) + 1).to_string(),
-            &u64::MAX.to_string(),
-            "soon",
-        ] {
+        // A number outside the range names the range.
+        for refused in ["0", &(u64::from(S::MAX) + 1).to_string()] {
             let message = normalize(refused).unwrap_err().message().to_owned();
             assert!(message.contains(key), "{refused}: {message}");
             assert!(
                 message.contains(&S::MAX.to_string()),
                 "{refused}: {message}"
             );
+        }
+        // Anything else, a value beyond 32 bits included, is not a whole number for Forge.
+        for refused in [u64::MAX.to_string(), "-1".to_owned(), "soon".to_owned()] {
+            let message = normalize(&refused).unwrap_err().message().to_owned();
+            assert!(message.contains(key), "{refused}: {message}");
+            assert!(message.contains("whole number"), "{refused}: {message}");
+            assert!(!message.contains(&refused), "{refused}: {message}");
         }
     }
     check::<TokenLifetimeBounds>(AUTH_ACCESS_TOKEN_TTL_SECS_KEY);
