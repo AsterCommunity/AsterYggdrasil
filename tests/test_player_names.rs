@@ -139,6 +139,40 @@ async fn lookups_ignore_ascii_case_only() {
     assert_eq!(summaries[0].name, "Steve");
 }
 
+/// The admin name filter ignores ASCII letter case like the other lookups, and a spelling that
+/// is no player's name (`ſ`, long s) lists nothing.
+#[actix_web::test]
+async fn the_admin_name_filter_ignores_ascii_case_only() {
+    let state = common::setup().await;
+    let owner = user(&state, "filter-owner").await;
+    let steve = yggdrasil::create_profile(&state, owner, "Steve")
+        .await
+        .unwrap();
+    yggdrasil::create_profile(&state, owner, "Alex")
+        .await
+        .unwrap();
+
+    let listed = async |name: &str| -> Vec<i64> {
+        minecraft_profile_repo::list_cursor(
+            state.writer_db(),
+            minecraft_profile_repo::MinecraftProfileFilters {
+                name: Some(name.to_owned()),
+                ..Default::default()
+            },
+            10,
+            None,
+        )
+        .await
+        .unwrap()
+        .items
+        .iter()
+        .map(|profile| profile.id)
+        .collect()
+    };
+    assert_eq!(listed("STEVE").await, [steve.id]);
+    assert_eq!(listed("\u{17F}teve").await, Vec::<i64>::new());
+}
+
 async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
     match backend {
         DbBackend::Sqlite => aster_yggdrasil::db::open_database(
@@ -254,6 +288,32 @@ async fn names_and_keys(db: &DatabaseConnection, backend: DbBackend) -> Vec<(Str
     .collect()
 }
 
+/// The single text value `sql` selects.
+async fn text(db: &DatabaseConnection, backend: DbBackend, sql: &str) -> String {
+    db.query_one_raw(Statement::from_string(backend, sql))
+        .await
+        .unwrap()
+        .expect("one row")
+        .try_get_by_index::<String>(0)
+        .unwrap()
+}
+
+/// Whether `minecraft_profiles.name_key` is `NOT NULL` in the catalog (PostgreSQL, MySQL).
+async fn name_key_not_null(db: &DatabaseConnection, backend: DbBackend) -> bool {
+    let sql = match backend {
+        DbBackend::MySql => {
+            "SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() \
+             AND TABLE_NAME = 'minecraft_profiles' AND COLUMN_NAME = 'name_key'"
+        }
+        _ => {
+            "SELECT is_nullable FROM information_schema.columns \
+             WHERE table_schema = current_schema() AND table_name = 'minecraft_profiles' \
+             AND column_name = 'name_key'"
+        }
+    };
+    text(db, backend, sql).await == "NO"
+}
+
 fn key(name: &str) -> Vec<u8> {
     FoldedName::new(name).key().as_bytes().to_vec()
 }
@@ -323,6 +383,13 @@ async fn exercise_fill(database_url: &str, backend: DbBackend) {
         .await
         .expect_err("a row without a key must be refused");
     assert!(keyless.to_string().contains("name_key"), "{keyless}");
+    if backend == DbBackend::MySql {
+        // Outside strict mode MySQL stores the column's zero value (16 zero bytes) with a warning
+        // instead of refusing an UPDATE to NULL; the product never writes NULL, and this test
+        // only proves the column refuses it under the strict mode the server runs with.
+        let mode = text(&db, backend, "SELECT @@SESSION.sql_mode").await;
+        assert!(mode.contains("STRICT_TRANS_TABLES"), "{mode}");
+    }
     let cleared = execute(
         &db,
         backend,
@@ -409,11 +476,25 @@ async fn exercise_preflight_refusal(database_url: &str, backend: DbBackend) {
 }
 
 /// The migration's own check under its locks: names that differ only in case, stored after the
-/// preflight ran, refuse it with the same report, and the refused run changes nothing (SQLite and
-/// PostgreSQL roll it back; MySQL's old unique index never lets such names in).
+/// preflight ran, refuse it with the same report. SQLite and PostgreSQL roll the refused run back.
+/// MySQL commits the added column on its own and keeps it; after the rename, the next run resumes
+/// and finishes. MySQL holds such names only under a case-sensitive collation of `name` (its old
+/// unique index refuses them under the default, case-insensitive one), so the MySQL run switches
+/// the column to a binary collation first, as a database created that way would have it.
 async fn exercise_fill_refusal(database_url: &str, backend: DbBackend) {
     let db = connect(database_url, backend).await;
     migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
+    if backend == DbBackend::MySql {
+        execute(
+            &db,
+            backend,
+            "ALTER TABLE minecraft_profiles MODIFY name VARCHAR(16) \
+             CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL",
+            Vec::new(),
+        )
+        .await
+        .expect("the name column should take a binary collation");
+    }
     insert_user(&db, backend, 1, "owner").await;
     for (id, name) in [(1, "Steve"), (2, "steve"), (3, "Notch")] {
         insert_profile(&db, backend, id, name).await;
@@ -433,12 +514,34 @@ async fn exercise_fill_refusal(database_url: &str, backend: DbBackend) {
         );
     }
     assert!(!message.contains("Notch"), "{message}");
-    assert!(
-        !SchemaManager::new(&db)
-            .has_column("minecraft_profiles", "name_key")
-            .await
-            .unwrap(),
-        "nothing changed"
+    let column_left = SchemaManager::new(&db)
+        .has_column("minecraft_profiles", "name_key")
+        .await
+        .unwrap();
+    assert_eq!(
+        column_left,
+        backend == DbBackend::MySql,
+        "only MySQL keeps the column of the refused run"
+    );
+
+    execute(
+        &db,
+        backend,
+        "UPDATE minecraft_profiles SET name = 'steve_2' WHERE id = 2",
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    Migrator::run(&db, system_clock())
+        .await
+        .expect("the renamed rows upgrade");
+    assert_eq!(
+        names_and_keys(&db, backend).await,
+        [
+            ("Steve".to_owned(), key("Steve")),
+            ("steve_2".to_owned(), key("steve_2")),
+            ("Notch".to_owned(), key("Notch")),
+        ]
     );
     db.close().await.unwrap();
 }
@@ -489,6 +592,67 @@ async fn exercise_resume(database_url: &str, backend: DbBackend) {
             .has_index("minecraft_profiles", NAME_KEY_UNIQUE)
             .await
             .unwrap()
+    );
+    if backend != DbBackend::Sqlite {
+        assert!(
+            name_key_not_null(&db, backend).await,
+            "the resumed run makes the key required"
+        );
+    }
+    db.close().await.unwrap();
+}
+
+/// The key index is created last, so its presence means a finished run: a run that finds it
+/// returns at once and touches nothing, even a key it would rewrite. (A finished run whose ledger
+/// entry is missing, for example after a restore of the ledger alone.)
+async fn exercise_finished_run(database_url: &str, backend: DbBackend) {
+    let db = connect(database_url, backend).await;
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
+    insert_user(&db, backend, 1, "owner").await;
+    for (id, name) in [(1, "Steve"), (2, "alex_2")] {
+        insert_profile(&db, backend, id, name).await;
+    }
+    let column_type = match backend {
+        DbBackend::MySql => "BINARY(16)",
+        DbBackend::Postgres => "BYTEA",
+        _ => "BLOB",
+    };
+    execute(
+        &db,
+        backend,
+        &format!("ALTER TABLE minecraft_profiles ADD COLUMN name_key {column_type} NULL"),
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    for (id, name) in [(1_i64, "Herobrine"), (2_i64, "alex_2")] {
+        execute(
+            &db,
+            backend,
+            "UPDATE minecraft_profiles SET name_key = ? WHERE id = ?",
+            vec![key(name).into(), id.into()],
+        )
+        .await
+        .unwrap();
+    }
+    execute(
+        &db,
+        backend,
+        &format!("CREATE UNIQUE INDEX {NAME_KEY_UNIQUE} ON minecraft_profiles (name_key)"),
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
+
+    assert_eq!(
+        names_and_keys(&db, backend).await,
+        [
+            ("Steve".to_owned(), key("Herobrine")),
+            ("alex_2".to_owned(), key("alex_2")),
+        ],
+        "a finished run is not repeated"
     );
     db.close().await.unwrap();
 }
@@ -563,4 +727,29 @@ async fn postgres_name_key_migration_resumes_a_half_applied_run() {
 async fn mysql_name_key_migration_resumes_a_half_applied_run() {
     let url = common::empty_mysql_test_database_url().await;
     exercise_resume(&url, DbBackend::MySql).await;
+}
+
+#[actix_web::test]
+async fn mysql_case_only_duplicates_refuse_the_name_key_fill_and_resume_after_the_rename() {
+    let url = common::empty_mysql_test_database_url().await;
+    exercise_fill_refusal(&url, DbBackend::MySql).await;
+}
+
+#[actix_web::test]
+async fn sqlite_name_key_migration_skips_a_finished_run() {
+    let (url, path) = sqlite_url("finished");
+    exercise_finished_run(&url, DbBackend::Sqlite).await;
+    let _ = tokio::fs::remove_file(path).await;
+}
+
+#[actix_web::test]
+async fn postgres_name_key_migration_skips_a_finished_run() {
+    let url = common::empty_postgres_test_database_url().await;
+    exercise_finished_run(&url, DbBackend::Postgres).await;
+}
+
+#[actix_web::test]
+async fn mysql_name_key_migration_skips_a_finished_run() {
+    let url = common::empty_mysql_test_database_url().await;
+    exercise_finished_run(&url, DbBackend::MySql).await;
 }

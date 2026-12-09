@@ -20,7 +20,8 @@ pub struct MinecraftProfileFilters {
     /// Restricts results to profiles owned by this user.
     pub user_id: Option<i64>,
     /// Profile name match, ignoring ASCII letter case (as player names compare), when
-    /// non-empty. Matches by key only, unconfirmed: a key collision would list one extra row.
+    /// non-empty. Matches by key only, unconfirmed: a key collision would list the colliding
+    /// row instead of the wanted one (the key is unique, so they can't both exist).
     pub name: Option<String>,
     /// Exact profile UUID match when non-empty.
     pub uuid: Option<String>,
@@ -35,6 +36,11 @@ pub struct MinecraftProfileFilters {
 /// ignores ASCII letter case as Minecraft does. Any other spelling is no player's name and finds
 /// nothing (`None`): the folding goes beyond ASCII case (`ſ` folds to `s`), so `ſteve` would
 /// otherwise find `Steve`.
+///
+/// Only the wanted name is validated here. Confirming a row with [`FoldedName::matches`] equals
+/// an ASCII case-insensitive comparison because stored names are valid player names too: every
+/// write validates them (create, rename, the admin rename). A name stored outside those paths
+/// that isn't valid (`ſteve` written by hand) could match a valid one through the folding.
 fn wanted_player_name(name: &str) -> Option<FoldedName> {
     aster_yggdrasil_protocol::minecraft_profile_name_is_valid(name).then(|| FoldedName::new(name))
 }
