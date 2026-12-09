@@ -232,7 +232,7 @@ Admin screens should stay dense, predictable, and operational. Profile and wardr
 
 ## Testing
 
-Useful commands (tests need [cargo-nextest](https://nexte.st/); see [CONTRIBUTING.md](../../CONTRIBUTING.md)):
+Useful commands (tests need [cargo-nextest](https://nexte.st/); see [CONTRIBUTING.md](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CONTRIBUTING.md)):
 
 ```bash
 cargo fmt

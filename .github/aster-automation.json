@@ -334,6 +334,47 @@
         "deny.toml",
         ".github/workflows/audit.yml"
       ]
+    },
+    {
+      "name": "Docker Image",
+      "paths": [
+        "src/**",
+        "crates/**",
+        "frontend-panel/dist/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "Dockerfile",
+        ".github/workflows/docker-image.yml"
+      ]
+    },
+    {
+      "name": "Performance Benchmarks",
+      "paths": [
+        "src/**",
+        "crates/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        ".github/workflows/performance.yml"
+      ]
+    },
+    {
+      "name": "Release",
+      "paths": [
+        "src/**",
+        "crates/**",
+        "frontend-panel/dist/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        ".github/workflows/rust-release.yml"
+      ]
+    },
+    {
+      "name": "Deploy Documentation",
+      "paths": [
+        "docs/**",
+        "developer-docs/**",
+        ".github/workflows/docs.yml"
+      ]
     }
   ],
   "linkedIssues": {

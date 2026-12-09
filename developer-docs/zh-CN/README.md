@@ -233,7 +233,7 @@ Admin screen 应该保持信息密度适中、可扫描、可重复操作。Prof
 
 ## 测试
 
-常用命令（测试需要先安装 [cargo-nextest](https://nexte.st/)，见 [CONTRIBUTING.md](../../CONTRIBUTING.md)）：
+常用命令（测试需要先安装 [cargo-nextest](https://nexte.st/)，见 [CONTRIBUTING.md](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CONTRIBUTING.md)）：
 
 ```bash
 cargo fmt

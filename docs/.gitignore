@@ -9,11 +9,11 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-developer
 dist-ssr
 *.local
-.vitepress/cache/
-.vitepress/dist/
-.vitepress/temp/
+.astro/
+src-developer/
 
 # Editor directories and files
 .vscode/*
