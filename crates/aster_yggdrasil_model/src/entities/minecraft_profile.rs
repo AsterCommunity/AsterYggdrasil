@@ -25,7 +25,9 @@ pub struct Model {
     #[sea_orm(unique)]
     pub uuid: String,
     /// Player-visible profile name (at most 16 characters), as the player spelled it;
-    /// changeable only through the controlled rename flow. Unique through [`Self::name_key`].
+    /// changeable only through the controlled rename flow. Unique ignoring letter case through
+    /// [`Self::name_key`]; its own unique index predates the key and stays.
+    #[sea_orm(unique)]
     pub name: String,
     /// Forge's case-insensitive key of [`Self::name`]: the unique index holds it, so two names
     /// that differ only in letter case can't both exist on any database. Look a name up by

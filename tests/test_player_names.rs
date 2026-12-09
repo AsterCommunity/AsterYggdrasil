@@ -14,7 +14,7 @@ use aster_yggdrasil::services::yggdrasil;
 use aster_yggdrasil_migration::{Migrator, SchemaManager};
 use aster_yggdrasil_model::types::user::UserRole;
 use common::clock::{system_clock, wall_now};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, SqlErr, Statement};
 
 const MIGRATION: &str = "m20261209_000003_player_name_keys";
 /// The preflight that checks the player names with the logins, before any DDL of the upgrade.
@@ -259,7 +259,8 @@ fn key(name: &str) -> Vec<u8> {
 }
 
 /// The migration fills a key for every existing row, the unique index refuses a name that
-/// differs only in case, a row without a key is refused, and `down` takes it all back out.
+/// differs only in case, a row without a key is refused on insert and on update (on SQLite by
+/// the triggers), and `down` takes it all back out.
 async fn exercise_fill(database_url: &str, backend: DbBackend) {
     let db = connect(database_url, backend).await;
     migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
@@ -287,40 +288,52 @@ async fn exercise_fill(database_url: &str, backend: DbBackend) {
             .unwrap()
     );
 
-    let now = wall_now();
-    let insert = "INSERT INTO minecraft_profiles (id, user_id, uuid, name, name_key, \
-                  texture_model, uploadable_textures, created_at, updated_at) \
-                  VALUES (?, 1, ?, ?, ?, 'default', 'skin,cape', ?, ?)";
-    let duplicate = execute(
+    let insert = async |id: i64, name: &str, name_key: Option<Vec<u8>>| {
+        let now = wall_now();
+        execute(
+            &db,
+            backend,
+            "INSERT INTO minecraft_profiles (id, user_id, uuid, name, name_key, texture_model, \
+             uploadable_textures, created_at, updated_at) \
+             VALUES (?, 1, ?, ?, ?, 'default', 'skin,cape', ?, ?)",
+            vec![
+                id.into(),
+                uuid::Uuid::new_v4().simple().to_string().into(),
+                name.into(),
+                name_key.into(),
+                now.into(),
+                now.into(),
+            ],
+        )
+        .await
+    };
+    insert(9, "Herobrine", Some(key("Herobrine")))
+        .await
+        .expect("the same insert with a new name and its key goes through");
+
+    let duplicate = insert(10, "STEVE", Some(key("STEVE")))
+        .await
+        .expect_err("a case-only duplicate must be refused");
+    assert!(
+        matches!(
+            duplicate.sql_err(),
+            Some(SqlErr::UniqueConstraintViolation(_))
+        ),
+        "{duplicate}"
+    );
+    let keyless = insert(11, "Jeb_", None)
+        .await
+        .expect_err("a row without a key must be refused");
+    assert!(keyless.to_string().contains("name_key"), "{keyless}");
+    let cleared = execute(
         &db,
         backend,
-        insert,
-        vec![
-            10_i64.into(),
-            uuid::Uuid::new_v4().simple().to_string().into(),
-            "STEVE".into(),
-            key("STEVE").into(),
-            now.into(),
-            now.into(),
-        ],
+        "UPDATE minecraft_profiles SET name_key = NULL WHERE id = 1",
+        Vec::new(),
     )
-    .await;
-    assert!(duplicate.is_err(), "a case-only duplicate must be refused");
-    let keyless = execute(
-        &db,
-        backend,
-        insert,
-        vec![
-            11_i64.into(),
-            uuid::Uuid::new_v4().simple().to_string().into(),
-            "Herobrine".into(),
-            Option::<Vec<u8>>::None.into(),
-            now.into(),
-            now.into(),
-        ],
-    )
-    .await;
-    assert!(keyless.is_err(), "a row without a key must be refused");
+    .await
+    .expect_err("clearing a key must be refused");
+    assert!(cleared.to_string().contains("name_key"), "{cleared}");
 
     common::migrator::roll_back(&db, 1)
         .await
@@ -358,9 +371,8 @@ async fn exercise_preflight_refusal(database_url: &str, backend: DbBackend) {
     let message = error.operator_detail().to_string();
     for expected in [
         "users.username \"alice\" is the canonical value of key 1 (\"Alice\"), key 2 (\"alice\")",
-        "minecraft_profiles",
-        "\"Steve\"",
-        "\"steve\"",
+        "- minecraft_profiles scope",
+        ": id 1 (\"Steve\"), id 2 (\"steve\")\n",
         "UPDATE minecraft_profiles SET name = '<new name>' WHERE id = <id>;",
     ] {
         assert!(
@@ -394,6 +406,91 @@ async fn exercise_preflight_refusal(database_url: &str, backend: DbBackend) {
             ("steve_2".to_owned(), key("steve_2")),
             ("Notch".to_owned(), key("Notch")),
         ]
+    );
+    db.close().await.unwrap();
+}
+
+/// The migration's own check under its locks: names that differ only in case, stored after the
+/// preflight ran, refuse it with the same report, and the refused run changes nothing (SQLite and
+/// PostgreSQL roll it back; MySQL's old unique index never lets such names in).
+async fn exercise_fill_refusal(database_url: &str, backend: DbBackend) {
+    let db = connect(database_url, backend).await;
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
+    insert_user(&db, backend, 1, "owner").await;
+    for (id, name) in [(1, "Steve"), (2, "steve"), (3, "Notch")] {
+        insert_profile(&db, backend, id, name).await;
+    }
+
+    let Err(error) = Migrator::run(&db, system_clock()).await else {
+        panic!("names that differ only in case must refuse the name key migration");
+    };
+    let message = error.operator_detail().to_string();
+    for expected in [
+        ": id 1 (\"Steve\"), id 2 (\"steve\")\n",
+        "UPDATE minecraft_profiles SET name = '<new name>' WHERE id = <id>;",
+    ] {
+        assert!(
+            message.contains(expected),
+            "{expected} missing from {message}"
+        );
+    }
+    assert!(!message.contains("Notch"), "{message}");
+    assert!(
+        !SchemaManager::new(&db)
+            .has_column("minecraft_profiles", "name_key")
+            .await
+            .unwrap(),
+        "nothing changed"
+    );
+    db.close().await.unwrap();
+}
+
+/// On MySQL each DDL statement commits on its own, so a failed run can leave the key column
+/// behind, its keys unfilled or wrong. The next run resumes: it keeps the column, writes every key
+/// (the wrong one too) and finishes.
+async fn exercise_resume(database_url: &str, backend: DbBackend) {
+    let db = connect(database_url, backend).await;
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
+    insert_user(&db, backend, 1, "owner").await;
+    for (id, name) in [(1, "Steve"), (2, "alex_2")] {
+        insert_profile(&db, backend, id, name).await;
+    }
+    let column_type = match backend {
+        DbBackend::MySql => "BINARY(16)",
+        DbBackend::Postgres => "BYTEA",
+        _ => "BLOB",
+    };
+    execute(
+        &db,
+        backend,
+        &format!("ALTER TABLE minecraft_profiles ADD COLUMN name_key {column_type} NULL"),
+        Vec::new(),
+    )
+    .await
+    .expect("the half-applied column should add");
+    execute(
+        &db,
+        backend,
+        "UPDATE minecraft_profiles SET name_key = ? WHERE id = 1",
+        vec![key("Herobrine").into()],
+    )
+    .await
+    .expect("a wrong key should store");
+
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
+
+    assert_eq!(
+        names_and_keys(&db, backend).await,
+        [
+            ("Steve".to_owned(), key("Steve")),
+            ("alex_2".to_owned(), key("alex_2")),
+        ]
+    );
+    assert!(
+        SchemaManager::new(&db)
+            .has_index("minecraft_profiles", NAME_KEY_UNIQUE)
+            .await
+            .unwrap()
     );
     db.close().await.unwrap();
 }
@@ -436,4 +533,36 @@ async fn sqlite_case_only_duplicates_refuse_the_upgrade_with_the_login_conflicts
 async fn postgres_case_only_duplicates_refuse_the_upgrade_with_the_login_conflicts() {
     let url = common::empty_postgres_test_database_url().await;
     exercise_preflight_refusal(&url, DbBackend::Postgres).await;
+}
+
+#[actix_web::test]
+async fn sqlite_case_only_duplicates_refuse_the_name_key_fill() {
+    let (url, path) = sqlite_url("fill-refusal");
+    exercise_fill_refusal(&url, DbBackend::Sqlite).await;
+    let _ = tokio::fs::remove_file(path).await;
+}
+
+#[actix_web::test]
+async fn postgres_case_only_duplicates_refuse_the_name_key_fill() {
+    let url = common::empty_postgres_test_database_url().await;
+    exercise_fill_refusal(&url, DbBackend::Postgres).await;
+}
+
+#[actix_web::test]
+async fn sqlite_name_key_migration_resumes_a_half_applied_run() {
+    let (url, path) = sqlite_url("resume");
+    exercise_resume(&url, DbBackend::Sqlite).await;
+    let _ = tokio::fs::remove_file(path).await;
+}
+
+#[actix_web::test]
+async fn postgres_name_key_migration_resumes_a_half_applied_run() {
+    let url = common::empty_postgres_test_database_url().await;
+    exercise_resume(&url, DbBackend::Postgres).await;
+}
+
+#[actix_web::test]
+async fn mysql_name_key_migration_resumes_a_half_applied_run() {
+    let url = common::empty_mysql_test_database_url().await;
+    exercise_resume(&url, DbBackend::MySql).await;
 }

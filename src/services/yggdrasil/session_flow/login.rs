@@ -27,10 +27,9 @@ impl CredentialAccount for LoginTarget {
 
 /// Finds the account `identifier` names: a local username or confirmed email
 /// first, then, when profile-name login is allowed and the identifier is a
-/// username, the Minecraft profile named `submitted` (the name as sent;
-/// profile names are case-preserving). A profile's login key is its stored
-/// name ASCII-lowercased, the canonical form of a username-shaped
-/// identifier, so a collation matching other spellings never matches here.
+/// username, the Minecraft profile named `submitted` ignoring ASCII letter
+/// case, as player names compare. A profile's login key is its stored name
+/// ASCII-lowercased, the canonical form of a username-shaped identifier.
 pub(super) async fn find_login_target<S: DatabaseRuntimeState>(
     state: &S,
     identifier: &LoginIdentifier,

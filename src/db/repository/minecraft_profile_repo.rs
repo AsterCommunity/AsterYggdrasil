@@ -5,13 +5,13 @@ use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
 use aster_forge_db::transaction::InTransaction;
-use aster_forge_validation::name_key::{FoldedName, NameKey};
+use aster_forge_validation::name_key::FoldedName;
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, Set,
+    QueryFilter, QueryOrder, QuerySelect, Set, sea_query::Expr,
 };
 
 /// Optional filters for admin profile listing; all set filters combine with AND.
@@ -20,7 +20,7 @@ pub struct MinecraftProfileFilters {
     /// Restricts results to profiles owned by this user.
     pub user_id: Option<i64>,
     /// Profile name match, ignoring ASCII letter case (as player names compare), when
-    /// non-empty.
+    /// non-empty. Matches by key only, unconfirmed: a key collision would list one extra row.
     pub name: Option<String>,
     /// Exact profile UUID match when non-empty.
     pub uuid: Option<String>,
@@ -28,17 +28,15 @@ pub struct MinecraftProfileFilters {
     pub query: Option<String>,
 }
 
-/// The key the unique index holds for `name`.
-fn name_key(name: &str) -> NameKey {
-    FoldedName::new(name).key()
-}
-
-/// Whether the stored name `stored` is the name `wanted` a lookup asked for. Player names are
-/// ASCII and compare ignoring ASCII letter case, as in Minecraft. The key narrows the lookup, but
-/// it folds more than ASCII case (`ſ` folds to `s`), so a row found by key is confirmed here and a
-/// non-ASCII spelling never finds an ASCII name.
-fn same_player_name(stored: &str, wanted: &str) -> bool {
-    stored.eq_ignore_ascii_case(wanted)
+/// The player name a lookup asks for, folded once; every lookup by name goes through here.
+///
+/// Player names are 3 to 16 ASCII letters, digits and underscores
+/// (`minecraft_profile_name_is_valid`), for which Forge's folding is ASCII lowercase, so a lookup
+/// ignores ASCII letter case as Minecraft does. Any other spelling is no player's name and finds
+/// nothing (`None`): the folding goes beyond ASCII case (`ſ` folds to `s`), so `ſteve` would
+/// otherwise find `Steve`.
+fn wanted_player_name(name: &str) -> Option<FoldedName> {
+    aster_yggdrasil_protocol::minecraft_profile_name_is_valid(name).then(|| FoldedName::new(name))
 }
 
 /// Inserts a new Minecraft profile row.
@@ -55,7 +53,7 @@ pub async fn create<C: ConnectionTrait>(
         user_id: Set(user_id),
         uuid: Set(uuid.to_string()),
         name: Set(name.to_string()),
-        name_key: Set(name_key(name)),
+        name_key: Set(FoldedName::new(name).key()),
         texture_model: Set(texture_model),
         uploadable_textures: Set(uploadable_textures.to_string()),
         created_at: Set(now),
@@ -138,12 +136,15 @@ pub async fn find_by_name<C: ConnectionTrait>(
     db: &C,
     name: &str,
 ) -> Result<Option<minecraft_profile::Model>> {
+    let Some(wanted) = wanted_player_name(name) else {
+        return Ok(None);
+    };
     Ok(MinecraftProfile::find()
-        .filter(minecraft_profile::Column::NameKey.eq(name_key(name)))
+        .filter(minecraft_profile::Column::NameKey.eq(wanted.key()))
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)?
-        .filter(|profile| same_player_name(&profile.name, name)))
+        .filter(|profile| wanted.matches(&profile.name)))
 }
 
 /// Deletes a profile by id, returning the removed row.
@@ -201,7 +202,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
-    active.name_key = Set(name_key(name));
+    active.name_key = Set(FoldedName::new(name).key());
     active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
@@ -290,7 +291,10 @@ fn apply_filters(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        query = query.filter(minecraft_profile::Column::NameKey.eq(name_key(name)));
+        query = query.filter(match wanted_player_name(name) {
+            Some(wanted) => minecraft_profile::Column::NameKey.eq(wanted.key()),
+            None => Expr::value(false),
+        });
     }
     if let Some(uuid) = filters
         .uuid
@@ -317,28 +321,28 @@ fn apply_filters(
 
 /// Batch-loads profiles by name, ignoring ASCII letter case, ordered by id ascending.
 ///
-/// An empty `names` slice returns an empty list without querying; names without a profile are
-/// simply absent from the result.
+/// A `names` slice without a valid player name returns an empty list without querying; names
+/// without a profile are simply absent from the result.
 pub async fn list_by_names<C: ConnectionTrait>(
     db: &C,
     names: &[String],
 ) -> Result<Vec<minecraft_profile::Model>> {
-    if names.is_empty() {
+    let wanted: Vec<FoldedName> = names
+        .iter()
+        .filter_map(|name| wanted_player_name(name))
+        .collect();
+    if wanted.is_empty() {
         return Ok(Vec::new());
     }
 
     let profiles = MinecraftProfile::find()
-        .filter(minecraft_profile::Column::NameKey.is_in(names.iter().map(|name| name_key(name))))
+        .filter(minecraft_profile::Column::NameKey.is_in(wanted.iter().map(FoldedName::key)))
         .order_by_asc(minecraft_profile::Column::Id)
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
     Ok(profiles
         .into_iter()
-        .filter(|profile| {
-            names
-                .iter()
-                .any(|name| same_player_name(&profile.name, name))
-        })
+        .filter(|profile| wanted.iter().any(|name| name.matches(&profile.name)))
         .collect())
 }
