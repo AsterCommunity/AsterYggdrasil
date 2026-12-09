@@ -68,6 +68,12 @@ async fn redis_cache(endpoint: &str) -> Arc<dyn aster_forge_cache::CacheBackend>
     }
 }
 
+/// The login identifier the Yggdrasil routes key the username limits on.
+fn login(name: &str) -> aster_forge_validation::login::LoginIdentifier {
+    aster_yggdrasil::services::auth::credentials::parse_identifier(name)
+        .expect("the test name should parse as a login identifier")
+}
+
 #[actix_web::test]
 async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down() {
     let (container, endpoint) = start_redis(&[]).await;
@@ -124,8 +130,13 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
     for path in paths {
         assert_eq!(status(path).await, 200, "{path} admits while Redis decides");
     }
-    assert!(usernames.check_authenticate("Steve").await.is_none());
-    assert!(usernames.check_signout("Steve").await.is_none());
+    assert!(
+        usernames
+            .check_authenticate(&login("Steve"))
+            .await
+            .is_none()
+    );
+    assert!(usernames.check_signout(&login("Steve")).await.is_none());
 
     container
         .stop_with_timeout(Some(0))
@@ -141,11 +152,11 @@ async fn credential_tiers_refuse_and_other_tiers_fall_back_while_redis_is_down()
     }
     // The per-username authenticate and signout limits guard credentials too.
     assert!(
-        usernames.check_authenticate("Alex").await.is_some(),
+        usernames.check_authenticate(&login("Alex")).await.is_some(),
         "authenticate must refuse without a shared decision"
     );
     assert!(
-        usernames.check_signout("Alex").await.is_some(),
+        usernames.check_signout(&login("Alex")).await.is_some(),
         "signout must refuse without a shared decision"
     );
     for path in ["/public", "/api", "/yggdrasil-api", "/write"] {

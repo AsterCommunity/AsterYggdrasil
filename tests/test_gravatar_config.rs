@@ -25,7 +25,7 @@ async fn set_gravatar_and_load_url(state: &AppState) -> String {
         .expect("avatar source should update");
 
     let user = load_admin_user(state).await;
-    let info = profile::get_profile_info(state, &user, AvatarAudience::SelfUser)
+    let info = profile::get_profile_info(state, state.writer_db(), &user, AvatarAudience::SelfUser)
         .await
         .expect("profile info should load");
 
