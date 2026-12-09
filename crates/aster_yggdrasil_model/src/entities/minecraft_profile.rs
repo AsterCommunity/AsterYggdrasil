@@ -24,10 +24,15 @@ pub struct Model {
     /// Profile UUID as a 32-character undashed hex string; unique and stable across renames.
     #[sea_orm(unique)]
     pub uuid: String,
-    /// Player-visible profile name (at most 16 characters); unique across profiles and
-    /// changeable only through the controlled rename flow.
-    #[sea_orm(unique)]
+    /// Player-visible profile name (at most 16 characters), as the player spelled it;
+    /// changeable only through the controlled rename flow. Unique through [`Self::name_key`].
     pub name: String,
+    /// Forge's case-insensitive key of [`Self::name`]: the unique index holds it, so two names
+    /// that differ only in letter case can't both exist on any database. Look a name up by
+    /// `FoldedName::new(name).key()` and confirm the row with `FoldedName::matches`.
+    #[sea_orm(unique)]
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    pub name_key: aster_forge_validation::name_key::NameKey,
     /// Arm model skins are rendered with (`default` wide or `slim`).
     pub texture_model: MinecraftTextureModel,
     /// Comma-separated texture types this profile accepts (default `skin,cape`).

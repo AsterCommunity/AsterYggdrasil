@@ -5,6 +5,7 @@ use aster_forge_api::CursorSlice;
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
 use aster_forge_db::transaction::InTransaction;
+use aster_forge_validation::name_key::{FoldedName, NameKey};
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 use chrono::{DateTime, Utc};
@@ -18,12 +19,26 @@ use sea_orm::{
 pub struct MinecraftProfileFilters {
     /// Restricts results to profiles owned by this user.
     pub user_id: Option<i64>,
-    /// Exact (case-sensitive) profile name match when non-empty.
+    /// Profile name match, ignoring ASCII letter case (as player names compare), when
+    /// non-empty.
     pub name: Option<String>,
     /// Exact profile UUID match when non-empty.
     pub uuid: Option<String>,
     /// Case-insensitive substring match against name or UUID when non-empty.
     pub query: Option<String>,
+}
+
+/// The key the unique index holds for `name`.
+fn name_key(name: &str) -> NameKey {
+    FoldedName::new(name).key()
+}
+
+/// Whether the stored name `stored` is the name `wanted` a lookup asked for. Player names are
+/// ASCII and compare ignoring ASCII letter case, as in Minecraft. The key narrows the lookup, but
+/// it folds more than ASCII case (`ſ` folds to `s`), so a row found by key is confirmed here and a
+/// non-ASCII spelling never finds an ASCII name.
+fn same_player_name(stored: &str, wanted: &str) -> bool {
+    stored.eq_ignore_ascii_case(wanted)
 }
 
 /// Inserts a new Minecraft profile row.
@@ -40,6 +55,7 @@ pub async fn create<C: ConnectionTrait>(
         user_id: Set(user_id),
         uuid: Set(uuid.to_string()),
         name: Set(name.to_string()),
+        name_key: Set(name_key(name)),
         texture_model: Set(texture_model),
         uploadable_textures: Set(uploadable_textures.to_string()),
         created_at: Set(now),
@@ -115,19 +131,19 @@ pub async fn find_by_uuid_for_user<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Loads a profile by its exact current name.
+/// Loads the profile whose name is `name`, ignoring ASCII letter case.
 ///
-/// Returns `None` when no live profile uses that name; uniqueness is only guaranteed among
-/// current profiles.
+/// Returns `None` when no profile uses that name in any letter case.
 pub async fn find_by_name<C: ConnectionTrait>(
     db: &C,
     name: &str,
 ) -> Result<Option<minecraft_profile::Model>> {
-    MinecraftProfile::find()
-        .filter(minecraft_profile::Column::Name.eq(name))
+    Ok(MinecraftProfile::find()
+        .filter(minecraft_profile::Column::NameKey.eq(name_key(name)))
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?
+        .filter(|profile| same_player_name(&profile.name, name)))
 }
 
 /// Deletes a profile by id, returning the removed row.
@@ -185,6 +201,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
+    active.name_key = Set(name_key(name));
     active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
@@ -273,7 +290,7 @@ fn apply_filters(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        query = query.filter(minecraft_profile::Column::Name.eq(name));
+        query = query.filter(minecraft_profile::Column::NameKey.eq(name_key(name)));
     }
     if let Some(uuid) = filters
         .uuid
@@ -298,10 +315,10 @@ fn apply_filters(
     query
 }
 
-/// Batch-loads profiles by exact current names, ordered by id ascending.
+/// Batch-loads profiles by name, ignoring ASCII letter case, ordered by id ascending.
 ///
-/// An empty `names` slice returns an empty list without querying; names without a live profile
-/// are simply absent from the result.
+/// An empty `names` slice returns an empty list without querying; names without a profile are
+/// simply absent from the result.
 pub async fn list_by_names<C: ConnectionTrait>(
     db: &C,
     names: &[String],
@@ -310,10 +327,18 @@ pub async fn list_by_names<C: ConnectionTrait>(
         return Ok(Vec::new());
     }
 
-    MinecraftProfile::find()
-        .filter(minecraft_profile::Column::Name.is_in(names.iter().cloned()))
+    let profiles = MinecraftProfile::find()
+        .filter(minecraft_profile::Column::NameKey.is_in(names.iter().map(|name| name_key(name))))
         .order_by_asc(minecraft_profile::Column::Id)
         .all(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(profiles
+        .into_iter()
+        .filter(|profile| {
+            names
+                .iter()
+                .any(|name| same_player_name(&profile.name, name))
+        })
+        .collect())
 }

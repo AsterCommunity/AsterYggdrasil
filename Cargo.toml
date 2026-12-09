@@ -259,7 +259,7 @@ aster_forge_mail = { workspace = true, features = ["runtime-component", "store"]
 aster_forge_storage_core = { workspace = true }
 aster_forge_tasks = { workspace = true, features = ["runtime-component", "store"] }
 aster_forge_utils = { workspace = true, features = ["serde"] }
-aster_forge_validation = { workspace = true }
+aster_forge_validation = { workspace = true, features = ["name-key"] }
 actix-web = { workspace = true }
 actix-multipart = { workspace = true }
 async-trait = { workspace = true }
@@ -312,6 +312,7 @@ sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_auth = { workspace = true, features = ["test-support"] }
 aster_forge_db = { workspace = true, features = ["test-support"] }
+aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_logging = { workspace = true, features = ["test-support"] }
 aster_forge_mail = { workspace = true, features = ["test-support"] }
 aster_forge_runtime = { workspace = true, features = ["test-support"] }

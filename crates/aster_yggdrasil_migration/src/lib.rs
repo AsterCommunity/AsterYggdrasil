@@ -49,6 +49,8 @@ mod m20261208_000005_import_forge_audit_logs;
 mod m20261208_000006_end_integer_subject_sessions;
 mod m20261209_000001_confirmed_email_ownership;
 mod m20261209_000002_canonical_logins;
+mod m20261209_000003_player_name_keys;
+mod player_names;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
@@ -98,6 +100,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261208_000006_end_integer_subject_sessions::Migration),
             Box::new(m20261209_000001_confirmed_email_ownership::Migration),
             Box::new(m20261209_000002_canonical_logins::Migration),
+            Box::new(m20261209_000003_player_name_keys::Migration),
         ]
     }
 }

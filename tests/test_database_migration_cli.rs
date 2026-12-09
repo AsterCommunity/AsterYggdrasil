@@ -227,11 +227,40 @@ async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
         ))
         .await
         .expect("unicode profile fixture should insert");
-        db.execute_sql(&format!(
-            "INSERT INTO minecraft_profiles (id, user_id, uuid, name, texture_model, uploadable_textures, created_at, updated_at) VALUES (7, 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'MigratedPlayer', 'default', 'skin,cape', '{now}', '{now}')"
-        ))
-        .await
-        .expect("Minecraft profile fixture should insert");
+        // The name key is bytes: bound as a value, since the literal syntax differs per backend.
+        let profile = sea_orm::sea_query::Query::insert()
+            .into_table(sea_orm::sea_query::Alias::new("minecraft_profiles"))
+            .columns(
+                [
+                    "id",
+                    "user_id",
+                    "uuid",
+                    "name",
+                    "name_key",
+                    "texture_model",
+                    "uploadable_textures",
+                    "created_at",
+                    "updated_at",
+                ]
+                .map(sea_orm::sea_query::Alias::new),
+            )
+            .values_panic([
+                7_i64.into(),
+                1_i64.into(),
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                "MigratedPlayer".into(),
+                aster_forge_validation::name_key::FoldedName::new("MigratedPlayer")
+                    .key()
+                    .into(),
+                "default".into(),
+                "skin,cape".into(),
+                now.into(),
+                now.into(),
+            ])
+            .to_owned();
+        db.execute(&profile)
+            .await
+            .expect("Minecraft profile fixture should insert");
         db.execute_sql(&format!(
             "INSERT INTO yggdrasil_tokens (id, user_id, access_token_hash, client_token, selected_profile_id, issued_at, expires_at, revoked_at, temporarily_invalidated_at) VALUES (9, 1, 'hashed-access-token', 'client-token', 7, '{now}', '2027-11-28T01:02:03Z', NULL, NULL)"
         ))

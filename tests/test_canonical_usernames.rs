@@ -7,6 +7,7 @@
 mod common;
 
 use aster_forge_db::ExecuteSql;
+use aster_forge_db_migration::test_support::{ProductMigrationStop, run_product_migrations_until};
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use common::clock::{system_clock, wall_now};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
@@ -15,25 +16,6 @@ const MIGRATION: &str = "m20261209_000002_canonical_logins";
 /// The preflight that checks the same declaration before any DDL of the upgrade.
 const PREFLIGHT: &str = "m20261128_000001_require_canonical_logins";
 
-/// The `MySQL` columns the migration makes byte-exact, with the definition they had before.
-const MYSQL_FOLDING_COLUMNS: [(&str, &str); 4] = [
-    (
-        "users",
-        "username varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
-    ),
-    (
-        "users",
-        "email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
-    ),
-    (
-        "users",
-        "pending_email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL",
-    ),
-    (
-        "user_invitations",
-        "email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL",
-    ),
-];
 async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
     match backend {
         DbBackend::Sqlite => aster_yggdrasil::db::open_database(
@@ -54,25 +36,18 @@ async fn connect(database_url: &str, backend: DbBackend) -> DatabaseConnection {
     }
 }
 
-/// Migrates everything, then takes the canonicalization back out of the ledger (and, on MySQL,
-/// gives the columns their earlier case-folding collation), so the next run applies it to the
-/// rows a test inserts.
-async fn migrate_to_before(db: &DatabaseConnection, backend: DbBackend) {
-    Migrator::run(db, system_clock())
-        .await
-        .expect("migrations should apply");
-    db.execute_sql(&format!(
-        "DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"
-    ))
+/// Runs Forge's migrations and the product's up to `stop`, so a test inserts rows the migration
+/// then rewrites. Nothing is taken out of the ledger: later migrations stay pending.
+async fn migrate_until(db: &DatabaseConnection, stop: ProductMigrationStop) {
+    run_product_migrations_until::<Migrator>(
+        db,
+        aster_yggdrasil_migration::forge_migrations(),
+        &aster_yggdrasil_migration::database_migration_lock_options(),
+        stop,
+        system_clock(),
+    )
     .await
-    .unwrap();
-    if backend == DbBackend::MySql {
-        for (table, definition) in MYSQL_FOLDING_COLUMNS {
-            db.execute_sql(&format!("ALTER TABLE {table} MODIFY {definition}"))
-                .await
-                .unwrap();
-        }
-    }
+    .expect("the migrations before the canonicalization should apply");
 }
 
 /// A user row as an older release could store it.
@@ -182,7 +157,7 @@ fn some(values: &[&str]) -> Vec<Option<String>> {
 
 async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
     let db = connect(database_url, backend).await;
-    migrate_to_before(&db, backend).await;
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
     let users = [
         StoredUser {
             username: "Alice-01",
@@ -205,9 +180,7 @@ async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
     }
     insert_invitation(&db, backend, 1, "Invitee@Example.com").await;
 
-    Migrator::run(&db, system_clock())
-        .await
-        .expect("the migration should apply");
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
 
     assert_eq!(
         usernames(&db, backend).await,
@@ -256,15 +229,14 @@ async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
             .await;
         assert!(duplicate.is_err(), "{update} must violate a unique index");
     }
-    // A rerun finds everything canonical.
+    // A rerun finds everything canonical. It is still the last applied migration, so taking it
+    // out of the ledger leaves no gap.
     db.execute_sql(&format!(
         "DELETE FROM seaql_migrations WHERE version = '{MIGRATION}'"
     ))
     .await
     .unwrap();
-    Migrator::run(&db, system_clock())
-        .await
-        .expect("a rerun should apply");
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
     assert_eq!(
         usernames(&db, backend).await,
         ["alice-01", "bob_02", "carol"]
@@ -277,7 +249,7 @@ async fn exercise_canonicalization(database_url: &str, backend: DbBackend) {
 /// them. A value that does not parse is refused on every backend.
 async fn exercise_refusal(database_url: &str, backend: DbBackend) {
     let db = connect(database_url, backend).await;
-    migrate_to_before(&db, backend).await;
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
     for (index, user) in (1..).zip([
         StoredUser {
             username: "Alice",
