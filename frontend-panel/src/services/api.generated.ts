@@ -1150,8 +1150,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Starts an email change for the current user by sending a confirmation
-         *     email to the new address.
+         * Starts an email change for the current user. The answer is the same
+         *     whether or not the address is registered: a free address gets a
+         *     confirmation link, an address another account owns gets a notice.
          */
         post: operations["request_email_change"];
         delete?: never;
@@ -2345,9 +2346,10 @@ export interface paths {
          * Authenticates a player by name and password (`authserver/authenticate`),
          *     returning a Yggdrasil access token and the account's available profiles.
          * @description Order: per-IP limit (route middleware) -> per-username token bucket ->
-         *     request validation -> per-account failure backoff -> credentials. A
-         *     request the IP limit rejects never reaches the backoff, so it neither
-         *     counts as a failure nor extends a running block.
+         *     request validation -> credential verifier (login failure backoff of the
+         *     identifier and client source, then the password). A request the IP limit
+         *     rejects never reaches the backoff, so it neither counts as a failure nor
+         *     extends a running block.
          */
         post: operations["yggdrasil_authenticate"];
         delete?: never;
@@ -2408,7 +2410,7 @@ export interface paths {
         /**
          * Revokes all Yggdrasil tokens for an account using name and password instead
          *     of a token (`authserver/signout`); per-IP limited (route middleware), then
-         *     per-username rate limited.
+         *     per-username rate limited, then checked by the credential verifier.
          */
         post: operations["yggdrasil_signout"];
         delete?: never;
@@ -4115,7 +4117,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4124,7 +4126,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4217,7 +4219,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description String value plus numeric id cursor for resources sorted by text and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4226,7 +4228,7 @@ export interface components {
                 id: number;
                 /** @description Cursor string value. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4285,7 +4287,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4294,7 +4296,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4347,7 +4349,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4356,7 +4358,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4442,14 +4444,14 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Opaque pagination cursor matching the sort order of a server listing. */
-            next_cursor?: {
+            /** @description Cursor that can be sent back to fetch the next page. */
+            next_cursor?: ({
                 /** @description Cursor for call-order listings (enabled, priority, id). */
                 call_order: components["schemas"]["EnabledPriorityIdCursor"];
             } | {
                 /** @description Cursor for id-ordered listings. */
                 id: components["schemas"]["IdCursor"];
-            };
+            }) | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4482,13 +4484,13 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus string id cursor for resources sorted by time and then string id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /** @description Cursor string id used as a stable tie breaker. */
                 id: string;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4537,7 +4539,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4546,7 +4548,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4574,7 +4576,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description String value plus numeric id cursor for resources sorted by text and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4583,7 +4585,7 @@ export interface components {
                 id: number;
                 /** @description Cursor string value. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4622,14 +4624,14 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4664,7 +4666,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Sort-order, name, and numeric id cursor for manually ordered named resources. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4678,7 +4680,7 @@ export interface components {
                  * @description Cursor sort order value.
                  */
                 sort_order: number;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4756,11 +4758,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /**
-             * @description Cursor of texture listings and searches: the last item of the previous
-             *     page. Send `value`, `id` and (for searches) `rank` back as
-             *     `after_updated_at`, `after_id` and `after_rank`.
-             */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4775,7 +4773,7 @@ export interface components {
                 rank?: number | null;
                 /** @description `updated_at` of the last item. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4816,7 +4814,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4825,7 +4823,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4904,11 +4902,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /**
-             * @description Cursor of texture listings and searches: the last item of the previous
-             *     page. Send `value`, `id` and (for searches) `rank` back as
-             *     `after_updated_at`, `after_id` and `after_rank`.
-             */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4923,7 +4917,7 @@ export interface components {
                 rank?: number | null;
                 /** @description `updated_at` of the last item. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -4972,14 +4966,14 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -5068,7 +5062,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -5077,7 +5071,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -5129,7 +5123,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -5138,7 +5132,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -5204,7 +5198,7 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -5213,7 +5207,7 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -5236,14 +5230,14 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -7506,7 +7500,10 @@ export interface components {
             id: number;
             /** @description Forces a password change before the account can continue after login. */
             must_change_password: boolean;
-            /** @description Email awaiting confirmation after a change request; replaces the primary email once verified. */
+            /**
+             * @description Address the owner last asked to change their email to, shown until a confirmation
+             *     writes it to `email`; it reserves nothing and no account is resolved by it.
+             */
             pending_email?: string | null;
             /** @description Stable identifier exposed outside the database instead of the numeric id; unique. */
             public_uuid: string;
@@ -7794,7 +7791,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -7864,7 +7870,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -7988,7 +8003,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -8091,7 +8115,14 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -8596,7 +8627,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["StringIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor string value. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -9251,7 +9291,14 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -9845,7 +9892,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -10102,7 +10158,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -10817,7 +10882,21 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SortOrderNameIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -11096,7 +11175,22 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -11323,7 +11417,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -11796,7 +11899,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -11919,7 +12031,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -12613,7 +12734,14 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -12685,7 +12813,14 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SessionForwardServerCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: ({
+                                /** @description Cursor for call-order listings (enabled, priority, id). */
+                                call_order: components["schemas"]["EnabledPriorityIdCursor"];
+                            } | {
+                                /** @description Cursor for id-ordered listings. */
+                                id: components["schemas"]["IdCursor"];
+                            }) | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -13378,7 +13513,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Per-IP auth rate limit or email change cooldown (with Retry-After) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -13414,13 +13549,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description No pending email change */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description Missing or invalid access token */
             401: {
                 headers: {
@@ -13428,7 +13556,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Per-IP auth rate limit or email change cooldown (with Retry-After) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -13555,7 +13683,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -13682,7 +13819,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Per-IP auth rate limit or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -13724,7 +13861,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["StringIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor string value. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -13781,7 +13927,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["StringIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor string value. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -14256,7 +14411,16 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -15208,7 +15372,13 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeStringCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /** @description Cursor string id used as a stable tie breaker. */
+                                id: string;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -15552,7 +15722,14 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -16172,7 +16349,21 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SortOrderNameIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -16246,7 +16437,22 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -16679,7 +16885,21 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SortOrderNameIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -16760,7 +16980,22 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -17793,7 +18028,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP or per-username rate limit */
+            /** @description Per-IP rate limit, per-username rate limit or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
