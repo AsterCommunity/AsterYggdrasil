@@ -13,6 +13,7 @@ on:
       - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
       - 'scripts/check-texture-deletion-gateway.py'
+      - 'scripts/check-crates-alone.py'
       - '.github/workflows/rust.yml'
     branches: [master]
   pull_request:
@@ -27,6 +28,7 @@ on:
       - 'frontend-panel/src/services/api.generated.ts'
       - 'scripts/coverage-summary.mjs'
       - 'scripts/check-texture-deletion-gateway.py'
+      - 'scripts/check-crates-alone.py'
       - '.github/workflows/rust.yml'
     branches: [master, develop]
 
@@ -75,6 +77,27 @@ jobs:
         run: |
           python3 scripts/check-texture-deletion-gateway.py --self-test
           python3 scripts/check-texture-deletion-gateway.py
+
+  crates-alone:
+    # `--workspace` unifies features across members, so a crate that forgets a feature it uses
+    # still builds there. Check every crate on its own: default features, none, and each feature
+    # alone, as a crate depending on it would build it.
+    name: Each crate on its own
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: crates-alone-v1
+
+      - name: Check each crate on its own
+        run: python3 scripts/check-crates-alone.py --locked
 
   cli-feature-matrix:
     name: CLI (${{ matrix.name }})
