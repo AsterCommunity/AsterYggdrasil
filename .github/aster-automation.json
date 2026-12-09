@@ -301,6 +301,7 @@
         "frontend-panel/src/services/api.generated.ts",
         "scripts/coverage-summary.mjs",
         "scripts/check-texture-deletion-gateway.py",
+        "scripts/check-crates-alone.py",
         ".github/workflows/rust.yml"
       ]
     },
