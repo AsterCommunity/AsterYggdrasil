@@ -14,7 +14,7 @@ use aster_yggdrasil::services::yggdrasil;
 use aster_yggdrasil_migration::{Migrator, SchemaManager};
 use aster_yggdrasil_model::types::user::UserRole;
 use common::clock::{system_clock, wall_now};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, SqlErr, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
 const MIGRATION: &str = "m20261209_000003_player_name_keys";
 /// The preflight that checks the player names with the logins, before any DDL of the upgrade.
@@ -314,11 +314,9 @@ async fn exercise_fill(database_url: &str, backend: DbBackend) {
     let duplicate = insert(10, "STEVE", Some(key("STEVE")))
         .await
         .expect_err("a case-only duplicate must be refused");
-    assert!(
-        matches!(
-            duplicate.sql_err(),
-            Some(SqlErr::UniqueConstraintViolation(_))
-        ),
+    assert_eq!(
+        aster_forge_db::database_error_kind(&duplicate),
+        Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint),
         "{duplicate}"
     );
     let keyless = insert(11, "Jeb_", None)
