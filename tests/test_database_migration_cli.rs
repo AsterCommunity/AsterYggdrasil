@@ -117,6 +117,8 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
                         })
                         .expect("timestamp should decode to an instant");
                     *cell = Value::from(instant.to_rfc3339());
+                } else if let Some(bytes) = binary_cell(cell) {
+                    *cell = Value::from(hex::encode(bytes));
                 }
             }
             value
@@ -124,6 +126,23 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
         .collect();
     values.sort_by_key(Value::to_string);
     values
+}
+
+/// The bytes of a binary cell, as each backend's JSON decoding gives them: an array of byte
+/// numbers from SQLite and MySQL, and on PostgreSQL a UUID for 16 bytes (sea-orm tries `uuid`
+/// before bytes on `bytea`). The product stores UUIDs as undashed text, so a dashed UUID can only
+/// be such a cell.
+fn binary_cell(cell: &Value) -> Option<Vec<u8>> {
+    match cell {
+        Value::Array(items) => items
+            .iter()
+            .map(|item| item.as_u64().and_then(|byte| u8::try_from(byte).ok()))
+            .collect(),
+        Value::String(text) if text.len() == 36 => uuid::Uuid::try_parse(text)
+            .ok()
+            .map(|uuid| uuid.as_bytes().to_vec()),
+        _ => None,
+    }
 }
 
 /// Every `sqlite_schema` row (tables, indexes, triggers, views) of a SQLite
