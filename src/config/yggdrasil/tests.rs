@@ -1,0 +1,136 @@
+use super::{
+    DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS, DEFAULT_YGGDRASIL_SERVER_NAME, PublicBaseUrls,
+    RuntimeYggdrasilPolicy, SignaturePrivateKeyPem, SignaturePublicKeyPem, SkinDomains,
+    TexturePublicBaseUrl,
+};
+use crate::config::definitions::{
+    PUBLIC_SITE_URL, YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SERVER_NAME,
+    YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+};
+use crate::config::test_support::snapshot;
+
+#[test]
+fn the_policy_has_the_declared_defaults() {
+    let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[])).unwrap();
+    assert_eq!(policy.server_name, DEFAULT_YGGDRASIL_SERVER_NAME);
+    assert!(policy.allow_profile_name_login && policy.allow_skin_upload);
+    assert_eq!(
+        policy.max_texture_pixels,
+        DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS
+    );
+    assert_eq!(policy.skin_domains, [".minecraft.net", ".mojang.com"]);
+    assert!(policy.public_base_urls.is_empty());
+    assert_eq!(policy.signature_private_key, "");
+    assert_eq!(policy.uploadable_textures_value(), "skin,cape");
+}
+
+/// The pre-adoption fixture's server name and site origin (MANIFEST §13) read back, and the
+/// API root follows the site origin.
+#[test]
+fn the_api_root_follows_the_site_origin_until_one_is_configured() {
+    let derived = RuntimeYggdrasilPolicy::build(&snapshot(&[
+        (YGGDRASIL_SERVER_NAME.key(), "Seed Yggdrasil"),
+        (PUBLIC_SITE_URL.key(), r#"["http://localhost:3101"]"#),
+    ]))
+    .unwrap();
+    assert_eq!(derived.server_name, "Seed Yggdrasil");
+    assert_eq!(
+        derived.public_base_urls,
+        ["http://localhost:3101/api/yggdrasil"]
+    );
+    assert!(derived.skin_domains.contains(&"localhost".to_owned()));
+
+    let configured = RuntimeYggdrasilPolicy::build(&snapshot(&[
+        (PUBLIC_SITE_URL.key(), r#"["http://localhost:3101"]"#),
+        (
+            YGGDRASIL_PUBLIC_BASE_URL.key(),
+            r#"["https://skin.example.test/api/yggdrasil"]"#,
+        ),
+        (
+            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key(),
+            "https://cdn.example.test/textures",
+        ),
+        (YGGDRASIL_SKIN_DOMAINS.key(), r#"[".Example.ORG"]"#),
+    ]))
+    .unwrap();
+    assert_eq!(
+        configured.public_base_urls,
+        ["https://skin.example.test/api/yggdrasil"]
+    );
+    assert_eq!(
+        configured.texture_public_base_url.as_deref(),
+        Some("https://cdn.example.test/textures")
+    );
+    assert_eq!(
+        configured.skin_domains,
+        [
+            ".minecraft.net",
+            ".mojang.com",
+            ".example.org",
+            "skin.example.test",
+            "cdn.example.test"
+        ]
+    );
+}
+
+#[test]
+fn skin_domains_take_host_rules_only() {
+    let domains: SkinDomains = r#"[" Example.com ", ".cdn.example.com", "example.com"]"#
+        .parse()
+        .unwrap();
+    assert_eq!(domains.to_string(), r#"["example.com",".cdn.example.com"]"#);
+    for refused in [
+        r#"["https://example.com"]"#,
+        r#"["*.example.com"]"#,
+        r#"["example.com:8080"]"#,
+        r#"[""]"#,
+        r#"["-bad.example.com"]"#,
+        "example.com",
+    ] {
+        assert!(refused.parse::<SkinDomains>().is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn base_urls_are_http_without_query_or_fragment() {
+    assert!(r#"["ftp://example.com"]"#.parse::<PublicBaseUrls>().is_err());
+    assert!(r#"["https://example.com/?a=1"]"#.parse::<PublicBaseUrls>().is_err());
+    assert!(r#"[""]"#.parse::<PublicBaseUrls>().is_err());
+    assert_eq!(
+        "".parse::<TexturePublicBaseUrl>().unwrap(),
+        TexturePublicBaseUrl::default()
+    );
+    assert!(
+        "https://cdn.example.com/#x"
+            .parse::<TexturePublicBaseUrl>()
+            .is_err()
+    );
+}
+
+/// A key that is not an RSA PEM is refused without quoting it; empty means not configured.
+#[test]
+fn signing_keys_must_be_rsa_pem_or_empty() {
+    assert_eq!(
+        "  ".parse::<SignaturePrivateKeyPem>().unwrap(),
+        SignaturePrivateKeyPem::default()
+    );
+    let error = "-----BEGIN PRIVATE KEY-----\nsecret-material\n-----END PRIVATE KEY-----"
+        .parse::<SignaturePrivateKeyPem>()
+        .unwrap_err();
+    assert!(!format!("{error} {error:?}").contains("secret-material"));
+    assert!("not a key".parse::<SignaturePublicKeyPem>().is_err());
+    let read_error = RuntimeYggdrasilPolicy::build(&snapshot(&[(
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
+        "not a key",
+    )]))
+    .unwrap_err();
+    assert_eq!(read_error.key(), YGGDRASIL_SIGNATURE_PRIVATE_KEY.key());
+}
+
+#[test]
+fn the_token_budget_is_positive() {
+    let error =
+        RuntimeYggdrasilPolicy::build(&snapshot(&[(YGGDRASIL_MAX_ACTIVE_TOKENS.key(), "0")]))
+            .unwrap_err();
+    assert_eq!(error.key(), YGGDRASIL_MAX_ACTIVE_TOKENS.key());
+}

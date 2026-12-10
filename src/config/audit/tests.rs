@@ -1,0 +1,53 @@
+use aster_yggdrasil_model::types::audit::AuditAction;
+
+use super::{AuditLogRuntimeSettings, RecordedAuditActions};
+use crate::config::definitions::{AUDIT_LOG_ENABLED, AUDIT_LOG_RECORDED_ACTIONS};
+use crate::config::test_support::snapshot;
+
+#[test]
+fn every_action_is_recorded_by_default() {
+    let settings = AuditLogRuntimeSettings::build(&snapshot(&[])).unwrap();
+    for action in AuditAction::ALL {
+        assert!(settings.should_record(action), "{action:?}");
+    }
+}
+
+#[test]
+fn the_master_switch_turns_every_action_off() {
+    let settings =
+        AuditLogRuntimeSettings::build(&snapshot(&[(AUDIT_LOG_ENABLED.key(), "false")])).unwrap();
+    assert!(!settings.should_record(AuditAction::ConfigUpdate));
+}
+
+/// An explicit list records exactly its actions: an action a later release adds stays off
+/// until an admin adds it.
+#[test]
+fn an_explicit_list_records_exactly_its_actions() {
+    let stored = serde_json::to_string(&[AuditAction::ConfigUpdate.as_str()]).unwrap();
+    let settings =
+        AuditLogRuntimeSettings::build(&snapshot(&[(AUDIT_LOG_RECORDED_ACTIONS.key(), &stored)]))
+            .unwrap();
+    assert!(settings.should_record(AuditAction::ConfigUpdate));
+    let others = AuditAction::ALL
+        .into_iter()
+        .filter(|action| *action != AuditAction::ConfigUpdate);
+    for action in others {
+        assert!(!settings.should_record(action), "{action:?}");
+    }
+}
+
+#[test]
+fn the_stored_form_is_in_authoritative_order_and_unknown_names_are_refused() {
+    let all = RecordedAuditActions::all();
+    let reversed: Vec<&str> = AuditAction::ALL.iter().rev().map(|a| a.as_str()).collect();
+    let parsed: RecordedAuditActions = serde_json::to_string(&reversed).unwrap().parse().unwrap();
+    assert_eq!(parsed, all);
+    assert_eq!(parsed.to_string(), all.to_string());
+    assert!(r#"["no_such_action"]"#.parse::<RecordedAuditActions>().is_err());
+    let error = AuditLogRuntimeSettings::build(&snapshot(&[(
+        AUDIT_LOG_RECORDED_ACTIONS.key(),
+        r#"["no_such_action"]"#,
+    )]))
+    .unwrap_err();
+    assert_eq!(error.key(), AUDIT_LOG_RECORDED_ACTIONS.key());
+}

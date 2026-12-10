@@ -108,11 +108,13 @@ impl Config {
         if issues.is_empty() {
             return Ok(());
         }
-        Err(ConfigCoreError::invalid_value(format!(
-            "invalid deployment profile '{}': {}",
-            self.deployment.profile.as_str(),
-            issues.join("; ")
-        )))
+        Err(ConfigCoreError::invalid_section(
+            "deployment",
+            crate::config::deployment::DeploymentIssues {
+                profile: self.deployment.profile.as_str(),
+                issues,
+            },
+        ))
     }
 }
 
