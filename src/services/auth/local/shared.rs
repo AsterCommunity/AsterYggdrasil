@@ -31,9 +31,6 @@ pub struct AuthUserInfo {
     pub email: String,
     /// Whether the account email has been verified.
     pub email_verified: bool,
-    /// New email awaiting verification during an email change; `None` when no
-    /// change is in flight.
-    pub pending_email: Option<String>,
     /// Account role (User, Operator, Admin).
     pub role: UserRole,
     /// Operator-only scope grants; empty for non-operator accounts unless
@@ -60,9 +57,6 @@ impl AuthUserInfo {
             username: user.username().to_owned(),
             email: user.email().to_owned(),
             email_verified: user.email_verified(),
-            // The email change flow keeps a pending address in Forge's verification store;
-            // the view does not read it yet.
-            pending_email: None,
             role: user.role(),
             operator_scopes,
             status: match user.status() {

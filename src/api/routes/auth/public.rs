@@ -294,7 +294,7 @@ pub async fn preview_password_reset(
     operation_id = "confirm_password_reset",
     request_body = PasswordResetConfirmReq,
     responses(
-        (status = 200, description = "Password reset; session cookies issued for reviewing access", body = inline(ApiResponse<local::AuthTokenResponse>)),
+        (status = 200, description = "Password reset; with a session, its cookies are issued for reviewing access", body = inline(ApiResponse<local::PasswordResetResponse>)),
         (status = 400, description = "The link is not valid any more, or the password breaks the rules"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
@@ -311,13 +311,14 @@ pub async fn confirm_password_reset(
         .await?
     {
         local::PasswordResetOutcome::SignedIn(session) => {
-            authenticated_response(state.get_ref(), session)
+            let body = local::PasswordResetResponse {
+                session: Some(session.response()),
+            };
+            authenticated_response_with_body(state.get_ref(), session, body)
         }
-        local::PasswordResetOutcome::SignInLater => {
-            Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
-                message: "Password reset successful".to_string(),
-            })))
-        }
+        local::PasswordResetOutcome::SignInLater => Ok(HttpResponse::Ok().json(ApiResponse::ok(
+            local::PasswordResetResponse { session: None },
+        ))),
         local::PasswordResetOutcome::LinkNotValid => Err(link_not_valid()),
     }
 }

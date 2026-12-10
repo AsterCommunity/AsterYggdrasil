@@ -170,7 +170,6 @@ mod tests {
             username: "scope-user".to_string(),
             email: "scope-user@example.com".to_string(),
             email_verified: true,
-            pending_email: None,
             role,
             operator_scopes,
             status: UserStatus::Active,

@@ -8,7 +8,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::activation::request_refused;
-use super::session::AuthTokenBundle;
+use super::session::{AuthTokenBundle, AuthTokenResponse};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::ops::audit::AuditRequestInfo;
@@ -26,6 +26,15 @@ pub enum PasswordResetPreview {
     RemovesCredentials,
     /// The link is unknown, used, expired or superseded, or the account no longer takes it.
     LinkNotValid,
+}
+
+/// Client-safe answer to a reset's confirmation; tokens travel in cookies.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct PasswordResetResponse {
+    /// The session the reset opened, restricted to reviewing the account's access; absent when
+    /// the password is set but the account may not sign in right now.
+    pub session: Option<AuthTokenResponse>,
 }
 
 /// The answer to a reset's confirmation.

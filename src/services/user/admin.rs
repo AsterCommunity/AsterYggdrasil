@@ -355,11 +355,19 @@ where
         // Every account Yggdrasil creates or imported has its profile row; one without it is set
         // aside rather than failing the whole page.
         let Some(profile) = profiles.remove(&id) else {
-            tracing::warn!(account_id = id, "account without a profile row left out of the users list");
+            tracing::warn!(
+                account_id = id,
+                "account without a profile row left out of the users list"
+            );
             continue;
         };
         let user = AccountUser::new(account, profile)?;
-        users.push(admin_info(&user, &profile_counts, &scopes, &gravatar_base_url));
+        users.push(admin_info(
+            &user,
+            &profile_counts,
+            &scopes,
+            &gravatar_base_url,
+        ));
     }
     Ok(users)
 }
