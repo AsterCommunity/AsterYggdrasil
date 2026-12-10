@@ -14,6 +14,8 @@
 
 pub use sea_orm_migration::prelude::*;
 
+#[cfg(test)]
+mod account_adoption_tests;
 mod coordination;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
@@ -38,7 +40,12 @@ mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
+mod m20261211_000001_lowercase_usernames;
+mod m20261211_000002_import_accounts;
+mod m20261211_000003_discard_short_lived_auth_state;
+mod m20261211_000004_reshape_users;
 pub mod texture_search;
+mod legacy_users;
 mod time;
 
 /// Entry point for running the Yggdrasil schema migrations.
@@ -71,6 +78,10 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
+            Box::new(m20261211_000001_lowercase_usernames::Migration),
+            Box::new(m20261211_000002_import_accounts::Migration),
+            Box::new(m20261211_000003_discard_short_lived_auth_state::Migration),
+            Box::new(m20261211_000004_reshape_users::Migration),
         ]
     }
 }

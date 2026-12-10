@@ -19,8 +19,12 @@ cli = ["sea-orm-migration/cli"]
 
 [dependencies]
 async-trait = { workspace = true }
+# The account table, its import and reshape (`accounts`, `migrations`), and the legacy external
+# sign-in flow tables' discard (`external`, #178).
+aster_forge_auth = { workspace = true, features = ["accounts", "external", "migrations"] }
 aster_forge_db = { workspace = true, features = ["audit-log", "mail-outbox", "runtime-lease", "scheduled-task", "system-config"] }
 aster_forge_db_migration = { workspace = true }
+aster_forge_validation = { workspace = true }
 serde_json = { workspace = true }
 sea-orm-migration = { workspace = true, features = [
   # Enable at least one `ASYNC_RUNTIME` and `DATABASE_DRIVER` feature if you want to run migration via CLI.
@@ -31,7 +35,11 @@ sea-orm-migration = { workspace = true, features = [
   "sqlx-mysql",
   "sqlx-sqlite",
 ] }
+thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+aster_forge_test = { workspace = true, features = ["mysql", "postgres"] }
 
 [lib]
 name = "aster_yggdrasil_migration"
