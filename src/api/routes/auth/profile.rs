@@ -3,8 +3,8 @@
 use super::ensure_cookie_write_allowed;
 use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::api::dto::{
-    ActionMessageResp, RequestEmailChangeReq, UpdateAvatarSourceReq, UpdateProfileReq,
-    validate_request,
+    ActionMessageResp, ConfirmEmailChangeReq, RequestEmailChangeReq, UpdateAvatarSourceReq,
+    UpdateProfileReq, validate_request,
 };
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
@@ -14,6 +14,19 @@ use crate::services::{auth::local, ops::audit, user};
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 
+/// The signed-in session's proof, for the email change flows; a cookie session must pass the
+/// CSRF check first.
+async fn email_change_session(
+    state: &AppState,
+    req: &HttpRequest,
+) -> Result<aster_forge_auth::sessions::SessionProof> {
+    let user = local::current_user(state, req).await?;
+    if access_cookie_token(req).is_some() {
+        ensure_cookie_write_allowed(state, req)?;
+    }
+    user.proof()
+}
+
 #[aster_forge_api_docs_macros::path(
     post,
     path = "/api/v1/auth/email/change",
@@ -21,39 +34,25 @@ use actix_web::{HttpRequest, HttpResponse, web};
     operation_id = "request_email_change",
     request_body = RequestEmailChangeReq,
     responses(
-        (status = 200, description = "Email change requested", body = inline(ApiResponse<local::AuthUserInfo>)),
-        (status = 400, description = "Validation error"),
-        (status = 401, description = "Missing or invalid access token"),
-        (status = 403, description = "Account pending activation"),
+        (status = 200, description = "Confirmation sent to the new address, whoever owns it", body = inline(ApiResponse<local::EmailChangeRequested>)),
+        (status = 400, description = "Invalid or refused address, or too many changes"),
+        (status = 401, description = "Missing access token, or sign in again"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
 )]
-/// Starts an email change for the current user by sending a confirmation
-/// email to the new address.
+/// Starts an email change for the current user: the confirmation link goes to the new address.
 pub async fn request_email_change(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Json<RequestEmailChangeReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
-    let info = local::request_email_change(state.get_ref(), user.id, &body.new_email).await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
-    audit::log(
-        state.get_ref(),
-        &audit_ctx,
-        audit::AuditAction::UserRequestEmailChange,
-        audit::AuditEntityType::User,
-        Some(user.id),
-        Some(&user.username),
-        None,
-    )
-    .await;
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(info)))
+    let proof = email_change_session(state.get_ref(), &req).await?;
+    let info = audit::AuditRequestInfo::from_request(&req);
+    let answer =
+        local::request_email_change(state.get_ref(), &proof, &body.new_email, &info).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -62,40 +61,75 @@ pub async fn request_email_change(
     tag = "auth",
     operation_id = "resend_email_change",
     responses(
-        (status = 200, description = "Email change confirmation resend request accepted", body = inline(ApiResponse<ActionMessageResp>)),
-        (status = 400, description = "No pending email change"),
-        (status = 401, description = "Missing or invalid access token"),
+        (status = 200, description = "Confirmation sent again", body = inline(ApiResponse<local::EmailChangeRequested>)),
+        (status = 400, description = "Too many changes"),
+        (status = 401, description = "Missing access token, or sign in again"),
+        (status = 404, description = "No email change is pending"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
 )]
-/// Re-sends the confirmation email for a pending email change; the response
-/// does not reveal whether a change is actually pending.
+/// Re-sends the confirmation of the pending email change, within the resend allowance.
 pub async fn resend_email_change(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
-    let result = local::resend_email_change(state.get_ref(), user.id).await?;
-    if let Some(info) = result {
-        let audit_ctx = audit::AuditContext::from_request(&req, info.id);
-        audit::log(
-            state.get_ref(),
-            &audit_ctx,
-            audit::AuditAction::UserResendEmailChange,
-            audit::AuditEntityType::User,
-            Some(info.id),
-            Some(&info.username),
-            None,
-        )
-        .await;
-    }
+    let proof = email_change_session(state.get_ref(), &req).await?;
+    let info = audit::AuditRequestInfo::from_request(&req);
+    let answer = local::resend_email_change(state.get_ref(), &proof, &info).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
+}
+
+#[aster_forge_api_docs_macros::path(
+    delete,
+    path = "/api/v1/auth/email/change",
+    tag = "auth",
+    operation_id = "cancel_email_change",
+    responses(
+        (status = 200, description = "No email change is pending any more", body = inline(ApiResponse<ActionMessageResp>)),
+        (status = 401, description = "Missing access token, or sign in again"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Cancels the pending email change; its link stops working.
+pub async fn cancel_email_change(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+) -> Result<HttpResponse> {
+    let proof = email_change_session(state.get_ref(), &req).await?;
+    let info = audit::AuditRequestInfo::from_request(&req);
+    local::cancel_email_change(state.get_ref(), &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
-        message: "If an email change is pending, a confirmation email will be sent".to_string(),
+        message: "No email change is pending".to_string(),
     })))
+}
+
+#[aster_forge_api_docs_macros::path(
+    post,
+    path = "/api/v1/auth/email/change/confirm",
+    tag = "auth",
+    operation_id = "confirm_email_change",
+    request_body = ConfirmEmailChangeReq,
+    responses(
+        (status = 200, description = "The address changed, or was taken meanwhile", body = inline(ApiResponse<local::EmailChangeConfirmed>)),
+        (status = 400, description = "The link is not valid any more"),
+        (status = 401, description = "Missing access token, or sign in again"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Confirms the email change with its mailed link, in a signed-in session of the account.
+pub async fn confirm_email_change(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    body: web::Json<ConfirmEmailChangeReq>,
+) -> Result<HttpResponse> {
+    validate_request(&*body)?;
+    let proof = email_change_session(state.get_ref(), &req).await?;
+    let info = audit::AuditRequestInfo::from_request(&req);
+    let answer = local::confirm_email_change(state.get_ref(), &body.token, &proof, &info).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
 #[aster_forge_api_docs_macros::path(

@@ -9,6 +9,7 @@
 //! registry from one invocation, so the keys cannot be declared in the domain modules
 //! themselves (reported to the Forge maintainers).
 
+use aster_forge_auth::accounts::RegistrationWindow;
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_auth::verification::{CooldownPeriod, TokenTtl};
 use aster_forge_config::system::SettingValue;
@@ -126,10 +127,11 @@ aster_forge_config::define_config_registry! {
         .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
         .described("Require activation before newly registered users can sign in");
     /// Registration activation token lifetime in seconds.
-    pub const AUTH_REGISTER_ACTIVATION_TTL_SECS: TokenTtl = ("auth_register_activation_ttl_secs", TokenTtl::secs::<86_400>)
+    pub const AUTH_REGISTER_ACTIVATION_TTL_SECS: RegistrationWindow = ("auth_register_activation_ttl_secs", RegistrationWindow::secs::<86_400>)
         .i18n("settings_item_auth_register_activation_ttl_secs_label", "settings_item_auth_register_activation_ttl_secs_desc")
         .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
-        .described("Registration activation token lifetime in seconds");
+        .restart_required()
+        .described("Registration window in seconds (10 minutes to 30 days): how long an activation link works and an unactivated account is kept; read at startup");
     /// User invitation token lifetime in seconds.
     pub const AUTH_USER_INVITATION_TTL_SECS: TokenTtl = ("auth_user_invitation_ttl_secs", TokenTtl::secs::<604_800>)
         .i18n("settings_item_auth_user_invitation_ttl_secs_label", "settings_item_auth_user_invitation_ttl_secs_desc")

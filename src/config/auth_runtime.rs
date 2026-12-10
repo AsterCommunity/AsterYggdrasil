@@ -203,42 +203,6 @@ impl RuntimeAuthPolicy {
     }
 }
 
-/// Email verification budgets for contact-change, register activation, and
-/// password reset flows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeContactVerificationPolicy {
-    /// Register activation link lifetime, in seconds.
-    pub register_activation_ttl_secs: u64,
-    /// Contact (email) change verification link lifetime, in seconds.
-    pub contact_change_ttl_secs: u64,
-    /// Minimum interval between verification mail resends, in seconds.
-    pub resend_cooldown_secs: u64,
-    /// Password reset link lifetime, in seconds.
-    pub password_reset_ttl_secs: u64,
-    /// Minimum interval between password reset requests, in seconds.
-    pub password_reset_request_cooldown_secs: u64,
-}
-
-impl RuntimeContactVerificationPolicy {
-    /// The budgets the stored settings give.
-    ///
-    /// # Errors
-    /// Returns the [`ConfigReadError`] of a stored value that does not parse.
-    pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
-        Ok(Self {
-            register_activation_ttl_secs: AUTH_REGISTER_ACTIVATION_TTL_SECS.read(values)?.as_secs(),
-            contact_change_ttl_secs: AUTH_CONTACT_CHANGE_TTL_SECS.read(values)?.as_secs(),
-            resend_cooldown_secs: AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS
-                .read(values)?
-                .as_secs(),
-            password_reset_ttl_secs: AUTH_PASSWORD_RESET_TTL_SECS.read(values)?.as_secs(),
-            password_reset_request_cooldown_secs: AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS
-                .read(values)?
-                .as_secs(),
-        })
-    }
-}
-
 /// Email-code login settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeEmailCodeLoginPolicy {

@@ -62,8 +62,8 @@ fn refresh_token_from_request(
     ),
     security(("bearer" = [])),
 )]
-/// Changes the current user's password after verifying the existing one and
-/// issues a fresh session with new auth cookies.
+/// Changes the current user's password after verifying the existing one: this session goes on
+/// with new auth cookies, every other session ends.
 pub async fn change_password(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -74,15 +74,18 @@ pub async fn change_password(
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
     let user = local::current_user(state.get_ref(), &req).await?;
-    let updated = local::change_password_with_audit(
+    let proof = aster_forge_auth::sessions::PasswordChangeProof::new(user.live())
+        .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
+    let source = local::RequestClient::of(state.get_ref(), &req).source();
+    let session = local::change_password(
         state.get_ref(),
-        &req,
-        user.id,
+        &proof,
         &body.current_password,
         &body.new_password,
+        source,
+        &req,
     )
     .await?;
-    let session = local::issue_tokens_for_user_id(state.get_ref(), updated.id, &req).await?;
     authenticated_response(state.get_ref(), session)
 }
 

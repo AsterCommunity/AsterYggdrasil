@@ -5,9 +5,10 @@
 //! hands it to `AccountFlows::set_policy`, so a changed lifetime or cooldown applies to the next
 //! request. A stored value that does not parse refuses the startup (or the reload) with its key.
 
+use aster_forge_auth::accounts::RegistrationWindow;
 use aster_forge_auth::flows::{EmailCodePolicy, FlowPolicy, MailPolicy, PasswordSignIn};
 use aster_forge_auth::verification::{
-    Allowance, CodeAttempts, CodeDigits, CodePolicy, CooldownPeriod, Lifetime,
+    Allowance, CodeAttempts, CodeDigits, CodePolicy, CooldownPeriod, Lifetime, TokenTtl,
 };
 use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
 
@@ -17,7 +18,14 @@ use crate::config::definitions::{
     AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
     AUTH_REGISTER_ACTIVATION_TTL_SECS, Product,
 };
+use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
+
+/// An activation link lives as long as the registration window (Forge ends it with the window
+/// anyway). Every window (10 minutes to 30 days) is a link lifetime (1 second to 30 days).
+fn activation_lifetime(window: RegistrationWindow) -> Lifetime {
+    Lifetime::new(TokenTtl::try_from(window.as_secs()).unwrap_or(TokenTtl::secs::<2_592_000>()))
+}
 
 /// How often the owner of a taken address hears that someone tried to register with it: one
 /// notice an hour, whatever the number of attempts.
@@ -38,8 +46,12 @@ const EMAIL_CODE_ATTEMPTS: CodeAttempts = CodeAttempts::new::<5>();
 ///
 /// # Errors
 ///
-/// The [`ConfigReadError`] of a stored value that does not parse.
-pub fn flow_policy(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy, ConfigReadError> {
+/// A configuration error naming the stored value that does not parse.
+pub fn flow_policy(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy> {
+    flow_policy_read(values).map_err(|error| AsterError::config_error(error.to_string()))
+}
+
+fn flow_policy_read(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy, ConfigReadError> {
     let resend = Allowance::one_per(AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.read(values)?);
     let reset = Allowance::one_per(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS.read(values)?);
     Ok(FlowPolicy::new(
@@ -51,7 +63,7 @@ pub fn flow_policy(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy, C
             reset,
         ),
         MailPolicy::new(
-            Lifetime::new(AUTH_REGISTER_ACTIVATION_TTL_SECS.read(values)?),
+            activation_lifetime(AUTH_REGISTER_ACTIVATION_TTL_SECS.read(values)?),
             resend.clone(),
             resend.clone(),
         ),
