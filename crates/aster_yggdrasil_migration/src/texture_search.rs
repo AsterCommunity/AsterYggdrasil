@@ -193,12 +193,10 @@ mod tests {
         assert!(!is_sqlite_search_table("users_search"));
     }
 
+    /// `create_sqlite_fts` validates the SQLite names before it runs anything, and the
+    /// migration's own run covers them; the MySQL statement builder is checked here.
     #[test]
-    fn search_builders_accept_every_configured_name() {
-        for table in SQLITE_SEARCH_TABLES {
-            aster_forge_db_migration::sqlite_fts_up_statements(&table.fts_config())
-                .expect("configured SQLite FTS names must be valid identifiers");
-        }
+    fn mysql_builders_accept_every_configured_name() {
         for index in MYSQL_FULLTEXT_INDEXES {
             aster_forge_db_migration::mysql_fulltext_index_sql(
                 index.name,

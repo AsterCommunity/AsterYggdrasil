@@ -6,6 +6,11 @@ use crate::runtime::AppState;
 use crate::services::ops::health;
 use actix_web::{HttpResponse, web};
 
+/// The Basic realm of the Prometheus scrape route.
+#[cfg(feature = "metrics")]
+pub const METRICS_REALM: aster_forge_middleware::metrics_auth::actix::MetricsRealm =
+    aster_forge_middleware::metrics_auth::actix::MetricsRealm::new("AsterYggdrasil metrics");
+
 const READY_DB_UNAVAILABLE_MESSAGE: &str = "Database unavailable";
 const READY_RUNTIME_UNAVAILABLE_MESSAGE: &str = "Runtime unavailable";
 const READY_ROLE_NOT_READY_MESSAGE: &str = "Process role is initializing or draining";
@@ -23,9 +28,8 @@ pub fn routes(observability: &aster_forge_metrics::ObservabilityConfig) -> actix
     #[cfg(feature = "metrics")]
     if observability.prometheus.enabled {
         return scope.service(
-            aster_forge_observability::actix::prometheus_resource("/metrics").wrap(
-                actix_web::middleware::from_fn(crate::api::middleware::metrics_auth::middleware),
-            ),
+            aster_forge_observability::actix::prometheus_resource("/metrics")
+                .wrap(aster_forge_middleware::metrics_auth::actix::MetricsBasicAuthMiddleware),
         );
     }
     #[cfg(not(feature = "metrics"))]

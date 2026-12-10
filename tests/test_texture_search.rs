@@ -146,7 +146,7 @@ impl Fixture {
             Listing::Public(status) => Some(status),
             Listing::PublicUnsubmitted => None,
         };
-        let txn = aster_forge_db::transaction::begin(self.state.writer_db())
+        let txn = aster_forge_db::transaction::begin_write(self.state.writer_db())
             .await
             .unwrap();
         let blob = texture_blob_repo::create(
@@ -816,9 +816,12 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
     let later = fx
         .texture(owner, Some("Rebuilt Later"), Listing::Published, &[], 1)
         .await;
-    aster_yggdrasil_migration::Migrator::up(fx.state.writer_db(), None)
-        .await
-        .expect("the search migration must re-apply");
+    aster_yggdrasil_migration::Migrator::run(
+        fx.state.writer_db(),
+        aster_yggdrasil::runtime::clock::system_clock(),
+    )
+    .await
+    .expect("the search migration must re-apply");
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
         .await
         .unwrap();

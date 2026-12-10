@@ -10,6 +10,11 @@
 /// from the static configuration file instead.
 pub const TEST_JWT_SECRET: &str = "aster-yggdrasil-test-jwt-secret-0123456789abcdef";
 
+/// The product's reverse-DNS namespace: the config reload channel, the
+/// metrics service namespace and other Forge identities derive from it.
+pub const PRODUCT_NAMESPACE: aster_forge_utils::reverse_dns::ReverseDns =
+    aster_forge_utils::reverse_dns::ReverseDns::new("com.astercosm.yggdrasil");
+
 /// Runtime-editable audit log settings helpers.
 pub mod audit;
 /// Startup-time authentication budgets and derived runtime auth settings.
@@ -59,8 +64,8 @@ pub use deployment::{DeploymentConfig, DeploymentProfile};
 pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
 pub use schema::{
     AuthConfig, Config, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME,
-    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, DatabaseConfig, NetworkTrustConfig, RateLimitConfig,
-    RateLimitTier, ServerConfig,
+    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, RateLimitTier,
+    ServerConfig,
 };
 pub use worker::WorkerConfig;
 
@@ -81,10 +86,12 @@ pub fn ensure_default_config_for_current_dir(
 ///
 /// Generated default files, stable-key backfill, and relative-path resolution
 /// behave identically to the implicit current-directory location.
-pub fn init_config_at(location: &loader::ConfigLocation) -> crate::errors::Result<Arc<Config>> {
-    let cfg = loader::load_at(location)?;
-    let cfg = CONFIG.get_or_init(|| Arc::new(cfg)).clone();
-    Ok(cfg)
+pub fn init_config_at(
+    location: &loader::ConfigLocation,
+) -> crate::errors::Result<(Arc<Config>, aster_forge_logging::StartupNotes)> {
+    let loader::LoadedConfig { config, notes } = loader::load_at(location)?;
+    let config = CONFIG.get_or_init(|| Arc::new(config)).clone();
+    Ok((config, notes))
 }
 
 /// Returns the globally initialized [`Config`].

@@ -17,6 +17,7 @@
 //! membership and moderation history into the dropped columns. Restore from
 //! a pre-migration backup instead.
 
+use aster_forge_db::ExecuteSql;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{DatabaseBackend, Statement};
 
@@ -376,7 +377,7 @@ async fn rebuild_sqlite_textures(manager: &SchemaManager<'_>) -> Result<(), DbEr
             return Err(DbErr::Migration("SQLite texture rebuild requires foreign keys disabled before its outer transaction".into()));
         }
         for sql in statements {
-            connection.execute_unprepared(sql).await?;
+            connection.execute_sql(sql).await?;
         }
         let violations = connection
             .query_all_raw(Statement::from_string(

@@ -146,7 +146,7 @@ pub async fn start_email_verification(
     let provider_name = provider.display_name.clone();
     let site_name = branding::title_or_default(state.runtime_config());
     let expires_in = format_mail_duration_seconds((flow.expires_at - now).num_seconds());
-    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db()).await?;
     let result = async {
         external_auth_email_verification_flow_repo::update_email_request(
             &txn,
@@ -229,7 +229,7 @@ pub async fn confirm_email_verification(
     }
 
     let claims = claims_with_verified_local_email(&flow, &email);
-    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db()).await?;
     let result = async {
         let consumed =
             external_auth_email_verification_flow_repo::mark_consumed_if_unused(&txn, flow.id, now)

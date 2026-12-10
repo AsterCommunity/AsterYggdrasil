@@ -1,5 +1,6 @@
 //! Static deployment topology configuration.
 
+use aster_forge_utils::url::CredentialedUrl;
 use serde::{Deserialize, Serialize};
 
 use super::Config;
@@ -69,7 +70,11 @@ pub fn static_issues(config: &Config) -> Vec<String> {
     }
 
     let mut issues = Vec::new();
-    let database_scheme = database_base_url(&config.database.url)
+    let database_url = config.database.url.as_ref().map_or(
+        crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL,
+        database_base_url,
+    );
+    let database_scheme = database_url
         .split_once(':')
         .map(|(scheme, _)| scheme.trim().to_ascii_lowercase());
     if !matches!(
@@ -81,20 +86,15 @@ pub fn static_issues(config: &Config) -> Vec<String> {
 
     if config.cache.normalized_backend() != "redis" {
         issues.push("cluster profile requires cache.backend = \"redis\"".to_string());
-    } else if cache_endpoint_is_blank(&config.cache.endpoint) {
+    } else if config.cache.endpoint.is_blank() {
         issues.push(
             "cluster profile requires cache.endpoint when cache.backend is redis".to_string(),
         );
     }
 
-    if !config
-        .config_sync
-        .backend
-        .trim()
-        .eq_ignore_ascii_case("redis")
-    {
+    if config.config_sync.backend != aster_forge_config::system::ConfigSyncBackend::Redis {
         issues.push("cluster profile requires config_sync.backend = \"redis\"".to_string());
-    } else if config_sync_endpoint_is_blank(&config.config_sync.endpoint) {
+    } else if config.config_sync.endpoint.is_blank() {
         issues.push(
             "cluster profile requires config_sync.endpoint when config_sync.backend is redis"
                 .to_string(),
@@ -121,28 +121,10 @@ impl aster_forge_config::ValidatableConfig for DeploymentConfig {
     }
 }
 
-fn database_base_url(url: &aster_forge_db::DatabaseUrl) -> &str {
+fn database_base_url(url: &CredentialedUrl) -> &str {
     match url {
-        aster_forge_db::DatabaseUrl::Url(url) => url,
-        aster_forge_db::DatabaseUrl::Credentials { base_url, .. } => base_url,
-    }
-}
-
-fn cache_endpoint_is_blank(endpoint: &aster_forge_cache::CacheEndpoint) -> bool {
-    match endpoint {
-        aster_forge_cache::CacheEndpoint::Url(url) => url.trim().is_empty(),
-        aster_forge_cache::CacheEndpoint::Credentials { base_url, .. } => {
-            base_url.trim().is_empty()
-        }
-    }
-}
-
-fn config_sync_endpoint_is_blank(endpoint: &aster_forge_config::ConfigSyncEndpoint) -> bool {
-    match endpoint {
-        aster_forge_config::ConfigSyncEndpoint::Url(url) => url.trim().is_empty(),
-        aster_forge_config::ConfigSyncEndpoint::Credentials { base_url, .. } => {
-            base_url.trim().is_empty()
-        }
+        CredentialedUrl::Url(url) => url,
+        CredentialedUrl::Credentials { base_url, .. } => base_url,
     }
 }
 
@@ -247,7 +229,7 @@ url = { base_url = "postgres://db:5432/asteryggdrasil", username = "aster", pass
 
         assert_eq!(
             format!("{:?}", config.database.url),
-            "DatabaseUrl::Credentials(<redacted>)"
+            "Some(CredentialedUrl::Credentials(<redacted>))"
         );
     }
 }

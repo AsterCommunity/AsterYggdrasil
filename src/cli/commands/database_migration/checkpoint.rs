@@ -249,7 +249,7 @@ pub(super) async fn initialize_checkpoint(
         heartbeat_at_ms: now,
         updated_at_ms: now,
     };
-    let txn = aster_forge_db::transaction::begin(target)
+    let txn = aster_forge_db::transaction::begin_write(target)
         .await
         .map_aster_err(migration_database_error)?;
     let supersede = Query::update()

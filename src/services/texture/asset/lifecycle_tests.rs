@@ -799,7 +799,7 @@ async fn delete_recording_orphan_cleanup(
     orphan_blob_id: i64,
     ending: TransactionEnding,
 ) -> crate::errors::Result<()> {
-    aster_forge_db::transaction::with_effects(
+    aster_forge_db::transaction::with_transaction_effects(
         state.writer_db(),
         crate::services::commit_effects::CommitEffects::new(state),
         async |txn, effects| {

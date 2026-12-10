@@ -9,6 +9,9 @@ use std::any::Any;
 /// Convenience alias for results that fail with the unified [`AsterError`].
 pub type Result<T> = std::result::Result<T, AsterError>;
 
+/// The response text of every database failure; the detail goes to the log.
+pub const DATABASE_FAILURE_PUBLIC_MESSAGE: &str = "database operation failed";
+
 /// Unified application error type.
 ///
 /// `Public` errors carry a caller-chosen status, API code, message and
@@ -427,16 +430,16 @@ impl AsterError {
         }
     }
 
-    /// Returns the retryability hint exposed to clients: database and mail
-    /// delivery failures are retryable, unknown commit outcomes and missing
-    /// mail configuration are not, and the remaining variants carry no hint.
+    /// Returns the retryability hint exposed to clients: a database that could
+    /// not be reached, a transient lock conflict and a mail delivery failure
+    /// are retryable; any other database failure, an unknown commit outcome and
+    /// missing mail configuration are not; the remaining variants carry no hint.
     pub fn retryable(&self) -> Option<bool> {
         match self {
             Self::Public { retryable, .. } => *retryable,
-            Self::DatabaseConnection(_)
-            | Self::DatabaseOperation(_)
-            | Self::DatabaseOperationClassified { .. } => Some(true),
-            Self::DatabaseCommitOutcomeUnknown { .. } => Some(false),
+            Self::DatabaseConnection(_) => Some(true),
+            Self::DatabaseOperationClassified { kind, .. } => Some(kind.is_transient_locking()),
+            Self::DatabaseOperation(_) | Self::DatabaseCommitOutcomeUnknown { .. } => Some(false),
             Self::MailDeliveryFailed(_) => Some(true),
             Self::MailNotConfigured(_) => Some(false),
             _ => None,
@@ -463,6 +466,19 @@ impl AsterError {
             Self::DatabaseOperationClassified { message, .. }
             | Self::DatabaseCommitOutcomeUnknown { message, .. }
             | Self::TaskInterrupted { message, .. } => message,
+        }
+    }
+
+    /// The message a response body carries: a database failure's message may
+    /// hold driver detail, so it stays in the server log and the body gets a
+    /// fixed text; every other error's message is its own.
+    pub fn public_message(&self) -> &str {
+        match self {
+            Self::DatabaseConnection(_)
+            | Self::DatabaseOperation(_)
+            | Self::DatabaseOperationClassified { .. }
+            | Self::DatabaseCommitOutcomeUnknown { .. } => DATABASE_FAILURE_PUBLIC_MESSAGE,
+            _ => self.message(),
         }
     }
 
@@ -524,39 +540,57 @@ impl ResponseError for AsterError {
         }
         HttpResponse::build(status).json(ApiResponse::<()>::error_body(
             self.api_error_code(),
-            self.message(),
+            self.public_message(),
             self.retryable(),
         ))
     }
 }
 
+/// A driver error is classified by Forge first, so its text (SQL fragments,
+/// constraint and table names, connection details) never becomes a message.
 impl From<sea_orm::DbErr> for AsterError {
     fn from(value: sea_orm::DbErr) -> Self {
-        let kind = aster_forge_db::database_error_kind(&value);
+        Self::from(aster_forge_db::DbError::from(value))
+    }
+}
+
+/// Runtime database failures, by what Forge knows about the work's outcome
+/// ([`aster_forge_db::DbErrorKind`]). `Display` of a [`aster_forge_db::DbError`]
+/// carries only the stage, class, SQLSTATE and kind.
+impl From<aster_forge_db::DbError> for AsterError {
+    fn from(value: aster_forge_db::DbError) -> Self {
         let message = value.to_string();
-        match kind {
-            Some(kind) => Self::database_operation_classified(message, kind),
-            None => Self::database_operation(message),
+        match value.kind() {
+            aster_forge_db::DbErrorKind::Unavailable => Self::database_connection(message),
+            aster_forge_db::DbErrorKind::OutcomeUnknown => {
+                Self::database_commit_outcome_unknown(message, value.database_error_kind())
+            }
+            aster_forge_db::DbErrorKind::RolledBack => match value.database_error_kind() {
+                Some(kind) => Self::database_operation_classified(message, kind),
+                None => Self::database_operation(message),
+            },
         }
     }
 }
 
-impl From<aster_forge_db::DbError> for AsterError {
-    fn from(value: aster_forge_db::DbError) -> Self {
-        match value {
-            aster_forge_db::DbError::DatabaseConnection(message) => {
-                Self::database_connection(message)
-            }
-            aster_forge_db::DbError::DatabaseOperation(message)
-            | aster_forge_db::DbError::NonRetryable(message) => Self::database_operation(message),
-            aster_forge_db::DbError::DatabaseOperationClassified { message, kind } => {
-                Self::database_operation_classified(message, kind)
-            }
-            aster_forge_db::DbError::CommitOutcomeUnknown { message, kind } => {
-                Self::database_commit_outcome_unknown(message, kind)
-            }
-            aster_forge_db::DbError::RetryExhausted => Self::database_operation("retry exhausted"),
+/// Opening the database at startup: a refused configuration or an
+/// unsupported server is a configuration error, an unreachable server a
+/// connection error.
+impl From<aster_forge_db::DbOpenError> for AsterError {
+    fn from(value: aster_forge_db::DbOpenError) -> Self {
+        let message = value.to_string();
+        match value.kind() {
+            aster_forge_db::DbOpenErrorKind::Misconfigured
+            | aster_forge_db::DbOpenErrorKind::UnsupportedServer => Self::config_error(message),
+            aster_forge_db::DbOpenErrorKind::Unreachable => Self::database_connection(message),
         }
+    }
+}
+
+/// `[database]` refused by Forge's rules before any connection.
+impl From<aster_forge_db::DbConfigProblem> for AsterError {
+    fn from(value: aster_forge_db::DbConfigProblem) -> Self {
+        Self::config_error(value.to_string())
     }
 }
 
@@ -572,21 +606,26 @@ impl From<aster_forge_utils::UtilsError> for AsterError {
     }
 }
 
+/// Configuration errors by variant: a refused value is the caller's mistake, an
+/// unknown key a missing record, a store or notification failure internal.
+/// `Display` never contains the refused value.
 impl From<aster_forge_config::ConfigCoreError> for AsterError {
     fn from(value: aster_forge_config::ConfigCoreError) -> Self {
-        match value {
-            aster_forge_config::ConfigCoreError::InvalidValue(message) => {
-                Self::validation_error(message)
+        use aster_forge_config::ConfigCoreError as E;
+        match &value {
+            E::InvalidValue { .. }
+            | E::InvalidStorageValue { .. }
+            | E::InvalidTypedValue { .. }
+            | E::RejectedValue { .. }
+            | E::SealedSetting { .. }
+            | E::RegisteredKeyAsCustom { .. }
+            | E::Json(_) => Self::validation_error(value.to_string()),
+            E::UnknownKey { key } => Self::record_not_found(format!("config key '{key}'")),
+            E::InvalidSetting { .. } | E::InvalidSection { .. } | E::Load(_) => {
+                Self::config_error(value.to_string())
             }
-            aster_forge_config::ConfigCoreError::UnknownKey(key) => {
-                Self::record_not_found(format!("config key '{key}'"))
-            }
-            aster_forge_config::ConfigCoreError::Json(error) => {
-                Self::validation_error(error.to_string())
-            }
-            aster_forge_config::ConfigCoreError::Store(message)
-            | aster_forge_config::ConfigCoreError::Notification(message) => {
-                Self::internal_error(message)
+            E::InvalidDefinition { .. } | E::Store(_) | E::Notification(_) | E::ReloadTopic(_) => {
+                Self::internal_error(value.to_string())
             }
         }
     }
@@ -761,7 +800,7 @@ mod tests {
                 "E002",
                 AsterErrorCode::DatabaseError,
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Some(true),
+                Some(false),
             ),
             (
                 AsterError::config_error("config"),
@@ -838,33 +877,60 @@ mod tests {
         }
     }
 
+    /// Forge's classification decides the variant and whether a retry is
+    /// safe: a transient lock conflict is, a constraint or an unclassified
+    /// failure is not.
     #[test]
-    fn classified_database_errors_preserve_kind_and_commit_retry_boundary() {
-        let classified = AsterError::from(aster_forge_db::DbError::database_operation_classified(
-            "deadlock",
-            aster_forge_db::DatabaseErrorKind::Deadlock,
-        ));
+    fn database_errors_follow_forge_classification() {
+        let deadlock = AsterError::from(aster_forge_db::DbError::Inferred {
+            kind: aster_forge_db::DatabaseErrorKind::Deadlock,
+            what: "deadlock",
+        });
         assert_eq!(
-            classified.database_error_kind(),
+            deadlock.database_error_kind(),
             Some(aster_forge_db::DatabaseErrorKind::Deadlock)
         );
-        assert!(!classified.database_commit_outcome_is_unknown());
-        assert_eq!(classified.retryable(), Some(true));
+        assert!(!deadlock.database_commit_outcome_is_unknown());
+        assert_eq!(deadlock.retryable(), Some(true));
 
-        let commit_unknown = AsterError::from(aster_forge_db::DbError::commit_outcome_unknown(
-            "connection lost during commit",
-            Some(aster_forge_db::DatabaseErrorKind::LockTimeout),
-        ));
-        assert_eq!(
-            commit_unknown.database_error_kind(),
-            Some(aster_forge_db::DatabaseErrorKind::LockTimeout)
-        );
-        assert!(commit_unknown.database_commit_outcome_is_unknown());
-        assert_eq!(commit_unknown.retryable(), Some(false));
-        assert_eq!(
-            commit_unknown.api_error_code(),
-            AsterErrorCode::DatabaseError
-        );
+        let taken = AsterError::from(aster_forge_db::DbError::Inferred {
+            kind: aster_forge_db::DatabaseErrorKind::UniqueConstraint,
+            what: "key taken",
+        });
+        assert_eq!(taken.retryable(), Some(false));
+
+        let not_inserted = AsterError::from(sea_orm::DbErr::RecordNotInserted);
+        assert_eq!(not_inserted.code(), "E002");
+        assert_eq!(not_inserted.retryable(), Some(false));
+    }
+
+    /// No database failure puts its message (driver text, SQL fragments) into
+    /// a response body; the body carries the fixed text and the code.
+    #[actix_web::test]
+    async fn database_failures_never_reach_the_response_body() {
+        const DETAIL: &str = "SELECT password_hash FROM users WHERE id = 7";
+        for error in [
+            AsterError::from(sea_orm::DbErr::Custom(DETAIL.into())),
+            AsterError::from(sea_orm::DbErr::Exec(sea_orm::RuntimeErr::Internal(
+                DETAIL.into(),
+            ))),
+            AsterError::database_connection(DETAIL),
+            AsterError::database_operation(DETAIL),
+            AsterError::database_operation_classified(
+                DETAIL,
+                aster_forge_db::DatabaseErrorKind::UniqueConstraint,
+            ),
+            AsterError::database_commit_outcome_unknown(DETAIL, None),
+        ] {
+            let code = error.api_error_code();
+            let response = error.error_response();
+            let body = to_bytes(response.into_body()).await.unwrap();
+            let text = String::from_utf8(body.to_vec()).unwrap();
+            assert!(!text.contains("password_hash"), "{text}");
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["code"], code.as_str());
+            assert_eq!(value["msg"], super::DATABASE_FAILURE_PUBLIC_MESSAGE);
+        }
     }
 
     #[actix_web::test]

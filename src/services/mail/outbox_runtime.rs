@@ -185,7 +185,7 @@ mod tests {
         let db = sea_orm::Database::connect("sqlite::memory:")
             .await
             .expect("mail outbox drain test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("mail outbox drain test migrations should run");
         crate::services::ops::config::ensure_defaults(&db)

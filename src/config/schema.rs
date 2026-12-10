@@ -8,8 +8,10 @@
 use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
 
+use aster_forge_auth::credentials::PasswordHashConcurrency;
 use aster_forge_cache::CacheConfig;
-use aster_forge_config::{ConfigCoreError, ConfigSyncConfig, ValidatableConfig};
+use aster_forge_config::system::ConfigSyncConfig;
+use aster_forge_config::{ConfigCoreError, ValidatableConfig};
 use aster_forge_logging::LoggingConfig;
 use aster_forge_metrics::ObservabilityConfig;
 use aster_forge_utils::numbers::{non_zero_u32, non_zero_u64};
@@ -26,13 +28,14 @@ pub const DEFAULT_AUTH_CSRF_HEADER_NAME: &str = "X-CSRF-Token";
 
 /// Default per-process limit for concurrent Argon2 password hash/verify jobs,
 /// sourced from `aster_forge_auth` so Aster product defaults stay coherent.
-pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: usize =
-    aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
+pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: PasswordHashConcurrency =
+    aster_forge_auth::credentials::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
 
 /// Root of the static TOML configuration file. Every section defaults so a
 /// minimal file boots; only startup-time settings live here, while
 /// runtime-editable settings are served from the `system_config` table.
 #[derive(Debug, Deserialize, Serialize, Clone, Default, aster_forge_config::ValidateConfig)]
+#[validate_config(cross_section = Config::cross_section)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Deployment topology and its shared-dependency requirements.
@@ -44,9 +47,10 @@ pub struct Config {
     /// Graceful shutdown budgets for background workers.
     #[serde(default)]
     pub worker: crate::config::worker::WorkerConfig,
-    /// Database URL, pool size, and connect retry count.
+    /// Database URL, pool size, and connect retry count. A missing URL is the
+    /// instance's SQLite file ([`Config::database_config`]).
     #[serde(default)]
-    pub database: DatabaseConfig,
+    pub database: aster_forge_db::DatabaseConfigInput,
     /// JWT secrets, CSRF names, and password-hash concurrency.
     #[serde(default)]
     pub auth: AuthConfig,
@@ -54,8 +58,8 @@ pub struct Config {
     #[serde(default)]
     pub cache: CacheConfig,
     /// Pub/sub backend used to propagate runtime config reloads between
-    /// instances; defaults to the `aster_yggdrasil.config_reload` topic.
-    #[serde(default = "default_config_sync")]
+    /// instances; the channel is derived from the product namespace.
+    #[serde(default)]
     pub config_sync: ConfigSyncConfig,
     /// Where texture files are stored (local disk or S3/MinIO).
     /// TOML/wire key remains `object_storage` for deployed configuration files.
@@ -82,10 +86,24 @@ pub struct Config {
     pub frontend: crate::config::frontend::FrontendConfig,
 }
 
-impl ValidatableConfig for Config {
+impl Config {
+    /// The database configuration to connect with: `[database]`, with the
+    /// instance's SQLite file when it names no URL, validated by Forge.
+    ///
+    /// # Errors
+    /// Returns the [`aster_forge_db::DbConfigProblem`] Forge refuses the
+    /// section with.
+    pub fn database_config(
+        &self,
+    ) -> std::result::Result<aster_forge_db::DatabaseConfig, aster_forge_db::DbConfigProblem> {
+        self.database
+            .clone()
+            .resolve(crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL)
+    }
+
     /// Cross-section rules only: section invariants run through the generated
     /// `ValidateConfig` pass before this.
-    fn validate(&self) -> aster_forge_config::Result<()> {
+    fn cross_section(&self) -> aster_forge_config::Result<()> {
         let issues = crate::config::deployment::static_issues(self);
         if issues.is_empty() {
             return Ok(());
@@ -95,13 +113,6 @@ impl ValidatableConfig for Config {
             self.deployment.profile.as_str(),
             issues.join("; ")
         )))
-    }
-}
-
-fn default_config_sync() -> ConfigSyncConfig {
-    ConfigSyncConfig {
-        topic: "aster_yggdrasil.config_reload".to_string(),
-        ..ConfigSyncConfig::default()
     }
 }
 
@@ -154,50 +165,6 @@ impl ValidatableConfig for ServerConfig {
     }
 }
 
-/// `[database]` section: connection target and pool sizing.
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct DatabaseConfig {
-    /// Database connection URL (SQLite by default, MySQL/PostgreSQL supported);
-    /// relative sqlite file paths resolve against the instance root. Defaults
-    /// to `sqlite://data/asteryggdrasil.db?mode=rwc`.
-    #[serde(default = "DatabaseConfig::default_url")]
-    pub url: aster_forge_db::DatabaseUrl,
-    /// Maximum connections in the pool; defaults to 10.
-    #[serde(default = "DatabaseConfig::default_pool_size")]
-    pub pool_size: u32,
-    /// Connection attempts before giving up at startup; defaults to 3.
-    #[serde(default = "DatabaseConfig::default_retry_count")]
-    pub retry_count: u32,
-}
-
-impl Default for DatabaseConfig {
-    fn default() -> Self {
-        Self {
-            url: Self::default_url(),
-            pool_size: Self::default_pool_size(),
-            retry_count: Self::default_retry_count(),
-        }
-    }
-}
-
-impl DatabaseConfig {
-    fn default_url() -> aster_forge_db::DatabaseUrl {
-        crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL.into()
-    }
-    fn default_pool_size() -> u32 {
-        10
-    }
-    fn default_retry_count() -> u32 {
-        3
-    }
-}
-
-impl ValidatableConfig for DatabaseConfig {
-    fn validate(&self) -> aster_forge_config::Result<()> {
-        Ok(())
-    }
-}
-
 /// `[auth]` section: secrets and auth-related naming set only at startup.
 #[derive(Debug, Deserialize, Clone)]
 pub struct AuthConfig {
@@ -215,7 +182,7 @@ pub struct AuthConfig {
     /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
     /// value requires a restart.
     #[serde(default = "AuthConfig::default_password_hash_max_concurrency")]
-    pub password_hash_max_concurrency: usize,
+    pub password_hash_max_concurrency: PasswordHashConcurrency,
     /// Whether the first system_config seed should set auth_cookie_secure to false.
     #[serde(default = "AuthConfig::default_bootstrap_insecure_cookies")]
     pub bootstrap_insecure_cookies: bool,
@@ -268,7 +235,7 @@ impl AuthConfig {
     fn default_mfa_secret_key() -> SecretString {
         Self::random_hex_secret()
     }
-    fn default_password_hash_max_concurrency() -> usize {
+    fn default_password_hash_max_concurrency() -> PasswordHashConcurrency {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
     }
     fn default_bootstrap_insecure_cookies() -> bool {
@@ -276,13 +243,9 @@ impl AuthConfig {
     }
 }
 
+/// `password_hash_max_concurrency` is checked by its type when it is read.
 impl ValidatableConfig for AuthConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
-        if self.password_hash_max_concurrency == 0 {
-            return Err(ConfigCoreError::invalid_value(
-                "auth.password_hash_max_concurrency must be positive",
-            ));
-        }
         Ok(())
     }
 }
@@ -469,21 +432,18 @@ mod tests {
         let config = Config::default();
         assert_eq!(
             config.auth.password_hash_max_concurrency,
-            aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
+            aster_forge_auth::credentials::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
         );
     }
 
-    /// A zero Argon2 budget is a startup-blocking section failure: the loader
-    /// pipeline must refuse to hand back the configuration.
+    /// A zero Argon2 budget is refused while the file is read, so the loader
+    /// never hands back such a configuration.
     #[test]
     fn auth_section_rejects_zero_password_hash_concurrency() {
-        let config: Config = toml::from_str("[auth]\npassword_hash_max_concurrency = 0\n").unwrap();
-        let error = aster_forge_config::load_config(|| Ok::<_, std::convert::Infallible>(config))
-            .unwrap_err();
+        let error =
+            toml::from_str::<Config>("[auth]\npassword_hash_max_concurrency = 0\n").unwrap_err();
         assert!(
-            error
-                .to_string()
-                .contains("password_hash_max_concurrency must be positive"),
+            error.to_string().contains("password_hash_max_concurrency"),
             "{error}"
         );
     }

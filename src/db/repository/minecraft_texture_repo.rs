@@ -1154,8 +1154,8 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
 #[cfg(test)]
 mod tests {
     use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
-    use crate::config::DatabaseConfig;
     use crate::db::repository::{texture_blob_repo, user_repo};
+    use aster_forge_db::DatabaseConfig;
     use aster_yggdrasil_model::entities::minecraft_texture;
     use aster_yggdrasil_model::types::{
         user::UserRole,
@@ -1164,17 +1164,14 @@ mod tests {
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .expect("texture repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("texture repo test migrations should succeed");
         db

@@ -20,7 +20,7 @@
     )
 )]
 
-use aster_forge_http::{HttpClient, HttpObservation, HttpObserver};
+use aster_forge_http::{HttpClient, HttpClientBuildError, HttpObservation, HttpObserver};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -155,7 +155,7 @@ impl ClientConfig {
     }
 
     /// Builds the client, validating policy before any request is sent.
-    pub fn build(self) -> Result<HttpClient, reqwest::Error> {
+    pub fn build(self) -> Result<HttpClient, HttpClientBuildError> {
         let mut builder = HttpClient::builder()
             .user_agent(self.user_agent)
             .connect_timeout(self.connect_timeout)

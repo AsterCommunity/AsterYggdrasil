@@ -17,6 +17,7 @@ pub use sea_orm_migration::prelude::*;
 #[cfg(test)]
 mod account_adoption_tests;
 mod coordination;
+mod legacy_users;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
 mod m20260615_000002_minecraft_textures;
@@ -44,11 +45,16 @@ mod m20261211_000001_lowercase_usernames;
 mod m20261211_000002_import_accounts;
 mod m20261211_000003_discard_short_lived_auth_state;
 mod m20261211_000004_reshape_users;
+#[cfg(test)]
+mod test_support;
 pub mod texture_search;
-mod legacy_users;
 mod time;
 
-/// Entry point for running the Yggdrasil schema migrations.
+pub use coordination::{
+    MIGRATION_LOCK_NAMESPACE, database_migration_lock_options, forge_migrations,
+};
+
+/// Entry point for running the Yggdrasil schema migrations: [`Migrator::run`] at startup.
 pub struct Migrator;
 
 #[async_trait::async_trait]

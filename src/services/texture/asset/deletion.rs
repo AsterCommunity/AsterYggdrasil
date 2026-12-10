@@ -10,7 +10,7 @@
 //! Every operation has an `*_on(txn, effects, ..)` form that composes into a
 //! caller's transaction (profile and account deletion) and records its cache
 //! invalidations and blob releases in [`CommitEffects`]; the standalone forms
-//! run it inside Forge's [`with_effects`] boundary.
+//! run it inside Forge's [`with_transaction_effects`] boundary.
 
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
@@ -21,7 +21,7 @@ use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRunt
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user;
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
 use sea_orm::DatabaseTransaction;
@@ -106,7 +106,7 @@ pub(in crate::services::texture) async fn delete_asset<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    with_effects(
+    with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| delete_asset_on(txn, effects, texture_id, guard, reason).await,
@@ -169,7 +169,7 @@ async fn unbind_profile_texture<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    with_effects(
+    with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
@@ -275,7 +275,7 @@ where
         tracing::debug!(hash, "delete textures by hash skipped invalid hash");
         return Ok(Vec::new());
     }
-    with_effects(
+    with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {

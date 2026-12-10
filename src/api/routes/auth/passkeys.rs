@@ -15,7 +15,7 @@ use actix_web::{HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
-use aster_forge_middleware::actix::csrf::RequestSourceMode;
+use aster_forge_middleware::csrf::RequestSourceMode;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use validator::Validate;

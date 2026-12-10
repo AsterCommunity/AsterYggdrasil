@@ -385,23 +385,20 @@ mod tests {
         CreateYggdrasilToken, create, delete_expired_or_revoked,
         revoke_all_for_user_returning_hashes, revoke_by_access_hash,
     };
-    use crate::config::DatabaseConfig;
     use crate::db::repository::user_repo;
+    use aster_forge_db::DatabaseConfig;
     use aster_yggdrasil_model::types::user::UserRole;
     use chrono::{Duration, Utc};
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .expect("yggdrasil token repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("yggdrasil token repo test migrations should succeed");
         db
