@@ -358,7 +358,7 @@ where
 {
     state
         .accounts()
-        .password_hasher()
+        .hasher()
         .hash_password(password)
         .await
         .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))

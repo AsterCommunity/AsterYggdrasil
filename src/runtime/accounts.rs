@@ -39,6 +39,7 @@ pub struct AccountKernel {
     accounts: AccountStore,
     sessions: Sessions,
     credentials: CredentialVerifier<UsernamePolicy>,
+    hasher: PasswordHashRuntime,
     no_second_factors: NoSecondFactors,
 }
 
@@ -106,19 +107,17 @@ impl AccountKernel {
         } else {
             LoginBackoff::disabled()
         };
-        let credentials = CredentialVerifier::new(
-            PasswordHashRuntime::new(auth.password_hash_max_concurrency),
-            backoff,
-            USERNAME_POLICY,
-        )
-        .await
-        .map_err(|error| {
-            AsterError::config_error(format!("the password verifier refused to start: {error}"))
-        })?;
+        let hasher = PasswordHashRuntime::new(auth.password_hash_max_concurrency);
+        let credentials = CredentialVerifier::new(hasher.clone(), backoff, USERNAME_POLICY)
+            .await
+            .map_err(|error| {
+                AsterError::config_error(format!("the password verifier refused to start: {error}"))
+            })?;
         Ok(Self {
             accounts,
             sessions,
             credentials,
+            hasher,
             no_second_factors,
         })
     }
@@ -139,6 +138,12 @@ impl AccountKernel {
     #[must_use]
     pub const fn credentials(&self) -> &CredentialVerifier<UsernamePolicy> {
         &self.credentials
+    }
+
+    /// The password hash workers the verifier runs on, for a rehash after a sign-in.
+    #[must_use]
+    pub const fn hasher(&self) -> &PasswordHashRuntime {
+        &self.hasher
     }
 
     /// The sign-in step of an instance without second factors.
