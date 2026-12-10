@@ -177,7 +177,7 @@
 	"settings_item_auth_register_activation_enabled_label": "Registration activation",
 	"settings_item_auth_register_activation_enabled_desc": "Require email activation before newly registered users can sign in.",
 	"settings_item_auth_register_activation_ttl_secs_label": "Activation token lifetime",
-	"settings_item_auth_register_activation_ttl_secs_desc": "How long registration activation links remain valid.",
+	"settings_item_auth_register_activation_ttl_secs_desc": "How long registration activation links remain valid (10 minutes to 30 days). Takes effect after a restart.",
 	"settings_item_auth_user_invitation_ttl_secs_label": "Invitation token lifetime",
 	"settings_item_auth_user_invitation_ttl_secs_desc": "How long user invitation links remain valid.",
 	"settings_item_auth_contact_change_ttl_secs_label": "Contact change token lifetime",

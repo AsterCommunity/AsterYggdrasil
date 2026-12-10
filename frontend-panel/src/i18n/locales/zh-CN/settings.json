@@ -176,7 +176,7 @@
 	"settings_item_auth_register_activation_enabled_label": "注册激活",
 	"settings_item_auth_register_activation_enabled_desc": "新注册用户登录前是否必须通过邮件激活。",
 	"settings_item_auth_register_activation_ttl_secs_label": "激活令牌有效期",
-	"settings_item_auth_register_activation_ttl_secs_desc": "注册激活链接保持有效的时间。",
+	"settings_item_auth_register_activation_ttl_secs_desc": "注册激活链接保持有效的时间（10 分钟到 30 天），修改后重启生效。",
 	"settings_item_auth_user_invitation_ttl_secs_label": "邀请令牌有效期",
 	"settings_item_auth_user_invitation_ttl_secs_desc": "用户邀请链接保持有效的时间。",
 	"settings_item_auth_contact_change_ttl_secs_label": "联系方式变更令牌有效期",

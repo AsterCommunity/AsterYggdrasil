@@ -175,20 +175,16 @@ pub fn token_lifetimes(runtime_config: &RuntimeConfig) -> Result<TokenLifetimes>
 }
 
 /// The registration window the account store starts with: the stored activation link lifetime.
+/// The setting is restart-only and bounded as Forge's window is, so startup has already refused
+/// an out-of-range stored value, naming the key.
 ///
 /// # Errors
 ///
-/// A configuration error when `auth_register_activation_ttl_secs` is outside Forge's
-/// registration window (10 minutes to 30 days): set it within that range and restart.
+/// A configuration error when the stored value no longer parses.
 pub fn registration_window(runtime_config: &RuntimeConfig) -> Result<RegistrationWindow> {
-    let ttl = AUTH_REGISTER_ACTIVATION_TTL_SECS
+    AUTH_REGISTER_ACTIVATION_TTL_SECS
         .read(&**runtime_config.values())
         .map_err(|error| {
             AsterError::config_error(format!("auth_register_activation_ttl_secs: {error}"))
-        })?;
-    RegistrationWindow::try_from(ttl.as_secs()).map_err(|error| {
-        AsterError::config_error(format!(
-            "auth_register_activation_ttl_secs must be a registration window: {error}"
-        ))
-    })
+        })
 }
