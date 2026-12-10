@@ -749,7 +749,7 @@ mod tests {
 
     #[tokio::test]
     async fn pending_email_unique_violation_maps_to_email_exists() {
-        let db = connect_in_memory().await;
+        let db = connect_in_memory().await.db;
         let first = user_repo::create(&db, "claim-a", "a@example.test", "hash", UserRole::User)
             .await
             .unwrap();
@@ -776,7 +776,7 @@ mod tests {
 
     #[tokio::test]
     async fn non_unique_constraint_failures_are_not_reported_as_email_exists() {
-        let db = connect_in_memory().await;
+        let db = connect_in_memory().await.db;
         let now = Utc::now();
         let db_error = contact_verification_token::ActiveModel {
             user_id: Set(i64::MAX),
@@ -826,7 +826,7 @@ mod tests {
 
     #[tokio::test]
     async fn closed_connection_failure_stays_internal() {
-        let db = connect_in_memory().await;
+        let db = connect_in_memory().await.db;
         db.clone()
             .close()
             .await

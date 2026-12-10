@@ -20,9 +20,9 @@ fn database_shutdown_dependencies(consumes_tasks: bool) -> &'static [&'static st
             aster_forge_audit::AUDIT_COMPONENT,
         ]
     } else {
+        // An api-only role runs no mail outbox component.
         &[
             aster_forge_tasks::BACKGROUND_TASKS_COMPONENT,
-            aster_forge_mail::MAIL_OUTBOX_COMPONENT,
             aster_forge_audit::AUDIT_COMPONENT,
         ]
     }
@@ -109,7 +109,6 @@ pub(crate) fn migration_error(error: &ForgeMigrationsError) -> AsterError {
 mod tests {
     use super::{database_component, database_shutdown_dependencies, prepare_database};
     use aster_forge_db::DatabaseConfig;
-    use aster_forge_runtime::RuntimeComponentBundle;
     use aster_forge_runtime::{HealthCheckScope, HealthStatus};
 
     #[tokio::test]

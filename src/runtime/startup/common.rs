@@ -8,6 +8,7 @@ use crate::texture_storage;
 use aster_forge_audit::AuditLogStore;
 use aster_forge_config::system::{SystemConfigStore, SystemConfigStoreConfig};
 use aster_forge_db::schema::ForgeStore;
+use aster_forge_mail::MailOutboxStore;
 
 /// Builds the [`AppState`] shared by every serve role: prepares the runtime
 /// temp dir, re-runs config validation at the runtime entry, then wires
@@ -58,6 +59,9 @@ async fn prepare_state(
         SystemConfigStoreConfig::new(&CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS),
     )?;
     let audit_store = AuditLogStore::connect(&database.ready, database.handles.clone())?;
+    // The process's runtime id: config sync's, recorded by every outbox claim.
+    let mail_outbox_store =
+        MailOutboxStore::connect(&database.ready, config_sync.runtime_id().clone())?;
     let db_handles = database.handles;
 
     crate::services::ops::config::bootstrap_insecure_cookies(
@@ -100,6 +104,16 @@ async fn prepare_state(
         audit_writer,
         audit_store,
         system_config,
+        mail_outbox_store,
+        clock,
+        runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore::connect(
+            &database.ready,
+            (),
+        )?,
+        scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(
+            &database.ready,
+            (),
+        )?,
         rate_limiter,
     })
 }

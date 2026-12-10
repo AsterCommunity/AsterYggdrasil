@@ -61,17 +61,18 @@ pub(super) async fn shutdown_metrics(
 #[cfg(test)]
 mod tests {
     use std::io;
+    use std::sync::Arc;
 
     use super::finish_runtime;
     use aster_forge_audit::AuditWriter;
 
-    /// A fresh audit writer over an in-memory database; the tail stops it
-    /// without pending records, so it never disturbs the result chain.
-    async fn test_writer() -> AuditWriter {
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
-        writer
+    /// The started audit writer of a test state; the tail stops it without
+    /// pending records, so it never disturbs the result chain.
+    async fn test_writer() -> Arc<AuditWriter> {
+        crate::runtime::test_support::setup_state()
+            .await
+            .audit_writer()
+            .clone()
     }
 
     #[tokio::test]
@@ -111,39 +112,6 @@ mod tests {
         assert!(recorder.provider().unwrap().shutdown_result().is_some());
     }
 
-    /// A writer that cannot confirm its records: the drain deadline passes with
-    /// the record still unconfirmed.
-    #[cfg(feature = "metrics")]
-    async fn failed_audit_writer() -> AuditWriter {
-        use crate::services::ops::audit::AuditEntityType;
-        use aster_forge_db::AuditLogCreate;
-
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
-        writer
-            .record(AuditLogCreate {
-                user_id: 0,
-                action: "server_shutdown".into(),
-                entity_type: AuditEntityType::SystemConfig.as_str().into(),
-                entity_id: None,
-                entity_name: None,
-                details: None,
-                ip_address: None,
-                user_agent: None,
-                created_at: chrono::Utc::now(),
-            })
-            .await
-            .unwrap();
-        assert!(
-            writer
-                .flush(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
-                .await
-                .is_err()
-        );
-        writer
-    }
-
     #[cfg(feature = "metrics")]
     fn prometheus_recorder() -> aster_forge_metrics::SharedMetricsRecorder {
         let mut config = aster_forge_metrics::ObservabilityConfig::default();
@@ -157,7 +125,7 @@ mod tests {
     async fn audit_error_wins_and_metrics_still_drains_on_any_platform() {
         use super::finish_runtime_with_recovery;
 
-        let writer = failed_audit_writer().await;
+        let writer = crate::runtime::test_support::failed_audit_writer().await;
         let recorder = prometheus_recorder();
 
         let temp = aster_forge_test::temp::TestTempDir::new("shutdown-audit-recovery");
@@ -182,7 +150,7 @@ mod tests {
     async fn audit_preservation_writes_exactly_one_recovery_envelope() {
         use super::finish_runtime_with_recovery;
 
-        let writer = failed_audit_writer().await;
+        let writer = crate::runtime::test_support::failed_audit_writer().await;
         let recorder = prometheus_recorder();
 
         // Forge opens every path component with NOFOLLOW, so the target must be

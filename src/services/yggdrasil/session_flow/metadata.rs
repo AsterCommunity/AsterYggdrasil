@@ -18,7 +18,7 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
     });
     YggdrasilMetaResp {
         meta: YggdrasilMeta {
-            server_name: policy.server_name,
+            server_name: policy.server_name.clone(),
             implementation_name: "AsterYggdrasil".to_string(),
             implementation_version: env!("CARGO_PKG_VERSION").to_string(),
             links: meta_links(runtime_config),
@@ -29,7 +29,7 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
             // name rule when custom profile name validation is supported.
             feature_username_check: true,
         },
-        skin_domains: policy.skin_domains,
+        skin_domains: policy.skin_domains.clone(),
         signature_publickey,
     }
 }
@@ -53,39 +53,16 @@ fn meta_links(runtime_config: &RuntimeConfig) -> Option<YggdrasilMetaLinks> {
 mod tests {
     use super::meta_links;
     use crate::config::RuntimeConfig;
-    use crate::config::definitions::PUBLIC_SITE_URL;
-    use aster_forge_db::system_config;
-    use chrono::Utc;
-
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
-            id: 1,
-            key: key.to_string(),
-            value: value.to_string(),
-            value_type: aster_forge_config::system::ConfigValueType::String,
-            requires_restart: false,
-            is_sensitive: false,
-            source: aster_forge_config::system::ConfigSource::System,
-            visibility: aster_forge_config::system::ConfigVisibility::Private,
-            namespace: String::new(),
-            category: crate::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
-            description: "test".to_string(),
-            updated_at: Utc::now(),
-            updated_by: None,
-        }
-    }
+    use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, PUBLIC_SITE_URL};
+    use crate::config::test_support::entry;
 
     #[test]
     fn register_link_points_into_the_app_and_homepage_at_the_landing_page() {
-        let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(config_model(
-            PUBLIC_SITE_URL.key(),
-            r#"["https://skin.example.com"]"#,
-        ));
-        runtime_config.apply(config_model(
-            crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
-            "true",
-        ));
+        let runtime_config = RuntimeConfig::load_at_startup(vec![
+            entry(PUBLIC_SITE_URL.key(), r#"["https://skin.example.com"]"#),
+            entry(AUTH_ALLOW_USER_REGISTRATION.key(), "true"),
+        ])
+        .expect("the test settings should load");
 
         let links = meta_links(&runtime_config).expect("site url configured");
         assert_eq!(links.homepage, "https://skin.example.com/");

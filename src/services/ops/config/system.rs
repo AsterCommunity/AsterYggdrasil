@@ -442,71 +442,25 @@ fn config_warnings_for_key(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::{
-        ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, ensure_defaults,
-        get_by_key, list_cursor, set_with_audit, set_with_visibility,
+        ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, get_by_key,
+        list_cursor, set_with_audit, set_with_visibility,
     };
-    use crate::config::definitions::ALL_CONFIGS;
+    use crate::config::definitions::CONFIG_REGISTRY;
     use crate::config::definitions::{AUTH_COOKIE_SECURE, BRANDING_TITLE, PUBLIC_SITE_URL};
-    use crate::config::{Config, RuntimeConfig};
-    use crate::db;
-    use crate::db::repository::system_config_repo;
+    use crate::config::site_url::public_site_urls;
     use crate::runtime::AppState;
+    use crate::runtime::test_support;
     use crate::services::ops::audit::AuditContext;
     use crate::services::ops::config::SystemConfig;
     use crate::services::ops::config::system::SystemConfigMutationState;
-    use aster_forge_cache::CacheConfig;
-    use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::DatabaseConfig;
-    use aster_forge_db::DbHandles;
+    use aster_forge_config::system::{
+        ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry,
+        config_value_audit_string,
+    };
+
     async fn build_test_state() -> AppState {
-        let db_cfg = DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = crate::db::connection::open_test_writer(&db_cfg)
-            .await
-            .expect("config service test database should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("config service test migrations should succeed");
-        ensure_defaults(&db)
-            .await
-            .expect("config service defaults should be seeded");
-
-        let runtime_config = Arc::new(RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("config service runtime config should reload");
-
-        let config = Arc::new(Config {
-            database: db_cfg,
-            cache: CacheConfig {
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        let cache = aster_forge_cache::create_cache(&config.cache).await;
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("object storage should initialize");
-        AppState::from_parts(crate::runtime::AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("config service test AppState should build")
+        test_support::setup_state().await
     }
 
     async fn set(
@@ -540,7 +494,12 @@ mod tests {
             r#"["a","b"]"#
         );
         assert_eq!(
-            ConfigValue::StringArray(vec!["b".to_string(), "a".to_string()]).to_audit_string(),
+            config_value_audit_string(
+                ConfigValueType::StringArray,
+                r#"["b","a"]"#.to_string(),
+                false,
+                |_| {}
+            ),
             r#"["b","a"]"#
         );
         assert!(
@@ -579,8 +538,8 @@ mod tests {
         assert_eq!(config.value, ConfigValue::StringArray(Vec::new()));
     }
 
-    fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_config::Model {
-        aster_forge_db::system_config::Model {
+    fn system_config_model(key: &str, value: &str) -> SystemConfigEntry {
+        SystemConfigEntry {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
@@ -602,7 +561,10 @@ mod tests {
         let state = build_test_state().await;
 
         let page = list_cursor(&state, 2, None).await.unwrap();
-        assert_eq!(page.total, ALL_CONFIGS.len() as u64);
+        assert_eq!(
+            page.total,
+            u64::try_from(CONFIG_REGISTRY.definitions().len()).unwrap()
+        );
         assert_eq!(page.limit, 2);
         assert!(page.next_cursor.is_some());
         assert_eq!(page.items.len(), 2);
@@ -623,10 +585,7 @@ mod tests {
             ConfigValue::String("Template Title".to_string())
         );
         assert_eq!(updated.updated_by, Some(42));
-        assert_eq!(
-            state.runtime_config().get(BRANDING_TITLE.key()).as_deref(),
-            Some("Template Title")
-        );
+        assert_eq!(state.runtime_config().branding().title, "Template Title");
 
         let origins = set(
             &state,
@@ -647,8 +606,11 @@ mod tests {
             ])
         );
         assert_eq!(
-            state.runtime_config().get(PUBLIC_SITE_URL.key()).as_deref(),
-            Some(r#"["https://forge.example.com","https://admin.example.com"]"#)
+            public_site_urls(state.runtime_config()),
+            vec![
+                "https://forge.example.com".to_string(),
+                "https://admin.example.com".to_string(),
+            ]
         );
 
         let error = set(&state, PUBLIC_SITE_URL.key(), "not-an-array", 44)
@@ -662,24 +624,12 @@ mod tests {
 
     #[tokio::test]
     async fn bootstrap_insecure_cookies_seeds_cookie_secure_false_when_missing() {
-        let db_cfg = DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = crate::db::connection::open_test_writer(&db_cfg)
-            .await
-            .unwrap();
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .unwrap();
+        let database = test_support::connect_in_memory().await;
+        let store = test_support::system_config_store(&database.ready);
 
-        bootstrap_insecure_cookies(&db, true).await.unwrap();
+        bootstrap_insecure_cookies(&store, true).await.unwrap();
 
-        let config = system_config_repo::find_by_key(&db, AUTH_COOKIE_SECURE.key())
-            .await
-            .unwrap()
-            .unwrap();
+        let config = store.find(AUTH_COOKIE_SECURE.key()).await.unwrap().unwrap();
         assert_eq!(config.value, "false");
         assert_eq!(config.source, ConfigSource::System);
     }
@@ -691,7 +641,7 @@ mod tests {
         set(&state, AUTH_COOKIE_SECURE.key(), "true", 42)
             .await
             .unwrap();
-        bootstrap_insecure_cookies(state.writer_db(), true)
+        bootstrap_insecure_cookies(state.system_config(), true)
             .await
             .unwrap();
 
@@ -715,8 +665,8 @@ mod tests {
         assert_eq!(custom.source, ConfigSource::Custom);
         assert_eq!(custom.visibility, ConfigVisibility::Public);
         assert_eq!(
-            state.runtime_config().get("custom.banner").as_deref(),
-            Some("hello")
+            get_by_key(&state, "custom.banner").await.unwrap().value,
+            ConfigValue::String("hello".to_string())
         );
 
         let updated = set_with_visibility(
@@ -731,8 +681,8 @@ mod tests {
         assert_eq!(updated.id, custom.id);
         assert_eq!(updated.visibility, ConfigVisibility::Authenticated);
         assert_eq!(
-            state.runtime_config().get("custom.banner").as_deref(),
-            Some("hello again")
+            get_by_key(&state, "custom.banner").await.unwrap().value,
+            ConfigValue::String("hello again".to_string())
         );
 
         let error = set_with_visibility(
@@ -765,9 +715,10 @@ mod tests {
         .unwrap();
 
         delete(&state, "custom.delete_me").await.unwrap();
-        assert!(state.runtime_config().get("custom.delete_me").is_none());
         assert!(
-            system_config_repo::find_by_key(state.writer_db(), "custom.delete_me")
+            state
+                .system_config()
+                .find("custom.delete_me")
                 .await
                 .unwrap()
                 .is_none()
@@ -806,10 +757,7 @@ mod tests {
             updated.value,
             ConfigValue::String("Audited Title".to_string())
         );
-        assert_eq!(
-            state.runtime_config().get(BRANDING_TITLE.key()).as_deref(),
-            Some("Audited Title")
-        );
+        assert_eq!(state.runtime_config().branding().title, "Audited Title");
 
         set_with_visibility(
             &state,
@@ -824,6 +772,13 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(state.runtime_config().get("custom.audit_delete").is_none());
+        assert!(
+            state
+                .system_config()
+                .find("custom.audit_delete")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }
