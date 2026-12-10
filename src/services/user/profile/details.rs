@@ -3,13 +3,13 @@
 use chrono::Utc;
 use sea_orm::Set;
 
-use crate::db::repository::{user_profile_repo, user_repo};
+use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use aster_yggdrasil_model::entities::{user, user_profile};
+use crate::runtime::SharedRuntimeState;
+use aster_yggdrasil_model::entities::account_profile;
 
 use super::info::{AvatarAudience, UserProfileInfo, build_profile_info, resolve_gravatar_base_url};
-use super::shared::default_profile_active_model;
+use super::shared::account_and_profile;
 
 fn normalize_display_name(value: &str) -> Result<Option<String>> {
     let trimmed = value.trim();
@@ -26,112 +26,55 @@ fn normalize_display_name(value: &str) -> Result<Option<String>> {
     Ok(Some(trimmed.to_string()))
 }
 
-/// Loads the display profile for one account, resolving avatar URLs for the
-/// requested audience.
+/// Loads the display profile of account `user_id`, resolving avatar URLs for the requested
+/// audience.
 pub async fn get_profile_info<S>(
     state: &S,
-    user: &user::Model,
+    user_id: i64,
     audience: AvatarAudience,
 ) -> Result<UserProfileInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: SharedRuntimeState,
 {
-    let profile = user_profile_repo::find_by_user_id(state.reader_db(), user.id).await?;
-    let gravatar_base_url = resolve_gravatar_base_url(state);
-    tracing::debug!(
-        user_id = user.id,
-        audience = ?audience,
-        has_profile = profile.is_some(),
-        "loaded user profile info"
-    );
+    let (account, profile) = account_and_profile(state, state.reader_db(), user_id).await?;
     Ok(build_profile_info(
-        user,
-        profile.as_ref(),
+        user_id,
+        account.email(),
+        Some(&profile),
         audience,
-        &gravatar_base_url,
+        &resolve_gravatar_base_url(state),
     ))
 }
 
-/// Updates the display name after trimming and length validation (empty
-/// input clears it, more than 64 characters is rejected); a `None` input is
-/// a no-op that only reads the current profile.
+/// Updates the display name after trimming and length validation (empty input clears it, more
+/// than 64 characters is rejected); a `None` input only reads the current profile.
 pub async fn update_profile<S>(
     state: &S,
     user_id: i64,
     display_name: Option<String>,
 ) -> Result<UserProfileInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: SharedRuntimeState,
 {
-    tracing::debug!(
-        user_id,
-        display_name_provided = display_name.is_some(),
-        "updating user profile"
-    );
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    let existing = user_profile_repo::find_by_user_id(state.writer_db(), user_id).await?;
+    let (account, existing) = account_and_profile(state, state.writer_db(), user_id).await?;
     let gravatar_base_url = resolve_gravatar_base_url(state);
-
-    let Some(display_name) = display_name else {
-        tracing::debug!(user_id, "profile update had no display name changes");
-        return Ok(build_profile_info(
-            &user,
-            existing.as_ref(),
-            AvatarAudience::SelfUser,
-            &gravatar_base_url,
-        ));
-    };
-
-    let normalized = normalize_display_name(&display_name)?;
-    let now = Utc::now();
-    tracing::debug!(
-        user_id,
-        existing_profile = existing.is_some(),
-        display_name_set = normalized.is_some(),
-        "normalized user profile update"
-    );
-
-    let saved = match existing {
-        Some(current) => {
-            if current.display_name == normalized {
-                tracing::debug!(
-                    user_id,
-                    "profile update skipped because display name was unchanged"
-                );
-                current
+    let saved = match display_name {
+        Some(display_name) => {
+            let normalized = normalize_display_name(&display_name)?;
+            if existing.display_name == normalized {
+                existing
             } else {
-                let mut active: user_profile::ActiveModel = current.into();
+                let mut active: account_profile::ActiveModel = existing.into();
                 active.display_name = Set(normalized);
-                active.updated_at = Set(now);
-                let saved = user_profile_repo::update(state.writer_db(), active).await?;
-                tracing::debug!(user_id, "updated existing user profile");
-                saved
+                active.updated_at = Set(Utc::now());
+                account_profile_repo::update(state.writer_db(), active).await?
             }
         }
-        None => {
-            if normalized.is_none() {
-                tracing::debug!(
-                    user_id,
-                    "profile update skipped empty display name without existing profile"
-                );
-                return Ok(build_profile_info(
-                    &user,
-                    None,
-                    AvatarAudience::SelfUser,
-                    &gravatar_base_url,
-                ));
-            }
-
-            let mut active = default_profile_active_model(user_id, now);
-            active.display_name = Set(normalized);
-            let saved = user_profile_repo::create(state.writer_db(), active).await?;
-            tracing::debug!(user_id, "created user profile");
-            saved
-        }
+        None => existing,
     };
-
     Ok(build_profile_info(
-        &user,
+        user_id,
+        account.email(),
         Some(&saved),
         AvatarAudience::SelfUser,
         &gravatar_base_url,

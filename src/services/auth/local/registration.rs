@@ -14,6 +14,7 @@ use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_auth::credentials::PasswordHash;
 use aster_forge_auth::flows::{DEFAULT_DELIVERY_DEADLINE, RegistrationMail};
+use aster_forge_config::ConfigValue;
 use aster_forge_db::retry::RetryConfig;
 use aster_forge_db::transaction::with_transaction_retrying;
 use aster_forge_validation::email::NormalizedEmail;
@@ -25,11 +26,10 @@ use utoipa::ToSchema;
 
 use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION;
-use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};
+use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, PUBLIC_SITE_URL};
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::system_config_repo;
-use crate::errors::{AsterError, MapAsterErr, Result};
+use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::services::ops::audit::{self, AuditRequestInfo};
@@ -222,8 +222,8 @@ where
         .await?)
 }
 
-/// One-time bootstrap: creates the first account as an administrator, optionally seeds the
-/// `public_site_url` runtime config, signs it in, and writes a system-setup audit entry.
+/// One-time bootstrap: creates the first account as an administrator, signs it in, then saves
+/// the optional `public_site_url` and writes a system-setup audit entry.
 /// Refused once any account ever existed.
 pub async fn setup_first_admin<S>(
     state: &S,
@@ -236,19 +236,6 @@ pub async fn setup_first_admin<S>(
 where
     S: SharedRuntimeState,
 {
-    let normalized_public_site_url = match public_site_url
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        Some(origin) => {
-            let value = serde_json::to_string(&vec![origin.to_string()]).map_aster_err_ctx(
-                "failed to serialize setup public_site_url",
-                AsterError::internal_error,
-            )?;
-            Some(normalize_public_site_url_config_value(&value)?)
-        }
-        None => None,
-    };
     let registrant = Registrant::parse(username, email, password)?;
     // Argon2 runs before the transaction: the sentinel lock is never held across a hash.
     let password_hash = hash_new_account_password(state, password).await?;
@@ -258,16 +245,22 @@ where
         return Err(setup_already_completed());
     };
     let account_id = registered_account(registered)?;
-    if let Some(value) = normalized_public_site_url {
-        let saved = system_config_repo::upsert_with_options(
-            state.writer_db(),
-            PUBLIC_SITE_URL_KEY,
-            &value,
+    // The site URL is saved after the account committed, through the one configuration write
+    // (validation, reload, audit): a refused value leaves the instance set up without it, and the
+    // administrator sets it in the settings.
+    if let Some(origin) = public_site_url
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        crate::services::ops::config::set_with_audit_and_visibility_result(
+            state,
+            PUBLIC_SITE_URL.key(),
+            &ConfigValue::StringArray(vec![origin.to_owned()]),
             None,
-            Some(account_id),
+            account_id,
+            &audit::AuditContext::from_request(req, account_id),
         )
         .await?;
-        state.runtime_config().apply(saved);
     }
     let bundle = sign_in_registered(state, registrant.username.as_str(), password, req).await?;
     audit::log(

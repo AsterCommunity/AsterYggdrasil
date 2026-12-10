@@ -12,6 +12,7 @@ mod update;
 
 use std::collections::{BTreeMap, HashMap};
 
+use aster_forge_api::SortOrder;
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{
@@ -21,7 +22,7 @@ use aster_forge_auth::accounts::{
 use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, SortOrder};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
