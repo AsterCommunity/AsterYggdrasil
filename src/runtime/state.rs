@@ -6,7 +6,7 @@ use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
-use aster_forge_config::system::ConfigSyncRuntime;
+use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_db::DbHandles;
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;
@@ -44,6 +44,10 @@ pub struct AppState {
     /// Buffered asynchronous audit log writer; admission is best-effort and
     /// overflow records fall back to direct writes.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// Forge's audit log store, connected to the writer.
+    pub audit_store: aster_forge_audit::AuditLogStore,
+    /// Forge's system config store, connected to the writer.
+    pub system_config: SystemConfigStore,
     /// Monotonic instant the process state was assembled, used for uptime.
     pub started_at: Instant,
     /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
@@ -83,6 +87,10 @@ pub struct AppStateParts {
     pub metrics: SharedMetricsRecorder,
     /// Buffered asynchronous audit log writer.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// Forge's audit log store, connected to the writer: the admin queries read through it.
+    pub audit_store: aster_forge_audit::AuditLogStore,
+    /// Forge's system config store, connected to the writer: every settings read and write.
+    pub system_config: SystemConfigStore,
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
@@ -118,6 +126,8 @@ impl AppState {
             config_sync: parts.config_sync,
             metrics: parts.metrics,
             audit_writer: parts.audit_writer,
+            audit_store: parts.audit_store,
+            system_config: parts.system_config,
             started_at: Self::new_started_at(),
             yggdrasil_rate_limiter,
             ip_rate_limits,
@@ -199,6 +209,16 @@ impl AppState {
     /// Cross-process runtime configuration change propagation runtime.
     pub fn config_sync(&self) -> &ConfigSyncRuntime {
         &self.config_sync
+    }
+
+    /// Forge's system config store: every settings read and write.
+    pub fn system_config(&self) -> &SystemConfigStore {
+        &self.system_config
+    }
+
+    /// Forge's audit log store: the admin audit queries.
+    pub fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
+        &self.audit_store
     }
 
     /// Shared metrics recorder.
