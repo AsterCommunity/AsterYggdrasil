@@ -9,7 +9,7 @@ use sea_orm_migration::SchemaManager;
 use super::database::{migrate, migrate_until, recorded};
 use super::state::Before;
 use super::upgrade::legacy_database;
-use super::{DISCARD, FIRST, IMPORT, RESHAPE};
+use super::{DISCARD, FIRST, IMPORT, RESHAPE, SESSION_EXTRAS};
 use crate::legacy_users;
 use crate::m20261211_000004_reshape_users::{drop_username_search, fold_user_profiles};
 
@@ -19,7 +19,7 @@ async fn one_start_per_migration_ends_in_the_same_state() {
     let database = legacy_database("ygg_adoption_steps").await;
     let db = &database.db;
     let before = Before::read(db).await;
-    for name in [FIRST, IMPORT, DISCARD, RESHAPE] {
+    for name in [FIRST, IMPORT, DISCARD, RESHAPE, SESSION_EXTRAS] {
         migrate_until(db, ProductMigrationStop::Through(name)).await;
         assert!(recorded(db, name).await, "{name} recorded");
     }
