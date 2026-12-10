@@ -1,393 +1,345 @@
-use actix_web::HttpRequest;
-use chrono::{Duration, Utc};
+//! Launcher sessions: Forge bearer sessions (`Sessions::issue_bearer_in`, `bearer`,
+//! `rotate_bearer_in`, `revoke_bearer_in`, `revoke_bearers_in`) with Yggdrasil's protocol state
+//! (`clientToken`, selected profile, temporary invalidation) in `yggdrasil_session_extras`.
+//!
+//! Whether a session is live is Forge's answer, read on every request: a revoked or expired
+//! session, a moved session version (a password change, a reset, "sign out everywhere") or an
+//! account that may no longer sign in ends it. A session without extras (its profile was deleted)
+//! is refused too. Nothing is cached.
 
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
-use crate::db::repository::{minecraft_profile_repo, yggdrasil_token_repo};
-use crate::errors::Result;
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
-use crate::services::commit_effects::CommitEffects;
-use crate::services::user;
-use aster_forge_crypto::sha256_hex;
-use aster_forge_db::transaction::with_transaction_effects;
-use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
+use aster_forge_auth::accounts::{Account, AccountLock};
+use aster_forge_auth::sessions::BearerIssue;
+use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
+use aster_forge_auth::stage::{Flow, Mfa};
+use aster_forge_auth::tokens::TokenLifetime;
+use aster_forge_auth::{AccountId, AuthConnection, SessionId};
+use aster_forge_db::transaction::with_transaction;
+use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_session_extra};
 use aster_yggdrasil_model::types::permission::capability;
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
+use crate::config::yggdrasil::{RuntimeYggdrasilPolicy, launcher_token_lifetime};
+use crate::db::repository::minecraft_profile_repo;
+use crate::db::repository::yggdrasil_session_repo::{self, NewYggdrasilSession};
+use crate::errors::{AsterError, Result};
+use crate::runtime::SharedRuntimeState;
+use crate::services::auth::local::RequestClient;
+use crate::services::user;
 
-pub(super) struct IssuedToken {
-    pub(super) token_id: i64,
-    pub(super) access_token: String,
+/// A live launcher session: the account as read with it, its `sid` and its protocol state.
+pub struct LauncherSession {
+    account: Account,
+    session: SessionId,
+    extras: yggdrasil_session_extra::Model,
 }
 
-async fn issue_token_in_connection<C: sea_orm::ConnectionTrait>(
-    db: &C,
-    user_id: i64,
+impl LauncherSession {
+    /// The account's id.
+    #[must_use]
+    pub const fn user_id(&self) -> i64 {
+        self.account.id().get()
+    }
+
+    /// The account, as read with the session.
+    #[must_use]
+    pub const fn account(&self) -> &Account {
+        &self.account
+    }
+
+    /// The session's `sid`.
+    #[must_use]
+    pub const fn session(&self) -> &SessionId {
+        &self.session
+    }
+
+    /// The profile the session selected, if any.
+    #[must_use]
+    pub const fn selected_profile_id(&self) -> Option<i64> {
+        self.extras.selected_profile_id
+    }
+
+    /// The launcher's `clientToken`.
+    #[must_use]
+    pub fn client_token(&self) -> &str {
+        &self.extras.client_token
+    }
+}
+
+/// What a request does with its access token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TokenUse {
+    /// `validate`, `join`, an upload: a temporarily invalid session (its profile was renamed) is
+    /// refused.
+    Act,
+    /// `refresh`: a temporarily invalid session is renewed.
+    Refresh,
+}
+
+/// The bearer session lifetime the policy sets now.
+fn lifetime(policy: &RuntimeYggdrasilPolicy) -> Result<TokenLifetime> {
+    launcher_token_lifetime(policy.token_ttl_days)
+        .map_err(|error| AsterError::internal_error(format!("launcher session lifetime: {error}")))
+}
+
+/// Issues a launcher session for `factor` (a verified password), with its protocol state, in one
+/// transaction under the account's lock. `None` when the account may not sign in now (gone,
+/// disabled, awaiting activation, its sessions ended after the password passed, or it must
+/// change its password first, which a launcher cannot do).
+///
+/// # Errors
+///
+/// The store's or the repository's database error.
+pub(super) async fn issue<S: SharedRuntimeState>(
+    state: &S,
+    factor: &FirstFactor,
     client_token: &str,
     selected_profile_id: Option<i64>,
     policy: &RuntimeYggdrasilPolicy,
-    user_agent: Option<String>,
-    ip_address: Option<String>,
-) -> Result<(IssuedToken, Vec<String>)> {
-    let now = Utc::now();
-    let token_ttl_days =
-        aster_forge_utils::numbers::u64_to_i64(policy.token_ttl_days, "yggdrasil token ttl days")?;
-    let access_token = aster_forge_utils::id::new_short_token();
-    tracing::debug!(
-        user_id,
-        selected_profile_id,
-        token_ttl_days,
-        max_active_tokens = policy.max_active_tokens,
-        has_user_agent = user_agent.is_some(),
-        has_ip_address = ip_address.is_some(),
-        "creating yggdrasil token"
-    );
-    let token = yggdrasil_token_repo::create(
-        db,
-        yggdrasil_token_repo::CreateYggdrasilToken {
-            user_id,
-            access_token_hash: &sha256_hex(access_token.as_bytes()),
-            client_token,
-            selected_profile_id,
-            issued_at: now,
-            expires_at: now + Duration::days(token_ttl_days),
-            user_agent,
-            ip_address,
-        },
-    )
-    .await?;
-    let pruned_hashes =
-        yggdrasil_token_repo::prune_oldest_for_user(db, user_id, policy.max_active_tokens).await?;
-    tracing::debug!(
-        user_id,
-        token_id = token.id,
-        selected_profile_id,
-        "created yggdrasil token"
-    );
-
-    Ok((
-        IssuedToken {
-            token_id: token.id,
-            access_token,
-        },
-        pruned_hashes,
-    ))
-}
-
-pub(super) async fn issue_token<S>(
-    state: &S,
-    user_id: i64,
-    client_token: &str,
-    selected_profile_id: Option<i64>,
-    policy: &RuntimeYggdrasilPolicy,
-    req: &HttpRequest,
-) -> std::result::Result<IssuedToken, YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
-{
-    let user_agent = crate::services::auth::local::user_agent(req);
-    let ip_address = crate::services::auth::local::peer_ip(req);
-    tracing::debug!(
-        user_id,
-        selected_profile_id,
-        has_user_agent = user_agent.is_some(),
-        has_ip_address = ip_address.is_some(),
-        "issuing yggdrasil token"
-    );
-    // Pruned tokens are evicted after a confirmed or unknown commit outcome.
-    with_transaction_effects(
-        state.writer_db(),
-        CommitEffects::new(state),
-        async |txn, effects| -> Result<_> {
-            let (issued, pruned_hashes) = issue_token_in_connection(
-                txn,
-                user_id,
-                client_token,
-                selected_profile_id,
-                policy,
-                user_agent.clone(),
-                ip_address.clone(),
-            )
-            .await?;
-            effects.invalidate_tokens(pruned_hashes);
-            Ok(issued)
-        },
-    )
-    .await
-    .map_err(YggdrasilError::from)
-}
-
-pub(super) async fn refresh_token<S>(
-    state: &S,
-    old_access_token: &str,
-    user_id: i64,
-    client_token: &str,
-    selected_profile_id: Option<i64>,
-    policy: &RuntimeYggdrasilPolicy,
-    req: &HttpRequest,
-) -> std::result::Result<IssuedToken, YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
-{
-    let user_agent = crate::services::auth::local::user_agent(req);
-    let ip_address = crate::services::auth::local::peer_ip(req);
-    let old_access_token_hash = sha256_hex(old_access_token.as_bytes());
-    tracing::debug!(
-        user_id,
-        selected_profile_id,
-        has_user_agent = user_agent.is_some(),
-        has_ip_address = ip_address.is_some(),
-        "refreshing yggdrasil token"
-    );
-    // authlib-injector/Yggdrasil refresh requires failure to leave the
-    // original token valid, so revocation and replacement issuance must commit
-    // or roll back together. The old and pruned tokens are evicted after a
-    // confirmed or unknown commit outcome, so a committed-but-unreported
-    // refresh never leaves the revoked token accepted from the cache.
-    let refreshed = with_transaction_effects(
-        state.writer_db(),
-        CommitEffects::new(state),
-        async |txn, effects| -> Result<_> {
-            if !yggdrasil_token_repo::revoke_by_access_hash(txn, &old_access_token_hash).await? {
-                // Nothing was written; the empty transaction commits harmlessly.
-                return Ok(None);
-            }
-            effects.invalidate_tokens([old_access_token_hash.clone()]);
-            let (issued, pruned_hashes) = issue_token_in_connection(
-                txn,
-                user_id,
-                client_token,
-                selected_profile_id,
-                policy,
-                user_agent,
-                ip_address,
-            )
-            .await?;
-            effects.invalidate_tokens(pruned_hashes);
-            Ok(Some(issued))
-        },
-    )
-    .await
-    .map_err(YggdrasilError::from)?;
-    let Some(issued) = refreshed else {
-        tracing::debug!(user_id, "yggdrasil refresh could not revoke old token");
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
-    };
-    tracing::debug!(
-        user_id,
-        token_id = issued.token_id,
-        selected_profile_id,
-        "yggdrasil token refresh transaction committed"
-    );
-    Ok(issued)
-}
-
-/// Resolves an access token for a protocol endpoint without a client-token
-/// match requirement; fails with the Yggdrasil invalid-token error when the
-/// token is revoked, expired, or unknown.
-pub async fn active_token_for_protocol<S>(
-    state: &S,
-    access_token: &str,
-) -> std::result::Result<yggdrasil_token::Model, YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    active_token(state, access_token, None).await
-}
-
-/// Background-task helper: deletes expired and revoked token rows past their
-/// validity window and flushes the token cache so stale entries do not
-/// outlive the cleanup. Returns the number of rows removed.
-pub async fn cleanup_expired_or_revoked_tokens<S>(state: &S) -> Result<u64>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    let removed =
-        yggdrasil_token_repo::delete_expired_or_revoked(state.writer_db(), Utc::now()).await?;
-    super::cache::invalidate_all_tokens(state).await;
-    tracing::debug!(removed, "cleaned up expired or revoked yggdrasil tokens");
-    Ok(removed)
-}
-
-pub(super) async fn active_token<S>(
-    state: &S,
-    access_token: &str,
-    client_token: Option<&str>,
-) -> std::result::Result<yggdrasil_token::Model, YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    token_for_operation(state, access_token, client_token, false).await
-}
-
-pub(super) async fn refreshable_token<S>(
-    state: &S,
-    access_token: &str,
-    client_token: Option<&str>,
-) -> std::result::Result<yggdrasil_token::Model, YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    token_for_operation(state, access_token, client_token, true).await
-}
-
-async fn token_for_operation<S>(
-    state: &S,
-    access_token: &str,
-    client_token: Option<&str>,
-    allow_temporarily_invalid: bool,
-) -> std::result::Result<yggdrasil_token::Model, YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    let access_token_hash = sha256_hex(access_token.as_bytes());
-    let token = match super::cache::get_token(state, &access_token_hash).await {
-        Some(token) => {
-            tracing::debug!(token_id = token.id, "yggdrasil token cache hit");
-            token
-        }
-        None => {
-            let Some(token) =
-                yggdrasil_token_repo::find_by_access_hash(state.reader_db(), &access_token_hash)
-                    .await
-                    .map_err(YggdrasilError::from)?
+    client: &RequestClient,
+) -> Result<Option<String>> {
+    let kernel = state.accounts();
+    let lifetime = lifetime(policy)?;
+    let keep = policy.max_active_tokens;
+    let address = client.address().map(|address| address.to_string());
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<Option<String>> {
+            let SignInLock::Pending(pending) =
+                kernel.accounts().lock_first_factor(auth, factor).await?
             else {
-                tracing::debug!("yggdrasil token lookup missed");
-                return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+                return Ok(None);
             };
-            token
-        }
+            let pending = pending.advance::<Flow>();
+            let Some(signed_in) = kernel
+                .no_second_factors()
+                .sign_in(pending.advance::<Mfa>(), SecondFactorInput::None)
+                .await?
+            else {
+                return Ok(None);
+            };
+            match kernel
+                .sessions()
+                .issue_bearer_in(signed_in, lifetime, keep)
+                .await?
+            {
+                BearerIssue::Issued(held, issued) => {
+                    yggdrasil_session_repo::create(
+                        &held.auth().transaction(),
+                        NewYggdrasilSession {
+                            session_id: issued.session().as_str(),
+                            client_token,
+                            selected_profile_id,
+                            user_agent: client.user_agent(),
+                            ip_address: address.as_deref(),
+                        },
+                    )
+                    .await?;
+                    Ok(Some(issued.into_token().into_string()))
+                }
+                BearerIssue::Restricted(..) => Ok(None),
+            }
+        },
+    )
+    .await
+}
+
+/// The live launcher session of `access_token`, for `usage`; with `client_token`, it must be the
+/// session's. Every refusal is the protocol's invalid token: an unknown or ended session, one
+/// without protocol state, a temporarily invalid one (unless refreshed), another client's token,
+/// or an account banned from Yggdrasil access.
+///
+/// # Errors
+///
+/// [`YggdrasilErrorKind::InvalidToken`] for a refusal; the internal error of a failed read.
+pub(super) async fn live<S: SharedRuntimeState>(
+    state: &S,
+    access_token: &str,
+    client_token: Option<&str>,
+    usage: TokenUse,
+) -> std::result::Result<LauncherSession, YggdrasilError> {
+    let invalid = || YggdrasilError::new(YggdrasilErrorKind::InvalidToken);
+    let Some(request) = state
+        .accounts()
+        .sessions()
+        .bearer(access_token)
+        .await
+        .map_err(|error| YggdrasilError::from(AsterError::from(error)))?
+    else {
+        tracing::debug!("yggdrasil token refused: no live session");
+        return Err(invalid());
     };
-    if token.revoked_at.is_some() || token.expires_at <= Utc::now() {
-        tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
-            revoked = token.revoked_at.is_some(),
-            expired = token.expires_at <= Utc::now(),
-            "yggdrasil token rejected because it is inactive"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+    let Some(extras) =
+        yggdrasil_session_repo::find_by_session_id(state.writer_db(), request.session().as_str())
+            .await
+            .map_err(YggdrasilError::from)?
+    else {
+        tracing::debug!("yggdrasil token refused: the session has no protocol state");
+        return Err(invalid());
+    };
+    if usage == TokenUse::Act && extras.temporarily_invalidated_at.is_some() {
+        tracing::debug!("yggdrasil token refused: temporarily invalid");
+        return Err(invalid());
     }
-    super::cache::set_token(state, &access_token_hash, &token).await;
-    if token.temporarily_invalidated_at.is_some() && !allow_temporarily_invalid {
-        tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
-            "yggdrasil token rejected because it is temporarily invalid"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+    if client_token.is_some_and(|client_token| client_token != extras.client_token) {
+        tracing::debug!("yggdrasil token refused: another client's token");
+        return Err(invalid());
     }
-    if let Some(client_token) = client_token
-        && token.client_token != client_token
-    {
-        tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
-            "yggdrasil token rejected because client token did not match"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
-    }
-    if user::ban::is_user_banned(state, token.user_id, capability::yggdrasil::ACCESS)
+    let session = LauncherSession {
+        account: request.account().clone(),
+        session: request.session().clone(),
+        extras,
+    };
+    if user::ban::is_user_banned(state, session.user_id(), capability::yggdrasil::ACCESS)
         .await
         .map_err(YggdrasilError::from)?
     {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
-            "yggdrasil token rejected because user is banned from yggdrasil access"
+            user_id = session.user_id(),
+            "yggdrasil token refused: banned from Yggdrasil access"
         );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+        return Err(invalid());
     }
-    tracing::debug!(
-        token_id = token.id,
-        user_id = token.user_id,
-        selected_profile_id = token.selected_profile_id,
-        "yggdrasil token resolved"
-    );
-    Ok(token)
+    Ok(session)
 }
 
-pub(super) async fn selected_profile_for_token<S: DatabaseRuntimeState>(
+/// Rotates `session`'s token (`refresh`): the session keeps its `sid`, gets a new token living the
+/// policy's lifetime from now, selects `selected_profile_id` and is no longer temporarily
+/// invalid. The old token stops. `None` when a concurrent refresh or invalidation got there first
+/// or the session ended meanwhile.
+///
+/// # Errors
+///
+/// The store's or the repository's database error.
+pub(super) async fn rotate<S: SharedRuntimeState>(
     state: &S,
-    token: Option<&yggdrasil_token::Model>,
-) -> std::result::Result<Option<minecraft_profile::Model>, YggdrasilError> {
-    let Some(profile_id) = token.and_then(|token| token.selected_profile_id) else {
-        tracing::debug!("yggdrasil token has no selected profile");
-        return Ok(None);
-    };
-    let profile = minecraft_profile_repo::find_by_id(state.reader_db(), profile_id)
-        .await
-        .map_err(YggdrasilError::from)?;
-    tracing::debug!(
-        profile_id = profile.id,
-        profile_uuid = %profile.uuid,
-        "loaded yggdrasil selected profile for token"
-    );
-    Ok(Some(profile))
+    session: &LauncherSession,
+    access_token: &str,
+    selected_profile_id: Option<i64>,
+    policy: &RuntimeYggdrasilPolicy,
+) -> Result<Option<String>> {
+    let kernel = state.accounts();
+    let lifetime = lifetime(policy)?;
+    let account = session.account.id();
+    let sid = session.session.as_str();
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<Option<String>> {
+            let AccountLock::Held(held) = kernel.accounts().lock(auth, account).await? else {
+                return Ok(None);
+            };
+            let Some(issued) = kernel
+                .sessions()
+                .rotate_bearer_in(&held, access_token, lifetime)
+                .await?
+            else {
+                return Ok(None);
+            };
+            let txn = held.auth().transaction();
+            if yggdrasil_session_repo::lock_by_session_id(&txn, sid)
+                .await?
+                .is_none()
+            {
+                return Err(AsterError::internal_error(
+                    "a rotated launcher session has no protocol state",
+                ));
+            }
+            yggdrasil_session_repo::renew(&txn, sid, selected_profile_id).await?;
+            Ok(Some(issued.into_token().into_string()))
+        },
+    )
+    .await
 }
 
-pub(super) async fn revoke_by_access_token<S>(
+/// Revokes the session of `access_token` (`invalidate`), if it is live: fenced on the token, so a
+/// token a concurrent refresh already replaced revokes nothing. Returns the session it revoked.
+///
+/// # Errors
+///
+/// The store's database error.
+pub(super) async fn revoke<S: SharedRuntimeState>(
     state: &S,
     access_token: &str,
-) -> std::result::Result<(), YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    let access_token_hash = sha256_hex(access_token.as_bytes());
-    let revoked =
-        yggdrasil_token_repo::revoke_by_access_hash(state.writer_db(), &access_token_hash)
-            .await
-            .map_err(YggdrasilError::from)?;
-    invalidate_token_cache_by_hash(state, &access_token_hash).await;
-    tracing::debug!(revoked, "revoked yggdrasil token by access hash");
-    Ok(())
-}
-
-pub(super) async fn revoke_all_for_user<S>(
-    state: &S,
-    user_id: i64,
-) -> std::result::Result<(), YggdrasilError>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    let (revoked, hashes) =
-        yggdrasil_token_repo::revoke_all_for_user_returning_hashes(state.writer_db(), user_id)
-            .await
-            .map_err(YggdrasilError::from)?;
-    invalidate_token_cache_hashes(state, &hashes).await;
-    tracing::debug!(user_id, revoked, "revoked all yggdrasil tokens for user");
-    Ok(())
-}
-
-pub(crate) async fn invalidate_token_cache_by_hash<S>(state: &S, access_token_hash: &str)
-where
-    S: CacheRuntimeState,
-{
-    super::cache::invalidate_token(state, access_token_hash).await;
-}
-
-pub(crate) async fn invalidate_token_cache_hashes<S>(state: &S, access_token_hashes: &[String])
-where
-    S: CacheRuntimeState,
-{
-    super::cache::invalidate_tokens(state, access_token_hashes).await;
-}
-
-/// Same as the user-scoped invalidation, scoped to one profile. This is an
-/// early eviction before a write; callers that revoke or invalidate tokens
-/// collect the hashes again inside their transaction, which also covers
-/// tokens issued after this read.
-pub(crate) async fn invalidate_token_cache_for_selected_profile<S>(
-    state: &S,
-    selected_profile_id: i64,
-) -> Result<Vec<String>>
-where
-    S: CacheRuntimeState + DatabaseRuntimeState,
-{
-    let hashes = yggdrasil_token_repo::list_active_hashes_for_selected_profile(
-        state.writer_db(),
-        selected_profile_id,
+) -> Result<Option<LauncherSession>> {
+    let kernel = state.accounts();
+    let Some(request) = kernel.sessions().bearer(access_token).await? else {
+        return Ok(None);
+    };
+    let Some(extras) =
+        yggdrasil_session_repo::find_by_session_id(state.writer_db(), request.session().as_str())
+            .await?
+    else {
+        return Ok(None);
+    };
+    let account = request.account().id();
+    let revoked = with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<bool> {
+            let AccountLock::Held(held) = kernel.accounts().lock(auth, account).await? else {
+                return Ok(false);
+            };
+            Ok(kernel
+                .sessions()
+                .revoke_bearer_in(&held, access_token)
+                .await?)
+        },
     )
     .await?;
-    invalidate_token_cache_hashes(state, &hashes).await;
-    Ok(hashes)
+    Ok(revoked.then(|| LauncherSession {
+        account: request.account().clone(),
+        session: request.session().clone(),
+        extras,
+    }))
+}
+
+/// Revokes every live launcher session of `account` (`signout`); panel sessions stay. Returns
+/// how many.
+///
+/// # Errors
+///
+/// The store's database error.
+pub(super) async fn revoke_all<S: SharedRuntimeState>(
+    state: &S,
+    account: AccountId,
+) -> Result<u64> {
+    let kernel = state.accounts();
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<u64> {
+            let AccountLock::Held(held) = kernel.accounts().lock(auth, account).await? else {
+                return Ok(0);
+            };
+            Ok(kernel.sessions().revoke_bearers_in(&held).await?)
+        },
+    )
+    .await
+}
+
+/// The profile `session` selected, if any.
+///
+/// # Errors
+///
+/// The repository's database error.
+pub(super) async fn selected_profile<S: SharedRuntimeState>(
+    state: &S,
+    session: Option<&LauncherSession>,
+) -> Result<Option<minecraft_profile::Model>> {
+    let Some(profile_id) = session.and_then(LauncherSession::selected_profile_id) else {
+        return Ok(None);
+    };
+    minecraft_profile_repo::find_by_id(state.reader_db(), profile_id)
+        .await
+        .map(Some)
+}
+
+/// The live launcher session of `access_token` for another service (an upload, Minecraft
+/// services): a temporarily invalid session is refused.
+///
+/// # Errors
+///
+/// [`YggdrasilErrorKind::InvalidToken`] for a refusal; the internal error of a failed read.
+pub async fn launcher_session_for_protocol<S: SharedRuntimeState>(
+    state: &S,
+    access_token: &str,
+) -> std::result::Result<LauncherSession, YggdrasilError> {
+    live(state, access_token, None, TokenUse::Act).await
 }

@@ -12,7 +12,7 @@ mod session;
 mod token;
 
 pub use aster_yggdrasil_protocol::{YggdrasilError, YggdrasilErrorKind};
-pub use auth::{authenticate, invalidate, refresh, signout, validate};
+pub use auth::{LauncherSignIn, authenticate, invalidate, refresh, signout, validate};
 pub use metadata::metadata;
 pub use minecraft_services::{
     minecraft_services_player_attributes, minecraft_services_privacy_blocklist,
@@ -27,8 +27,7 @@ pub use profile::{
 pub(crate) use properties::invalidate_profile_properties_cache;
 pub(crate) use session::invalidate_session_forward_server_cache;
 pub use session::{forwarded_texture_url, has_joined, join};
-pub(crate) use token::invalidate_token_cache_hashes;
-pub use token::{active_token_for_protocol, cleanup_expired_or_revoked_tokens};
+pub use token::{LauncherSession, launcher_session_for_protocol};
 
 use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};

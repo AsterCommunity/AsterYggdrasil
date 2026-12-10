@@ -189,12 +189,6 @@ async fn run_scheduled_runtime_group(
                 run_external_auth_flow_cleanup,
             );
             runtime.scheduled(
-                SystemRuntimeTaskKind::YggdrasilTokenCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_yggdrasil_token_cleanup,
-            );
-            runtime.scheduled(
                 SystemRuntimeTaskKind::AuditCleanup,
                 maintenance_cleanup_interval_for_web_state,
                 Some(MAINTENANCE_CLEANUP_JITTER_CAP),
@@ -400,26 +394,6 @@ async fn run_contact_verification_token_cleanup(
         Ok(_) => RuntimeTaskRunOutcome::quiet(),
         Err(error) => RuntimeTaskRunOutcome::failed(
             Some("Contact verification token cleanup failed".to_string()),
-            error.to_string(),
-        ),
-    }
-}
-
-async fn run_yggdrasil_token_cleanup(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
-    match crate::services::yggdrasil::session_flow::cleanup_expired_or_revoked_tokens(
-        state.get_ref(),
-    )
-    .await
-    {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired or revoked Yggdrasil tokens");
-            RuntimeTaskRunOutcome::succeeded(Some(format!(
-                "cleaned up {count} expired or revoked Yggdrasil tokens"
-            )))
-        }
-        Ok(_) => RuntimeTaskRunOutcome::quiet(),
-        Err(error) => RuntimeTaskRunOutcome::failed(
-            Some("Yggdrasil token cleanup failed".to_string()),
             error.to_string(),
         ),
     }

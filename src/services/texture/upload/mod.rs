@@ -22,7 +22,7 @@ use crate::services::texture::shared::{
 };
 use crate::services::user as user_services;
 use aster_forge_db::transaction::with_transaction_effects;
-use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -110,19 +110,26 @@ pub async fn authenticate_texture_access<S>(
     state: &S,
     access_token: &str,
     profile_uuid: &str,
-) -> std::result::Result<(yggdrasil_token::Model, minecraft_profile::Model), TextureError>
+) -> std::result::Result<
+    (
+        crate::services::yggdrasil::session_flow::LauncherSession,
+        minecraft_profile::Model,
+    ),
+    TextureError,
+>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: crate::runtime::SharedRuntimeState,
 {
     tracing::debug!(profile_uuid, "authenticating texture upload access");
-    let token =
-        crate::services::yggdrasil::session_flow::active_token_for_protocol(state, access_token)
-            .await
-            .map_err(|_| TextureError::new(TextureErrorKind::InvalidToken))?;
-    let Some(selected_profile_id) = token.selected_profile_id else {
+    let token = crate::services::yggdrasil::session_flow::launcher_session_for_protocol(
+        state,
+        access_token,
+    )
+    .await
+    .map_err(|_| TextureError::new(TextureErrorKind::InvalidToken))?;
+    let Some(selected_profile_id) = token.selected_profile_id() else {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
+            user_id = token.user_id(),
             "texture access rejected because token has no selected profile"
         );
         return Err(TextureError::new(TextureErrorKind::InvalidToken));
@@ -132,7 +139,6 @@ where
         .map_err(TextureError::from)?;
     if profile.uuid != profile_uuid {
         tracing::debug!(
-            token_id = token.id,
             profile_id = profile.id,
             expected_profile_uuid = %profile.uuid,
             requested_profile_uuid = profile_uuid,
@@ -141,8 +147,7 @@ where
         return Err(TextureError::new(TextureErrorKind::ForbiddenProfile));
     }
     tracing::debug!(
-        token_id = token.id,
-        user_id = token.user_id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         "texture upload access authenticated"

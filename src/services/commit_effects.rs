@@ -10,7 +10,7 @@
 //!
 //! This module owns what the effects are and how each reacts to the outcome:
 //!
-//! - cache invalidation (tokens, profile textures properties, profile name
+//! - cache invalidation (profile textures properties, profile name
 //!   summaries, texture hashes) runs when the commit succeeded **or** its
 //!   outcome is unknown (the server may have committed although the client saw
 //!   an error), so a committed-but-unreported change never leaves stale cache
@@ -36,7 +36,6 @@ use std::sync::Arc;
 /// applying an invalidation for a row that did not change is harmless.
 pub(crate) struct CommitEffects {
     handles: EffectHandles,
-    token_hashes: BTreeSet<String>,
     profile_texture_ids: BTreeSet<i64>,
     profile_names: BTreeSet<String>,
     texture_hashes: BTreeSet<String>,
@@ -90,20 +89,11 @@ impl CommitEffects {
                 writer: state.writer_db().clone(),
                 texture_storage: Arc::clone(state.texture_storage()),
             },
-            token_hashes: BTreeSet::new(),
             profile_texture_ids: BTreeSet::new(),
             profile_names: BTreeSet::new(),
             texture_hashes: BTreeSet::new(),
             blob_cleanups: BTreeMap::new(),
         }
-    }
-
-    /// Evicts cached Yggdrasil access tokens by hash.
-    pub(crate) fn invalidate_tokens<I>(&mut self, hashes: I)
-    where
-        I: IntoIterator<Item = String>,
-    {
-        self.token_hashes.extend(hashes);
     }
 
     /// Evicts a profile's cached textures property and bumps its row version.
@@ -135,11 +125,6 @@ impl TransactionEffects for CommitEffects {
             return;
         }
         let state = &self.handles;
-        if !self.token_hashes.is_empty() {
-            let hashes = self.token_hashes.into_iter().collect::<Vec<_>>();
-            crate::services::yggdrasil::session_flow::invalidate_token_cache_hashes(state, &hashes)
-                .await;
-        }
         for name in &self.profile_names {
             crate::services::yggdrasil::session_flow::invalidate_profile_name_summary_cache(
                 state, name,

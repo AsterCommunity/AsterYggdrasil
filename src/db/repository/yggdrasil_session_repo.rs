@@ -140,3 +140,16 @@ pub async fn temporarily_invalidate_for_profile<C: ConnectionTrait>(
         .map_err(AsterError::from)?;
     Ok(result.rows_affected)
 }
+
+/// Deletes the protocol state of every launcher session that selected `profile_id` (the profile
+/// is being deleted, in this transaction): Forge's sessions stay until they expire, but a session
+/// without protocol state is refused on every request, so its token stops at once. Returns how
+/// many.
+pub async fn delete_for_profile<C: ConnectionTrait>(db: &C, profile_id: i64) -> Result<u64> {
+    let result = YggdrasilSessionExtra::delete_many()
+        .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id))
+        .exec(db)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected)
+}

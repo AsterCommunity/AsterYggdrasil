@@ -330,8 +330,8 @@ mod tests {
             allow_cape_upload: true,
             enable_profile_key: true,
             enable_mojang_anti_features: true,
-            token_ttl_days: 15,
-            max_active_tokens: 10,
+            token_ttl_days: crate::config::yggdrasil::LauncherTokenDays::new::<15>(),
+            max_active_tokens: aster_forge_auth::sessions::BearerSessions::new::<10>(),
             max_texture_upload_bytes:
                 crate::config::yggdrasil::DEFAULT_YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES,
             max_texture_pixels: crate::config::yggdrasil::DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS,

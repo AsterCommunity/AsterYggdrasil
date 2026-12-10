@@ -1,6 +1,5 @@
 use actix_web::{HttpRequest, HttpResponse, web};
 
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::runtime::AppState;
 use crate::services::yggdrasil::session_flow::{self, YggdrasilError, YggdrasilErrorKind};
 
