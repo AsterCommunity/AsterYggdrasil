@@ -110,11 +110,15 @@ const WEB_LIMITED: &[Endpoint] = &[
         r#"{"username":"newbie","email":"newbie@example.com","password":"password1234"}"#,
     ),
     post("/api/v1/auth/register/resend", r#"{"identifier":"newbie"}"#),
-    get("/api/v1/auth/contact-verification/confirm?token=missing"),
+    post(
+        "/api/v1/auth/register/activate",
+        r#"{"token":"missing","password":"password1234"}"#,
+    ),
     post(
         "/api/v1/auth/password/reset/request",
         r#"{"email":"nobody@example.com"}"#,
     ),
+    get("/api/v1/auth/password/reset/preview?token=missing"),
     post(
         "/api/v1/auth/password/reset/confirm",
         r#"{"token":"missing","new_password":"password1234"}"#,
@@ -134,6 +138,15 @@ const WEB_LIMITED: &[Endpoint] = &[
         r#"{"new_email":"next@example.com"}"#,
     ),
     post("/api/v1/auth/email/change/resend", "{}"),
+    Endpoint {
+        method: "DELETE",
+        uri: "/api/v1/auth/email/change",
+        body: None,
+    },
+    post(
+        "/api/v1/auth/email/change/confirm",
+        r#"{"token":"missing"}"#,
+    ),
     post("/api/v1/auth/passkeys/login/start", "{}"),
     post("/api/v1/auth/passkeys/login/finish", "{}"),
     post(

@@ -1,9 +1,11 @@
 //! Account flows through Forge: registration answers for taken names and addresses, and the
-//! last-administrator rule of the administration. Run on SQLite by default and on PostgreSQL
-//! and MySQL with `ASTER_TEST_DATABASE_BACKEND`.
+//! last-administrator rule of the administration (the other flows are in `account_flows/`). Run on
+//! SQLite by default and on PostgreSQL and MySQL with `ASTER_TEST_DATABASE_BACKEND`.
 
 #[macro_use]
 mod common;
+
+mod account_flows;
 
 use actix_web::test;
 use serde_json::{Value, json};
