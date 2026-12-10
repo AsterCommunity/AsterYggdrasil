@@ -15,6 +15,7 @@ mod migrations;
 
 /// A configuration loaded for the server: the validated config and the notes
 /// the configuration file work produced, which `Logging::init` emits.
+#[derive(Debug)]
 pub struct LoadedConfig {
     /// The validated configuration.
     pub config: Config,
