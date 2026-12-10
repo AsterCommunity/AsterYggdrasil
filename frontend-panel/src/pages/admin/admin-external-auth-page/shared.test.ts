@@ -44,10 +44,10 @@ function form(
 	overrides: Partial<ExternalAuthProviderFormData> = {},
 ): ExternalAuthProviderFormData {
 	return {
+		accountCreation: "after_mail_confirmation",
 		allowedDomains: "",
+		authoritativeDomains: "",
 		authorizationUrl: "https://id.example.com/oauth/authorize",
-		autoLinkVerifiedEmailEnabled: false,
-		autoProvisionEnabled: false,
 		avatarUrlClaim: "",
 		clientId: "client-id",
 		clientSecret: "secret",
@@ -63,7 +63,7 @@ function form(
 		microsoftTenant: "common",
 		microsoftTenantMode: "common",
 		providerKind: "github",
-		requireEmailVerified: true,
+		trustedTenant: "",
 		scopes: "custom scope",
 		subjectClaim: "",
 		tokenUrl: "https://id.example.com/oauth/token",
@@ -156,9 +156,9 @@ describe("external auth provider shared helpers", () => {
 		const kind = providerKind("microsoft");
 		const payload = createPayload(
 			form({
+				accountCreation: "immediate",
 				allowedDomains: "Example.COM, @example.org\nexample.com\n",
-				autoLinkVerifiedEmailEnabled: true,
-				autoProvisionEnabled: true,
+				authoritativeDomains: "Example.COM",
 				avatarUrlClaim: "picture",
 				displayNameClaim: "name",
 				emailClaim: "mail",
@@ -167,17 +167,17 @@ describe("external auth provider shared helpers", () => {
 				microsoftTenant: "TENANT.Example.COM",
 				microsoftTenantMode: "custom",
 				providerKind: "microsoft",
-				requireEmailVerified: false,
 				subjectClaim: "oid",
+				trustedTenant: "00000000-0000-0000-0000-00000000000A",
 				usernameClaim: "preferred_username",
 			}),
 			kind,
 		);
 
 		expect(payload).toMatchObject({
+			account_creation: "immediate",
 			allowed_domains: ["example.com", "example.org"],
-			auto_link_verified_email_enabled: true,
-			auto_provision_enabled: true,
+			authoritative_domains: ["example.com"],
 			avatar_url_claim: "picture",
 			display_name_claim: "name",
 			email_claim: "mail",
@@ -185,8 +185,8 @@ describe("external auth provider shared helpers", () => {
 			groups_claim: "groups",
 			options: { microsoft: { tenant: "tenant.example.com" } },
 			provider_kind: "microsoft",
-			require_email_verified: false,
 			subject_claim: "oid",
+			trusted_tenant: "00000000-0000-0000-0000-00000000000A",
 			username_claim: "preferred_username",
 		});
 	});
@@ -302,10 +302,10 @@ describe("external auth provider shared helpers", () => {
 
 	it("maps provider info into form data including claims, policy flags, domains and configured secret", () => {
 		const provider: AdminExternalAuthProviderInfo = {
+			account_creation: "immediate",
 			allowed_domains: ["example.com", "example.org"],
+			authoritative_domains: ["example.com"],
 			authorization_url: null,
-			auto_link_verified_email_enabled: true,
-			auto_provision_enabled: true,
 			avatar_url_claim: "picture",
 			client_id: "client",
 			client_secret: null,
@@ -324,19 +324,19 @@ describe("external auth provider shared helpers", () => {
 			options: { microsoft: { tenant: "organizations" } },
 			protocol: "oidc",
 			provider_kind: "microsoft",
-			require_email_verified: false,
 			scopes: "openid profile email",
 			subject_claim: "sub_id",
 			token_url: null,
+			trusted_tenant: null,
 			updated_at: "2026-01-01T00:00:00Z",
 			userinfo_url: null,
 			username_claim: "upn",
 		};
 
 		expect(formFromProvider(provider)).toMatchObject({
+			accountCreation: "immediate",
 			allowedDomains: "example.com, example.org",
-			autoLinkVerifiedEmailEnabled: true,
-			autoProvisionEnabled: true,
+			authoritativeDomains: "example.com",
 			avatarUrlClaim: "picture",
 			clientId: "client",
 			clientSecret: "***REDACTED***",
@@ -347,8 +347,8 @@ describe("external auth provider shared helpers", () => {
 			groupsClaim: "groups",
 			microsoftTenant: "organizations",
 			microsoftTenantMode: "organizations",
-			requireEmailVerified: false,
 			subjectClaim: "sub_id",
+			trustedTenant: "",
 			usernameClaim: "upn",
 		});
 	});

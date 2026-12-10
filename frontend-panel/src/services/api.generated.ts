@@ -2789,18 +2789,17 @@ export interface components {
         AdminExternalAuthProviderInfo: {
             /** @description Restrict logins to these email domains; empty means all domains allowed. */
             allowed_domains: string[];
+            /** @description Email domains this provider is authoritative for. */
+            authoritative_domains: string[];
+            /** @description The Microsoft Entra tenant ID trusted for the authoritative domains. */
+            trusted_tenant?: string | null;
             /**
              * @description Manually configured authorization endpoint; only for kinds that
              *     support manual endpoint configuration.
              */
             authorization_url?: string | null;
-            /**
-             * @description Whether a verified provider email may auto-link to an existing local
-             *     account with the same email.
-             */
-            auto_link_verified_email_enabled: boolean;
-            /** @description Whether unknown identities create a new local user automatically. */
-            auto_provision_enabled: boolean;
+            /** @description When a first sign-in through this provider creates an account. */
+            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
             /** @description Claim name override for the avatar URL. */
             avatar_url_claim?: string | null;
             /** @description OAuth client id registered at the provider. */
@@ -2843,8 +2842,6 @@ export interface components {
             protocol: components["schemas"]["ExternalAuthProtocol"];
             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-            require_email_verified: boolean;
             /** @description Space-separated OAuth scopes requested during login. */
             scopes: string;
             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -3886,6 +3883,10 @@ export interface components {
         CreateExternalAuthProviderReq: {
             /** @description Restrict logins to these email domains; absent or empty allows all. */
             allowed_domains?: string[] | null;
+            /** @description Email domains the provider is authoritative for; `null` or empty for none. */
+            authoritative_domains?: string[] | null;
+            /** @description Microsoft Entra tenant ID trusted for the authoritative domains (Microsoft only). */
+            trusted_tenant?: string | null;
             /**
              * @description Manual authorization endpoint; only honored by kinds supporting manual
              *     endpoint configuration.
@@ -3893,13 +3894,8 @@ export interface components {
             authorization_url?: string | null;
             /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
             authorize_url?: string | null;
-            /**
-             * @description Whether a verified provider email may auto-link an existing local
-             *     account with the same email.
-             */
-            auto_link_verified_email_enabled?: boolean | null;
-            /** @description Whether unknown external identities create local users automatically. */
-            auto_provision_enabled?: boolean | null;
+            /** @description When a first sign-in creates an account; omit to keep the current (or default) mode. */
+            account_creation?: components["schemas"]["ExternalAuthAccountCreation"] | null;
             /** @description Claim name override for the avatar URL; driver default when omitted. */
             avatar_url_claim?: string | null;
             /** @description OAuth client id registered at the provider; non-blank, up to 255 bytes. */
@@ -3931,11 +3927,6 @@ export interface components {
             options?: components["schemas"]["ExternalAuthProviderOptions"] | null;
             /** @description Provider kind selecting the protocol and endpoint defaults. */
             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-            /**
-             * @description Whether logins are rejected unless the provider asserts a verified
-             *     email; defaults per kind.
-             */
-            require_email_verified?: boolean | null;
             /**
              * @description Space-separated OAuth scopes; falls back to the kind default when
              *     omitted.
@@ -4137,18 +4128,17 @@ export interface components {
             items: {
                 /** @description Restrict logins to these email domains; empty means all domains allowed. */
                 allowed_domains: string[];
+                /** @description Email domains this provider is authoritative for. */
+                authoritative_domains: string[];
+                /** @description The Microsoft Entra tenant ID trusted for the authoritative domains. */
+                trusted_tenant?: string | null;
                 /**
                  * @description Manually configured authorization endpoint; only for kinds that
                  *     support manual endpoint configuration.
                  */
                 authorization_url?: string | null;
-                /**
-                 * @description Whether a verified provider email may auto-link to an existing local
-                 *     account with the same email.
-                 */
-                auto_link_verified_email_enabled: boolean;
-                /** @description Whether unknown identities create a new local user automatically. */
-                auto_provision_enabled: boolean;
+                /** @description When a first sign-in through this provider creates an account. */
+                account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                 /** @description Claim name override for the avatar URL. */
                 avatar_url_claim?: string | null;
                 /** @description OAuth client id registered at the provider. */
@@ -4191,8 +4181,6 @@ export interface components {
                 protocol: components["schemas"]["ExternalAuthProtocol"];
                 /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                 provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                require_email_verified: boolean;
                 /** @description Space-separated OAuth scopes requested during login. */
                 scopes: string;
                 /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -5435,6 +5423,8 @@ export interface components {
          * @description Sign-in flow dialect used to talk to an external provider.
          * @enum {string}
          */
+        /** @description When a first sign-in through a provider creates an account (Forge's `AccountCreation`). */
+        ExternalAuthAccountCreation: "immediate" | "after_mail_confirmation";
         ExternalAuthProtocol: "oidc" | "oauth2";
         /**
          * @description Vendor or protocol family an external login provider belongs to.
@@ -5469,7 +5459,7 @@ export interface components {
             supports_discovery: boolean;
             /**
              * @description Whether the provider exposes an email-verified claim that can be
-             *     honored by `require_email_verified`.
+             *     which lets a verified address vouch for an account (Forge's judgement).
              */
             supports_email_verified_claim: boolean;
             /** @description Whether the driver uses PKCE for the authorization code flow. */
@@ -7174,14 +7164,16 @@ export interface components {
         UpdateExternalAuthProviderReq: {
             /** @description New domain allowlist, `null` to allow all domains, or omit to keep. */
             allowed_domains?: string[] | null;
+            /** @description Email domains the provider is authoritative for; `null` or empty for none. */
+            authoritative_domains?: string[] | null;
+            /** @description Microsoft Entra tenant ID trusted for the authoritative domains (Microsoft only). */
+            trusted_tenant?: string | null;
             /** @description New manual authorization endpoint, `null` to clear, or omit to keep. */
             authorization_url?: string | null;
             /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
             authorize_url?: string | null;
-            /** @description New verified-email auto-link flag when provided. */
-            auto_link_verified_email_enabled?: boolean | null;
-            /** @description New auto-provision flag when provided. */
-            auto_provision_enabled?: boolean | null;
+            /** @description When a first sign-in creates an account; omit to keep the current (or default) mode. */
+            account_creation?: components["schemas"]["ExternalAuthAccountCreation"] | null;
             /**
              * @description New claim name override, `null` to fall back to the driver default, or
              *     omit to keep.
@@ -7220,8 +7212,6 @@ export interface components {
             /** @description New issuer/discovery base URL, `null` to clear, or omit to keep. */
             issuer_url?: string | null;
             options?: components["schemas"]["ExternalAuthProviderOptions"] | null;
-            /** @description New verified-email requirement when provided. */
-            require_email_verified?: boolean | null;
             /** @description New space-separated OAuth scopes when provided. */
             scopes?: string | null;
             /**
@@ -8475,7 +8465,7 @@ export interface operations {
                             supports_discovery: boolean;
                             /**
                              * @description Whether the provider exposes an email-verified claim that can be
-                             *     honored by `require_email_verified`.
+                             *     which lets a verified address vouch for an account (Forge's judgement).
                              */
                             supports_email_verified_claim: boolean;
                             /** @description Whether the driver uses PKCE for the authorization code flow. */
@@ -8596,18 +8586,17 @@ export interface operations {
                         data?: {
                             /** @description Restrict logins to these email domains; empty means all domains allowed. */
                             allowed_domains: string[];
+                            /** @description Email domains this provider is authoritative for. */
+                            authoritative_domains: string[];
+                            /** @description The Microsoft Entra tenant ID trusted for the authoritative domains. */
+                            trusted_tenant?: string | null;
                             /**
                              * @description Manually configured authorization endpoint; only for kinds that
                              *     support manual endpoint configuration.
                              */
                             authorization_url?: string | null;
-                            /**
-                             * @description Whether a verified provider email may auto-link to an existing local
-                             *     account with the same email.
-                             */
-                            auto_link_verified_email_enabled: boolean;
-                            /** @description Whether unknown identities create a new local user automatically. */
-                            auto_provision_enabled: boolean;
+                            /** @description When a first sign-in through this provider creates an account. */
+                            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
                             /** @description OAuth client id registered at the provider. */
@@ -8650,8 +8639,6 @@ export interface operations {
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                            require_email_verified: boolean;
                             /** @description Space-separated OAuth scopes requested during login. */
                             scopes: string;
                             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -8793,18 +8780,17 @@ export interface operations {
                         data?: {
                             /** @description Restrict logins to these email domains; empty means all domains allowed. */
                             allowed_domains: string[];
+                            /** @description Email domains this provider is authoritative for. */
+                            authoritative_domains: string[];
+                            /** @description The Microsoft Entra tenant ID trusted for the authoritative domains. */
+                            trusted_tenant?: string | null;
                             /**
                              * @description Manually configured authorization endpoint; only for kinds that
                              *     support manual endpoint configuration.
                              */
                             authorization_url?: string | null;
-                            /**
-                             * @description Whether a verified provider email may auto-link to an existing local
-                             *     account with the same email.
-                             */
-                            auto_link_verified_email_enabled: boolean;
-                            /** @description Whether unknown identities create a new local user automatically. */
-                            auto_provision_enabled: boolean;
+                            /** @description When a first sign-in through this provider creates an account. */
+                            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
                             /** @description OAuth client id registered at the provider. */
@@ -8847,8 +8833,6 @@ export interface operations {
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                            require_email_verified: boolean;
                             /** @description Space-separated OAuth scopes requested during login. */
                             scopes: string;
                             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -8970,18 +8954,17 @@ export interface operations {
                         data?: {
                             /** @description Restrict logins to these email domains; empty means all domains allowed. */
                             allowed_domains: string[];
+                            /** @description Email domains this provider is authoritative for. */
+                            authoritative_domains: string[];
+                            /** @description The Microsoft Entra tenant ID trusted for the authoritative domains. */
+                            trusted_tenant?: string | null;
                             /**
                              * @description Manually configured authorization endpoint; only for kinds that
                              *     support manual endpoint configuration.
                              */
                             authorization_url?: string | null;
-                            /**
-                             * @description Whether a verified provider email may auto-link to an existing local
-                             *     account with the same email.
-                             */
-                            auto_link_verified_email_enabled: boolean;
-                            /** @description Whether unknown identities create a new local user automatically. */
-                            auto_provision_enabled: boolean;
+                            /** @description When a first sign-in through this provider creates an account. */
+                            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
                             /** @description OAuth client id registered at the provider. */
@@ -9024,8 +9007,6 @@ export interface operations {
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                            require_email_verified: boolean;
                             /** @description Space-separated OAuth scopes requested during login. */
                             scopes: string;
                             /** @description Claim name override for the subject; `None` uses the driver default. */

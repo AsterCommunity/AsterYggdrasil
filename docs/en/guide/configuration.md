@@ -222,6 +222,14 @@ After rotation:
 - Existing tokens do not need to be reissued; signatures are generated when profile properties are built and are not stored in tokens.
 - If launchers or servers cached old metadata, verification may fail briefly until metadata is fetched again.
 
+## Master Key
+
+`[secrets] master_key` encrypts the secrets stored in the database (the external sign-in providers' client secrets). It is generated on the first start and written to `config.toml`.
+
+- Every instance using the same database needs the same key; keep it with your backups. Losing it loses those secrets (set them again in the admin panel).
+- It must be 32 to 1024 printable ASCII characters with no leading or trailing whitespace; a weak or malformed key refuses startup, naming `secrets.master_key`.
+- `database-migrate` takes the same key (`--master-key` or `ASTER_CLI_MASTER_KEY`); the server on the target must use it too.
+
 ## Sensitive Config
 
 `yggdrasil_signature_private_key` is sensitive:

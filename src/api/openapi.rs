@@ -396,6 +396,7 @@ use utoipa::{Modify, OpenApi};
             aster_yggdrasil_model::types::user::UserStatus,
             aster_yggdrasil_model::types::user::AvatarSource,
             aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind,
+            aster_yggdrasil_model::types::external_auth::ExternalAuthAccountCreation,
             aster_forge_config::system::ConfigSource,
             aster_forge_config::system::ConfigValueType,
             aster_forge_config::system::ConfigVisibility,

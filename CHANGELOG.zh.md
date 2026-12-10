@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **外部登录提供方** — 提供方设置改为遵循 AsterForge 的外部登录。`auto_provision_enabled` 改为 `account_creation`（`immediate` 或 `after_mail_confirmation`；已有提供方行为不变：开 → `immediate`，关 → `after_mail_confirmation`）。`auto_link_verified_email_enabled` 与 `require_email_verified` 连同其管理设置一并移除：属于某个账号的提供方地址绝不会自动绑定（由其所有者登录后绑定），提供方是否为地址担保由其已验证声明、权威域名和类型决定。新增设置：权威域名，以及 Microsoft 的受信任租户 ID（需在应用注册中启用 `xms_edov` 可选声明）。提供方 client secret 用新的 `[secrets] master_key` 加密存储，该密钥首次启动时生成；同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。提供方相关路由仅限管理员：operator 不再有外部登录 scope。已绑定的身份迁入 AsterForge 的身份表，并随提供方一并删除。
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。

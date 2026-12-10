@@ -213,6 +213,14 @@ rotate_yggdrasil_signature_key
 - 旧 token 不需要重发；签名是每次生成 profile property 时计算的，不是持久存储在 token 里。
 - 如果启动器或服务端缓存了旧 metadata，可能短时间验签失败，应重新获取 metadata。
 
+## 主密钥
+
+`[secrets] master_key` 用来加密存放在数据库里的密钥（外部登录提供方的 client secret）。首次启动时生成并写入 `config.toml`。
+
+- 使用同一数据库的所有实例必须使用同一把密钥，请和备份一起保存。丢失后这些密钥随之失效（需在管理面板重新填写）。
+- 长度 32 到 1024 个可打印 ASCII 字符，首尾不能有空白；弱密钥或格式错误会拒绝启动，并指出 `secrets.master_key`。
+- `database-migrate` 需要同一把密钥（`--master-key` 或 `ASTER_CLI_MASTER_KEY`），目标库上的服务也必须使用它。
+
 ## 敏感配置
 
 `yggdrasil_signature_private_key` 是敏感配置：

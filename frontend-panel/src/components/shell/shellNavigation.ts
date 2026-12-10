@@ -83,7 +83,7 @@ export const adminNavItems: ShellNavItem[] = [
 		to: adminPaths.externalAuth,
 		labelKey: "admin.nav.externalAuth",
 		icon: "SignIn",
-		operatorScope: "com.astercosm.yggdrasil.permission.admin.external_auth",
+		// Administrators only: no operator scope covers external sign-in providers.
 		preload: () =>
 			import("@/pages/admin/admin-external-auth-page/AdminExternalAuthPage"),
 	},

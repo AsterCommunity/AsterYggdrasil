@@ -9,7 +9,6 @@ export const OPERATOR_SCOPES = [
 	"com.astercosm.yggdrasil.permission.admin.audit",
 	"com.astercosm.yggdrasil.permission.admin.tasks",
 	"com.astercosm.yggdrasil.permission.admin.settings",
-	"com.astercosm.yggdrasil.permission.admin.external_auth",
 ] as const satisfies readonly PermissionId[];
 
 export const ADMIN_NAV_SCOPE_BY_PATH = {
@@ -17,8 +16,6 @@ export const ADMIN_NAV_SCOPE_BY_PATH = {
 	[adminPaths.users]: "com.astercosm.yggdrasil.permission.admin.users",
 	[adminPaths.userInvitations]:
 		"com.astercosm.yggdrasil.permission.admin.users",
-	[adminPaths.externalAuth]:
-		"com.astercosm.yggdrasil.permission.admin.external_auth",
 	[adminPaths.yggdrasilForwarding]:
 		"com.astercosm.yggdrasil.permission.admin.settings",
 	[adminPaths.textureLibrary]:
@@ -54,7 +51,6 @@ export const LEGACY_OPERATOR_SCOPE_IDS: Readonly<Record<string, PermissionId>> =
 		audit: "com.astercosm.yggdrasil.permission.admin.audit",
 		tasks: "com.astercosm.yggdrasil.permission.admin.tasks",
 		settings: "com.astercosm.yggdrasil.permission.admin.settings",
-		external_auth: "com.astercosm.yggdrasil.permission.admin.external_auth",
 	};
 
 export function hasOperatorScope(
@@ -82,8 +78,6 @@ export function firstAdminPathForScopes(scopes: readonly PermissionId[]) {
 				return adminPaths.tasks;
 			case "com.astercosm.yggdrasil.permission.admin.settings":
 				return adminPaths.settings;
-			case "com.astercosm.yggdrasil.permission.admin.external_auth":
-				return adminPaths.externalAuth;
 		}
 	}
 	return null;

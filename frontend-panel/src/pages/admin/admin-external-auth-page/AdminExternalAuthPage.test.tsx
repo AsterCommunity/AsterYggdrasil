@@ -95,9 +95,9 @@ function provider(
 	overrides: Partial<AdminExternalAuthProviderInfo> = {},
 ): AdminExternalAuthProviderInfo {
 	return {
+		account_creation: "immediate",
 		allowed_domains: [],
-		auto_link_verified_email_enabled: false,
-		auto_provision_enabled: true,
+		authoritative_domains: [],
 		client_id: "client-123",
 		client_secret_configured: true,
 		created_at: "2026-06-20T00:00:00Z",
@@ -109,7 +109,7 @@ function provider(
 		options: {},
 		protocol: "oidc",
 		provider_kind: "oidc",
-		require_email_verified: true,
+		trusted_tenant: null,
 		scopes: "openid email profile",
 		updated_at: "2026-06-21T00:00:00Z",
 		...overrides,

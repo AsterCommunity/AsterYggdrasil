@@ -59,13 +59,6 @@ export const REGISTRY_PERMISSIONS: AdminPermissionInfo[] = [
 		group: "admin_panel",
 	},
 	{
-		id: "com.astercosm.yggdrasil.permission.admin.external_auth",
-		kind: "admin_area",
-		label_i18n_key: "admin.users.operatorScope.external_auth",
-		label: "External auth",
-		group: "admin_panel",
-	},
-	{
 		id: "com.astercosm.yggdrasil.capability.yggdrasil.access",
 		kind: "capability",
 		label_i18n_key: "admin.users.bans.scope.yggdrasil_access",
@@ -115,7 +108,6 @@ export const PERMISSION_TRANSLATIONS = {
 		"admin.users.operatorScope.audit": "审计日志",
 		"admin.users.operatorScope.tasks": "后台任务",
 		"admin.users.operatorScope.settings": "系统设置",
-		"admin.users.operatorScope.external_auth": "外部登录",
 		"admin.users.bans.scope.yggdrasil_access": "Yggdrasil 登录访问",
 		"admin.users.bans.scope.yggdrasil_join": "Yggdrasil 加入服务器",
 		"admin.users.bans.scope.minecraft_profile_manage": "角色档案管理",
