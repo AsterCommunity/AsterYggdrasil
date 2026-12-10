@@ -6,23 +6,26 @@
 //! The answers are Forge's: an unknown name, a wrong password, a disabled account and one awaiting
 //! activation all get the one "invalid credentials" answer; only a backoff is distinguishable.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 
 use actix_web::HttpRequest;
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::Account;
 use aster_forge_auth::credentials::{CredentialAttempt, CredentialError, CredentialOutcome};
-use aster_forge_auth::sessions::{IssuedSession, Recency, Refresh, SessionLock, SessionProof};
+use aster_forge_auth::sessions::{
+    AccessReviewProof, IssuedSession, PasswordChangeProof, Recency, Refresh, SessionKind,
+    SessionLock, SessionProof, SessionProofError,
+};
 use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
-use aster_forge_auth::stage::Mfa;
+use aster_forge_auth::stage::{Flow, Mfa};
 use aster_forge_auth::tokens::{AuthTokenPair, Restriction, TokenLifetimes};
 use aster_forge_db::transaction::with_transaction;
 use aster_forge_validation::identity::login::LoginIdentifier;
 
 use super::session::{AuthTokenBundle, AuthTokenStatus};
 use super::shared::auth_user_info;
-use crate::db::repository::account_profile_repo;
 use crate::db::repository::auth_session_extra_repo::{self, SessionClient};
+use crate::db::repository::{account_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::token_lifetimes;
@@ -59,10 +62,55 @@ impl RequestClient {
         }
     }
 
-    /// The backoff's source. A request without a resolvable address (a test request, a socket
-    /// without a peer) shares one bucket per name with every other such request.
-    fn source(&self) -> IpAddr {
-        self.address.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+    /// The login backoff's source: the client address.
+    ///
+    /// The address is missing only on a connection without a peer address. Yggdrasil listens
+    /// on TCP only, where every connection has one, so only a request built without a peer
+    /// (a test request) gets here without it.
+    ///
+    /// # Errors
+    ///
+    /// An internal error without a client address: there is no backoff bucket to count the
+    /// attempt in, so no password is checked.
+    pub(crate) fn backoff_source(&self) -> Result<IpAddr> {
+        self.address.ok_or_else(|| {
+            AsterError::internal_error("the connection has no client address for the login backoff")
+        })
+    }
+
+    /// The client address, as the session's extras store it.
+    pub(crate) fn address(&self) -> Option<IpAddr> {
+        self.address
+    }
+
+    /// The user agent, as the session's extras store it.
+    pub(crate) fn user_agent(&self) -> Option<&str> {
+        self.user_agent.as_deref()
+    }
+}
+
+/// What a first factor relied on that the account's lock must find again before the session is
+/// issued.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FactorRecheck {
+    /// Nothing besides the account (a password: Forge's lock checks the version it was read at).
+    Nothing,
+    /// The passkey that signed: removing a passkey ends no session, so its row is read again.
+    Passkey {
+        /// The passkey row.
+        passkey_id: i64,
+    },
+}
+
+impl FactorRecheck {
+    /// Whether what the factor relied on is still there, read in the sign-in's transaction.
+    async fn holds<C: sea_orm::ConnectionTrait>(self, txn: &C) -> Result<bool> {
+        match self {
+            Self::Nothing => Ok(true),
+            Self::Passkey { passkey_id } => {
+                Ok(passkey_repo::find_by_id(txn, passkey_id).await?.is_some())
+            }
+        }
     }
 }
 
@@ -86,7 +134,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
             CredentialAttempt {
                 identifier,
                 password,
-                source: client.source(),
+                source: client.backoff_source()?,
             },
             |identifier: &LoginIdentifier| {
                 let identifier = identifier.clone();
@@ -113,8 +161,13 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
             });
         }
     };
-    let Some(bundle) =
-        issue_panel_session(state, &FirstFactor::password(&verified), &client).await?
+    let Some(bundle) = issue_panel_session(
+        state,
+        &FirstFactor::password(&verified),
+        FactorRecheck::Nothing,
+        &client,
+    )
+    .await?
     else {
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
@@ -138,7 +191,8 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
 /// Completes a first factor without a second one and issues a panel session in one transaction,
 /// with the session's extras: `None` when the account may not sign in (gone, disabled, awaiting
 /// activation, its sessions ended after the factor passed). The password and passkey sign-ins
-/// both end here.
+/// both end here; `recheck` names what the factor relied on that must still be there under the
+/// account's lock.
 ///
 /// # Errors
 ///
@@ -146,6 +200,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
 pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
     state: &S,
     factor: &FirstFactor,
+    recheck: FactorRecheck,
     client: &RequestClient,
 ) -> Result<Option<AuthTokenBundle>> {
     let kernel = state.accounts();
@@ -159,6 +214,10 @@ pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
             else {
                 return Ok(None);
             };
+            let pending = pending.advance::<Flow>();
+            if !recheck.holds(&pending.auth().transaction()).await? {
+                return Ok(None);
+            }
             let Some(signed_in) = kernel
                 .no_second_factors()
                 .sign_in(pending.advance::<Mfa>(), SecondFactorInput::None)
@@ -240,8 +299,9 @@ pub async fn refresh<S: SharedRuntimeState>(
     Ok(bundle)
 }
 
-/// Signs the request's session out: its row is revoked, and its tokens stop at their next use.
-/// Returns whether a live session was signed out; a request without one has nothing to end.
+/// Signs the request's session out, whatever its restriction: its row is revoked, and its
+/// tokens stop at their next use. Returns whether a live session was signed out; a request
+/// without one has nothing to end.
 ///
 /// # Errors
 ///
@@ -251,28 +311,17 @@ pub async fn sign_out<S: SharedRuntimeState>(
     access_token: &str,
     req: &HttpRequest,
 ) -> Result<bool> {
-    let kernel = state.accounts();
-    let Some(live) = kernel.sessions().live(access_token).await? else {
+    let Some(live) = state.accounts().sessions().live(access_token).await? else {
         return Ok(false);
     };
-    let Ok(proof) = SessionProof::new(&live) else {
-        // A launcher's bearer session never signs a panel out.
-        return Ok(false);
+    // Each restriction makes the one proof that accepts it.
+    let signed_out = match live.restriction() {
+        Restriction::None => sign_out_with(state, &SessionProof::new(&live)).await?,
+        Restriction::MustChangePassword => {
+            sign_out_with(state, &PasswordChangeProof::new(&live)).await?
+        }
+        Restriction::ReviewAccess => sign_out_with(state, &AccessReviewProof::new(&live)).await?,
     };
-    let signed_out = with_transaction(
-        &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<bool> {
-            let SessionLock::Held(held) = kernel
-                .accounts()
-                .lock_session(auth, &proof, Recency::Any)
-                .await?
-            else {
-                return Ok(false);
-            };
-            Ok(kernel.sessions().sign_out_in(&held).await?)
-        },
-    )
-    .await?;
     if signed_out {
         let account = live.account();
         let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
@@ -290,6 +339,31 @@ pub async fn sign_out<S: SharedRuntimeState>(
     Ok(signed_out)
 }
 
+/// Revokes the session `proof` proves, under the account's lock.
+async fn sign_out_with<S: SharedRuntimeState, P: SessionKind>(
+    state: &S,
+    proof: &std::result::Result<P, SessionProofError>,
+) -> Result<bool> {
+    let Ok(proof) = proof else {
+        return Ok(false);
+    };
+    let kernel = state.accounts();
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<bool> {
+            let SessionLock::Held(held) = kernel
+                .accounts()
+                .lock_session(auth, proof, Recency::Any)
+                .await?
+            else {
+                return Ok(false);
+            };
+            Ok(kernel.sessions().sign_out_in(&held).await?)
+        },
+    )
+    .await
+}
+
 /// The account with its profile row, read after the sign-in committed.
 async fn account_user<S: SharedRuntimeState>(state: &S, account: Account) -> Result<AccountUser> {
     let profile = account_profile_repo::find_by_id(state.writer_db(), account.id().get())
@@ -305,7 +379,7 @@ async fn account_user<S: SharedRuntimeState>(state: &S, account: Account) -> Res
 
 /// The client's bundle of a new or rotated pair: the session as Forge reads it for the new access
 /// token (its account and restriction), with the profile row.
-async fn bundle<S: SharedRuntimeState>(
+pub(crate) async fn bundle<S: SharedRuntimeState>(
     state: &S,
     tokens: AuthTokenPair,
     lifetimes: TokenLifetimes,
@@ -326,6 +400,7 @@ async fn bundle<S: SharedRuntimeState>(
         access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
         expires_in: lifetimes.access.as_secs(),
+        refresh_expires_in: lifetimes.refresh.as_secs(),
         status,
         user: auth_user_info(state, &user).await?,
     })

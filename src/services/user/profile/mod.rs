@@ -14,7 +14,7 @@ pub use avatar::{
 pub(crate) use avatar_storage::delete_upload_objects;
 pub use details::{get_profile_info, update_profile};
 pub use info::{
-    AvatarAudience, AvatarInfo, UserProfileInfo, build_profile_info, get_profile_info_map,
+    AvatarAudience, AvatarInfo, UserProfileInfo, build_profile_info, profile_info_map,
     resolve_gravatar_base_url,
 };
 pub use minecraft::{

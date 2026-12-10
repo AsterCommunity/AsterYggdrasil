@@ -6,11 +6,9 @@ use super::cookies::{
 };
 use super::{authenticated_response, ensure_cookie_write_allowed};
 use crate::api::dto::{
-    ChangePasswordReq, LoginReq, LogoutReq, LogoutResp, RefreshReq, RemovedCountResponse,
-    validate_request,
+    ChangePasswordReq, LoginReq, LogoutResp, RefreshReq, RemovedCountResponse, validate_request,
 };
 use crate::api::response::ApiResponse;
-use crate::config::auth_runtime::RuntimeAuthPolicy;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::auth::request::access_cookie_token;
@@ -190,39 +188,28 @@ pub async fn refresh(
     tag = "auth",
     operation_id = "logout",
     responses(
-        (status = 200, description = "Refresh token revocation result and auth cookies cleared", body = inline(ApiResponse<LogoutResp>)),
+        (status = 200, description = "Session sign-out result and auth cookies cleared", body = inline(ApiResponse<LogoutResp>)),
         (status = 429, description = "Per-IP api rate limit"),
     ),
 )]
-/// Revokes the presented refresh token when one is present and clears the auth
-/// cookies regardless of revocation outcome.
-pub async fn logout(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    body: Option<web::Json<LogoutReq>>,
-) -> Result<HttpResponse> {
+/// Signs out the session of the presented access token, whatever its
+/// restriction, and clears the auth cookies regardless of the outcome.
+pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
     tracing::debug!(
-        has_json_body = body.is_some(),
         has_access_cookie = access_cookie_token(&req).is_some(),
         has_refresh_cookie = req.cookie_0_18(REFRESH_COOKIE).is_some(),
         "auth logout request received"
     );
-    if let Some(body) = body.as_ref() {
-        validate_request(&**body)?;
-    }
     if access_cookie_token(&req).is_some() || req.cookie_0_18(REFRESH_COOKIE).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
 
-    // Signing out revokes the session the access token belongs to; the body's refresh token
-    // is no longer read (TODO(pr4a): drop `LogoutReq` with the OpenAPI regeneration).
     let revoked = if let Some(access_token) = crate::services::auth::request::access_token(&req) {
         local::sign_out(state.get_ref(), &access_token, &req).await?
     } else {
         false
     };
-    let secure =
-        RuntimeAuthPolicy::from_runtime_config(state.get_ref().runtime_config()).cookie_secure;
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
     tracing::debug!(revoked, "auth logout request completed");
     Ok(HttpResponse::Ok()
         .cookie_0_18(clear_access_cookie(secure))
@@ -245,15 +232,15 @@ pub async fn logout(
     security(("bearer" = [])),
 )]
 /// Returns the authenticated user's account info, resolving the caller from
-/// the access cookie or bearer token.
+/// the access cookie or bearer token; a restricted session gets it too.
 pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
     tracing::debug!(
         has_access_cookie = access_cookie_token(&req).is_some(),
         has_authorization_header = req.headers().get(header::AUTHORIZATION).is_some(),
         "auth me request received"
     );
-    let user = local::current_user(state.get_ref(), &req).await?;
-    let info = local::auth_user_info(state.get_ref(), user).await?;
+    let signed_in = local::current_session(state.get_ref(), &req).await?;
+    let info = local::auth_user_info(state.get_ref(), signed_in.user()).await?;
     tracing::debug!(user_id = info.id, "auth me request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(info)))
 }
@@ -272,39 +259,26 @@ pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResp
     ),
     security(("bearer" = [])),
 )]
-/// Lists the current user's login sessions with cursor pagination, flagging
-/// the session that matches the presented refresh cookie.
+/// Lists the current user's live login sessions with cursor pagination,
+/// flagging the request's own session.
 pub async fn sessions(
     state: web::Data<AppState>,
     req: HttpRequest,
     page: web::Query<LimitQuery>,
     cursor_query: web::Query<AuthSessionCursorQuery>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    let user_id = signed_in.user().id();
     let limit = page.limit_or(50, 100);
     let cursor = parse_datetime_string_cursor(
         cursor_query.after_last_seen_at,
         cursor_query.after_id.clone(),
         "auth session",
     )?;
+    tracing::debug!(user_id, limit, "auth sessions list request received");
+    let sessions = local::list_sessions_cursor(state.get_ref(), &signed_in, limit, cursor).await?;
     tracing::debug!(
-        user_id = user.id,
-        limit,
-        "auth sessions list request received"
-    );
-    let refresh_token = req
-        .cookie_0_18(REFRESH_COOKIE)
-        .map(|cookie| cookie.value().to_string());
-    let sessions = local::list_sessions_cursor(
-        state.get_ref(),
-        user.id,
-        refresh_token.as_deref(),
-        limit,
-        cursor,
-    )
-    .await?;
-    tracing::debug!(
-        user_id = user.id,
+        user_id,
         returned = sessions.items.len(),
         total = sessions.total,
         "auth sessions list request completed"
@@ -325,27 +299,19 @@ pub async fn sessions(
     ),
     security(("bearer" = [])),
 )]
-/// Revokes every session of the current user except the one presenting the
-/// refresh cookie, returning the number of sessions removed.
+/// Revokes every panel session of the current user except the request's own,
+/// returning the number of sessions removed.
 pub async fn delete_other_sessions(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    tracing::debug!(
-        user_id = user.id,
-        "auth revoke other sessions request received"
-    );
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    let user_id = signed_in.user().id();
+    tracing::debug!(user_id, "auth revoke other sessions request received");
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    let refresh_token = req
-        .cookie_0_18(REFRESH_COOKIE)
-        .map(|cookie| cookie.value().to_string())
-        .filter(|token| !token.trim().is_empty())
-        .ok_or_else(|| AsterError::auth_token_invalid("missing current refresh session"))?;
-    let removed =
-        local::revoke_other_sessions(state.get_ref(), user.id, &refresh_token, &req).await?;
+    let removed = local::revoke_other_sessions(state.get_ref(), &signed_in, &req).await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id,
         removed,
         "auth revoke other sessions request completed"
     );
@@ -374,28 +340,15 @@ pub async fn delete_session(
     req: HttpRequest,
     path: web::Path<String>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    let user_id = signed_in.user().id();
     let session_id = path.into_inner();
-    tracing::debug!(
-        user_id = user.id,
-        session_id,
-        "auth revoke session request received"
-    );
+    tracing::debug!(user_id, session_id, "auth revoke session request received");
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    let refresh_token = req
-        .cookie_0_18(REFRESH_COOKIE)
-        .map(|cookie| cookie.value().to_string());
-    let revoked_current = local::revoke_session(
-        state.get_ref(),
-        user.id,
-        session_id.as_str(),
-        refresh_token.as_deref(),
-        &req,
-    )
-    .await?;
+    let revoked_current =
+        local::revoke_session(state.get_ref(), &signed_in, session_id.as_str(), &req).await?;
 
-    let secure =
-        RuntimeAuthPolicy::from_runtime_config(state.get_ref().runtime_config()).cookie_secure;
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
     let mut response = HttpResponse::Ok();
     if revoked_current {
         response
@@ -404,7 +357,7 @@ pub async fn delete_session(
             .cookie_0_18(clear_csrf_cookie(secure));
     }
     tracing::debug!(
-        user_id = user.id,
+        user_id,
         session_id,
         revoked_current,
         "auth revoke session request completed"

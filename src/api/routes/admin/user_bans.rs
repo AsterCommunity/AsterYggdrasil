@@ -100,10 +100,12 @@ pub async fn create_user_ban(
     body: web::Json<CreateUserBanReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let actor = local::current_user(state.get_ref(), &req).await?;
+    let actor = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let ban = user::ban::create_user_ban(
         state.get_ref(),
-        actor.id,
+        actor.id(),
         user::ban::CreateUserBanInput {
             target_user_id: path.into_inner(),
             scopes: body.scopes.clone(),
@@ -118,7 +120,7 @@ pub async fn create_user_ban(
     log_user_ban_audit(
         state.get_ref(),
         &req,
-        actor.id,
+        actor.id(),
         audit::AuditAction::AdminCreateUserBan,
         &ban,
     )
@@ -151,10 +153,12 @@ pub async fn update_user_ban(
     body: web::Json<UpdateUserBanReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let actor = local::current_user(state.get_ref(), &req).await?;
+    let actor = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let ban = user::ban::update_user_ban(
         state.get_ref(),
-        actor.id,
+        actor.id(),
         path.into_inner(),
         user::ban::UpdateUserBanInput {
             scopes: body.scopes.clone(),
@@ -169,7 +173,7 @@ pub async fn update_user_ban(
     log_user_ban_audit(
         state.get_ref(),
         &req,
-        actor.id,
+        actor.id(),
         audit::AuditAction::AdminUpdateUserBan,
         &ban,
     )
@@ -202,10 +206,12 @@ pub async fn revoke_user_ban(
     body: web::Json<RevokeUserBanReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let actor = local::current_user(state.get_ref(), &req).await?;
+    let actor = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let ban = user::ban::revoke_user_ban(
         state.get_ref(),
-        actor.id,
+        actor.id(),
         path.into_inner(),
         body.revoke_note.clone(),
     )
@@ -213,7 +219,7 @@ pub async fn revoke_user_ban(
     log_user_ban_audit(
         state.get_ref(),
         &req,
-        actor.id,
+        actor.id(),
         audit::AuditAction::AdminRevokeUserBan,
         &ban,
     )

@@ -157,7 +157,9 @@ pub async fn list_wardrobe_textures(
     query: web::Query<WardrobeTextureListQuery>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let limit = page.limit_or(50, 100);
     let search = query
         .q
@@ -180,7 +182,7 @@ pub async fn list_wardrobe_textures(
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         limit,
         has_cursor = cursor.is_some(),
         texture_type = ?texture_type,
@@ -197,10 +199,10 @@ pub async fn list_wardrobe_textures(
         search,
     };
     let page =
-        texture::list_wardrobe_textures_cursor(state.get_ref(), user.id, limit, cursor, filter)
+        texture::list_wardrobe_textures_cursor(state.get_ref(), user.id(), limit, cursor, filter)
             .await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         returned = page.items.len(),
         total = page.total,
         has_next_cursor = page.next_cursor.is_some(),
@@ -254,7 +256,9 @@ pub async fn list_texture_library_tags(
     query: web::Query<TextureLibraryTagListQuery>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let limit = page.limit_or(DEFAULT_TEXTURE_TAG_PAGE_SIZE, 100);
     let after = parse_sort_order_name_id_cursor(
         query.after_sort_order,
@@ -269,7 +273,7 @@ pub async fn list_texture_library_tags(
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         limit,
         has_cursor = after.is_some(),
         has_keyword = keyword.is_some(),
@@ -306,9 +310,11 @@ pub async fn update_wardrobe_texture(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         texture_id,
         display_name_present = body.display_name.is_some(),
         texture_model = ?body.texture_model,
@@ -317,7 +323,7 @@ pub async fn update_wardrobe_texture(
     );
     let texture = texture::update_wardrobe_texture_metadata(
         state.get_ref(),
-        user.id,
+        user.id(),
         texture_id,
         body.display_name.clone(),
         body.texture_model,
@@ -352,16 +358,22 @@ pub async fn replace_wardrobe_texture_tags(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         texture_id,
         tag_count = body.tag_ids.len(),
         "replacing current user wardrobe texture tags"
     );
-    let texture =
-        texture::replace_wardrobe_texture_tags(state.get_ref(), user.id, texture_id, &body.tag_ids)
-            .await?;
+    let texture = texture::replace_wardrobe_texture_tags(
+        state.get_ref(),
+        user.id(),
+        texture_id,
+        &body.tag_ids,
+    )
+    .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(texture)))
 }
 
@@ -389,10 +401,12 @@ pub async fn submit_texture_library_review(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let texture =
-        texture::submit_texture_library_review(state.get_ref(), user.id, texture_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+        texture::submit_texture_library_review(state.get_ref(), user.id(), texture_id).await?;
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -441,10 +455,13 @@ pub async fn withdraw_texture_library_submission(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let texture =
-        texture::withdraw_texture_library_submission(state.get_ref(), user.id, texture_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+        texture::withdraw_texture_library_submission(state.get_ref(), user.id(), texture_id)
+            .await?;
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -505,20 +522,22 @@ pub async fn upload_wardrobe_texture(
         "received wardrobe texture upload request"
     );
     let texture_type = parse_texture_type(&texture_type_raw)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         texture_type = ?texture_type,
         "receiving wardrobe texture upload"
     );
-    user::ban::ensure_user_not_banned(state.get_ref(), user.id, capability::texture::UPLOAD)
+    user::ban::ensure_user_not_banned(state.get_ref(), user.id(), capability::texture::UPLOAD)
         .await?;
     let upload = receive_texture_upload(&state, payload, texture_type)
         .await
         .map_err(texture_error_to_api_error)?;
     let stored = texture::store_wardrobe_texture(
         state.get_ref(),
-        user.id,
+        user.id(),
         texture_type,
         upload.texture_model,
         upload.visibility,
@@ -534,14 +553,14 @@ pub async fn upload_wardrobe_texture(
     let response_texture =
         texture::wardrobe_texture_metadata_from_writer(state.get_ref(), &stored.texture).await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         texture_id = stored.texture.id,
         texture_type = ?stored.texture.texture_type,
         hash = %stored.texture.hash,
         "wardrobe texture upload completed"
     );
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -603,23 +622,25 @@ pub async fn delete_wardrobe_texture(
             "invalid wardrobe texture id",
         ));
     }
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         texture_id,
         "deleting current user wardrobe texture"
     );
-    let deleted = texture::delete_wardrobe_texture(state.get_ref(), user.id, texture_id)
+    let deleted = texture::delete_wardrobe_texture(state.get_ref(), user.id(), texture_id)
         .await
         .map_err(texture_error_to_api_error)?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         texture_id = deleted.id,
         hash = %deleted.hash,
         "deleted current user wardrobe texture"
     );
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,

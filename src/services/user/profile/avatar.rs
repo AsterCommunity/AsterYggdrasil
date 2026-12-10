@@ -6,10 +6,11 @@ use sea_orm::Set;
 use tokio::io::AsyncReadExt;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::db::repository::{user_profile_repo, user_repo};
+use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState};
-use aster_yggdrasil_model::entities::user_profile;
+use crate::services::user::account::AccountUser;
+use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::user::AvatarSource;
 
 use super::avatar_image::{process_avatar_upload, read_avatar_upload};
@@ -18,9 +19,7 @@ use super::avatar_storage::{
     user_avatar_prefix, user_avatar_variant_key,
 };
 use super::info::{AvatarAudience, UserProfileInfo, build_profile_info, resolve_gravatar_base_url};
-use super::shared::{
-    AVATAR_SIZE_LG, AVATAR_SIZE_SM, default_profile_active_model, stored_avatar_prefix,
-};
+use super::shared::{AVATAR_SIZE_LG, AVATAR_SIZE_SM, stored_avatar_prefix};
 
 /// Cache header served with uploaded avatars; URLs embed the avatar version,
 /// so content can be treated as immutable.
@@ -57,27 +56,23 @@ async fn put_avatar_bytes<S: TextureStorageRuntimeState>(
 /// objects are cleaned up when any step fails.
 pub async fn upload_avatar<S>(
     state: &S,
-    user_id: i64,
+    user: &AccountUser,
     payload: &mut Multipart,
 ) -> Result<UserProfileInfo>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + TextureStorageRuntimeState,
 {
+    let user_id = user.id();
     tracing::debug!(user_id, "uploading user avatar");
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    let existing = user_profile_repo::find_by_user_id(state.writer_db(), user_id).await?;
+    let existing = current_profile(state, user_id).await?;
     let upload_data = read_avatar_upload(payload).await?;
     tracing::debug!(
         user_id,
         bytes = upload_data.bytes.len(),
-        existing_profile = existing.is_some(),
         "read user avatar upload"
     );
     let processed_avatar = process_avatar_upload(upload_data.bytes).await?;
-    let version = existing
-        .as_ref()
-        .map(|profile| profile.avatar_version.saturating_add(1))
-        .unwrap_or(1);
+    let version = existing.avatar_version.saturating_add(1);
     let prefix_key = user_avatar_prefix(user_id, version);
     let small_key = user_avatar_variant_key(&prefix_key, AVATAR_SIZE_SM);
     let large_key = user_avatar_variant_key(&prefix_key, AVATAR_SIZE_LG);
@@ -95,48 +90,29 @@ where
         "wrote user avatar variants"
     );
 
-    let now = Utc::now();
-    let saved = match existing.clone() {
-        Some(current) => {
-            let mut active: user_profile::ActiveModel = current.into();
-            active.avatar_source = Set(AvatarSource::Upload);
-            active.avatar_key = Set(Some(prefix_key.clone()));
-            active.avatar_version = Set(version);
-            active.updated_at = Set(now);
-            user_profile_repo::update(state.writer_db(), active).await
-        }
-        None => {
-            let mut active = default_profile_active_model(user_id, now);
-            active.avatar_source = Set(AvatarSource::Upload);
-            active.avatar_key = Set(Some(prefix_key.clone()));
-            active.avatar_version = Set(version);
-            user_profile_repo::create(state.writer_db(), active).await
-        }
-    };
-
-    let saved = match saved {
+    let mut active: account_profile::ActiveModel = existing.clone().into();
+    active.avatar_source = Set(AvatarSource::Upload);
+    active.avatar_key = Set(Some(prefix_key.clone()));
+    active.avatar_version = Set(version);
+    active.updated_at = Set(Utc::now());
+    let saved = match account_profile_repo::update(state.writer_db(), active).await {
         Ok(model) => model,
         Err(error) => {
             delete_avatar_variant_objects(state, &prefix_key).await;
             return Err(error);
         }
     };
+    delete_upload_objects(state, &existing).await;
 
-    if let Some(previous) = existing.as_ref() {
-        delete_upload_objects(state, previous).await;
-    }
-
-    let gravatar_base_url = resolve_gravatar_base_url(state);
     tracing::debug!(
         user_id,
         version = saved.avatar_version,
         "user avatar upload completed"
     );
     Ok(build_profile_info(
-        &user,
-        Some(&saved),
+        &AccountUser::new(user.account().clone(), saved)?,
         AvatarAudience::SelfUser,
-        &gravatar_base_url,
+        &resolve_gravatar_base_url(state),
     ))
 }
 
@@ -146,12 +122,13 @@ where
 /// bumps the avatar version for cache busting.
 pub async fn set_avatar_source<S>(
     state: &S,
-    user_id: i64,
+    user: &AccountUser,
     source: AvatarSource,
 ) -> Result<UserProfileInfo>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + TextureStorageRuntimeState,
 {
+    let user_id = user.id();
     tracing::debug!(user_id, source = ?source, "setting user avatar source");
     if source == AvatarSource::Upload {
         tracing::debug!(
@@ -164,44 +141,14 @@ where
         ));
     }
 
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    let existing = user_profile_repo::find_by_user_id(state.writer_db(), user_id).await?;
-    let gravatar_base_url = resolve_gravatar_base_url(state);
-
-    if existing.is_none() && source == AvatarSource::None {
-        tracing::debug!(
-            user_id,
-            "avatar source update skipped empty profile and none source"
-        );
-        return Ok(build_profile_info(
-            &user,
-            None,
-            AvatarAudience::SelfUser,
-            &gravatar_base_url,
-        ));
-    }
-
-    let now = Utc::now();
-    let saved = match existing.clone() {
-        Some(current) => {
-            let next_version = current.avatar_version.saturating_add(1);
-            let mut active: user_profile::ActiveModel = current.into();
-            active.avatar_source = Set(source);
-            active.avatar_key = Set(None);
-            active.avatar_version = Set(next_version);
-            active.updated_at = Set(now);
-            user_profile_repo::update(state.writer_db(), active).await?
-        }
-        None => {
-            let mut active = default_profile_active_model(user_id, now);
-            active.avatar_source = Set(source);
-            user_profile_repo::create(state.writer_db(), active).await?
-        }
-    };
-
-    if let Some(previous) = existing.as_ref() {
-        delete_upload_objects(state, previous).await;
-    }
+    let existing = current_profile(state, user_id).await?;
+    let mut active: account_profile::ActiveModel = existing.clone().into();
+    active.avatar_source = Set(source);
+    active.avatar_key = Set(None);
+    active.avatar_version = Set(existing.avatar_version.saturating_add(1));
+    active.updated_at = Set(Utc::now());
+    let saved = account_profile_repo::update(state.writer_db(), active).await?;
+    delete_upload_objects(state, &existing).await;
 
     tracing::debug!(
         user_id,
@@ -210,11 +157,20 @@ where
         "user avatar source updated"
     );
     Ok(build_profile_info(
-        &user,
-        Some(&saved),
+        &AccountUser::new(user.account().clone(), saved)?,
         AvatarAudience::SelfUser,
-        &gravatar_base_url,
+        &resolve_gravatar_base_url(state),
     ))
+}
+
+/// The account's profile row as stored now, read on the writer before an avatar write.
+async fn current_profile<S: DatabaseRuntimeState>(
+    state: &S,
+    user_id: i64,
+) -> Result<account_profile::Model> {
+    account_profile_repo::find_by_id(state.writer_db(), user_id)
+        .await?
+        .ok_or_else(|| AsterError::record_not_found(format!("profile of user #{user_id}")))
 }
 
 fn validate_avatar_size(size: u32) -> Result<u32> {
@@ -236,8 +192,7 @@ where
 {
     let size = validate_avatar_size(size)?;
     tracing::debug!(user_id, size, "loading user avatar bytes");
-    user_repo::find_by_id(state.reader_db(), user_id).await?;
-    let profile = user_profile_repo::find_by_user_id(state.reader_db(), user_id)
+    let profile = account_profile_repo::find_by_id(state.reader_db(), user_id)
         .await?
         .ok_or_else(|| {
             tracing::debug!(
@@ -264,12 +219,12 @@ where
         ));
     }
 
-    stored_avatar_prefix(Some(&profile)).ok_or_else(|| {
+    stored_avatar_prefix(&profile).ok_or_else(|| {
         AsterError::record_not_found_code(AsterErrorCode::AvatarNotFound, "avatar key missing")
     })?;
     let key = resolve_stored_avatar_variant_key(&profile, size).ok_or_else(|| {
         tracing::warn!(
-            user_id = profile.user_id,
+            user_id = profile.id,
             avatar_version = profile.avatar_version,
             "reject invalid stored avatar key"
         );

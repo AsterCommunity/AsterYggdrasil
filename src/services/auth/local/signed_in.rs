@@ -4,8 +4,10 @@
 
 use actix_web::HttpRequest;
 use aster_forge_auth::sessions::{LiveRequest, SessionProof};
+
 use aster_forge_auth::tokens::Restriction;
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
@@ -38,14 +40,23 @@ impl SignedInUser {
         &self.live
     }
 
-    /// The session's proof of a signed-in user.
+    /// The proof of a full session, which the account's locks take.
     ///
     /// # Errors
     ///
-    /// [`AsterError::auth_token_invalid`] for a session that is not a panel sign-in.
+    /// [`AsterErrorCode::AuthPasswordChangeRequired`] or
+    /// [`AsterErrorCode::AuthAccessReviewRequired`] for a restricted session.
     pub fn proof(&self) -> Result<SessionProof> {
-        SessionProof::new(&self.live)
-            .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))
+        SessionProof::new(&self.live).map_err(|_restricted| match self.live.restriction() {
+            Restriction::ReviewAccess => AsterError::auth_forbidden_code(
+                AsterErrorCode::AuthAccessReviewRequired,
+                "review the account's access before continuing",
+            ),
+            Restriction::MustChangePassword | Restriction::None => AsterError::auth_forbidden_code(
+                AsterErrorCode::AuthPasswordChangeRequired,
+                "change the password before continuing",
+            ),
+        })
     }
 
     /// The session's id, as the device list and the session extras key it.
@@ -55,42 +66,40 @@ impl SignedInUser {
     }
 }
 
-/// The signed-in user of `req`. A session restricted to a password change is accepted only on
-/// the routes that make it ([`super::token_scope`]).
+/// The signed-in user of `req`, on a full session: what every route of a signed-in user takes.
+/// A session restricted to a password change or an access review is refused here; the few
+/// routes such a session may use ([`current_session`]) make the proof they need themselves.
 ///
 /// # Errors
 ///
 /// [`AsterError::auth_token_invalid`] without a live session, and
-/// [`AsterError::auth_forbidden`] for a restricted session on another route.
+/// [`AsterErrorCode::AuthPasswordChangeRequired`] or [`AsterErrorCode::AuthAccessReviewRequired`]
+/// for a restricted session.
 pub async fn current_user<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
 ) -> Result<SignedInUser> {
-    let token = access_token(req).ok_or_else(|| AsterError::auth_token_invalid("missing token"))?;
-    let signed_in = current_user_from_token(state, &token).await?;
-    if signed_in.live.restriction() != Restriction::None
-        && !super::token_scope::password_change_request_allowed(req)
-    {
-        return Err(AsterError::auth_forbidden(
-            "this session may only change the password",
-        ));
-    }
+    let signed_in = current_session(state, req).await?;
+    signed_in.proof()?;
     Ok(signed_in)
 }
 
-/// The signed-in user of an access token, whatever its restriction.
+/// The signed-in user of `req`, whatever its session's restriction: for the routes a restricted
+/// session may use (`/auth/me`, the own password change, signing out). Each makes the proof its
+/// operation takes from [`SignedInUser::live`].
 ///
 /// # Errors
 ///
 /// [`AsterError::auth_token_invalid`] without a live session; the database error.
-pub async fn current_user_from_token<S: SharedRuntimeState>(
+pub async fn current_session<S: SharedRuntimeState>(
     state: &S,
-    token: &str,
+    req: &HttpRequest,
 ) -> Result<SignedInUser> {
+    let token = access_token(req).ok_or_else(|| AsterError::auth_token_invalid("missing token"))?;
     let live = state
         .accounts()
         .sessions()
-        .live(token)
+        .live(&token)
         .await?
         .ok_or_else(|| AsterError::auth_token_invalid("the session is not live"))?;
     let account = live.account().clone();

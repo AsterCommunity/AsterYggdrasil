@@ -37,19 +37,21 @@ pub async fn request_email_change(
     body: web::Json<RequestEmailChangeReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
-    let info = local::request_email_change(state.get_ref(), user.id, &body.new_email).await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+    let info = local::request_email_change(state.get_ref(), user.id(), &body.new_email).await?;
+    let audit_ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log(
         state.get_ref(),
         &audit_ctx,
         audit::AuditAction::UserRequestEmailChange,
         audit::AuditEntityType::User,
-        Some(user.id),
-        Some(&user.username),
+        Some(user.id()),
+        Some(user.username()),
         None,
     )
     .await;
@@ -75,11 +77,13 @@ pub async fn resend_email_change(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
-    let result = local::resend_email_change(state.get_ref(), user.id).await?;
+    let result = local::resend_email_change(state.get_ref(), user.id()).await?;
     if let Some(info) = result {
         let audit_ctx = audit::AuditContext::from_request(&req, info.id);
         audit::log(
@@ -123,13 +127,15 @@ pub async fn patch_profile(
         "auth profile patch request received"
     );
     validate_request(&*body)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
     let profile =
-        user::profile::update_profile(state.get_ref(), user.id, body.display_name.clone()).await?;
-    tracing::debug!(user_id = user.id, "auth profile patch request completed");
+        user::profile::update_profile(state.get_ref(), &user, body.display_name.clone()).await?;
+    tracing::debug!(user_id = user.id(), "auth profile patch request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
 }
 
@@ -153,13 +159,15 @@ pub async fn upload_avatar(
     req: HttpRequest,
     mut payload: Multipart,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    tracing::debug!(user_id = user.id, "auth avatar upload request received");
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    tracing::debug!(user_id = user.id(), "auth avatar upload request received");
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
-    let profile = user::profile::upload_avatar(state.get_ref(), user.id, &mut payload).await?;
-    tracing::debug!(user_id = user.id, "auth avatar upload request completed");
+    let profile = user::profile::upload_avatar(state.get_ref(), &user, &mut payload).await?;
+    tracing::debug!(user_id = user.id(), "auth avatar upload request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
 }
 
@@ -186,12 +194,14 @@ pub async fn put_avatar_source(
 ) -> Result<HttpResponse> {
     tracing::debug!(source = ?body.source, "auth avatar source request received");
     validate_request(&*body)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     if access_cookie_token(&req).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
-    let profile = user::profile::set_avatar_source(state.get_ref(), user.id, body.source).await?;
-    tracing::debug!(user_id = user.id, source = ?body.source, "auth avatar source request completed");
+    let profile = user::profile::set_avatar_source(state.get_ref(), &user, body.source).await?;
+    tracing::debug!(user_id = user.id(), source = ?body.source, "auth avatar source request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
 }
 
@@ -216,15 +226,17 @@ pub async fn get_self_avatar(
     req: HttpRequest,
     path: web::Path<u32>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         size = *path,
         "auth self avatar request received"
     );
-    let bytes = user::profile::get_avatar_bytes(state.get_ref(), user.id, *path).await?;
+    let bytes = user::profile::get_avatar_bytes(state.get_ref(), user.id(), *path).await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         size = *path,
         bytes = bytes.len(),
         "auth self avatar request completed"

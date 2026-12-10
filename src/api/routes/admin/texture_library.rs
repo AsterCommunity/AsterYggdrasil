@@ -208,10 +208,12 @@ pub async fn accept_texture_library_report(
     body: web::Json<HandleTextureReportReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let handler = local::current_user(state.get_ref(), &req).await?;
+    let handler = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let report = texture::accept_texture_library_report(
         state.get_ref(),
-        handler.id,
+        handler.id(),
         path.into_inner(),
         body.admin_note.clone(),
     )
@@ -219,7 +221,7 @@ pub async fn accept_texture_library_report(
     log_texture_report_audit(
         state.get_ref(),
         &req,
-        handler.id,
+        handler.id(),
         audit::AuditAction::MinecraftTextureReportAccept,
         &report,
     )
@@ -252,10 +254,12 @@ pub async fn reject_texture_library_report(
     body: web::Json<HandleTextureReportReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let handler = local::current_user(state.get_ref(), &req).await?;
+    let handler = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let report = texture::reject_texture_library_report(
         state.get_ref(),
-        handler.id,
+        handler.id(),
         path.into_inner(),
         body.admin_note.clone(),
     )
@@ -263,7 +267,7 @@ pub async fn reject_texture_library_report(
     log_texture_report_audit(
         state.get_ref(),
         &req,
-        handler.id,
+        handler.id(),
         audit::AuditAction::MinecraftTextureReportReject,
         &report,
     )
@@ -377,10 +381,12 @@ pub async fn approve_texture_library_texture(
     body: web::Json<ReviewTextureLibraryTextureReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let reviewer = local::current_user(state.get_ref(), &req).await?;
+    let reviewer = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let texture = texture::approve_texture_library_texture(
         state.get_ref(),
-        reviewer.id,
+        reviewer.id(),
         path.into_inner(),
         body.review_note.clone(),
         body.tag_ids.as_deref(),
@@ -389,7 +395,7 @@ pub async fn approve_texture_library_texture(
     log_texture_library_review_audit(
         state.get_ref(),
         &req,
-        reviewer.id,
+        reviewer.id(),
         audit::AuditAction::MinecraftTextureLibraryApprove,
         &texture,
     )
@@ -422,10 +428,12 @@ pub async fn reject_texture_library_texture(
     body: web::Json<ReviewTextureLibraryTextureReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let reviewer = local::current_user(state.get_ref(), &req).await?;
+    let reviewer = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let texture = texture::reject_texture_library_texture(
         state.get_ref(),
-        reviewer.id,
+        reviewer.id(),
         path.into_inner(),
         body.review_note.clone(),
     )
@@ -433,7 +441,7 @@ pub async fn reject_texture_library_texture(
     log_texture_library_review_audit(
         state.get_ref(),
         &req,
-        reviewer.id,
+        reviewer.id(),
         audit::AuditAction::MinecraftTextureLibraryReject,
         &texture,
     )
@@ -466,10 +474,12 @@ pub async fn unpublish_texture_library_texture(
     body: web::Json<ReviewTextureLibraryTextureReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let reviewer = local::current_user(state.get_ref(), &req).await?;
+    let reviewer = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let texture = texture::unpublish_texture_library_texture(
         state.get_ref(),
-        reviewer.id,
+        reviewer.id(),
         path.into_inner(),
         body.review_note.clone(),
     )
@@ -477,7 +487,7 @@ pub async fn unpublish_texture_library_texture(
     log_texture_library_review_audit(
         state.get_ref(),
         &req,
-        reviewer.id,
+        reviewer.id(),
         audit::AuditAction::MinecraftTextureLibraryUnpublish,
         &texture,
     )
@@ -506,12 +516,14 @@ pub async fn delete_texture_library_texture(
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let actor = local::current_user(state.get_ref(), &req).await?;
+    let actor = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let deleted = texture::delete_texture_library_texture(state.get_ref(), path.into_inner())
         .await
         .inspect_err(|error| tracing::warn!(?error, "admin texture library delete failed"))
         .map_err(texture_library_delete_error_to_api_error)?;
-    log_texture_library_delete_audit(state.get_ref(), &req, actor.id, &deleted).await;
+    log_texture_library_delete_audit(state.get_ref(), &req, actor.id(), &deleted).await;
     Ok(HttpResponse::NoContent().finish())
 }
 
