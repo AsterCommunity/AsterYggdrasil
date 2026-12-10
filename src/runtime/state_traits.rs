@@ -73,6 +73,12 @@ pub trait AuditRuntimeState {
     fn audit_store(&self) -> &aster_forge_audit::AuditLogStore;
 }
 
+/// Exposes Forge's account kernel: accounts, sessions, the password verifier.
+pub trait AccountRuntimeState {
+    /// The kernel connected at startup.
+    fn accounts(&self) -> &crate::runtime::accounts::AccountKernel;
+}
+
 /// Capability for driving Yggdrasil session-forward upstream calls.
 /// Requires the full shared state because forwarding depends on several
 /// components at once.
@@ -82,7 +88,7 @@ pub trait YggdrasilSessionForwardRuntimeState: SharedRuntimeState {
 }
 
 /// Composite capability bound covering the core runtime components. Any type
-/// implementing all seven member traits implements this automatically, so
+/// implementing all nine member traits implements this automatically, so
 /// services can demand "the standard runtime state" with one bound.
 pub trait SharedRuntimeState:
     DatabaseRuntimeState
@@ -92,6 +98,8 @@ pub trait SharedRuntimeState:
     + TextureStorageRuntimeState
     + MetricsRuntimeState
     + AuditRuntimeState
+    + AccountRuntimeState
+    + PermissionRegistryRuntimeState
 {
 }
 
@@ -103,6 +111,8 @@ impl<T> SharedRuntimeState for T where
         + TextureStorageRuntimeState
         + MetricsRuntimeState
         + AuditRuntimeState
+        + AccountRuntimeState
+        + PermissionRegistryRuntimeState
 {
 }
 
@@ -184,6 +194,12 @@ impl AuditRuntimeState for AppState {
 
     fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
         self.audit_store()
+    }
+}
+
+impl AccountRuntimeState for AppState {
+    fn accounts(&self) -> &crate::runtime::accounts::AccountKernel {
+        &self.accounts
     }
 }
 

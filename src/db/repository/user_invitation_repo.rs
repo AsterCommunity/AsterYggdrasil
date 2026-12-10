@@ -108,7 +108,7 @@ pub async fn list_cursor_after<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Revokes an invitation with a guarded update that only applies while it is still `Pending`.

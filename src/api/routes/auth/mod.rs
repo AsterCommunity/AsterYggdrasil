@@ -17,7 +17,6 @@ pub mod session;
 use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
-use crate::config::auth_runtime::RuntimeAuthPolicy;
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::auth::local;
@@ -34,8 +33,8 @@ use self::cookies::{build_access_cookie, build_csrf_cookie, build_refresh_cookie
 ///
 /// The per-IP `auth` tier wraps every endpoint that takes a credential or a
 /// single-use auth-flow token, or that sends account mail: setup, login,
-/// registration and its resend, contact verification, invitations, password
-/// reset and change, email change and its resend, and passkey login. They
+/// registration, its resend and activation, invitations, password reset and
+/// change, email change (request, resend, cancel, confirm), and passkey login. They
 /// share one bucket per client IP. The remaining routes are kept off that strict
 /// tier: `refresh` (a server-issued random refresh token the SPA presents
 /// whenever its access token expires, often from several tabs at once),
@@ -73,14 +72,15 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                     .route(web::post().to(public::resend_register_activation)),
             )
             .service(
-                web::resource("/contact-verification/confirm")
+                web::resource("/register/activate")
                     .wrap(rate_limits.auth())
-                    .route(web::get().to(public::confirm_contact_verification)),
+                    .route(web::post().to(public::activate_account)),
             )
             .service(
                 web::scope("/password/reset")
                     .wrap(rate_limits.auth())
                     .route("/request", web::post().to(public::request_password_reset))
+                    .route("/preview", web::get().to(public::preview_password_reset))
                     .route("/confirm", web::post().to(public::confirm_password_reset)),
             )
             .service(
@@ -122,7 +122,9 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                 web::scope("/email/change")
                     .wrap(rate_limits.auth())
                     .route("", web::post().to(profile::request_email_change))
-                    .route("/resend", web::post().to(profile::resend_email_change)),
+                    .route("", web::delete().to(profile::cancel_email_change))
+                    .route("/resend", web::post().to(profile::resend_email_change))
+                    .route("/confirm", web::post().to(profile::confirm_email_change)),
             )
             .service(
                 web::scope("/profile")
@@ -181,11 +183,11 @@ pub(super) fn authenticated_response_with_body<T: Serialize>(
     session: local::AuthTokenBundle,
     body: T,
 ) -> Result<HttpResponse> {
-    let auth_policy = state.runtime_config().auth();
-    let secure = auth_policy.cookie_secure;
+    let secure = state.runtime_config().auth().cookie_secure;
     let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
+    // The cookies live as long as the tokens they carry, as issued.
+    let access_ttl = u64_to_i64(session.expires_in, "access token ttl")?;
+    let refresh_ttl = u64_to_i64(session.refresh_expires_in, "refresh token ttl")?;
 
     Ok(HttpResponse::Ok()
         .cookie_0_18(build_access_cookie(
@@ -215,11 +217,11 @@ pub(super) fn authenticated_redirect_response(
     session: local::AuthTokenBundle,
     location: String,
 ) -> Result<HttpResponse> {
-    let auth_policy = state.runtime_config().auth();
-    let secure = auth_policy.cookie_secure;
+    let secure = state.runtime_config().auth().cookie_secure;
     let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
+    // The cookies live as long as the tokens they carry, as issued.
+    let access_ttl = u64_to_i64(session.expires_in, "access token ttl")?;
+    let refresh_ttl = u64_to_i64(session.refresh_expires_in, "refresh token ttl")?;
 
     Ok(HttpResponse::Found()
         .append_header((header::LOCATION, location))

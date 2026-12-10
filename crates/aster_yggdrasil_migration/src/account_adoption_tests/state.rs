@@ -11,7 +11,8 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConne
 use super::database::{has_table, scalar};
 
 /// The legacy tables the adoption drops.
-pub(super) const DROPPED: [&str; 6] = [
+pub(super) const DROPPED: [&str; 7] = [
+    crate::m20261211_000005_session_extras::LEGACY_YGGDRASIL_TOKENS,
     "auth_sessions",
     "contact_verification_tokens",
     "external_auth_identities",

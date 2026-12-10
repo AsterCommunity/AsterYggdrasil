@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
-import {
-	clearContactVerificationRedirectSearch,
-	getContactVerificationRedirectState,
-} from "@/lib/contactVerificationRedirect";
 import {
 	SETTINGS_SECTION_IDS,
 	type SectionDefinition,
@@ -119,35 +113,7 @@ function useActiveSettingsSection() {
 export function useAccountSettingsPageController() {
 	const { t } = useTranslation();
 	const user = useAuthStore((state) => state.user);
-	const refreshUser = useAuthStore((state) => state.refreshUser);
-	const location = useLocation();
-	const navigate = useNavigate();
-	const locationSearch = location.search;
 	const activeSection = useActiveSettingsSection();
-
-	useEffect(() => {
-		const redirect = getContactVerificationRedirectState(locationSearch);
-		if (!redirect) return;
-		if (redirect.status === "email-changed") {
-			toast.success(
-				redirect.email
-					? t("personalSettings.emailChangeConfirmedWithEmail", {
-							email: redirect.email,
-						})
-					: t("personalSettings.emailChangeConfirmed"),
-			);
-			void refreshUser();
-		}
-
-		navigate(
-			{
-				pathname: accountPaths.settings,
-				search: clearContactVerificationRedirectSearch(locationSearch),
-				hash: "security",
-			},
-			{ replace: true },
-		);
-	}, [locationSearch, navigate, refreshUser, t]);
 
 	const sections = useMemo<SectionDefinition[]>(
 		() => [

@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::{
-    CaptchaRenderPreset, RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeContactVerificationPolicy,
-    RuntimeEmailCodeLoginPolicy,
+    CaptchaRenderPreset, RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeEmailCodeLoginPolicy,
 };
 use crate::config::definitions::{
     AUTH_ALLOW_USER_REGISTRATION, AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_LENGTH, AUTH_CAPTCHA_PRESET,
@@ -45,20 +44,6 @@ fn a_stored_value_that_does_not_parse_is_refused_by_key() {
         .unwrap_err();
     assert_eq!(error.key(), AUTH_COOKIE_SECURE.key());
     assert!(!format!("{error} {error:?}").contains("maybe-later"));
-}
-
-/// The pre-adoption fixture stores 30 days for the verification lifetimes and 1 second for the
-/// cooldowns (MANIFEST §13): both still parse.
-#[test]
-fn the_pre_adoption_lifetimes_still_parse() {
-    let policy = RuntimeContactVerificationPolicy::build(&snapshot(&[
-        (AUTH_PASSWORD_RESET_TTL_SECS.key(), "2592000"),
-        (AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(), "1"),
-    ]))
-    .unwrap();
-    assert_eq!(policy.password_reset_ttl_secs, 2_592_000);
-    assert_eq!(policy.resend_cooldown_secs, 1);
-    assert_eq!(policy.register_activation_ttl_secs, 86_400);
 }
 
 #[test]

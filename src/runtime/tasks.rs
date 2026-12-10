@@ -218,12 +218,6 @@ async fn run_scheduled_runtime_group(
                 Some(MAINTENANCE_CLEANUP_JITTER_CAP),
                 run_yggdrasil_texture_cleanup,
             );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_contact_verification_token_cleanup,
-            );
         })
         .await;
 }
@@ -380,26 +374,6 @@ async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> RuntimeTa
         Ok(_) => RuntimeTaskRunOutcome::quiet(),
         Err(error) => RuntimeTaskRunOutcome::failed(
             Some("External auth flow cleanup failed".to_string()),
-            error.to_string(),
-        ),
-    }
-}
-
-async fn run_contact_verification_token_cleanup(
-    state: web::Data<AppState>,
-) -> RuntimeTaskRunOutcome {
-    match crate::services::auth::local::cleanup_expired_contact_verification_tokens(state.get_ref())
-        .await
-    {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired contact verification tokens");
-            RuntimeTaskRunOutcome::succeeded(Some(format!(
-                "cleaned up {count} expired contact verification tokens"
-            )))
-        }
-        Ok(_) => RuntimeTaskRunOutcome::quiet(),
-        Err(error) => RuntimeTaskRunOutcome::failed(
-            Some("Contact verification token cleanup failed".to_string()),
             error.to_string(),
         ),
     }

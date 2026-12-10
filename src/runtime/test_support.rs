@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use aster_forge_audit::AuditWriter;
 
+use super::accounts::{AccountKernel, AccountKernelInputs, registration_window};
 use super::state::{AppState, AppStateParts};
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::config::{Config, RuntimeConfig};
@@ -67,13 +68,6 @@ pub async fn setup_state_with_config(
         .reload(&db)
         .await
         .expect("runtime config should load in test state");
-    runtime_config
-        .install_auth_runtimes(
-            crate::config::TEST_JWT_SECRET,
-            config.auth.password_hash_max_concurrency,
-        )
-        .await
-        .expect("auth runtimes should install in test state");
     let cache = aster_forge_cache::create_cache(
         &config.cache,
         aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
@@ -88,6 +82,7 @@ pub async fn setup_state_with_config(
     )
     .await
     .expect("the test rate limiter should start");
+    let accounts = account_kernel(&db, &config, &runtime_config, Arc::clone(&cache)).await;
 
     let state = AppState::from_parts(AppStateParts {
         db_handles: aster_forge_db::DbHandles::single(db.clone()),
@@ -103,6 +98,7 @@ pub async fn setup_state_with_config(
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: Arc::new(AuditWriter::new(db)),
         rate_limiter,
+        accounts,
     })
     .expect("test AppState should build");
 
@@ -128,6 +124,36 @@ pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::Clie
 /// The master key of every test configuration and database.
 pub const TEST_MASTER_KEY: &str =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// Forge's account kernel on a migrated test database, as startup connects it. Running the
+/// migrations again finds nothing to apply and gives the verified `ForgeReady`.
+pub async fn account_kernel(
+    db: &sea_orm::DatabaseConnection,
+    config: &Config,
+    runtime_config: &RuntimeConfig,
+    cache: Arc<dyn aster_forge_cache::CacheBackend>,
+) -> AccountKernel {
+    let ready = aster_yggdrasil_migration::Migrator::run(
+        db,
+        crate::runtime::clock::system_clock(),
+        &client_secret_keys(),
+    )
+    .await
+    .expect("the migrated test database should verify");
+    AccountKernel::connect(
+        &ready,
+        AccountKernelInputs {
+            auth: &config.auth,
+            registration_window: registration_window(runtime_config)
+                .expect("the default activation lifetime is a registration window"),
+            rate_limit_enabled: config.rate_limit.enabled,
+            cache,
+            time_source: Arc::new(aster_forge_utils::time::SystemClock),
+        },
+    )
+    .await
+    .expect("the account kernel should connect in test state")
+}
 
 /// Connects an in-memory SQLite database and runs all migrations.
 pub async fn connect_in_memory() -> sea_orm::DatabaseConnection {

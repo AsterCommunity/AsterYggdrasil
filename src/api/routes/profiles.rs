@@ -99,12 +99,15 @@ pub async fn bind_minecraft_profile_texture(
         ));
     }
     let texture_type = parse_profile_texture_type(&texture_type_raw)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let profile =
-        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id).await?;
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id())
+            .await?;
     let stored = texture::bind_wardrobe_texture_to_profile(
         state.get_ref(),
-        user.id,
+        user.id(),
         &profile,
         body.texture_id,
         texture_type,
@@ -112,7 +115,7 @@ pub async fn bind_minecraft_profile_texture(
     .await
     .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     log_profile_texture_audit(
         state.get_ref(),
         &ctx,
@@ -122,7 +125,7 @@ pub async fn bind_minecraft_profile_texture(
     .await;
 
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         profile_id = stored.profile.id,
         profile_texture_id = stored.texture.binding.id,
         texture_id = stored.texture.texture.id,
@@ -184,14 +187,17 @@ pub async fn unbind_minecraft_profile_texture(
         ));
     }
     let texture_type = parse_profile_texture_type(&texture_type_raw)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let profile =
-        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id).await?;
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id())
+            .await?;
     let deleted = texture::delete_texture_for_profile(state.get_ref(), &profile, texture_type)
         .await
         .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -221,7 +227,7 @@ pub async fn unbind_minecraft_profile_texture(
     .await;
 
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         profile_id = profile.id,
         texture_type = ?texture_type,
         deleted = deleted.is_some(),
@@ -252,11 +258,13 @@ pub async fn list_minecraft_profiles(
     query: web::Query<CurrentMinecraftProfileListQuery>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let after_id = parse_id_cursor(query.after_id, "minecraft profile")?;
     let limit = page.limit_or(50, 100);
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         limit,
         has_cursor = after_id.is_some(),
         has_query = query.query.is_some(),
@@ -264,7 +272,7 @@ pub async fn list_minecraft_profiles(
     );
     let slice = crate::services::user::profile::list_profiles_for_user(
         state.get_ref(),
-        user.id,
+        user.id(),
         query.query.clone(),
         limit,
         after_id,
@@ -284,7 +292,7 @@ pub async fn list_minecraft_profiles(
         .map(session_flow::profile_summary)
         .collect::<Vec<_>>();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         returned = profiles.len(),
         total = slice.total,
         has_next_cursor = next_cursor.is_some(),
@@ -324,9 +332,11 @@ pub async fn create_minecraft_profile(
         "received current user minecraft profile create request"
     );
     validate_request(&*body)?;
-    let user = local::current_user(state.get_ref(), &req).await?;
-    let profile = session_flow::create_profile(state.get_ref(), user.id, &body.name).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    let profile = session_flow::create_profile(state.get_ref(), user.id(), &body.name).await?;
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -345,7 +355,7 @@ pub async fn create_minecraft_profile(
     )
     .await;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         "current user minecraft profile created"
@@ -393,12 +403,15 @@ pub async fn rename_minecraft_profile(
             error.message.unwrap_or_default(),
         ));
     }
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let Some(renamed) =
-        session_flow::rename_profile_for_user(state.get_ref(), user.id, &uuid, &body.name).await?
+        session_flow::rename_profile_for_user(state.get_ref(), user.id(), &uuid, &body.name)
+            .await?
     else {
         tracing::debug!(
-            user_id = user.id,
+            user_id = user.id(),
             profile_uuid = %uuid,
             "minecraft profile rename rejected missing profile"
         );
@@ -408,11 +421,11 @@ pub async fn rename_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     log_profile_rename_audit(state.get_ref(), &ctx, &renamed).await;
 
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         profile_id = renamed.profile.id,
         profile_uuid = %renamed.profile.uuid,
         temporarily_invalidated_token_count = renamed.temporarily_invalidated_token_count,
@@ -461,12 +474,15 @@ pub async fn list_minecraft_profile_textures(
             error.message.unwrap_or_default(),
         ));
     }
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let profile =
-        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id).await?;
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id())
+            .await?;
     let textures = texture::texture_metadata_for_profile(state.get_ref(), &profile).await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         profile_id = profile.id,
         count = textures.len(),
         "listed current user minecraft profile textures"
@@ -511,12 +527,14 @@ pub async fn delete_minecraft_profile(
             error.message.unwrap_or_default(),
         ));
     }
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let Some(deleted) =
-        session_flow::delete_profile_for_user(state.get_ref(), user.id, &uuid).await?
+        session_flow::delete_profile_for_user(state.get_ref(), user.id(), &uuid).await?
     else {
         tracing::debug!(
-            user_id = user.id,
+            user_id = user.id(),
             profile_uuid = %uuid,
             "minecraft profile delete rejected missing profile"
         );
@@ -526,11 +544,11 @@ pub async fn delete_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     log_profile_delete_audit(state.get_ref(), &ctx, &deleted).await;
 
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         profile_id = deleted.profile.id,
         profile_uuid = %deleted.profile.uuid,
         deleted_texture_count = deleted.deleted_texture_count,

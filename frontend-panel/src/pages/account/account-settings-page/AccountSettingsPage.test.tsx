@@ -11,6 +11,7 @@ import type {
 } from "@/types/api";
 
 const authServiceMock = vi.hoisted(() => ({
+	cancelEmailChange: vi.fn(),
 	me: vi.fn(),
 	requestEmailChange: vi.fn(),
 	resendEmailChange: vi.fn(),
@@ -30,6 +31,7 @@ const externalAuthServiceMock = vi.hoisted(() => ({
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
+	info: vi.fn(),
 	success: vi.fn(),
 }));
 
@@ -114,12 +116,10 @@ describe("AccountSettingsPage", () => {
 		vi.clearAllMocks();
 		useAuthStore.getState().clear();
 		authServiceMock.me.mockResolvedValue(baseUser);
-		authServiceMock.requestEmailChange.mockResolvedValue({
-			...baseUser,
-			pending_email: "next@example.com",
-		});
-		authServiceMock.resendEmailChange.mockResolvedValue({
-			message: "sent",
+		authServiceMock.requestEmailChange.mockResolvedValue("sent");
+		authServiceMock.resendEmailChange.mockResolvedValue("sent");
+		authServiceMock.cancelEmailChange.mockResolvedValue({
+			message: "No email change is pending",
 		});
 		authServiceMock.revokeOtherSessions.mockResolvedValue({ removed: 0 });
 		authServiceMock.revokeSession.mockResolvedValue(undefined);
@@ -223,12 +223,7 @@ describe("AccountSettingsPage", () => {
 		expect(await screen.findByText("No browser sessions")).toBeInTheDocument();
 	});
 
-	it("requests an email change and refreshes the shared auth state", async () => {
-		const refreshedUser = {
-			...baseUser,
-			pending_email: "next@example.com",
-		};
-		authServiceMock.me.mockResolvedValueOnce(refreshedUser);
+	it("requests an email change and shows where the link went", async () => {
 		renderPage();
 
 		fireEvent.change(screen.getByRole("textbox", { name: "New email" }), {
@@ -241,20 +236,38 @@ describe("AccountSettingsPage", () => {
 				new_email: "next@example.com",
 			}),
 		);
-		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
-		expect(useAuthStore.getState().user?.pending_email).toBe(
-			"next@example.com",
-		);
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"Confirmation email sent. Check the new inbox.",
 		);
+		expect(
+			await screen.findByText(
+				/A confirmation link was sent to next@example.com/,
+			),
+		).toBeInTheDocument();
+		// The address does not change until the link is confirmed.
+		expect(authServiceMock.me).not.toHaveBeenCalled();
+		expect(useAuthStore.getState().user?.email).toBe(baseUser.email);
 	});
 
-	it("blocks email change submission for invalid, current, and pending emails", async () => {
-		renderPage({
-			...baseUser,
-			pending_email: "pending@example.com",
+	it("says so when the address is already the account's own", async () => {
+		authServiceMock.requestEmailChange.mockResolvedValueOnce("same_address");
+		renderPage();
+
+		fireEvent.change(screen.getByRole("textbox", { name: "New email" }), {
+			target: { value: "ALEX@example.org" },
 		});
+		fireEvent.click(screen.getByRole("button", { name: "Send confirmation" }));
+
+		await waitFor(() =>
+			expect(toastMock.info).toHaveBeenCalledWith(
+				"That is already your confirmed address.",
+			),
+		);
+		expect(toastMock.success).not.toHaveBeenCalled();
+	});
+
+	it("blocks email change submission for invalid and current emails", async () => {
+		renderPage();
 
 		const input = screen.getByRole("textbox", { name: "New email" });
 		const submit = screen.getByRole("button", { name: "Send confirmation" });
@@ -266,19 +279,13 @@ describe("AccountSettingsPage", () => {
 		fireEvent.change(input, { target: { value: "alex@example.com" } });
 		expect(submit).toBeDisabled();
 
-		fireEvent.change(input, { target: { value: "pending@example.com" } });
-		expect(submit).toBeDisabled();
-
 		fireEvent.change(input, { target: { value: "next@example.com" } });
 		expect(submit).not.toBeDisabled();
 		expect(authServiceMock.requestEmailChange).not.toHaveBeenCalled();
 	});
 
 	it("resends a pending email change confirmation", async () => {
-		renderPage({
-			...baseUser,
-			pending_email: "pending@example.com",
-		});
+		renderPage();
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "Resend confirmation" }),
@@ -292,28 +299,17 @@ describe("AccountSettingsPage", () => {
 		);
 	});
 
-	it("handles email change confirmation redirects and refreshes the user", async () => {
-		const refreshedUser = {
-			...baseUser,
-			email: "next@example.com",
-			pending_email: null,
-		};
-		authServiceMock.me.mockResolvedValueOnce(refreshedUser);
-		renderPage(
-			{
-				...baseUser,
-				pending_email: "next@example.com",
-			},
-			"/app/settings/security?contact_verification=email-changed&email=next%40example.com",
-		);
+	it("cancels a pending email change", async () => {
+		renderPage();
+
+		fireEvent.click(screen.getByRole("button", { name: "Cancel change" }));
 
 		await waitFor(() =>
-			expect(toastMock.success).toHaveBeenCalledWith(
-				"Email updated to next@example.com.",
-			),
+			expect(authServiceMock.cancelEmailChange).toHaveBeenCalledTimes(1),
 		);
-		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
-		expect(useAuthStore.getState().user?.email).toBe("next@example.com");
+		expect(toastMock.success).toHaveBeenCalledWith(
+			"No email change is pending.",
+		);
 	});
 
 	it("renders the personal settings page with account details and session entry", () => {

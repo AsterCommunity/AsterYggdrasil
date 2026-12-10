@@ -508,9 +508,13 @@ mod tests {
         })
         .await
         .expect("user repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("user repo test migrations should succeed");
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .expect("user repo test migrations should succeed");
         db
     }
 

@@ -165,7 +165,7 @@ function userDetailDraftKey(user: AdminUserInfo) {
 		(user.operator_scopes ?? []).join(","),
 		user.role,
 		user.status,
-		user.active_session_count,
+		user.email_standing,
 		user.profile_count,
 		user.session_version,
 		user.must_change_password,
@@ -239,15 +239,13 @@ export function UserDetailPanel({
 		status,
 		username,
 	} = state;
-	const roleStatusLocked = user.id === 1;
 	const hasProfileChanges =
 		username.trim() !== user.username ||
 		email.trim() !== user.email ||
-		(!roleStatusLocked && role !== user.role) ||
-		(!roleStatusLocked &&
-			role === "operator" &&
+		role !== user.role ||
+		(role === "operator" &&
 			operatorScopes.join(",") !== (user.operator_scopes ?? []).join(",")) ||
-		(!roleStatusLocked && status !== user.status);
+		status !== user.status;
 	const profileInvalid = !username.trim() || !email.trim();
 	const busy =
 		savingProfile ||
@@ -328,16 +326,15 @@ export function UserDetailPanel({
 
 		if (nextUsername !== user.username) data.username = nextUsername;
 		if (nextEmail !== user.email) data.email = nextEmail;
-		if (!roleStatusLocked && role !== user.role) data.role = role;
+		if (role !== user.role) data.role = role;
 		if (
-			!roleStatusLocked &&
 			role === "operator" &&
 			(operatorScopes.join(",") !== (user.operator_scopes ?? []).join(",") ||
 				role !== user.role)
 		) {
 			data.operator_scopes = operatorScopes;
 		}
-		if (!roleStatusLocked && status !== user.status) data.status = status;
+		if (status !== user.status) data.status = status;
 
 		await runPanelAction(
 			"savingProfile",
@@ -418,7 +415,6 @@ export function UserDetailPanel({
 								email={email}
 								operatorScopes={operatorScopes}
 								role={role}
-								roleStatusLocked={roleStatusLocked}
 								savingProfile={savingProfile}
 								status={status}
 								username={username}
@@ -437,7 +433,6 @@ export function UserDetailPanel({
 								}
 							/>
 							<UserDetailSecuritySection
-								activeSessionCount={user.active_session_count}
 								confirmPassword={confirmPassword}
 								confirmPasswordError={confirmPasswordError}
 								mustChangePassword={user.must_change_password}

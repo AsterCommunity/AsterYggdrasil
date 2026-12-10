@@ -13,6 +13,7 @@ mod external;
 mod legacy;
 mod restart;
 mod seeded;
+mod sessions;
 mod state;
 mod upgrade;
 
@@ -24,7 +25,9 @@ const IMPORT: &str = "m20261211_000002_import_accounts";
 const DISCARD: &str = "m20261211_000003_discard_short_lived_auth_state";
 /// The reshape of `users` into `account_profiles`.
 const RESHAPE: &str = "m20261211_000004_reshape_users";
+/// The session extras and the end of the legacy launcher tokens.
+const SESSION_EXTRAS: &str = "m20261211_000005_session_extras";
 /// The import of the linked external identities.
 const IDENTITIES: &str = "m20261211_000006_import_external_identities";
-/// The provider reshape, the last adoption migration.
+/// The provider reshape.
 const PROVIDERS: &str = "m20261211_000007_external_auth_provider_policy";

@@ -70,8 +70,13 @@
 			"passwordResetSuccess": "密码已重置",
 			"profileCount": "{{count}} 个角色档案",
 			"profileCountLabel": "角色档案",
-			"activeSessionCount": "{{count}} 个活跃会话",
-			"activeSessionCountLabel": "活跃会话",
+			"emailStanding": {
+				"awaiting_activation": "等待激活",
+				"unchecked": "邮箱未核实",
+				"assumed": "邮箱默认可信",
+				"proven": "邮箱已确认"
+			},
+			"emailStandingLabel": "邮箱",
 			"accountSection": "账号资料",
 			"accountSectionDescription": "调整账号登录身份、后台权限和启用状态。",
 			"securitySection": "安全操作",
@@ -90,7 +95,6 @@
 			"delete": "删除用户",
 			"deleteTitle": "删除 {{name}}？",
 			"deleteDescription": "这会永久删除账号、上传头像、Minecraft 角色档案、材质、衣柜项目、会话、通行密钥和已绑定的外部身份。",
-			"initialAdminDeleteBlocked": "初始管理员不能删除。",
 			"revokeSessions": "注销会话",
 			"revokeSessionsTitle": "注销 {{name}} 的全部会话？",
 			"revokeSessionsDescription": "用户需要重新登录；账号、角色档案和材质绑定不会被删除。",

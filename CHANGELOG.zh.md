@@ -19,7 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
-- **外部登录提供方** — 提供方设置改为遵循 AsterForge 的外部登录。`auto_provision_enabled` 改为 `account_creation`（`immediate` 或 `after_mail_confirmation`；已有提供方行为不变：开 → `immediate`，关 → `after_mail_confirmation`）。`auto_link_verified_email_enabled` 与 `require_email_verified` 连同其管理设置一并移除：属于某个账号的提供方地址绝不会自动绑定（由其所有者登录后绑定），提供方是否为地址担保由其已验证声明、权威域名和类型决定。新增设置：权威域名，以及 Microsoft 的受信任租户 ID（需在应用注册中启用 `xms_edov` 可选声明）。提供方 client secret 用新的 `[secrets] master_key` 加密存储，该密钥首次启动时生成；同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。提供方相关路由仅限管理员：operator 不再有外部登录 scope。已绑定的身份迁入 AsterForge 的身份表，并随提供方一并删除。
+- **账号、会话及其流程迁到 AsterForge beta.1** — 请先阅读新的升级指南（部署 → 升级到 Forge beta.1）。升级前停掉所有实例（不支持滚动升级）并安排维护窗口；备份数据库和对象存储（迁移不可回滚）。
+  - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，待确认的邮箱更换被丢弃，请重新申请。待处理的邀请被清空、未发出的邀请邮件被丢弃，请重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
+  - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
+  - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
+  - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
+  - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
+  - 登录拒绝统一回答 `auth.credentials_failed`；被禁用和待激活的账号不再有单独的错误码。旧密码哈希在下次登录时升级。
+  - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天；任务保留 ≤ 10 年。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，并且修改后需要重启。** 已存值超出范围会拒绝启动并给出键名。
+  - 无效的 `trusted_proxies` 条目和无法表示的限流档位会拒绝启动；会检查 Redis 淘汰策略。首尾带空白的主密钥会被拒绝。首次启动会重写 `config.toml`（备份为 `config.toml.bak-*`）；`ASTER__CONFIG_SYNC__TOPIC` 会被拒绝。数据库错误不再暴露驱动文本。
+  - 外部登录：不再按邮箱自动关联（邮箱已占用时提示"先登录再关联"）；`auto_provision_enabled` 改为账号创建方式，`auto_link_verified_email_enabled` 已移除；受信任的 Microsoft 租户改存租户 UUID（请启用 `xms_edov` 可选声明）；提供方接口仅限管理员，运营人员失去外部认证提供方权限；提供方密钥加密保存。 `require_email_verified` 同样移除（提供方是否为地址担保取决于其已验证声明、新增的权威域名和类型）。提供方密钥用新的 `[secrets] master_key` 加密保存，该密钥首次启动时生成：同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。已绑定的身份随提供方一并删除。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。

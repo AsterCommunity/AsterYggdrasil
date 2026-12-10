@@ -25,12 +25,12 @@ pub use admin::{
     UpdateYggdrasilSessionForwardServerReq,
 };
 pub use auth::{
-    AcceptUserInvitationReq, ActionMessageResp, ChangePasswordReq, CheckResp,
-    ContactVerificationConfirmQuery, LoginReq, LogoutReq, LogoutResp, PasskeyLoginFinishReq,
+    AcceptUserInvitationReq, ActionMessageResp, ActivateAccountReq, ChangePasswordReq, CheckResp,
+    ConfirmEmailChangeReq, LoginReq, LogoutReq, LogoutResp, PasskeyLoginFinishReq,
     PasskeyLoginStartReq, PasskeyRegisterFinishReq, PasskeyRegisterStartReq,
-    PasswordResetConfirmReq, PasswordResetRequestReq, PatchPasskeyReq, PublicCaptchaPolicyResp,
-    RefreshReq, RegisterReq, RequestEmailChangeReq, ResendRegisterActivationReq, SetupReq,
-    UpdateAvatarSourceReq, UpdateProfileReq,
+    PasswordResetConfirmReq, PasswordResetPreviewQuery, PasswordResetRequestReq, PatchPasskeyReq,
+    PublicCaptchaPolicyResp, RefreshReq, RegisterReq, RequestEmailChangeReq,
+    ResendRegisterActivationReq, SetupReq, UpdateAvatarSourceReq, UpdateProfileReq,
 };
 pub use external_auth::{ExternalAuthCallbackQuery, StartExternalAuthReq};
 pub use permissions::PermissionLocalizationQuery;

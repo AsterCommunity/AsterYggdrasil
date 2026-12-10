@@ -1119,27 +1119,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/contact-verification/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Consumes a contact verification token (registration activation, email
-         *     change, or password reset) and redirects the browser to a frontend page that
-         *     reflects the verification outcome.
-         */
-        get: operations["confirm_contact_verification"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/email/change": {
         parameters: {
             query?: never;
@@ -1154,6 +1133,24 @@ export interface paths {
          *     email to the new address.
          */
         post: operations["request_email_change"];
+        /** Cancels the pending email change; its link stops working. */
+        delete: operations["cancel_email_change"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email/change/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirms the email change with its mailed link, in a signed-in session of the account. */
+        post: operations["confirm_email_change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1616,6 +1613,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/password/reset/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tells the reset page, before its form, whether the link works and whether the reset also removes the account's passkeys, linked sign-ins and launcher sessions. */
+        get: operations["preview_password_reset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/password/reset/request": {
         parameters: {
             query?: never;
@@ -1744,6 +1758,23 @@ export interface paths {
          *     is not required and otherwise leaving the account pending email activation.
          */
         post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activates a self-registered account with its mailed link and its password, and signs it in. */
+        post: operations["activate_account"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2776,6 +2807,16 @@ export interface components {
             scope?: components["schemas"]["PermissionId"] | null;
             status?: components["schemas"]["UserBanStatus"] | null;
         };
+        /**
+         * @description Request body for activating a self-registered account: the mailed link's token and the
+         *     account's password, which signs it in.
+         */
+        ActivateAccountReq: {
+            /** @description The password the account registered with. */
+            password: string;
+            /** @description One-time activation token from the activation email. */
+            token: string;
+        };
         /** @description Generic response carrying a single human-readable message. */
         ActionMessageResp: {
             /** @description Message describing the completed action. */
@@ -3150,19 +3191,21 @@ export interface components {
             user_id?: number | null;
         };
         /**
+         * @description Who stands behind an account's address, as an administrator sees it.
+         * @enum {string}
+         */
+        AdminEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
+        /**
          * @description Administrator-facing view of a user account with hydrated activity
          *     summaries.
          */
         AdminUserInfo: {
-            /**
-             * Format: int64
-             * @description Number of currently active auth sessions.
-             */
-            active_session_count: number;
             /** @description Account creation time. */
             created_at: string;
             /** @description Normalized account email. */
             email: string;
+            /** @description Who stands behind the address. */
+            email_standing: components["schemas"]["AdminEmailStanding"];
             /** @description Time the email address was verified, if it has been. */
             email_verified_at?: string | null;
             /**
@@ -3174,8 +3217,6 @@ export interface components {
             must_change_password: boolean;
             /** @description Scoped permissions; populated only for operators. */
             operator_scopes: components["schemas"]["PermissionId"][];
-            /** @description Email awaiting verification before replacing the current one. */
-            pending_email?: string | null;
             /** @description Display profile summary including the avatar for admin viewing. */
             profile: components["schemas"]["UserProfileInfo"];
             /**
@@ -3340,7 +3381,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "auth.invitation_invalid" | "auth.invitation_expired" | "auth.invitation_accepted" | "auth.invitation_revoked" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "auth.invitation_invalid" | "auth.invitation_expired" | "auth.invitation_accepted" | "auth.invitation_revoked" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.email_change_limited" | "auth.link_not_valid" | "auth.sign_in_again" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -3584,7 +3625,7 @@ export interface components {
          *     restricted session that may only change the password.
          * @enum {string}
          */
-        AuthTokenStatus: "authenticated" | "password_change_required";
+        AuthTokenStatus: "authenticated" | "password_change_required" | "access_review_required";
         /**
          * @description Authenticated-user view returned by login, registration, and `/me`
          *     endpoints. Never includes credential material.
@@ -3606,11 +3647,6 @@ export interface components {
              *     explicitly loaded.
              */
             operator_scopes: components["schemas"]["PermissionId"][];
-            /**
-             * @description New email awaiting verification during an email change; `None` when no
-             *     change is in flight.
-             */
-            pending_email?: string | null;
             /**
              * @description Display name and avatar for the self audience; left at defaults by
              *     constructors that skip the profile lookup.
@@ -3841,6 +3877,11 @@ export interface components {
              *     the source name.
              */
             display_name?: string | null;
+        };
+        /** @description Request body for confirming an email change in a signed-in session. */
+        ConfirmEmailChangeReq: {
+            /** @description One-time token from the confirmation email sent to the new address. */
+            token: string;
         };
         /**
          * @description Result of creating a user; carries the one-time temporary password when
@@ -4225,15 +4266,12 @@ export interface components {
         CursorPage_AdminUserInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
-                /**
-                 * Format: int64
-                 * @description Number of currently active auth sessions.
-                 */
-                active_session_count: number;
                 /** @description Account creation time. */
                 created_at: string;
                 /** @description Normalized account email. */
                 email: string;
+                /** @description Who stands behind the address. */
+                email_standing: components["schemas"]["AdminEmailStanding"];
                 /** @description Time the email address was verified, if it has been. */
                 email_verified_at?: string | null;
                 /**
@@ -4245,8 +4283,6 @@ export interface components {
                 must_change_password: boolean;
                 /** @description Scoped permissions; populated only for operators. */
                 operator_scopes: components["schemas"]["PermissionId"][];
-                /** @description Email awaiting verification before replacing the current one. */
-                pending_email?: string | null;
                 /** @description Display profile summary including the avatar for admin viewing. */
                 profile: components["schemas"]["UserProfileInfo"];
                 /**
@@ -5257,25 +5293,19 @@ export interface components {
         };
         /** @description Summary of everything removed alongside a deleted user account. */
         DeleteAdminUserOutput: {
-            /** @description Number of Minecraft profiles removed. */
-            deleted_profile_count: number;
-            /** @description Number of profile-bound texture records and blobs removed. */
-            deleted_profile_texture_count: number;
-            /** @description Number of wardrobe texture records and blobs removed. */
-            deleted_wardrobe_texture_count: number;
-            /**
-             * Format: int64
-             * @description Number of auth sessions revoked.
-             */
-            revoked_session_count: number;
-            /**
-             * Format: int64
-             * @description Number of Yggdrasil access tokens revoked.
-             */
-            revoked_yggdrasil_token_count: number;
             /** @description Snapshot of the account just before deletion. */
             user: components["schemas"]["AdminUserInfo"];
         };
+        /**
+         * @description What a confirmation did.
+         * @enum {string}
+         */
+        EmailChangeConfirmed: "changed" | "choose_another";
+        /**
+         * @description What an email change request (or resend) did.
+         * @enum {string}
+         */
+        EmailChangeRequested: "sent" | "same_address";
         /** @description Enabled flag, priority, and numeric id cursor for prioritized toggle-like resources. */
         EnabledPriorityIdCursor: {
             /** @description Cursor enabled flag. */
@@ -6301,6 +6331,11 @@ export interface components {
             /** @description One-time reset token from the password reset email. */
             token: string;
         };
+        /**
+         * @description What a reset link would do, for the reset page before its form.
+         * @enum {string}
+         */
+        PasswordResetPreview: "keeps_credentials" | "removes_credentials" | "link_not_valid";
         /** @description Request body for requesting a password reset email. */
         PasswordResetRequestReq: {
             /**
@@ -6308,6 +6343,14 @@ export interface components {
              *     without revealing whether the account exists.
              */
             email: string;
+        };
+        /** @description Client-safe answer to a reset's confirmation; tokens travel in cookies. */
+        PasswordResetResponse: {
+            /**
+             * @description The session the reset opened, restricted to reviewing the account's access; absent when
+             *     the password is set but the account may not sign in right now.
+             */
+            session?: null | components["schemas"]["AuthTokenResponse"];
         };
         /** @description Request body for renaming an existing passkey. */
         PatchPasskeyReq: {
@@ -7439,8 +7482,6 @@ export interface components {
             id: number;
             /** @description Forces a password change before the account can continue after login. */
             must_change_password: boolean;
-            /** @description Email awaiting confirmation after a change request; replaces the primary email once verified. */
-            pending_email?: string | null;
             /** @description Stable identifier exposed outside the database instead of the numeric id; unique. */
             public_uuid: string;
             /** @description Account privilege level (`admin`, `operator`, or `user`). */
@@ -12078,15 +12119,12 @@ export interface operations {
                          *     summaries.
                          */
                         data?: {
-                            /**
-                             * Format: int64
-                             * @description Number of currently active auth sessions.
-                             */
-                            active_session_count: number;
                             /** @description Account creation time. */
                             created_at: string;
                             /** @description Normalized account email. */
                             email: string;
+                            /** @description Who stands behind the address. */
+                            email_standing: components["schemas"]["AdminEmailStanding"];
                             /** @description Time the email address was verified, if it has been. */
                             email_verified_at?: string | null;
                             /**
@@ -12098,8 +12136,6 @@ export interface operations {
                             must_change_password: boolean;
                             /** @description Scoped permissions; populated only for operators. */
                             operator_scopes: components["schemas"]["PermissionId"][];
-                            /** @description Email awaiting verification before replacing the current one. */
-                            pending_email?: string | null;
                             /** @description Display profile summary including the avatar for admin viewing. */
                             profile: components["schemas"]["UserProfileInfo"];
                             /**
@@ -12247,15 +12283,12 @@ export interface operations {
                          *     summaries.
                          */
                         data?: {
-                            /**
-                             * Format: int64
-                             * @description Number of currently active auth sessions.
-                             */
-                            active_session_count: number;
                             /** @description Account creation time. */
                             created_at: string;
                             /** @description Normalized account email. */
                             email: string;
+                            /** @description Who stands behind the address. */
+                            email_standing: components["schemas"]["AdminEmailStanding"];
                             /** @description Time the email address was verified, if it has been. */
                             email_verified_at?: string | null;
                             /**
@@ -12267,8 +12300,6 @@ export interface operations {
                             must_change_password: boolean;
                             /** @description Scoped permissions; populated only for operators. */
                             operator_scopes: components["schemas"]["PermissionId"][];
-                            /** @description Email awaiting verification before replacing the current one. */
-                            pending_email?: string | null;
                             /** @description Display profile summary including the avatar for admin viewing. */
                             profile: components["schemas"]["UserProfileInfo"];
                             /**
@@ -13189,26 +13220,48 @@ export interface operations {
             };
         };
     };
-    confirm_contact_verification: {
+    activate_account: {
         parameters: {
-            query?: {
-                /** @description One-time verification token from the confirmation email. */
-                token?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateAccountReq"];
+            };
+        };
         responses: {
-            /** @description Verification consumed and browser redirected */
-            302: {
+            /** @description Account activated and session cookies issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        data?: components["schemas"]["AuthTokenResponse"];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The link is not valid any more */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Wrong password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit or sign-in backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -13230,7 +13283,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Email change requested */
+            /** @description Confirmation sent to the new address, whoever owns it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13238,65 +13291,21 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description Authenticated-user view returned by login, registration, and `/me`
-                         *     endpoints. Never includes credential material.
-                         */
-                        data?: {
-                            /** @description Normalized account email. */
-                            email: string;
-                            /** @description Whether the account email has been verified. */
-                            email_verified: boolean;
-                            /**
-                             * Format: int64
-                             * @description Local user id.
-                             */
-                            id: number;
-                            /** @description Whether the account must change its password before normal use. */
-                            must_change_password: boolean;
-                            /**
-                             * @description Operator-only scope grants; empty for non-operator accounts unless
-                             *     explicitly loaded.
-                             */
-                            operator_scopes: components["schemas"]["PermissionId"][];
-                            /**
-                             * @description New email awaiting verification during an email change; `None` when no
-                             *     change is in flight.
-                             */
-                            pending_email?: string | null;
-                            /**
-                             * @description Display name and avatar for the self audience; left at defaults by
-                             *     constructors that skip the profile lookup.
-                             */
-                            profile: components["schemas"]["UserProfileInfo"];
-                            /** @description Account role (User, Operator, Admin). */
-                            role: components["schemas"]["UserRole"];
-                            /** @description Account status (active, disabled, pending activation). */
-                            status: components["schemas"]["UserStatus"];
-                            /** @description Unique login username (4-16 ASCII letters/digits/`_`/`-`). */
-                            username: string;
-                        };
+                        data?: components["schemas"]["EmailChangeRequested"];
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Validation error */
+            /** @description Invalid or refused address, or too many changes */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Missing or invalid access token */
+            /** @description Missing access token, or sign in again */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Account pending activation */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13320,7 +13329,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Email change confirmation resend request accepted */
+            /** @description Confirmation sent again */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13328,7 +13337,59 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Generic response carrying a single human-readable message. */
+                        data?: components["schemas"]["EmailChangeRequested"];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Too many changes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing access token, or sign in again */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No email change is pending */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No email change is pending any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
                         data?: {
                             /** @description Message describing the completed action. */
                             message: string;
@@ -13338,14 +13399,57 @@ export interface operations {
                     };
                 };
             };
-            /** @description No pending email change */
+            /** @description Missing access token, or sign in again */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmEmailChangeReq"];
+            };
+        };
+        responses: {
+            /** @description The address changed, or was taken meanwhile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        data?: components["schemas"]["EmailChangeConfirmed"];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The link is not valid any more */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Missing or invalid access token */
+            /** @description Missing access token, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13928,11 +14032,6 @@ export interface operations {
                              */
                             operator_scopes: components["schemas"]["PermissionId"][];
                             /**
-                             * @description New email awaiting verification during an email change; `None` when no
-                             *     change is in flight.
-                             */
-                            pending_email?: string | null;
-                            /**
                              * @description Display name and avatar for the self audience; left at defaults by
                              *     constructors that skip the profile lookup.
                              */
@@ -14102,11 +14201,6 @@ export interface operations {
                              *     explicitly loaded.
                              */
                             operator_scopes: components["schemas"]["PermissionId"][];
-                            /**
-                             * @description New email awaiting verification during an email change; `None` when no
-                             *     change is in flight.
-                             */
-                            pending_email?: string | null;
                             /**
                              * @description Display name and avatar for the self audience; left at defaults by
                              *     constructors that skip the profile lookup.
@@ -14633,6 +14727,41 @@ export interface operations {
             };
         };
     };
+    preview_password_reset: {
+        parameters: {
+            query: {
+                /** @description One-time reset token from the reset email. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the reset link would do */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        data?: components["schemas"]["PasswordResetPreview"];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     confirm_password_reset: {
         parameters: {
             query?: never;
@@ -14646,7 +14775,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Password reset successful */
+            /** @description Password reset; with a session, its cookies are issued for reviewing access */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14654,25 +14783,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Generic response carrying a single human-readable message. */
-                        data?: {
-                            /** @description Message describing the completed action. */
-                            message: string;
-                        };
+                        data?: components["schemas"]["PasswordResetResponse"];
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invalid token or password */
+            /** @description The link is not valid any more, or the password breaks the rules */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Reset token expired */
-            410: {
                 headers: {
                     [name: string]: unknown;
                 };

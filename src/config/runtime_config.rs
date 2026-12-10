@@ -21,8 +21,7 @@ use aster_forge_utils::url::PublicSiteOrigins;
 
 use crate::config::audit::AuditLogRuntimeSettings;
 use crate::config::auth_runtime::{
-    RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeContactVerificationPolicy,
-    RuntimeEmailCodeLoginPolicy,
+    RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeEmailCodeLoginPolicy,
 };
 use crate::config::branding::Branding;
 use crate::config::definitions::{CONFIG_REGISTRY, GRAVATAR_BASE_URL, PUBLIC_SITE_URL, Product};
@@ -53,7 +52,6 @@ pub struct RuntimeConfig {
 struct Derived {
     audit_log: DerivedConfig<AuditLogRuntimeSettings>,
     auth: DerivedConfig<RuntimeAuthPolicy>,
-    contact_verification: DerivedConfig<RuntimeContactVerificationPolicy>,
     email_code_login: DerivedConfig<RuntimeEmailCodeLoginPolicy>,
     captcha: DerivedConfig<RuntimeCaptchaPolicy>,
     local_email_policy: DerivedConfig<LocalEmailPolicy>,
@@ -125,9 +123,6 @@ impl RuntimeConfig {
 
     /// The email verification lifetimes and cooldowns.
     #[must_use]
-    pub fn contact_verification(&self) -> Arc<RuntimeContactVerificationPolicy> {
-        self.derived.contact_verification.get()
-    }
 
     /// The email-code sign-in settings.
     #[must_use]
@@ -213,10 +208,6 @@ impl Derived {
         Ok(Self {
             audit_log: DerivedConfig::new(loaded, AuditLogRuntimeSettings::build)?,
             auth: DerivedConfig::new(loaded, RuntimeAuthPolicy::build)?,
-            contact_verification: DerivedConfig::new(
-                loaded,
-                RuntimeContactVerificationPolicy::build,
-            )?,
             email_code_login: DerivedConfig::new(loaded, RuntimeEmailCodeLoginPolicy::build)?,
             captcha: DerivedConfig::new(loaded, RuntimeCaptchaPolicy::build)?,
             local_email_policy: DerivedConfig::new(loaded, LocalEmailPolicy::build)?,

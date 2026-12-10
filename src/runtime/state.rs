@@ -4,6 +4,7 @@ use crate::api::middleware::rate_limit::{IpRateLimits, rate_limit_metrics};
 use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
+use crate::runtime::accounts::AccountKernel;
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
@@ -63,6 +64,8 @@ pub struct AppState {
     /// Registry of valid permission identifiers used at authorization
     /// boundaries; built-in table plus any injected extras.
     pub permission_registry: Arc<aster_yggdrasil_model::types::permission::PermissionRegistry>,
+    /// Forge's account kernel: accounts, sessions, the password verifier.
+    pub accounts: AccountKernel,
 }
 
 /// Injectable subset of [`AppState`]: the components built during startup
@@ -94,6 +97,8 @@ pub struct AppStateParts {
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
+    /// Forge's account kernel, connected from the migrated database.
+    pub accounts: AccountKernel,
 }
 
 impl AppState {
@@ -126,6 +131,7 @@ impl AppState {
             config_sync: parts.config_sync,
             metrics: parts.metrics,
             audit_writer: parts.audit_writer,
+            accounts: parts.accounts,
             audit_store: parts.audit_store,
             system_config: parts.system_config,
             started_at: Self::new_started_at(),

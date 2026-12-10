@@ -61,7 +61,6 @@ const user: AuthUserInfo = {
 	email: "alex@example.com",
 	email_verified: true,
 	must_change_password: false,
-	pending_email: null,
 	role: "user",
 	status: "active",
 	profile: {
@@ -351,42 +350,24 @@ describe("LoginPage", () => {
 		).toHaveAttribute("href", "/app/reset-password");
 	});
 
-	it.each([
-		[
-			"/app/login?contact_verification=register-activated",
-			"login.activationSuccess",
-			"success",
-		],
-		[
-			"/app/login?contact_verification=invalid",
-			"login.contactVerificationInvalid",
-			"error",
-		],
-		[
-			"/app/login?contact_verification=expired",
-			"login.contactVerificationExpired",
-			"error",
-		],
-		[
-			"/app/login?contact_verification=missing",
-			"login.contactVerificationMissing",
-			"error",
-		],
-		[
-			"/app/login?password_reset=success",
-			"login.passwordResetSuccess",
-			"success",
-		],
-	] as const)("shows redirect toast for %s", async (entry, message, kind) => {
-		renderLoginPage(entry);
+	it("shows the password reset toast after the reset page returns", async () => {
+		renderLoginPage("/app/login?password_reset=success");
 
-		await waitFor(() => {
-			if (kind === "success") {
-				expect(toastMock.success).toHaveBeenCalledWith(message);
-			} else {
-				expect(toastMock.error).toHaveBeenCalledWith(message);
-			}
-		});
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith(
+				"login.passwordResetSuccess",
+			),
+		);
+	});
+
+	it("ignores the retired contact verification redirect", async () => {
+		renderLoginPage("/app/login?contact_verification=register-activated");
+
+		expect(
+			await screen.findByRole("link", { name: "login.forgotPassword" }),
+		).toBeInTheDocument();
+		expect(toastMock.success).not.toHaveBeenCalled();
+		expect(toastMock.error).not.toHaveBeenCalled();
 	});
 
 	it("preserves caret position when editing login fields in the middle", async () => {

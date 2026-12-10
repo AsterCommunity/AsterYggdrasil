@@ -7,10 +7,8 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::db::repository::user_profile_repo;
-use crate::errors::Result;
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use aster_yggdrasil_model::entities::{user, user_profile};
+use crate::runtime::RuntimeConfigRuntimeState;
+use crate::services::user::account::AccountUser;
 use aster_yggdrasil_model::types::user::AvatarSource;
 
 use super::shared::{AVATAR_SIZE_LG, AVATAR_SIZE_SM, stored_avatar_prefix};
@@ -66,15 +64,13 @@ fn avatar_api_path(user_id: i64, version: i32, size: u32, audience: AvatarAudien
 }
 
 fn build_avatar_info(
-    user: &user::Model,
-    profile: Option<&user_profile::Model>,
+    user: &AccountUser,
     audience: AvatarAudience,
     gravatar_base_url: &str,
 ) -> AvatarInfo {
-    let source = profile
-        .map(|profile| profile.avatar_source)
-        .unwrap_or(AvatarSource::None);
-    let version = profile.map(|profile| profile.avatar_version).unwrap_or(0);
+    let profile = user.profile();
+    let source = profile.avatar_source;
+    let version = profile.avatar_version;
 
     match source {
         AvatarSource::None => AvatarInfo {
@@ -85,8 +81,16 @@ fn build_avatar_info(
         },
         AvatarSource::Gravatar => AvatarInfo {
             source,
-            url_512: Some(gravatar_url(&user.email, AVATAR_SIZE_SM, gravatar_base_url)),
-            url_1024: Some(gravatar_url(&user.email, AVATAR_SIZE_LG, gravatar_base_url)),
+            url_512: Some(gravatar_url(
+                user.email(),
+                AVATAR_SIZE_SM,
+                gravatar_base_url,
+            )),
+            url_1024: Some(gravatar_url(
+                user.email(),
+                AVATAR_SIZE_LG,
+                gravatar_base_url,
+            )),
             version,
         },
         AvatarSource::Upload => {
@@ -95,9 +99,9 @@ fn build_avatar_info(
             AvatarInfo {
                 source,
                 url_512: has_upload
-                    .then(|| avatar_api_path(user.id, version, AVATAR_SIZE_SM, audience)),
+                    .then(|| avatar_api_path(user.id(), version, AVATAR_SIZE_SM, audience)),
                 url_1024: has_upload
-                    .then(|| avatar_api_path(user.id, version, AVATAR_SIZE_LG, audience)),
+                    .then(|| avatar_api_path(user.id(), version, AVATAR_SIZE_LG, audience)),
                 version,
             }
         }
@@ -105,40 +109,32 @@ fn build_avatar_info(
 }
 
 /// Assembles the display profile (display name plus avatar URLs for the
-/// audience) from an account and its optional profile record.
+/// audience) from an account and its profile row.
 pub fn build_profile_info(
-    user: &user::Model,
-    profile: Option<&user_profile::Model>,
+    user: &AccountUser,
     audience: AvatarAudience,
     gravatar_base_url: &str,
 ) -> UserProfileInfo {
     UserProfileInfo {
-        display_name: profile.and_then(|profile| profile.display_name.clone()),
-        avatar: build_avatar_info(user, profile, audience, gravatar_base_url),
+        display_name: user.profile().display_name.clone(),
+        avatar: build_avatar_info(user, audience, gravatar_base_url),
     }
 }
 
-/// Batch-loads profile records for the given accounts and returns a map of
-/// user id to display profile, suitable for hydrating listings.
-pub async fn get_profile_info_map<S>(
+/// The display profiles of `users`, keyed by user id, for hydrating listings.
+pub fn profile_info_map<S: RuntimeConfigRuntimeState>(
     state: &S,
-    users: &[user::Model],
+    users: &[AccountUser],
     audience: AvatarAudience,
-) -> Result<HashMap<i64, UserProfileInfo>>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    let user_ids: Vec<i64> = users.iter().map(|user| user.id).collect();
-    let profiles = user_profile_repo::find_by_user_ids(state.reader_db(), &user_ids).await?;
+) -> HashMap<i64, UserProfileInfo> {
     let gravatar_base_url = resolve_gravatar_base_url(state);
-
-    Ok(users
+    users
         .iter()
         .map(|user| {
             (
-                user.id,
-                build_profile_info(user, profiles.get(&user.id), audience, &gravatar_base_url),
+                user.id(),
+                build_profile_info(user, audience, &gravatar_base_url),
             )
         })
-        .collect())
+        .collect()
 }

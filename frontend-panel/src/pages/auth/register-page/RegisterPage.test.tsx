@@ -55,7 +55,6 @@ const user: AuthUserInfo = {
 	email: "alex@example.com",
 	email_verified: true,
 	must_change_password: false,
-	pending_email: null,
 	role: "user",
 	status: "active",
 	profile: {
@@ -117,6 +116,37 @@ describe("RegisterPage", () => {
 			}),
 		);
 		expect(toastMock.success).toHaveBeenCalledWith("login.registerSuccess");
+	});
+
+	it("answers 'check your mail' when activation is on, whatever the address", async () => {
+		authServiceMock.register.mockResolvedValueOnce({
+			expires_in: 0,
+			requires_activation: true,
+		});
+		renderRegisterPage();
+
+		fireEvent.change(await screen.findByLabelText("login.username"), {
+			target: { value: "alex-1" },
+		});
+		fireEvent.change(screen.getByLabelText("login.email"), {
+			target: { value: "taken@example.com" },
+		});
+		fireEvent.change(screen.getByLabelText("login.password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.change(screen.getByLabelText("login.confirmPassword"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByLabelText("login.acceptTerms"));
+		fireEvent.click(screen.getByRole("button", { name: "login.registerNow" }));
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith(
+				"login.registerActivationSent",
+			),
+		);
+		expect(toastMock.error).not.toHaveBeenCalled();
+		expect(useAuthStore.getState().user).toBeNull();
 	});
 
 	it("trims register identity fields after zod validation", async () => {

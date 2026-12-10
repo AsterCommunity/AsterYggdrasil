@@ -48,28 +48,28 @@ pub struct Model {
 pub enum Relation {
     /// Owning user account.
     #[sea_orm(
-        belongs_to = "super::user::Entity",
+        belongs_to = "super::account_profile::Entity",
         from = "Column::UserId",
-        to = "super::user::Column::Id"
+        to = "super::account_profile::Column::Id"
     )]
     User,
-    /// Launcher tokens that selected this profile at login.
-    #[sea_orm(has_many = "super::yggdrasil_token::Entity")]
-    YggdrasilTokens,
+    /// Launcher sessions that selected this profile.
+    #[sea_orm(has_many = "super::yggdrasil_session_extra::Entity")]
+    YggdrasilSessions,
     /// Current texture bindings of this profile.
     #[sea_orm(has_many = "super::minecraft_profile_texture::Entity")]
     MinecraftProfileTextures,
 }
 
-impl Related<super::user::Entity> for Entity {
+impl Related<super::account_profile::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::User.def()
     }
 }
 
-impl Related<super::yggdrasil_token::Entity> for Entity {
+impl Related<super::yggdrasil_session_extra::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::YggdrasilTokens.def()
+        Relation::YggdrasilSessions.def()
     }
 }
 

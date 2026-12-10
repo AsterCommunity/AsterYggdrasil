@@ -7,10 +7,6 @@ import {
 	appendAuthRedirectStatus,
 } from "@/lib/authRedirectToast";
 import {
-	clearContactVerificationRedirectSearch,
-	getContactVerificationRedirectState,
-} from "@/lib/contactVerificationRedirect";
-import {
 	clearPasswordResetRedirectSearch,
 	getPasswordResetRedirectState,
 } from "@/lib/passwordResetRedirect";
@@ -59,8 +55,6 @@ export function useExternalAuthRecovery({
 	);
 
 	useEffect(() => {
-		const contactVerification =
-			getContactVerificationRedirectState(locationSearch);
 		const passwordReset = getPasswordResetRedirectState(locationSearch);
 		const searchParams = new URLSearchParams(locationSearch);
 		const externalAuthStatus = searchParams.get("external_auth");
@@ -68,18 +62,8 @@ export function useExternalAuthRecovery({
 		const externalAuthMessage = searchParams.get("message");
 		const externalAuthReturnPath =
 			searchParams.get("return_path") || accountPaths.home;
-		if (!contactVerification && !passwordReset && !externalAuthStatus) {
+		if (!passwordReset && !externalAuthStatus) {
 			return;
-		}
-
-		if (contactVerification?.status === "register-activated") {
-			toast.success(t("login.activationSuccess"));
-		} else if (contactVerification?.status === "invalid") {
-			toast.error(t("login.contactVerificationInvalid"));
-		} else if (contactVerification?.status === "expired") {
-			toast.error(t("login.contactVerificationExpired"));
-		} else if (contactVerification?.status === "missing") {
-			toast.error(t("login.contactVerificationMissing"));
 		}
 
 		if (passwordReset?.status === "success") {
@@ -111,10 +95,8 @@ export function useExternalAuthRecovery({
 			toast.error(externalAuthMessage || t("login.externalAuthFailed"));
 		}
 
-		const nextContactSearch =
-			clearContactVerificationRedirectSearch(locationSearch);
 		const cleanedParams = new URLSearchParams(
-			clearPasswordResetRedirectSearch(nextContactSearch),
+			clearPasswordResetRedirectSearch(locationSearch),
 		);
 		cleanedParams.delete("external_auth");
 		cleanedParams.delete("code");

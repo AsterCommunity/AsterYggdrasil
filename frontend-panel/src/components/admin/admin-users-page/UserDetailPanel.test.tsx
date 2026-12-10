@@ -44,7 +44,7 @@ vi.mock("@/services/permissionService", () => ({
 }));
 
 const user = createAdminUser({
-	active_session_count: 2,
+	email_standing: "assumed",
 	email_verified_at: null,
 	profile_count: 3,
 	profile: {
@@ -103,7 +103,7 @@ describe("UserDetailPanel", () => {
 		expect(screen.getByText("安全操作")).toBeInTheDocument();
 		expect(screen.getByText("@alex · alex@example.com")).toBeInTheDocument();
 		expect(screen.getByText("角色档案")).toBeInTheDocument();
-		expect(screen.getByText("活跃会话")).toBeInTheDocument();
+		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
 		expect(screen.queryByText("会话版本")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "保存更改" })).toBeDisabled();
 	});
@@ -354,14 +354,7 @@ describe("UserDetailPanel", () => {
 		});
 	});
 
-	it("locks super admin role and status controls", () => {
-		renderPanel({ id: 1, role: "admin", status: "active" });
-
-		expect(screen.getByRole("combobox", { name: "角色" })).toBeDisabled();
-		expect(screen.getByRole("combobox", { name: "状态" })).toBeDisabled();
-	});
-
-	it("saves super admin profile fields without role or status payload", () => {
+	it("saves the first account's profile fields without role or status payload", () => {
 		const { onUpdate } = renderPanel({
 			id: 1,
 			role: "admin",
@@ -478,15 +471,15 @@ describe("UserDetailPanel", () => {
 		expect(onRevokeSessions).toHaveBeenCalledWith(7);
 	});
 
-	it("disables session revocation when there are no active sessions", () => {
-		renderPanel({ active_session_count: 0 });
+	it("keeps session revocation available: the list carries no session count", () => {
+		renderPanel();
 		const securitySection = screen
 			.getByText("安全操作")
 			.closest("section") as HTMLElement;
 
 		expect(
 			within(securitySection).getByRole("button", { name: "注销会话" }),
-		).toBeDisabled();
+		).toBeEnabled();
 	});
 
 	it("navigates back to the user list from the page action", () => {

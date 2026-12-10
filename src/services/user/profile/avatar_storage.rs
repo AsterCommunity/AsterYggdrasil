@@ -1,7 +1,7 @@
 //! Avatar object storage key helpers.
 
 use crate::runtime::TextureStorageRuntimeState;
-use aster_yggdrasil_model::entities::user_profile;
+use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::user::AvatarSource;
 
 use super::shared::{AVATAR_SIZE_LG, AVATAR_SIZE_SM, stored_avatar_prefix};
@@ -20,9 +20,9 @@ fn expected_user_avatar_prefix(user_id: i64, version: i32) -> String {
     user_avatar_prefix(user_id, version)
 }
 
-pub(super) fn resolve_stored_avatar_prefix(profile: &user_profile::Model) -> Option<&str> {
-    let stored_prefix = stored_avatar_prefix(Some(profile))?;
-    let expected = expected_user_avatar_prefix(profile.user_id, profile.avatar_version);
+pub(super) fn resolve_stored_avatar_prefix(profile: &account_profile::Model) -> Option<&str> {
+    let stored_prefix = stored_avatar_prefix(profile)?;
+    let expected = expected_user_avatar_prefix(profile.id, profile.avatar_version);
     if stored_prefix == expected {
         Some(stored_prefix)
     } else {
@@ -31,7 +31,7 @@ pub(super) fn resolve_stored_avatar_prefix(profile: &user_profile::Model) -> Opt
 }
 
 pub(super) fn resolve_stored_avatar_variant_key(
-    profile: &user_profile::Model,
+    profile: &account_profile::Model,
     size: u32,
 ) -> Option<String> {
     resolve_stored_avatar_prefix(profile).map(|prefix| user_avatar_variant_key(prefix, size))
@@ -51,16 +51,16 @@ pub(super) async fn delete_avatar_variant_objects<S: TextureStorageRuntimeState>
 
 pub(crate) async fn delete_upload_objects<S: TextureStorageRuntimeState>(
     state: &S,
-    profile: &user_profile::Model,
+    profile: &account_profile::Model,
 ) {
     if profile.avatar_source != AvatarSource::Upload {
         return;
     }
 
     let Some(prefix) = resolve_stored_avatar_prefix(profile) else {
-        if stored_avatar_prefix(Some(profile)).is_some() {
+        if stored_avatar_prefix(profile).is_some() {
             tracing::warn!(
-                user_id = profile.user_id,
+                user_id = profile.id,
                 avatar_version = profile.avatar_version,
                 "skip avatar cleanup for invalid stored avatar key"
             );
@@ -77,9 +77,10 @@ mod tests {
 
     use super::*;
 
-    fn profile_with_key(user_id: i64, version: i32, avatar_key: &str) -> user_profile::Model {
-        user_profile::Model {
-            user_id,
+    fn profile_with_key(user_id: i64, version: i32, avatar_key: &str) -> account_profile::Model {
+        account_profile::Model {
+            id: user_id,
+            role: aster_yggdrasil_model::types::user::UserRole::User,
             display_name: None,
             avatar_source: AvatarSource::Upload,
             avatar_key: Some(avatar_key.to_string()),

@@ -6,8 +6,8 @@ use aster_yggdrasil_model::entities::passkey::{self, Entity as Passkey};
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
 use chrono::Utc;
 use sea_orm::{
-    ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, sea_query::Expr,
+    ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
 /// Lists all passkeys registered by a user, most recently used first, then newest created.
@@ -53,14 +53,22 @@ pub async fn list_for_user_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
+}
+
+/// Loads a passkey by id; `None` once it was removed.
+pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<passkey::Model>> {
+    Passkey::find_by_id(id)
+        .one(db)
+        .await
+        .map_err(AsterError::from)
 }
 
 /// Loads a passkey by id, scoped to its owner.
 ///
 /// Returns `None` when the passkey does not exist or belongs to a different user.
-pub async fn find_by_id_for_user(
-    db: &DatabaseConnection,
+pub async fn find_by_id_for_user<C: ConnectionTrait>(
+    db: &C,
     id: i64,
     user_id: i64,
 ) -> Result<Option<passkey::Model>> {
@@ -75,8 +83,8 @@ pub async fn find_by_id_for_user(
 /// Loads a passkey by its WebAuthn credential id during authentication.
 ///
 /// Returns `None` when no credential with that id is registered.
-pub async fn find_by_credential_id(
-    db: &DatabaseConnection,
+pub async fn find_by_credential_id<C: ConnectionTrait>(
+    db: &C,
     credential_id: &str,
 ) -> Result<Option<passkey::Model>> {
     Passkey::find()
@@ -202,4 +210,19 @@ pub async fn delete_for_user(db: &DatabaseConnection, id: i64, user_id: i64) -> 
         .await
         .map_err(AsterError::from)?;
     Ok(result.rows_affected == 1)
+}
+
+/// Deletes every passkey of `user_id`, in the account's transaction (after Forge's lock of the
+/// account): a reset of an unproven account removes what signs in without a password. Returns
+/// how many were deleted.
+pub async fn delete_all_for_user_in<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    user_id: i64,
+) -> Result<u64> {
+    let result = Passkey::delete_many()
+        .filter(passkey::Column::UserId.eq(user_id))
+        .exec(txn)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected)
 }

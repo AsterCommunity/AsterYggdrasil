@@ -73,8 +73,8 @@ where
                 )?;
                 csrf::ensure_double_submit_token(req.request())?;
             }
-            let user = local::current_user(state.get_ref(), req.request()).await?;
-            let user = local::auth_request_user_info(state.get_ref(), user).await?;
+            let signed_in = local::current_user(state.get_ref(), req.request()).await?;
+            let user = local::auth_request_user_info(state.get_ref(), signed_in.user()).await?;
 
             tracing::Span::current().record("user_id", user.id);
             req.extensions_mut().insert(user);
