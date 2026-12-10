@@ -15,6 +15,8 @@
 pub use sea_orm_migration::prelude::*;
 
 mod coordination;
+#[cfg(test)]
+mod infra_adoption_tests;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
 mod m20260615_000002_minecraft_textures;
