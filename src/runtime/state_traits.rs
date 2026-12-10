@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::config::{Config, RuntimeConfig};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
-use aster_forge_config::ConfigSyncRuntime;
+use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
@@ -36,6 +36,9 @@ pub trait AppConfigRuntimeState {
 pub trait RuntimeConfigRuntimeState {
     /// Hot-reloaded runtime configuration shared across processes.
     fn runtime_config(&self) -> &Arc<RuntimeConfig>;
+    /// The store of the system settings the runtime configuration caches: every settings read
+    /// and write goes through it.
+    fn system_config(&self) -> &SystemConfigStore;
 }
 
 /// Exposes the cross-process runtime configuration change propagation runtime.
@@ -66,6 +69,8 @@ pub trait MetricsRuntimeState {
 pub trait AuditRuntimeState {
     /// Audit writer all audit admissions go through.
     fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter>;
+    /// Audit log store the admin queries read through.
+    fn audit_store(&self) -> &aster_forge_audit::AuditLogStore;
 }
 
 /// Exposes Forge's account kernel: accounts, sessions, the password verifier.
@@ -150,6 +155,10 @@ impl RuntimeConfigRuntimeState for AppState {
     fn runtime_config(&self) -> &Arc<RuntimeConfig> {
         self.runtime_config()
     }
+
+    fn system_config(&self) -> &SystemConfigStore {
+        self.system_config()
+    }
 }
 
 impl ConfigSyncRuntimeState for AppState {
@@ -179,6 +188,10 @@ impl MetricsRuntimeState for AppState {
 impl AuditRuntimeState for AppState {
     fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter> {
         self.audit_writer()
+    }
+
+    fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
+        self.audit_store()
     }
 }
 

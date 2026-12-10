@@ -4,8 +4,8 @@ use super::contact_verification::issue_contact_verification_token;
 use super::session::{AuthTokenBundle, issue_tokens};
 use super::shared::{AuthUserInfo, validate_identity_input};
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY;
-use crate::config::site_url::{PUBLIC_SITE_URL_KEY, normalize_public_site_url_config_value};
+use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION;
+use crate::config::definitions::{CONFIG_REGISTRY, PUBLIC_SITE_URL};
 use crate::db::repository::{system_config_repo, user_repo};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
@@ -110,7 +110,16 @@ where
                 "failed to serialize setup public_site_url",
                 AsterError::internal_error,
             )?;
-            Some(normalize_public_site_url_config_value(&value)?)
+            Some(
+                CONFIG_REGISTRY
+                    .normalize_value(
+                        &**state.runtime_config().values(),
+                        PUBLIC_SITE_URL.key(),
+                        &value,
+                    )?
+                    .as_str()
+                    .to_owned(),
+            )
         }
         None => None,
     };
@@ -129,7 +138,7 @@ where
     // rolls the whole bootstrap back.
     let (user, saved_site_url) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
+            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION.key()).await?;
             if user_repo::count_all(txn).await? > 0 {
                 return Err(AsterError::validation_error_code(
                     AsterErrorCode::AuthSetupAlreadyCompleted,
@@ -150,7 +159,7 @@ where
                 Some(value) => Some(
                     system_config_repo::upsert_with_options(
                         txn,
-                        PUBLIC_SITE_URL_KEY,
+                        PUBLIC_SITE_URL.key(),
                         &value,
                         None,
                         Some(user.id),
@@ -195,8 +204,7 @@ where
     S: SharedRuntimeState,
 {
     tracing::debug!(username, "starting local user registration");
-    let auth_policy =
-        crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let auth_policy = state.runtime_config().auth();
     if !auth_policy.allow_user_registration {
         tracing::debug!(
             username,
@@ -207,10 +215,9 @@ where
             "registration is disabled",
         ));
     }
-    crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-        state.runtime_config(),
-    )
-    .check(email)?;
+    (state.runtime_config(),)
+        .local_email_policy()
+        .check(email)?;
 
     // The first-user decision runs on the writer inside one transaction,
     // serialized on the registration sentinel row (the always-present
@@ -225,7 +232,7 @@ where
         crate::services::auth::local::hash_password_with_runtime(state, password).await?;
     let user =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION_KEY).await?;
+            system_config_repo::lock_by_key(txn, AUTH_ALLOW_USER_REGISTRATION.key()).await?;
             let is_first_user = user_repo::count_all(txn).await? == 0;
             let role = if is_first_user {
                 UserRole::Admin
@@ -236,7 +243,7 @@ where
             if auth_policy.register_activation_enabled && !is_first_user {
                 let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::
                     from_runtime_config(state.runtime_config());
-                let site_name = crate::config::branding::title_or_default(state.runtime_config());
+                let site_name = state.runtime_config().branding().title.clone();
                 let user = super::shared::create_user_with_role(
                     txn,
                     state,

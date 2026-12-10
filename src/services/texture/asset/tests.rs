@@ -64,7 +64,9 @@ pub(super) async fn test_state(texture_root: String) -> AppState {
         cache,
         texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
     })
     .expect("texture service test AppState should build")

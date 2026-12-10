@@ -1,7 +1,7 @@
 use crate::config::operations;
-use crate::db::repository::{background_task_repo, system_config_repo};
+use crate::db::repository::background_task_repo;
 use crate::errors::Result;
-use crate::runtime::DatabaseRuntimeState;
+use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_db::transaction;
 use aster_forge_tasks::TaskLease;
 use aster_yggdrasil_model::entities::background_task;
@@ -18,7 +18,7 @@ struct BackgroundTaskClaimStore<'a, State> {
 impl<State> aster_forge_tasks::TaskClaimStore<background_task::Model, BackgroundTaskKind, TaskLane>
     for BackgroundTaskClaimStore<'_, State>
 where
-    State: DatabaseRuntimeState + Sync,
+    State: DatabaseRuntimeState + RuntimeConfigRuntimeState + Sync,
 {
     type Error = crate::errors::AsterError;
 
@@ -37,7 +37,13 @@ where
         let claim_limit = aster_forge_tasks::claim_limit_to_u64(request.max_claim);
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
+            let _concurrency_setting = self
+                .state
+                .system_config()
+                .lock_key_in(
+                    txn,
+                    crate::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
+                )
                 .await?;
             let active = background_task_repo::count_active_processing_by_kinds(
                 txn,

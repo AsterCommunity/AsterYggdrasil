@@ -1,25 +1,14 @@
-//! One database per test on the backend the environment names, and the migration runs.
-
-use std::sync::OnceLock;
+//! One database per test on the configured backend (`test_support::test_database`), and the
+//! migration runs.
 
 use aster_forge_db::schema::ForgeReady;
 use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
 use aster_forge_db_migration::{ForgeMigrationsError, MigrationLockOptions};
 use aster_forge_test::database::TestDatabase;
-use aster_forge_test::suite::TestContainerSuite;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 
-use crate::test_support::system_clock;
+use crate::test_support::{system_clock, test_database};
 use crate::{Migrator, database_migration_lock_options, forge_migrations};
-
-/// The variable naming the backend, as in the application's tests.
-const BACKEND_VARIABLE: &str = "ASTER_TEST_DATABASE_BACKEND";
-
-/// The containers of this crate's tests: `aster-test-asteryggdrasil-migration-<checkout>-<service>`.
-fn suite() -> &'static TestContainerSuite {
-    static SUITE: OnceLock<TestContainerSuite> = OnceLock::new();
-    SUITE.get_or_init(|| TestContainerSuite::new("asteryggdrasil-migration"))
-}
 
 /// A database and a pool on it.
 pub(super) struct Database {
@@ -28,15 +17,9 @@ pub(super) struct Database {
 }
 
 impl Database {
-    /// An empty database on the environment's backend.
+    /// An empty database on the configured backend.
     pub(super) async fn new(prefix: &str) -> Self {
-        let backend = std::env::var(BACKEND_VARIABLE).unwrap_or_default();
-        let fixture = match backend.as_str() {
-            "" | "sqlite" => TestDatabase::sqlite(prefix),
-            "postgres" => TestDatabase::postgres(suite(), prefix).await,
-            "mysql" => TestDatabase::mysql(suite(), prefix).await,
-            other => panic!("{BACKEND_VARIABLE}={other:?}: expected sqlite, postgres or mysql"),
-        };
+        let fixture = test_database(prefix).await;
         let db = fixture.connect().await;
         Self { fixture, db }
     }

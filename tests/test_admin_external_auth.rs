@@ -21,7 +21,7 @@ async fn admin_external_auth_requires_authentication() {
 async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
+        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     ));
     let app = create_test_app!(state.clone());

@@ -38,7 +38,7 @@ pub(crate) async fn list_tasks_paginated_for_admin(
     filters: AdminTaskListFilters,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<TaskInfo, DateTimeIdCursor>> {
-    let limit = limit.clamp(1, operations::task_list_max_limit(state.runtime_config()));
+    let limit = limit.clamp(1, state.runtime_config().operations().task_list_max_limit);
     tracing::debug!(
         limit,
         kind = ?filters.kind,

@@ -55,7 +55,7 @@ pub async fn find_cursor_filtered<C: ConnectionTrait>(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Lists up to `limit` most recently updated tasks, newest first.

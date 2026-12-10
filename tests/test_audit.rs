@@ -7,7 +7,7 @@ use actix_web::test;
 use aster_forge_mail::{
     MailDeliveryError, MailMessage, MailSendResult, MailSender, MailTemplateCode, StoredMailPayload,
 };
-use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
+use aster_yggdrasil::config::definitions::BRANDING_TITLE;
 use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::{audit_log, background_task};
 use aster_yggdrasil::runtime::AppState;
@@ -725,7 +725,7 @@ async fn admin_can_list_filter_and_page_audit_logs() {
     let _login_token = login_user!(app, "admin", "password1234");
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{BRANDING_TITLE_KEY}"))
+        .uri(&format!("/api/v1/admin/config/{BRANDING_TITLE.key()}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "Audit Test Title"
@@ -772,11 +772,11 @@ async fn admin_can_list_filter_and_page_audit_logs() {
 
     let config = find_action(items, "config_update");
     assert_eq!(config["entity_type"], "system_config");
-    assert_eq!(config["entity_name"], BRANDING_TITLE_KEY);
+    assert_eq!(config["entity_name"], BRANDING_TITLE.key());
     assert_eq!(config["presentation"]["summary"]["code"], "config_update");
     assert_eq!(
         config["presentation"]["summary"]["params"]["key"],
-        BRANDING_TITLE_KEY
+        BRANDING_TITLE.key()
     );
     assert_eq!(
         config["presentation"]["detail"]["code"],
@@ -792,7 +792,10 @@ async fn admin_can_list_filter_and_page_audit_logs() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["total"], 1);
     assert_eq!(body["data"]["items"][0]["action"], "config_update");
-    assert_eq!(body["data"]["items"][0]["entity_name"], BRANDING_TITLE_KEY);
+    assert_eq!(
+        body["data"]["items"][0]["entity_name"],
+        BRANDING_TITLE.key()
+    );
 
     let req = test::TestRequest::get()
         .uri("/api/v1/admin/audit-logs?limit=9999")

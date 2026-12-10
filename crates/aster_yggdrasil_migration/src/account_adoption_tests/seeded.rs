@@ -1,24 +1,13 @@
 //! The adoption on the pre-adoption databases (`tmp/ygg-pre-adoption-db`, `MANIFEST.md`): ignored,
-//! run by `scripts/check-seeded-account-adoption.sh`, which restores a copy and passes its URL in
-//! `YGG_SEEDED_DATABASE_URL`.
+//! run by `scripts/check-seeded-adoption.sh` (the collision case with the `collision` variant),
+//! which restores a copy and passes its URL in `YGG_SEEDED_DATABASE_URL`.
 
-use sea_orm_migration::sea_orm::{ConnectOptions, Database, DatabaseBackend, DatabaseConnection};
+use sea_orm_migration::sea_orm::DatabaseBackend;
 
 use super::database::{has_table, migrate, mysql_collation, recorded, scalar};
 use super::state::{Before, ids, search_usernames};
 use super::{FIRST, RESHAPE};
-
-/// The variable holding the restored copy's URL.
-const URL_VARIABLE: &str = "YGG_SEEDED_DATABASE_URL";
-
-async fn connect() -> DatabaseConnection {
-    let url = std::env::var(URL_VARIABLE)
-        .unwrap_or_else(|_| panic!("{URL_VARIABLE} names the restored copy; see the script"));
-    let mut options = ConnectOptions::new(url);
-    // SQLite migrations need a single-connection writer; one connection suits every backend here.
-    options.max_connections(1);
-    Database::connect(options).await.unwrap()
-}
+use crate::test_support::seeded_database;
 
 /// MANIFEST §1: `(id, username after lowercasing, role, status, must_change_password, verified,
 /// session_version before)`.
@@ -42,9 +31,9 @@ const ACCOUNTS: [(i64, &str, &str, &str, bool, bool, i64); 16] = [
 ];
 
 #[tokio::test]
-#[ignore = "needs a restored pre-adoption database: scripts/check-seeded-account-adoption.sh"]
+#[ignore = "needs a restored pre-adoption database: scripts/check-seeded-adoption.sh"]
 async fn seeded_database_adopts_every_manifest_fact() {
-    let db = connect().await;
+    let db = seeded_database().await;
     let before = Before::read(&db).await;
     assert_eq!(before.users.len(), ACCOUNTS.len(), "MANIFEST §1: 16 users");
     for (user, (id, lowercase, role, status, must_change, verified, version)) in
@@ -131,9 +120,9 @@ async fn seeded_database_adopts_every_manifest_fact() {
 }
 
 #[tokio::test]
-#[ignore = "needs a restored collision database: scripts/check-seeded-account-adoption.sh"]
+#[ignore = "needs a restored collision database: scripts/check-seeded-adoption.sh <test> <backend> collision"]
 async fn seeded_collision_database_is_refused_and_unchanged() {
-    let db = connect().await;
+    let db = seeded_database().await;
     let before = Before::read(&db).await;
     let sessions = scalar(&db, "SELECT COUNT(*) FROM auth_sessions").await;
 

@@ -212,9 +212,7 @@ pub(in crate::services::texture) fn ensure_texture_library_enabled<S>(state: &S)
 where
     S: RuntimeConfigRuntimeState,
 {
-    let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().texture_library();
     if !policy.enabled {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryDisabled,

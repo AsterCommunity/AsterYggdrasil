@@ -525,9 +525,7 @@ where
         cleanup_reason,
         ..
     } = input;
-    let policy = crate::config::yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().yggdrasil();
     let processed_path = temporary_processed_path(&source_path);
     tracing::debug!(
         user_id,

@@ -680,9 +680,7 @@ async fn receive_texture_upload(
     mut payload: Multipart,
     texture_type: MinecraftTextureType,
 ) -> std::result::Result<ReceivedTextureUpload, texture::TextureError> {
-    let policy = crate::config::yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().yggdrasil();
     let mut texture_model = MinecraftTextureModel::Default;
     let mut visibility = MinecraftTextureVisibility::Private;
     let mut display_name = None;

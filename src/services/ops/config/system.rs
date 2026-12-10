@@ -1,18 +1,18 @@
-use crate::config::definitions::{AUTH_COOKIE_SECURE_KEY, CONFIG_REGISTRY};
-use crate::config::system_config as shared_system_config;
-use crate::config::yggdrasil::YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY;
-use crate::db::repository::system_config_repo;
+use crate::config::definitions::AUTH_COOKIE_SECURE;
+use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::definitions::YGGDRASIL_SIGNATURE_PRIVATE_KEY;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    ConfigSyncRuntimeState, DatabaseRuntimeState, MetricsRuntimeState, SharedRuntimeState,
+    ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
 };
 use crate::services::ops::audit::{self, AuditContext};
 use aster_forge_api::{CursorPage, IdCursor};
-use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-use aster_forge_config::{ConfigValue, config_value_audit_string};
-use aster_forge_db::PresentedSystemConfig;
-use aster_forge_db::system_config;
-use sea_orm::ConnectionTrait;
+use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
+use aster_forge_config::system::{ConfigValue, config_value_audit_string};
+use aster_forge_config::system::{
+    PresentedSystemConfig, SystemConfigEntry, SystemConfigPageRequest, SystemConfigStore,
+    SystemConfigUpsert,
+};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -84,15 +84,14 @@ pub struct SystemConfigWarning {
     pub message: String,
 }
 
-impl From<system_config::Model> for SystemConfig {
-    fn from(model: system_config::Model) -> Self {
-        let presented = aster_forge_db::present_system_config(model, |error| {
+impl From<SystemConfigEntry> for SystemConfig {
+    fn from(entry: SystemConfigEntry) -> Self {
+        Self::from(entry.present(|error| {
             tracing::warn!(
                 error = %error,
                 "invalid stored config value; returning an empty presentation value"
             );
-        });
-        Self::from(presented)
+        }))
     }
 }
 
@@ -118,18 +117,22 @@ impl From<PresentedSystemConfig> for SystemConfig {
 
 /// Seeds every registered config key with its default value when missing;
 /// runs at startup and in migrations so readers never see absent rows.
-pub async fn ensure_defaults<C: ConnectionTrait>(db: &C) -> Result<()> {
+pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
     tracing::debug!("ensuring default system configs");
-    system_config_repo::ensure_defaults(db).await?;
-    tracing::debug!("ensured default system configs");
+    let report = store.ensure_defaults().await?;
+    tracing::debug!(
+        inserted = report.inserted,
+        deprecated_deleted = report.deprecated_deleted,
+        "ensured default system configs"
+    );
     Ok(())
 }
 
 /// Opt-in bootstrap override that forces the secure-cookie flag off, so the
 /// first admin login works over plain HTTP before TLS is set up; a no-op
 /// unless explicitly enabled at startup.
-pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
-    db: &C,
+pub async fn bootstrap_insecure_cookies(
+    store: &SystemConfigStore,
     bootstrap_insecure_cookies: bool,
 ) -> Result<()> {
     if !bootstrap_insecure_cookies {
@@ -138,12 +141,14 @@ pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
     }
 
     tracing::debug!("bootstrapping insecure cookie config");
-    system_config_repo::ensure_system_value_if_missing(db, AUTH_COOKIE_SECURE_KEY, "false").await?;
+    store
+        .ensure_system_value_if_missing(AUTH_COOKIE_SECURE.key(), "false")
+        .await?;
     Ok(())
 }
 
 pub(crate) async fn list_cursor(
-    state: &impl DatabaseRuntimeState,
+    state: &impl RuntimeConfigRuntimeState,
     limit: u64,
     after_id: Option<i64>,
 ) -> Result<CursorPage<SystemConfig, IdCursor>> {
@@ -152,19 +157,17 @@ pub(crate) async fn list_cursor(
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
-    let page = system_config_repo::find_cursor(state.reader_db(), limit, after_id).await?;
+    let page = state
+        .system_config()
+        .list_page(SystemConfigPageRequest { limit, after_id })
+        .await?;
     let next_cursor = if page.has_more {
         page.items.last().map(|config| IdCursor { id: config.id })
     } else {
         None
     };
     let limit = limit.clamp(1, 100);
-    let items: Vec<SystemConfig> = page
-        .items
-        .into_iter()
-        .map(apply_system_config_definition)
-        .map(Into::into)
-        .collect();
+    let items: Vec<SystemConfig> = page.items.into_iter().map(Into::into).collect();
     tracing::debug!(
         limit,
         total = page.total,
@@ -176,13 +179,14 @@ pub(crate) async fn list_cursor(
 }
 
 pub(crate) async fn get_by_key(
-    state: &impl DatabaseRuntimeState,
+    state: &impl RuntimeConfigRuntimeState,
     key: &str,
 ) -> Result<SystemConfig> {
     tracing::debug!(key, "loading system config by key");
-    system_config_repo::find_by_key(state.reader_db(), key)
+    state
+        .system_config()
+        .find(key)
         .await?
-        .map(apply_system_config_definition)
         .map(Into::into)
         .ok_or_else(|| {
             tracing::debug!(key, "system config not found");
@@ -213,14 +217,15 @@ async fn set_with_visibility(
 pub(crate) async fn delete(state: &impl SystemConfigMutationState, key: &str) -> Result<()> {
     tracing::debug!(key, "deleting system config");
     let result: Result<()> = async {
-        system_config_repo::delete_by_key(state.writer_db(), key).await?;
-        state.runtime_config().remove(key);
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            state.system_config().delete_custom_in(txn, key).await?;
+            Ok::<_, AsterError>(())
+        })
+        .await?;
+        state.runtime_config().values().remove(key);
         state
             .config_sync()
-            .publish_reload(
-                [key.to_string()],
-                aster_forge_config::ConfigNotificationSource::Api,
-            )
+            .publish_reload([key.to_string()])
             .await
             .map_err(super::runtime::map_config_core_error)?;
         Ok(())
@@ -283,7 +288,9 @@ pub(crate) async fn set_with_audit_and_visibility_result(
 ) -> Result<SystemConfigUpdateResult> {
     // The prior visibility feeds the audit record for this write; it is read
     // right before the save.
-    let prior_visibility = system_config_repo::find_by_key(state.writer_db(), key)
+    let prior_visibility = state
+        .system_config()
+        .find(key)
         .await?
         .map(|config| config.visibility);
     let saved = save_config(state, key, value, visibility, Some(updated_by)).await?;
@@ -301,32 +308,29 @@ async fn save_config(
     value: &ConfigValue,
     visibility: Option<ConfigVisibility>,
     updated_by: Option<i64>,
-) -> Result<system_config::Model> {
-    let result: Result<system_config::Model> = async {
+) -> Result<SystemConfigEntry> {
+    let result: Result<SystemConfigEntry> = async {
         validate_direct_config_update_target(key)?;
         validate_visibility_target(key, visibility)?;
-        let normalized_value = CONFIG_REGISTRY.value_to_storage_for_key(
-            state.runtime_config().as_ref(),
+        let storage_value = CONFIG_REGISTRY.value_to_storage_for_key(
+            state.runtime_config().values().as_ref(),
             key,
             value,
         )?;
 
-        let saved = system_config_repo::upsert_with_options(
-            state.writer_db(),
-            key,
-            &normalized_value,
-            visibility,
-            updated_by,
-        )
-        .await?;
-        let saved = apply_system_config_definition(saved);
-        state.runtime_config().apply(saved.clone());
+        let saved = state
+            .system_config()
+            .upsert(SystemConfigUpsert {
+                value: storage_value,
+                visibility,
+                sensitivity: None,
+                updated_by,
+            })
+            .await?;
+        state.runtime_config().values().apply(saved.clone());
         state
             .config_sync()
-            .publish_reload(
-                [saved.key.clone()],
-                aster_forge_config::ConfigNotificationSource::Api,
-            )
+            .publish_reload([saved.key.clone()])
             .await
             .map_err(super::runtime::map_config_core_error)?;
         Ok(saved)
@@ -344,10 +348,7 @@ pub(crate) async fn publish_config_reload(
     let keys = keys.into_iter().map(Into::into).collect::<Vec<_>>();
     let result = state
         .config_sync()
-        .publish_reload(
-            keys.iter().cloned(),
-            aster_forge_config::ConfigNotificationSource::Api,
-        )
+        .publish_reload(keys.iter().cloned())
         .await
         .map_err(super::runtime::map_config_core_error);
     record_config_mutation_status(
@@ -381,7 +382,7 @@ fn record_config_mutation_status(
 async fn audit_config_update(
     state: &impl SharedRuntimeState,
     audit_ctx: &AuditContext,
-    config: &system_config::Model,
+    config: &SystemConfigEntry,
     prior_visibility: Option<ConfigVisibility>,
 ) {
     audit::log_with_details(
@@ -424,16 +425,12 @@ fn validate_visibility_target(key: &str, visibility: Option<ConfigVisibility>) -
 }
 
 fn validate_direct_config_update_target(key: &str) -> Result<()> {
-    if key == YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY {
+    if key == YGGDRASIL_SIGNATURE_PRIVATE_KEY.key() {
         return Err(AsterError::validation_error(
             "yggdrasil signature private key cannot be updated directly; use rotate_yggdrasil_signature_key config action",
         ));
     }
     Ok(())
-}
-
-fn apply_system_config_definition(config: system_config::Model) -> system_config::Model {
-    shared_system_config::apply_definition(config)
 }
 
 fn config_warnings_for_key(
@@ -451,9 +448,8 @@ mod tests {
         ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, ensure_defaults,
         get_by_key, list_cursor, set_with_audit, set_with_visibility,
     };
-    use crate::config::definitions::{
-        ALL_CONFIGS, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY, PUBLIC_SITE_URL_KEY,
-    };
+    use crate::config::definitions::ALL_CONFIGS;
+    use crate::config::definitions::{AUTH_COOKIE_SECURE, BRANDING_TITLE, PUBLIC_SITE_URL};
     use crate::config::{Config, RuntimeConfig};
     use crate::db;
     use crate::db::repository::system_config_repo;
@@ -462,7 +458,7 @@ mod tests {
     use crate::services::ops::config::SystemConfig;
     use crate::services::ops::config::system::SystemConfigMutationState;
     use aster_forge_cache::CacheConfig;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
+    use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_db::DatabaseConfig;
     use aster_forge_db::DbHandles;
     async fn build_test_state() -> AppState {
@@ -505,7 +501,7 @@ mod tests {
             cache,
             texture_storage,
             mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
+            config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
                 "aster_yggdrasil",
             ),
             metrics: aster_forge_metrics::NoopMetrics::arc(),
@@ -611,15 +607,15 @@ mod tests {
         assert!(page.next_cursor.is_some());
         assert_eq!(page.items.len(), 2);
 
-        let initial = get_by_key(&state, BRANDING_TITLE_KEY).await.unwrap();
-        assert_eq!(initial.key, BRANDING_TITLE_KEY);
+        let initial = get_by_key(&state, BRANDING_TITLE.key()).await.unwrap();
+        assert_eq!(initial.key, BRANDING_TITLE.key());
         assert_eq!(
             initial.value,
             ConfigValue::String("AsterYggdrasil".to_string())
         );
         assert_eq!(initial.source, ConfigSource::System);
 
-        let updated = set(&state, BRANDING_TITLE_KEY, "  Template Title  ", 42)
+        let updated = set(&state, BRANDING_TITLE.key(), "  Template Title  ", 42)
             .await
             .unwrap();
         assert_eq!(
@@ -628,13 +624,13 @@ mod tests {
         );
         assert_eq!(updated.updated_by, Some(42));
         assert_eq!(
-            state.runtime_config().get(BRANDING_TITLE_KEY).as_deref(),
+            state.runtime_config().get(BRANDING_TITLE.key()).as_deref(),
             Some("Template Title")
         );
 
         let origins = set(
             &state,
-            PUBLIC_SITE_URL_KEY,
+            PUBLIC_SITE_URL.key(),
             vec![
                 "https://forge.example.com/".to_string(),
                 " https://admin.example.com ".to_string(),
@@ -651,11 +647,11 @@ mod tests {
             ])
         );
         assert_eq!(
-            state.runtime_config().get(PUBLIC_SITE_URL_KEY).as_deref(),
+            state.runtime_config().get(PUBLIC_SITE_URL.key()).as_deref(),
             Some(r#"["https://forge.example.com","https://admin.example.com"]"#)
         );
 
-        let error = set(&state, PUBLIC_SITE_URL_KEY, "not-an-array", 44)
+        let error = set(&state, PUBLIC_SITE_URL.key(), "not-an-array", 44)
             .await
             .unwrap_err();
         assert!(error.message().contains("must be a JSON array"));
@@ -680,7 +676,7 @@ mod tests {
 
         bootstrap_insecure_cookies(&db, true).await.unwrap();
 
-        let config = system_config_repo::find_by_key(&db, AUTH_COOKIE_SECURE_KEY)
+        let config = system_config_repo::find_by_key(&db, AUTH_COOKIE_SECURE.key())
             .await
             .unwrap()
             .unwrap();
@@ -692,14 +688,14 @@ mod tests {
     async fn bootstrap_insecure_cookies_does_not_override_existing_cookie_secure() {
         let state = build_test_state().await;
 
-        set(&state, AUTH_COOKIE_SECURE_KEY, "true", 42)
+        set(&state, AUTH_COOKIE_SECURE.key(), "true", 42)
             .await
             .unwrap();
         bootstrap_insecure_cookies(state.writer_db(), true)
             .await
             .unwrap();
 
-        let config = get_by_key(&state, AUTH_COOKIE_SECURE_KEY).await.unwrap();
+        let config = get_by_key(&state, AUTH_COOKIE_SECURE.key()).await.unwrap();
         assert_eq!(config.value, ConfigValue::String("true".to_string()));
     }
 
@@ -741,7 +737,7 @@ mod tests {
 
         let error = set_with_visibility(
             &state,
-            BRANDING_TITLE_KEY,
+            BRANDING_TITLE.key(),
             "Visible Title",
             Some(ConfigVisibility::Public),
             9,
@@ -777,7 +773,7 @@ mod tests {
                 .is_none()
         );
 
-        let system_error = delete(&state, BRANDING_TITLE_KEY).await.unwrap_err();
+        let system_error = delete(&state, BRANDING_TITLE.key()).await.unwrap_err();
         assert!(
             system_error
                 .message()
@@ -799,7 +795,7 @@ mod tests {
 
         let updated = set_with_audit(
             &state,
-            BRANDING_TITLE_KEY,
+            BRANDING_TITLE.key(),
             &ConfigValue::String("Audited Title".to_string()),
             99,
             &audit_ctx,
@@ -811,7 +807,7 @@ mod tests {
             ConfigValue::String("Audited Title".to_string())
         );
         assert_eq!(
-            state.runtime_config().get(BRANDING_TITLE_KEY).as_deref(),
+            state.runtime_config().get(BRANDING_TITLE.key()).as_deref(),
             Some("Audited Title")
         );
 

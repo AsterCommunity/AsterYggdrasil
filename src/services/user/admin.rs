@@ -757,7 +757,7 @@ mod tests {
             cache,
             texture_storage,
             mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
+            config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
                 "aster_yggdrasil",
             ),
             metrics: aster_forge_metrics::NoopMetrics::arc(),
