@@ -50,9 +50,9 @@ pub struct Model {
 pub enum Relation {
     /// Owning user account.
     #[sea_orm(
-        belongs_to = "super::user::Entity",
+        belongs_to = "super::account_profile::Entity",
         from = "Column::UserId",
-        to = "super::user::Column::Id"
+        to = "super::account_profile::Column::Id"
     )]
     User,
     /// Profiles that currently have this texture equipped.
@@ -70,7 +70,7 @@ pub enum Relation {
     TextureBlob,
 }
 
-impl Related<super::user::Entity> for Entity {
+impl Related<super::account_profile::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::User.def()
     }

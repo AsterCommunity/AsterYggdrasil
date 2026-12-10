@@ -47,16 +47,16 @@ pub struct Model {
 pub enum Relation {
     /// Account that issued the invitation.
     #[sea_orm(
-        belongs_to = "super::user::Entity",
+        belongs_to = "super::account_profile::Entity",
         from = "Column::InvitedBy",
-        to = "super::user::Column::Id"
+        to = "super::account_profile::Column::Id"
     )]
     InvitedByUser,
     /// Account created by redeeming the invitation.
     #[sea_orm(
-        belongs_to = "super::user::Entity",
+        belongs_to = "super::account_profile::Entity",
         from = "Column::AcceptedUserId",
-        to = "super::user::Column::Id"
+        to = "super::account_profile::Column::Id"
     )]
     AcceptedUser,
 }
