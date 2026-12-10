@@ -27,7 +27,7 @@ use crate::services::texture::*;
 
 /// Re-reads the exact addressed round under lock and validates its expected
 /// status before the conditional review write in the same transaction.
-async fn require_round_status_locked<C: sea_orm::ConnectionTrait>(
+async fn require_round_status_locked<C: aster_forge_db::transaction::InTransaction>(
     txn: &C,
     round_id: i64,
     expected: MinecraftTextureLibraryRoundStatus,
