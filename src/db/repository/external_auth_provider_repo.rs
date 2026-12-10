@@ -8,6 +8,9 @@ use sea_orm::{
 
 use crate::errors::{AsterError, Result};
 use aster_forge_api::CursorSlice;
+use aster_forge_auth::external::sign_in::ProviderLock;
+use aster_forge_db::lock::{LockedOne, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::external_auth_provider::{
     self, Entity as ExternalAuthProvider,
 };
@@ -204,6 +207,29 @@ pub async fn update(
     model: external_auth_provider::ActiveModel,
 ) -> Result<external_auth_provider::Model> {
     model.update(db).await.map_err(AsterError::from)
+}
+
+/// Locks the provider `id` (shared for a sign-in, exclusive otherwise) and reads it again, at
+/// the external sign-in's `Provider` stage; `None` when it is gone.
+pub async fn lock_by_id<T: InTransaction>(
+    txn: &T,
+    id: i64,
+    mode: ProviderLock,
+) -> Result<Option<external_auth_provider::Model>> {
+    let query = ExternalAuthProvider::find_by_id(id);
+    Ok(match mode {
+        ProviderLock::Shared => query
+            .one_for_share(txn)
+            .await
+            .map_err(AsterError::from)?
+            .map(|row| row.into_row()),
+        ProviderLock::Exclusive => {
+            match query.one_for_update(txn).await.map_err(AsterError::from)? {
+                LockedOne::Found(row) => Some(row.into_row()),
+                LockedOne::Absent => None,
+            }
+        }
+    })
 }
 
 /// Deletes a provider by id.

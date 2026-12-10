@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use aster_forge_audit::AuditLogCreate;
 use aster_forge_auth::accounts::{Account, AccountStore, DeletedAccount};
+use aster_forge_auth::external::store::ExternalIdentityStore;
 use aster_forge_auth::flows::{
     AccountEvent, AccountHooks, AdminAction, AdminChange, AuditedAccount, FlowAudit, FlowMail,
     LinkMail, MailFlow,
@@ -37,17 +38,29 @@ use crate::services::ops::audit::AuditRequestInfo;
 #[derive(Clone)]
 pub struct YggdrasilAccountHooks {
     accounts: AccountStore,
+    identities: ExternalIdentityStore,
     runtime_config: Arc<RuntimeConfig>,
 }
 
 impl YggdrasilAccountHooks {
-    /// The hooks over `accounts` and the process's live configuration.
+    /// The hooks over `accounts`, the linked external identities and the process's live
+    /// configuration.
     #[must_use]
-    pub const fn new(accounts: AccountStore, runtime_config: Arc<RuntimeConfig>) -> Self {
+    pub const fn new(
+        accounts: AccountStore,
+        identities: ExternalIdentityStore,
+        runtime_config: Arc<RuntimeConfig>,
+    ) -> Self {
         Self {
             accounts,
+            identities,
             runtime_config,
         }
+    }
+
+    /// Whether the instance takes new accounts at all (the external sign-in's policy reads it).
+    pub(crate) fn registration_open(&self) -> bool {
+        self.runtime_config.auth().allow_user_registration
     }
 
     /// Whether the local address policy (blocklist, then allowlist) lets `email` through.
@@ -295,8 +308,9 @@ impl AccountHooks for YggdrasilAccountHooks {
         account: &Account,
     ) -> Result<()> {
         // Launcher tokens are Forge bearer sessions: the reset's session version already ended
-        // them. Passkeys sign in without a password, so they go.
+        // them. Passkeys and linked external identities sign in without a password, so they go.
         passkey_repo::delete_all_for_user_in(&txn.transaction(), account.id().get()).await?;
+        self.identities.delete_account_in(txn).await?;
         Ok(())
     }
 

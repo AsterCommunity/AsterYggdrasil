@@ -1,3 +1,6 @@
+use aster_forge_auth::AuthConnection;
+use aster_forge_auth::external::store::ProviderId;
+use aster_forge_auth::stage::{Identity, Provider};
 use aster_forge_db::transaction::with_transaction;
 use chrono::Utc;
 use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, IntoActiveModel, TryIntoModel as _};
@@ -780,8 +783,9 @@ pub async fn update_provider(
     provider_to_admin(provider)
 }
 
-/// Deletes the provider row; reports not found when its kind has no
-/// registered driver.
+/// Deletes the provider and every identity linked through it, in one transaction (Forge's
+/// identity table has no foreign key to the product's provider row); reports not found when its
+/// kind has no registered driver.
 pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result<()> {
     let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
     if !default_registry().contains(provider.provider_kind.into()) {
@@ -789,7 +793,22 @@ pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result
             "external auth provider #{id}"
         )));
     }
-    external_auth_provider_repo::delete(state.writer_db(), id).await
+    let identities = state.accounts().external_identities();
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<()> {
+            // The provider's row at its stage of the lock order, then the identities after it, as
+            // a sign-in through it takes them: the two never miss each other.
+            let auth = auth.advance::<Provider>();
+            external_auth_provider_repo::delete(&auth.transaction(), id).await?;
+            let auth = auth.advance::<Identity>();
+            identities
+                .delete_for_provider_in(&auth, ProviderId::new(id))
+                .await?;
+            Ok(())
+        },
+    )
+    .await
 }
 
 /// Runs the provider driver's connectivity test against the stored

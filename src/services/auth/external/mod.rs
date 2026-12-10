@@ -5,6 +5,7 @@
 //! `crate::services::auth::external::*` so route code does not need to know
 //! the internal module split.
 
+mod hooks;
 mod links;
 mod login;
 mod normalize;

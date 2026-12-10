@@ -10,6 +10,7 @@ use aster_forge_auth::accounts::{AccountStore, RegistrationWindow};
 use aster_forge_auth::credentials::{
     CredentialVerifier, LoginBackoff, LoginBackoffPolicy, PasswordHashRuntime,
 };
+use aster_forge_auth::external::store::ExternalIdentityStore;
 use aster_forge_auth::sessions::{SessionTokens, Sessions};
 use aster_forge_auth::sign_in::NoSecondFactors;
 use aster_forge_auth::tokens::{JwtDomain, JwtKey, JwtLeeway, JwtVerifier, TokenLifetimes};
@@ -41,6 +42,7 @@ pub struct AccountKernel {
     credentials: CredentialVerifier<UsernamePolicy>,
     hasher: PasswordHashRuntime,
     no_second_factors: NoSecondFactors,
+    external_identities: ExternalIdentityStore,
 }
 
 /// What [`AccountKernel::connect`] reads besides the database.
@@ -94,6 +96,11 @@ impl AccountKernel {
         let accounts = AccountStore::connect(ready, registration_window).map_err(|error| {
             AsterError::config_error(format!("the account store refused to start: {error}"))
         })?;
+        let external_identities = ExternalIdentityStore::connect(ready, ()).map_err(|error| {
+            AsterError::config_error(format!(
+                "the external identity store refused to start: {error}"
+            ))
+        })?;
         let no_second_factors = NoSecondFactors::connect(ready).await.map_err(|error| {
             AsterError::config_error(format!("the sign-in step refused to start: {error}"))
         })?;
@@ -119,7 +126,14 @@ impl AccountKernel {
             credentials,
             hasher,
             no_second_factors,
+            external_identities,
         })
+    }
+
+    /// The identities linked through external sign-in providers.
+    #[must_use]
+    pub const fn external_identities(&self) -> &ExternalIdentityStore {
+        &self.external_identities
     }
 
     /// The account table.

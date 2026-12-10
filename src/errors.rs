@@ -608,6 +608,18 @@ impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
     }
 }
 
+impl From<aster_forge_auth::external::store::ExternalAuthStoreError> for AsterError {
+    fn from(value: aster_forge_auth::external::store::ExternalAuthStoreError) -> Self {
+        use aster_forge_auth::external::store::ExternalAuthStoreError;
+        match value {
+            ExternalAuthStoreError::Database(error) => Self::from(error),
+            ExternalAuthStoreError::InvalidEntry { .. }
+            | ExternalAuthStoreError::Clock
+            | ExternalAuthStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
+        }
+    }
+}
+
 /// Forge's account flows, by variant: a product hook's own error comes back as it was, the
 /// stores' database failures keep Forge's outcome classification, a busy password worker asks the
 /// client to retry, a new address taken meanwhile is the address-exists answer, and everything
