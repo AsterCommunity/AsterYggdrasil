@@ -166,9 +166,13 @@ mod tests {
         })
         .await
         .expect("audit query test DB should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("audit query test migrations should succeed");
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .expect("audit query test migrations should succeed");
         db
     }
 

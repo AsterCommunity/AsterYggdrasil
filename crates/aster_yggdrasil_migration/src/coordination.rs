@@ -11,6 +11,9 @@ use aster_forge_db_migration::{
 use sea_orm_migration::sea_orm::DatabaseConnection;
 
 use crate::Migrator;
+use crate::provider_secrets::{
+    ClientSecretKeys, SealStagedSecretsError, seal_staged_client_secrets,
+};
 
 /// Migration lock namespace. A persistent deployment contract: it (and its derived PostgreSQL
 /// advisory key) is the one startup has used since v0.1.0-beta.2, so instances of beta.2 and
@@ -46,31 +49,56 @@ pub fn forge_migrations() -> ForgeMigrations {
         .extend(aster_forge_auth::external::store::migrations())
 }
 
+/// Why [`Migrator::run`] failed.
+#[derive(Debug, thiserror::Error)]
+pub enum MigrateError {
+    /// A Forge or product migration step failed or was refused; nothing after it ran.
+    #[error(transparent)]
+    Migrations(#[from] ForgeMigrationsError),
+    /// The migrations ran, but the client secrets they staged were not sealed: they stay staged,
+    /// and no provider has its secret until a run seals them.
+    #[error(
+        "the migrations ran, but the external sign-in providers' client secrets are not sealed \
+         yet; fix the cause below and start again with the same `secrets.master_key`: the next \
+         start seals them before anything reads a provider"
+    )]
+    SealClientSecrets(#[source] SealStagedSecretsError),
+}
+
 impl Migrator {
     /// Runs the pending Forge migrations, then this product's, under the cross-process migration
-    /// lock, and returns the `ForgeReady` the Forge stores are built from; those stores read
-    /// `clock`, the process's own. Startup and tests call this; nothing calls
-    /// `MigratorTrait::up` directly.
+    /// lock, then seals the client secrets a migration staged with `keys` (under the same lock
+    /// identity: Forge gives product migrations no key, so the seal is a second locked step of
+    /// this one entry). It returns the `ForgeReady` the Forge stores are built from; those stores
+    /// read `clock`, the process's own. Startup, the database-migrate command and tests call
+    /// this; nothing calls `MigratorTrait::up` directly.
     ///
     /// It refuses, before anything changes, a history it cannot continue (see
     /// [`database_migration_lock_options`]). On SQLite the writer must be a single connection
-    /// (Forge refuses another pool before touching it).
+    /// (Forge refuses another pool before touching it). Its success proves that no plaintext
+    /// client secret is left: a run stopped between the two steps leaves them staged, and the
+    /// next run seals them before it returns.
     ///
     /// # Errors
     ///
-    /// [`ForgeMigrationsError`] naming the failed step; its `operator_detail` carries the
-    /// driver's message for the operator at startup.
+    /// [`MigrateError::Migrations`] naming the failed step (its `operator_detail` carries the
+    /// driver's message for the operator at startup), or [`MigrateError::SealClientSecrets`].
     pub async fn run(
         database: &DatabaseConnection,
         clock: Clock,
-    ) -> Result<ForgeReady, ForgeMigrationsError> {
-        run_product_migrations::<Self>(
+        keys: &ClientSecretKeys,
+    ) -> Result<ForgeReady, MigrateError> {
+        let ready = run_product_migrations::<Self>(
             database,
             forge_migrations(),
             &database_migration_lock_options(),
             clock,
         )
-        .await
+        .await?;
+        seal_staged_client_secrets(database, keys)
+            .await
+            .map_err(MigrateError::SealClientSecrets)?;
+        Ok(ready)
     }
 }
 

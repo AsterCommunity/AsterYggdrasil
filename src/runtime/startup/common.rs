@@ -50,9 +50,15 @@ async fn prepare_state(
     let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let clock = aster_forge_db::clock::Clock::new(Arc::clone(&time_source));
-    let database =
-        crate::db::runtime::prepare_database(&config.database_config()?, metrics, clock.clone())
-            .await?;
+    let database = crate::db::runtime::prepare_database(
+        &config.database_config()?,
+        metrics,
+        clock.clone(),
+        &aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+            config.secrets.master_key.clone(),
+        ),
+    )
+    .await?;
     let system_config = SystemConfigStore::connect(
         &database.ready,
         SystemConfigStoreConfig::new(&CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS),

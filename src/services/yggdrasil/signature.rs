@@ -459,9 +459,13 @@ mod tests {
         })
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .unwrap();
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .unwrap();
         crate::services::ops::config::ensure_defaults(&db)
             .await
             .unwrap();
@@ -504,9 +508,13 @@ mod tests {
         })
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .unwrap();
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .unwrap();
         crate::services::ops::config::ensure_defaults(&db)
             .await
             .unwrap();
@@ -546,9 +554,13 @@ mod tests {
         })
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .unwrap();
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .unwrap();
         crate::services::ops::config::ensure_defaults(&db)
             .await
             .unwrap();

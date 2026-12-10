@@ -458,9 +458,13 @@ mod tests {
         let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .expect("runtime task test database should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("runtime task test migrations should run");
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .expect("runtime task test migrations should run");
         crate::services::ops::config::ensure_defaults(&db)
             .await
             .expect("runtime task test defaults should seed");

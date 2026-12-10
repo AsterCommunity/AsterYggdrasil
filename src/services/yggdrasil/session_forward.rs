@@ -562,9 +562,13 @@ mod tests {
         let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .expect("test database should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("test database migrations should run");
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .expect("test database migrations should run");
 
         let before = yggdrasil_session_forward_server::Entity::find()
             .count(&db)

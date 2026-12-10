@@ -14,8 +14,9 @@
 //!   stays as it is; it is not a trusted tenant.
 //! - `client_secret` (plaintext) goes: a non-empty secret moves to
 //!   `external_auth_client_secrets_to_seal`, where it awaits its seal by
-//!   [`crate::provider_secrets::seal_staged_client_secrets`] at the next start, which has the
-//!   master key; `sealed_client_secret` takes the envelope. An empty secret was "not configured"
+//!   [`crate::provider_secrets::seal_staged_client_secrets`], the second step of the same
+//!   [`crate::Migrator::run`], which has the master key; `sealed_client_secret` takes the
+//!   envelope. An empty secret was "not configured"
 //!   and stays so.
 //! - On MySQL the provider's key columns (`provider_kind`, `key`: the unique index the routes
 //!   look providers up by) compare byte for byte (`utf8mb4_0900_bin`), as on the other backends.

@@ -376,9 +376,13 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 
     seed_legacy_permission_rows(&db, backend).await;
 
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .expect("remaining migrations should apply");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
+    )
+    .await
+    .expect("remaining migrations should apply");
 
     assert_rewritten_permission_rows(&db, backend).await;
     assert_operator_scope_column_width(&db, backend, 256).await;

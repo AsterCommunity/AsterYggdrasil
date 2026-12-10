@@ -16,7 +16,6 @@ const PRODUCT_TABLE_ORDER: &[&str] = &[
     "account_profiles",
     "user_invitations",
     "external_auth_providers",
-    "external_auth_identities",
     "passkeys",
     "user_operator_scopes",
     "user_bans",
@@ -120,6 +119,14 @@ pub(super) async fn load_source_plans(source: &DatabaseConnection) -> Result<Vec
 }
 
 fn validate_source_tables(copy_order: &[&'static str], existing_tables: &[String]) -> Result<()> {
+    use aster_yggdrasil_migration::provider_secrets::STAGED;
+    if existing_tables.iter().any(|table| table == STAGED) {
+        return Err(AsterError::validation_error(format!(
+            "source database still holds unsealed external sign-in client secrets ({STAGED}); \
+             start the server on it once with its secrets.master_key, which seals them, then \
+             migrate again"
+        )));
+    }
     let known = copy_order
         .iter()
         .copied()
@@ -184,3 +191,6 @@ where
         nonempty.join(", ")
     )))
 }
+
+#[cfg(test)]
+mod tests;

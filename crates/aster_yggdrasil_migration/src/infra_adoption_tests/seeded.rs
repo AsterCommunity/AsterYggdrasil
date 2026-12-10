@@ -4,7 +4,7 @@ use sea_orm_migration::SchemaManager;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 
 use crate::Migrator;
-use crate::test_support::{seeded_database, system_clock};
+use crate::test_support::{client_secret_keys, seeded_database, system_clock};
 
 /// `column` as text on every backend, so stored values compare exactly across the import.
 fn text(backend: DatabaseBackend, column: &str) -> String {
@@ -103,7 +103,9 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     assert_eq!(config_before.len(), 106, "MANIFEST §13");
     assert_eq!(outbox_before.len(), 14, "MANIFEST §11");
 
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &client_secret_keys())
+        .await
+        .unwrap();
 
     for legacy in [
         "audit_logs",
@@ -166,6 +168,8 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     );
 
     // A restart finds nothing left to import.
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &client_secret_keys())
+        .await
+        .unwrap();
     db.close().await.unwrap();
 }

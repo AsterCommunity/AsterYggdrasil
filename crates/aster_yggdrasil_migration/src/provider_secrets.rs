@@ -7,14 +7,14 @@
 //! 1. `m20261211_000007_external_auth_provider_policy` moves every plaintext secret into
 //!    `external_auth_client_secrets_to_seal` (the explicit state "awaiting its seal": one row per
 //!    provider) and drops the plaintext column.
-//! 2. [`seal_staged_client_secrets`], which startup runs right after the migrations with the
-//!    configured key, seals the staged secrets into `sealed_client_secret` and drops the staging
-//!    table, under the migration lock. Its only transition is staged → sealed; with no staging
-//!    table it does nothing, and nothing ever looks at a stored value to guess whether it is
-//!    sealed.
+//! 2. [`seal_staged_client_secrets`], which [`crate::Migrator::run`] runs right after the
+//!    migrations with the configured key, seals the staged secrets into `sealed_client_secret`
+//!    and drops the staging table, under the migration lock. Its only transition is staged →
+//!    sealed; with no staging table it does nothing (every run after the upgrade), and nothing
+//!    ever looks at a stored value to guess whether it is sealed.
 //!
-//! A crash between the steps leaves the secrets staged, and the next start seals them; a provider
-//! whose secret is still staged has none to sign in with until then.
+//! A crash between the steps leaves the secrets staged, and the next `Migrator::run` seals them
+//! before it returns: no process gets past `Migrator::run` while a secret is staged.
 
 use aster_forge_crypto::{CryptoError, MasterKey, OpenedSecret, SecretContext, SecretSealer};
 use aster_forge_db::ExecuteSql as _;
@@ -35,11 +35,13 @@ const CLIENT_SECRET_CONTEXT: SecretContext =
 pub(crate) const PROVIDERS: &str = "external_auth_providers";
 /// The column holding a provider's sealed client secret.
 pub(crate) const SEALED_CLIENT_SECRET: &str = "sealed_client_secret";
-/// The plaintext secrets awaiting their seal: `provider_id`, `client_secret`.
-pub(crate) const STAGED: &str = "external_auth_client_secrets_to_seal";
+/// The plaintext secrets awaiting their seal: `provider_id`, `client_secret`. It exists only
+/// between the two steps of one [`crate::Migrator::run`]; the database-migrate command refuses a
+/// source that still holds it.
+pub const STAGED: &str = "external_auth_client_secrets_to_seal";
 
-/// The keys the providers' client secrets are sealed with: the current master key, and
-/// optionally the previous one during a key rotation.
+/// The key the providers' client secrets are sealed with: the product master key
+/// (`secrets.master_key`), through this purpose's own [`SecretContext`].
 #[derive(Clone)]
 pub struct ClientSecretKeys {
     sealer: SecretSealer,
@@ -51,14 +53,6 @@ impl ClientSecretKeys {
     pub const fn new(current: MasterKey) -> Self {
         Self {
             sealer: SecretSealer::new(CLIENT_SECRET_CONTEXT, current),
-        }
-    }
-
-    /// Also opens secrets sealed with `previous`.
-    #[must_use]
-    pub fn with_previous(self, previous: MasterKey) -> Self {
-        Self {
-            sealer: self.sealer.with_previous(previous),
         }
     }
 
@@ -94,18 +88,6 @@ fn aad(provider_id: i64) -> String {
     format!("{PROVIDERS}:{provider_id}")
 }
 
-/// What [`seal_staged_client_secrets`] found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StagedClientSecrets {
-    /// No secret awaited its seal (the usual start).
-    NoneStaged,
-    /// The staged secrets of this many providers were sealed and the staging table dropped.
-    Sealed {
-        /// Providers whose secret was sealed now.
-        providers: usize,
-    },
-}
-
 /// Why [`seal_staged_client_secrets`] failed; nothing was sealed on PostgreSQL and SQLite (one
 /// transaction), and on MySQL the next start continues where it stopped.
 #[derive(Debug, thiserror::Error)]
@@ -125,16 +107,15 @@ pub enum SealStagedSecretsError {
 }
 
 /// Seals the client secrets the provider migration staged, under the migration lock, and drops
-/// the staging table. Startup calls it right after the migrations, before anything reads a
-/// provider; the migrate command does the same.
+/// the staging table: the second step of [`crate::Migrator::run`].
 ///
 /// # Errors
 ///
-/// [`SealStagedSecretsError`]; the secrets stay staged for the next start.
-pub async fn seal_staged_client_secrets(
+/// [`SealStagedSecretsError`]; the secrets stay staged for the next run.
+pub(crate) async fn seal_staged_client_secrets(
     db: &DatabaseConnection,
     keys: &ClientSecretKeys,
-) -> Result<StagedClientSecrets, SealStagedSecretsError> {
+) -> Result<(), SealStagedSecretsError> {
     let keys = keys.clone();
     with_migration_lock(db, &database_migration_lock_options(), move |executor| {
         Box::pin(async move { seal_in(&executor, &keys).await })
@@ -149,12 +130,12 @@ pub async fn seal_staged_client_secrets(
 async fn seal_in(
     executor: &DatabaseExecutor<'_>,
     keys: &ClientSecretKeys,
-) -> Result<Result<StagedClientSecrets, SealStagedSecretsError>, DbErr> {
+) -> Result<Result<(), SealStagedSecretsError>, DbErr> {
     if !SchemaManager::new(reborrow(executor))
         .has_table(STAGED)
         .await?
     {
-        return Ok(Ok(StagedClientSecrets::NoneStaged));
+        return Ok(Ok(()));
     }
     let backend = executor.get_database_backend();
     let rows = executor
@@ -163,7 +144,6 @@ async fn seal_in(
             format!("SELECT provider_id, client_secret FROM {STAGED} ORDER BY provider_id"),
         ))
         .await?;
-    let mut providers = 0;
     for row in rows {
         let provider_id: i64 = row.try_get_by_index(0)?;
         let secret: String = row.try_get_by_index(1)?;
@@ -188,12 +168,11 @@ async fn seal_in(
             .and_where(Expr::col(Alias::new("provider_id")).eq(provider_id))
             .to_owned();
         executor.execute(&unstage).await?;
-        providers += 1;
     }
     executor
         .execute_sql(&format!("DROP TABLE IF EXISTS {STAGED}"))
         .await?;
-    Ok(Ok(StagedClientSecrets::Sealed { providers }))
+    Ok(Ok(()))
 }
 
 /// A borrowed executor of the same connection or transaction, for a schema manager.

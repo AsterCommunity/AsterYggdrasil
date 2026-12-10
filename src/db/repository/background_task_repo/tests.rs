@@ -25,9 +25,13 @@ async fn build_test_db() -> sea_orm::DatabaseConnection {
     })
     .await
     .expect("background task repo test DB should connect");
-    aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-        .await
-        .expect("background task repo test migrations should succeed");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        crate::runtime::clock::system_clock(),
+        &crate::runtime::test_support::client_secret_keys(),
+    )
+    .await
+    .expect("background task repo test migrations should succeed");
     db
 }
 

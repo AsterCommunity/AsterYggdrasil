@@ -62,7 +62,7 @@ pub mod texture_search;
 mod time;
 
 pub use coordination::{
-    MIGRATION_LOCK_NAMESPACE, database_migration_lock_options, forge_migrations,
+    MIGRATION_LOCK_NAMESPACE, MigrateError, database_migration_lock_options, forge_migrations,
 };
 
 /// Entry point for running the Yggdrasil schema migrations: [`Migrator::run`] at startup.

@@ -5,7 +5,7 @@ use sea_orm_migration::SchemaManager;
 use sea_orm_migration::sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Statement};
 
 use super::*;
-use crate::test_support::system_clock;
+use crate::test_support::{client_secret_keys, system_clock};
 
 async fn database() -> DatabaseConnection {
     let mut options = ConnectOptions::new("sqlite::memory:");
@@ -43,8 +43,12 @@ async fn full_upgrade_keeps_either_foreign_key_setting_and_is_idempotent() {
             .execute_sql(&format!("PRAGMA foreign_keys = {setting}"))
             .await
             .unwrap();
-        Migrator::run(&database, system_clock()).await.unwrap();
-        Migrator::run(&database, system_clock()).await.unwrap();
+        Migrator::run(&database, system_clock(), &client_secret_keys())
+            .await
+            .unwrap();
+        Migrator::run(&database, system_clock(), &client_secret_keys())
+            .await
+            .unwrap();
         assert_eq!(scalar(&database, "PRAGMA foreign_keys").await, enabled);
         assert_eq!(
             usize::try_from(scalar(&database, "SELECT COUNT(*) FROM seaql_migrations").await)
@@ -75,11 +79,13 @@ async fn an_installation_without_its_history_is_refused_before_any_change() {
             .await
             .unwrap();
 
-        let error = Migrator::run(&database, system_clock()).await.unwrap_err();
+        let error = Migrator::run(&database, system_clock(), &client_secret_keys())
+            .await
+            .unwrap_err();
         assert!(
             matches!(
                 &error,
-                ForgeMigrationsError::UnanchoredProductHistory(unanchored)
+                MigrateError::Migrations(ForgeMigrationsError::UnanchoredProductHistory(unanchored))
                     if unanchored.markers == vec![*marker]
             ),
             "{marker}: {error}"
@@ -130,7 +136,13 @@ async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_re
             .await
             .unwrap();
 
-        let error = Migrator::run(&database, system_clock()).await.unwrap_err();
+        let MigrateError::Migrations(error) =
+            Migrator::run(&database, system_clock(), &client_secret_keys())
+                .await
+                .unwrap_err()
+        else {
+            panic!("the migrations fail");
+        };
         assert!(
             matches!(&error, ForgeMigrationsError::ProductMigrations(_)),
             "{error}"
@@ -167,7 +179,9 @@ async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_re
             .execute_sql("DELETE FROM broken_child")
             .await
             .unwrap();
-        Migrator::run(&database, system_clock()).await.unwrap();
+        Migrator::run(&database, system_clock(), &client_secret_keys())
+            .await
+            .unwrap();
         assert_eq!(scalar(&database, "PRAGMA foreign_keys").await, enabled);
     }
 }

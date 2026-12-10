@@ -18,19 +18,14 @@ fn a_sealed_secret_opens_only_for_its_provider() {
 }
 
 #[test]
-fn another_key_opens_nothing_and_a_previous_key_asks_for_a_reseal() {
-    let old = MasterKey::generate();
-    let envelope = ClientSecretKeys::new(old.clone())
+fn another_master_key_opens_nothing() {
+    let envelope = ClientSecretKeys::new(MasterKey::generate())
         .seal(1, "client-secret")
         .unwrap();
-    let current = ClientSecretKeys::new(MasterKey::generate());
     assert!(matches!(
-        current.open(1, &envelope),
+        ClientSecretKeys::new(MasterKey::generate()).open(1, &envelope),
         Err(CryptoError::SecretEnvelopeAuthentication)
     ));
-    let opened = current.with_previous(old).open(1, &envelope).unwrap();
-    assert_eq!(opened.plaintext(), b"client-secret");
-    assert!(opened.needs_reseal());
 }
 
 #[test]

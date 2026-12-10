@@ -43,6 +43,8 @@ pub mod operations;
 mod runtime_config;
 /// Typed schema of the static TOML configuration file.
 mod schema;
+/// The master key product secrets are sealed with at rest.
+pub mod secrets;
 /// The refusal of a value of one of the product's own setting types.
 pub mod setting_error;
 /// Site URL derivation and normalization helpers.

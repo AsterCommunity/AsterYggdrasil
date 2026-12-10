@@ -2,7 +2,7 @@ use aster_forge_db_migration::testing::assert_byte_exact_keys;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DbBackend, Statement};
 
 use crate::Migrator;
-use crate::test_support::{system_clock, test_database};
+use crate::test_support::{client_secret_keys, system_clock, test_database};
 
 /// Key columns of tables a later adoption step imports into Forge (and
 /// drops) or canonicalizes; each step removes its entries, and the assertion
@@ -18,7 +18,9 @@ const PENDING_ELSEWHERE: &[(&str, &str)] = &[
 async fn identifier_columns_are_byte_exact_after_the_upgrade() {
     let database = test_database("ygg_byte_exact").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &client_secret_keys())
+        .await
+        .unwrap();
 
     assert_byte_exact_keys(&db, PENDING_ELSEWHERE).await;
     if db.get_database_backend() == DbBackend::MySql {

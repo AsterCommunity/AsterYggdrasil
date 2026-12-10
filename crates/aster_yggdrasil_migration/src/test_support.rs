@@ -4,6 +4,16 @@ use std::sync::Arc;
 
 use aster_forge_db::clock::Clock;
 
+/// The fixed master key a test seals the providers' client secrets with.
+pub(crate) fn client_secret_keys() -> crate::provider_secrets::ClientSecretKeys {
+    crate::provider_secrets::ClientSecretKeys::new(
+        aster_forge_crypto::MasterKey::new(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        )
+        .expect("the test master key is valid"),
+    )
+}
+
 /// The clock a test hands to `Migrator::run`: the system wall clock, as in production.
 pub(crate) fn system_clock() -> Clock {
     Clock::new(Arc::new(aster_forge_utils::time::SystemClock))

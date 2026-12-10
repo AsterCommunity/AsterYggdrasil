@@ -169,6 +169,20 @@ impl From<aster_forge_external_auth::provider::ExternalAuthProtocol> for Externa
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(32))")]
+/// When a first sign-in through a provider creates an account (Forge's `AccountCreation`).
+#[serde(rename_all = "snake_case")]
+pub enum ExternalAuthAccountCreation {
+    /// At the first sign-in, when the provider vouches for the address.
+    #[sea_orm(string_value = "immediate")]
+    Immediate,
+    /// After the address is confirmed by mail.
+    #[sea_orm(string_value = "after_mail_confirmation")]
+    AfterMailConfirmation,
+}
+
 /// DB wrapper storing a provider's option JSON payload (`TEXT` column).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, DeriveValueType)]
 pub struct StoredExternalAuthProviderOptions(pub String);

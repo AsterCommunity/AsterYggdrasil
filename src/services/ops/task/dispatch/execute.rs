@@ -218,9 +218,13 @@ mod tests {
         })
         .await
         .expect("test database should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("test database migration should run");
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .expect("test database migration should run");
         crate::services::ops::config::ensure_defaults(&db)
             .await
             .expect("system config defaults should be installed");

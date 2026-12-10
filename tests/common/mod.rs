@@ -31,6 +31,17 @@ fn init_test_process_state() {
     });
 }
 
+/// The master key of every test configuration and database.
+pub const TEST_MASTER_KEY: &str =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The fixed keys tests seal the providers' client secrets with.
+pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::ClientSecretKeys {
+    aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+        aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY).expect("the test master key is valid"),
+    )
+}
+
 pub async fn set_foreign_key_checks(
     db: &sea_orm::DatabaseConnection,
     enabled: bool,
@@ -425,9 +436,13 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
             .await
             .expect("postgres template database connection should succeed");
 
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .expect("postgres template database migrations should succeed");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &client_secret_keys(),
+    )
+    .await
+    .expect("postgres template database migrations should succeed");
     db.close()
         .await
         .expect("postgres template database should close cleanly");
@@ -630,9 +645,13 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
             .await
             .expect("mysql schema template connection should succeed");
 
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .expect("mysql schema template migrations should succeed");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &client_secret_keys(),
+    )
+    .await
+    .expect("mysql schema template migrations should succeed");
 
     let template_database_name = url::Url::parse(&template_database_url)
         .ok()
@@ -698,6 +717,7 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         aster_yggdrasil_migration::Migrator::run(
             &writer,
             aster_yggdrasil::runtime::clock::system_clock(),
+            &client_secret_keys(),
         )
         .await
         .expect("test database migrations should run");

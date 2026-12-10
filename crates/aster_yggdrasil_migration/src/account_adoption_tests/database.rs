@@ -3,12 +3,14 @@
 
 use aster_forge_db::schema::ForgeReady;
 use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
-use aster_forge_db_migration::{ForgeMigrationsError, MigrationLockOptions};
+use aster_forge_db_migration::{
+    ForgeMigrationsError, MigrationLockOptions, run_product_migrations,
+};
 use aster_forge_test::database::TestDatabase;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 
-use crate::test_support::{system_clock, test_database};
-use crate::{Migrator, database_migration_lock_options, forge_migrations};
+use crate::test_support::{client_secret_keys, system_clock, test_database};
+use crate::{MigrateError, Migrator, database_migration_lock_options, forge_migrations};
 
 /// A database and a pool on it.
 pub(super) struct Database {
@@ -52,9 +54,25 @@ pub(super) async fn migrate_until(db: &DatabaseConnection, stop: ProductMigratio
     .unwrap_or_else(|error| panic!("migrating until {stop:?}: {error}"));
 }
 
-/// The production run of every pending migration.
-pub(super) async fn migrate(db: &DatabaseConnection) -> Result<ForgeReady, ForgeMigrationsError> {
-    Migrator::run(db, system_clock()).await
+/// The production run of every pending migration, with the test master key.
+pub(super) async fn migrate(db: &DatabaseConnection) -> Result<ForgeReady, MigrateError> {
+    Migrator::run(db, system_clock(), &client_secret_keys()).await
+}
+
+/// The migration failure behind a run that failed in its first step.
+pub(super) fn migrations_error(error: MigrateError) -> ForgeMigrationsError {
+    match error {
+        MigrateError::Migrations(error) => error,
+        MigrateError::SealClientSecrets(error) => panic!("the migrations ran: {error:?}"),
+    }
+}
+
+/// The first step of [`Migrator::run`] alone: the migrations without the seal after them, as a
+/// run that stopped between its two steps leaves the database.
+pub(super) async fn migrate_without_seal(
+    db: &DatabaseConnection,
+) -> Result<ForgeReady, ForgeMigrationsError> {
+    run_product_migrations::<Migrator>(db, forge_migrations(), &options(), system_clock()).await
 }
 
 /// The first column of the first row, as an integer.

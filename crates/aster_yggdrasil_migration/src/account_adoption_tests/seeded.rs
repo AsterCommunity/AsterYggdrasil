@@ -4,7 +4,7 @@
 
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
-use super::database::{has_table, migrate, mysql_collation, recorded, scalar};
+use super::database::{has_table, migrate, migrations_error, mysql_collation, recorded, scalar};
 use super::state::{Before, ids, search_usernames};
 use super::{FIRST, RESHAPE};
 use crate::test_support::seeded_database;
@@ -57,7 +57,7 @@ async fn seeded_database_adopts_every_manifest_fact() {
 
     migrate(&db)
         .await
-        .unwrap_or_else(|error| panic!("{}", error.operator_detail()));
+        .unwrap_or_else(|error| panic!("{}", migrations_error(error).operator_detail()));
 
     assert!(recorded(&db, RESHAPE).await);
     // §1: ids, lowercased names, hashes, public ids, addresses, roles, status, flags, standing,
@@ -126,7 +126,7 @@ async fn seeded_collision_database_is_refused_and_unchanged() {
     let before = Before::read(&db).await;
     let sessions = scalar(&db, "SELECT COUNT(*) FROM auth_sessions").await;
 
-    let error = migrate(&db).await.unwrap_err();
+    let error = migrations_error(migrate(&db).await.unwrap_err());
 
     let detail = error.operator_detail().to_string();
     for line in [

@@ -470,9 +470,13 @@ mod tests {
         let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .expect("config service test database should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("config service test migrations should succeed");
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .expect("config service test migrations should succeed");
         ensure_defaults(&db)
             .await
             .expect("config service defaults should be seeded");
@@ -670,9 +674,13 @@ mod tests {
         let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .unwrap();
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .unwrap();
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            crate::runtime::clock::system_clock(),
+            &crate::runtime::test_support::client_secret_keys(),
+        )
+        .await
+        .unwrap();
 
         bootstrap_insecure_cookies(&db, true).await.unwrap();
 

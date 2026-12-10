@@ -198,9 +198,13 @@ async fn migrated_database(url: &str) -> DatabaseConnection {
     let db = Database::connect(url)
         .await
         .expect("migration fixture database should connect");
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .expect("migration fixture schema should initialize");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
+    )
+    .await
+    .expect("migration fixture schema should initialize");
     db
 }
 

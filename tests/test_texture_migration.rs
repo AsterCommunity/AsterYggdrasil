@@ -116,9 +116,13 @@ async fn exercise_upgrade(url: &str) {
          VALUES (1,2,'other','pending','2026-11-03 00:00:00','2026-11-03 00:00:00')",
     ).await.unwrap();
 
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .unwrap();
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
         3
@@ -221,9 +225,13 @@ async fn exercise_upgrade(url: &str) {
     );
     assert!(Migrator::down(&db, Some(1)).await.is_err());
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .unwrap();
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
+    )
+    .await
+    .unwrap();
     assert_wardrobe_fingerprints(&db).await;
     if db.get_database_backend() == DbBackend::Sqlite {
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
@@ -301,6 +309,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         let result = aster_yggdrasil_migration::Migrator::run(
             &waiter,
             aster_yggdrasil::runtime::clock::system_clock(),
+            &common::client_secret_keys(),
         )
         .await;
         (waiter, result)
@@ -329,6 +338,7 @@ async fn exercise_migration_lock_contention(url: &str) {
     aster_yggdrasil_migration::Migrator::run(
         &database,
         aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
     )
     .await
     .unwrap();
@@ -343,6 +353,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         aster_yggdrasil_migration::Migrator::run(
             &database,
             aster_yggdrasil::runtime::clock::system_clock(),
+            &common::client_secret_keys(),
         ),
     )
     .await
@@ -358,6 +369,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         aster_yggdrasil_migration::Migrator::run(
             &database,
             aster_yggdrasil::runtime::clock::system_clock(),
+            &common::client_secret_keys(),
         ),
     )
     .await
@@ -385,9 +397,13 @@ async fn mysql_product_migrator_waits_on_existing_runtime_lock() {
 #[tokio::test]
 async fn empty_texture_upgrade_is_restartable() {
     let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .unwrap();
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
+    )
+    .await
+    .unwrap();
     let migrations = Migrator::migrations();
     // Every product migration must be safe to re-run on its own completed
     // state (MySQL commits DDL statement by statement, so a resumed run can
@@ -413,6 +429,7 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
     let error = aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
     )
     .await
     .unwrap_err();
@@ -448,7 +465,8 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     assert!(
         aster_yggdrasil_migration::Migrator::run(
             &db,
-            aster_yggdrasil::runtime::clock::system_clock()
+            aster_yggdrasil::runtime::clock::system_clock(),
+            &common::client_secret_keys()
         )
         .await
         .is_err()
@@ -472,8 +490,12 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     db.execute_unprepared("PRAGMA foreign_keys=OFF")
         .await
         .unwrap();
-    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
-        .await
-        .unwrap();
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::client_secret_keys(),
+    )
+    .await
+    .unwrap();
     assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 0);
 }

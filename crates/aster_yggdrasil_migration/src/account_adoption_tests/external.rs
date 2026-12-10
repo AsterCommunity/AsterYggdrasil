@@ -1,23 +1,23 @@
 //! The external sign-in part of the adoption: the linked identities in Forge's identity table, the
 //! provider rows reshaped for Forge's policy, and their client secrets staged by the migration and
-//! sealed by the step startup runs after it.
+//! sealed by the second step of `Migrator::run`.
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::external::store::{
     ExternalIdentityStore, IdentityNamespace, IdentitySubject, ProviderId,
 };
-use aster_forge_crypto::MasterKey;
 use aster_forge_db::schema::ForgeStore as _;
 use sea_orm_migration::SchemaManager;
 use sea_orm_migration::sea_orm::{ConnectionTrait as _, DatabaseConnection, Statement};
 
-use super::database::{Database, has_table, migrate, scalar};
+use super::database::{
+    Database, has_table, migrate, migrate_without_seal, migrations_error, scalar,
+};
 use super::legacy::{self, NewProvider};
 use super::state::Before;
 use super::upgrade::legacy_database;
-use crate::provider_secrets::{
-    ClientSecretKeys, PROVIDERS, STAGED, StagedClientSecrets, seal_staged_client_secrets,
-};
+use crate::provider_secrets::{ClientSecretKeys, PROVIDERS, STAGED};
+use crate::test_support::client_secret_keys;
 
 /// The legacy providers: every switch combination that matters, and an empty secret.
 fn providers() -> [NewProvider; 3] {
@@ -101,6 +101,24 @@ async fn provider_rows(db: &DatabaseConnection) -> Vec<ProviderRow> {
     .collect()
 }
 
+/// The stored envelope of every provider.
+async fn sealed_envelopes(db: &DatabaseConnection) -> Vec<(i64, Option<String>)> {
+    db.query_all_raw(Statement::from_string(
+        db.get_database_backend(),
+        format!("SELECT id, sealed_client_secret FROM {PROVIDERS} ORDER BY id"),
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| {
+        (
+            row.try_get_by_index(0).unwrap(),
+            row.try_get_by_index(1).unwrap(),
+        )
+    })
+    .collect()
+}
+
 /// The sealed secret of every provider, opened with `keys`.
 pub(super) async fn opened_secrets(
     db: &DatabaseConnection,
@@ -147,12 +165,13 @@ fn row(
 
 #[tokio::test]
 async fn an_upgrade_imports_the_identities_and_seals_the_provider_secrets() {
+    // A run that stopped between its two steps: migrated, nothing sealed yet.
     let database = external_database("ygg_adoption_external").await;
     let db = &database.db;
     let before = Before::read(db).await;
     assert_eq!(before.identities.len(), 2);
 
-    let ready = migrate(db).await.unwrap();
+    let ready = migrate_without_seal(db).await.unwrap();
 
     // Every account, key and identity as before; account 3 is linked, so it keeps no password.
     before.assert_adopted(db).await;
@@ -216,11 +235,9 @@ async fn an_upgrade_imports_the_identities_and_seals_the_provider_secrets() {
         "the two non-empty secrets await their seal"
     );
 
-    let keys = ClientSecretKeys::new(MasterKey::generate());
-    assert_eq!(
-        seal_staged_client_secrets(db, &keys).await.unwrap(),
-        StagedClientSecrets::Sealed { providers: 2 }
-    );
+    // The next run seals every staged secret once and drops the staging table.
+    migrate(db).await.unwrap();
+    let keys = client_secret_keys();
     assert_eq!(
         opened_secrets(db, &keys).await,
         vec![
@@ -230,28 +247,27 @@ async fn an_upgrade_imports_the_identities_and_seals_the_provider_secrets() {
         ]
     );
     assert!(!has_table(db, STAGED).await);
-    // A second start changes nothing.
     assert_eq!(
-        seal_staged_client_secrets(db, &keys).await.unwrap(),
-        StagedClientSecrets::NoneStaged
+        scalar(db, &format!("SELECT COUNT(*) FROM {PROVIDERS}")).await,
+        3
     );
+    // Every later run changes nothing: the envelopes stay byte for byte.
+    let envelopes = sealed_envelopes(db).await;
     migrate(db).await.unwrap();
     before.assert_adopted(db).await;
-    assert_eq!(
-        opened_secrets(db, &keys).await[0].1.as_deref(),
-        Some("github-client-secret")
-    );
+    assert_eq!(sealed_envelopes(db).await, envelopes);
+    assert!(!has_table(db, STAGED).await);
     database.cleanup().await;
 }
 
 /// The seal stopped after one provider's row was written but before its staging row went (MySQL
-/// commits each statement): the next start keeps that envelope and seals the rest.
+/// commits each statement): the next run keeps that envelope and seals the rest.
 #[tokio::test]
 async fn a_seal_stopped_halfway_continues() {
     let database = external_database("ygg_adoption_seal_again").await;
     let db = &database.db;
-    migrate(db).await.unwrap();
-    let keys = ClientSecretKeys::new(MasterKey::generate());
+    migrate_without_seal(db).await.unwrap();
+    let keys = client_secret_keys();
     let first = keys.seal(1, "github-client-secret").unwrap();
     db.execute_raw(Statement::from_string(
         db.get_database_backend(),
@@ -260,10 +276,7 @@ async fn a_seal_stopped_halfway_continues() {
     .await
     .unwrap();
 
-    assert_eq!(
-        seal_staged_client_secrets(db, &keys).await.unwrap(),
-        StagedClientSecrets::Sealed { providers: 2 }
-    );
+    migrate(db).await.unwrap();
 
     assert_eq!(
         scalar(
@@ -287,6 +300,45 @@ async fn a_seal_stopped_halfway_continues() {
     database.cleanup().await;
 }
 
+/// A seal that fails fails the whole run, naming the staged secrets, and leaves them staged
+/// (never dropped, never half-read) for the next run.
+#[tokio::test]
+async fn a_failed_seal_fails_the_run_and_keeps_the_secrets_staged() {
+    let database = external_database("ygg_adoption_seal_fails").await;
+    let db = &database.db;
+    migrate_without_seal(db).await.unwrap();
+    // A staged row the seal cannot read: the step fails on the database.
+    let backend = db.get_database_backend();
+    for sql in [
+        format!("DROP TABLE {STAGED}"),
+        format!("CREATE TABLE {STAGED} (provider_id BIGINT PRIMARY KEY, client_secret TEXT NULL)"),
+        format!("INSERT INTO {STAGED} (provider_id, client_secret) VALUES (1, NULL)"),
+    ] {
+        db.execute_raw(Statement::from_string(backend, sql))
+            .await
+            .unwrap();
+    }
+
+    let error = migrate(db).await.unwrap_err();
+
+    assert!(
+        matches!(error, crate::MigrateError::SealClientSecrets(_)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("not sealed yet"), "{error}");
+    assert_eq!(
+        scalar(db, &format!("SELECT COUNT(*) FROM {STAGED}")).await,
+        1
+    );
+    assert!(
+        sealed_envelopes(db)
+            .await
+            .iter()
+            .all(|(_, envelope)| envelope.is_none())
+    );
+    database.cleanup().await;
+}
+
 /// MANIFEST §7 on the pre-adoption database: both providers keep their kind, client id,
 /// enablement and claims, and a secret that opens to the original; Jack's link survives.
 #[tokio::test]
@@ -296,7 +348,7 @@ async fn seeded_external_auth_survives_with_its_secrets_sealed() {
 
     let ready = migrate(&db)
         .await
-        .unwrap_or_else(|error| panic!("{}", error.operator_detail()));
+        .unwrap_or_else(|error| panic!("{}", migrations_error(error).operator_detail()));
 
     let identities = ExternalIdentityStore::connect(&ready, ()).unwrap();
     let jack = identities
@@ -347,13 +399,9 @@ async fn seeded_external_auth_survives_with_its_secrets_sealed() {
             ),
         ]
     );
-    let keys = ClientSecretKeys::new(MasterKey::generate());
+    assert!(!has_table(&db, STAGED).await, "the run sealed them");
     assert_eq!(
-        seal_staged_client_secrets(&db, &keys).await.unwrap(),
-        StagedClientSecrets::Sealed { providers: 2 }
-    );
-    assert_eq!(
-        opened_secrets(&db, &keys).await,
+        opened_secrets(&db, &client_secret_keys()).await,
         vec![
             (
                 1,

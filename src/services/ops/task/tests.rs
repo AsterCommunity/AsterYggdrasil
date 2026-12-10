@@ -31,9 +31,13 @@ async fn test_state() -> AppState {
     let db = crate::db::connection::open_test_writer(&db_cfg)
         .await
         .expect("task service test database should connect");
-    aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-        .await
-        .expect("task service test migrations should run");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        crate::runtime::clock::system_clock(),
+        &crate::runtime::test_support::client_secret_keys(),
+    )
+    .await
+    .expect("task service test migrations should run");
     crate::services::ops::config::ensure_defaults(&db)
         .await
         .expect("task service test defaults should seed");

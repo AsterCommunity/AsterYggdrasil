@@ -118,6 +118,17 @@ pub async fn setup_state_with_config(
     state
 }
 
+/// The fixed master key tests seal the providers' client secrets with.
+pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::ClientSecretKeys {
+    aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+        aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY).expect("the test master key is valid"),
+    )
+}
+
+/// The master key of every test configuration and database.
+pub const TEST_MASTER_KEY: &str =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 /// Connects an in-memory SQLite database and runs all migrations.
 pub async fn connect_in_memory() -> sea_orm::DatabaseConnection {
     let db = crate::db::connection::open_test_writer(&DatabaseConfig {
@@ -127,8 +138,12 @@ pub async fn connect_in_memory() -> sea_orm::DatabaseConnection {
     })
     .await
     .expect("test database should connect");
-    aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-        .await
-        .expect("test database migration should run");
+    aster_yggdrasil_migration::Migrator::run(
+        &db,
+        crate::runtime::clock::system_clock(),
+        &crate::runtime::test_support::client_secret_keys(),
+    )
+    .await
+    .expect("test database migration should run");
     db
 }

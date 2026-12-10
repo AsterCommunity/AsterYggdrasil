@@ -80,9 +80,15 @@ pub async fn execute_database_migration(
             super::checkpoint::resolved_migration_key(args, &source_db, &target_db).await?;
         super::checkpoint::preflight_target(&target_db, &source_plans, &migration_key).await?;
         progress.stage("structure_prepare", "preparing target schema");
-        aster_yggdrasil_migration::Migrator::run(&target_db, crate::runtime::clock::system_clock())
-            .await
-            .map_err(|error| crate::db::runtime::migration_error(&error))?;
+        aster_yggdrasil_migration::Migrator::run(
+            &target_db,
+            crate::runtime::clock::system_clock(),
+            &aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+                args.master_key.clone(),
+            ),
+        )
+        .await
+        .map_err(|error| crate::db::runtime::migration_error(&error))?;
     }
     let target_lock = if matches!(mode, MigrationMode::Apply) {
         let lock_options = super::lock::TargetLockOptions::from_database(&target_db);
