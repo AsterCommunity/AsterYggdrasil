@@ -2,7 +2,8 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::entities::texture_library_round;
@@ -701,7 +702,7 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
             .limit(limit.saturating_add(1)),
     )
     .await?;
-    let slice = CursorSlice::from_overfetch(items, total, limit)?;
+    let slice = CursorSlice::from_overfetch(items, total, limit);
     let next = slice
         .has_more
         .then(|| slice.items.last())
@@ -813,7 +814,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let ranked = CursorSlice::from_overfetch(ranked, total, limit)?;
+    let ranked = CursorSlice::from_overfetch(ranked, total, limit);
 
     let ids = ranked.items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
     let items = load_ranked_assets(db, listing, &ids).await?;
@@ -998,7 +999,7 @@ pub async fn hash_resolves_to_storage_key<C: ConnectionTrait>(
 /// Returns `None` without modifying anything when the texture belongs to another user or is
 /// not a wardrobe item. Switching visibility to `Private` also resets the library review
 /// state (status back to `Private`, timestamps, reviewer, and note cleared).
-pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
+pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     db: &C,
     texture: TextureAsset,
     user_id: i64,
@@ -1062,12 +1063,14 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
 /// concurrent rows referencing this asset via foreign-key checks (e.g. a
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
+pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
     let texture = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .one_for_update(db)
         .await
-        .map_aster_err(AsterError::database_operation)?;
+        .map_aster_err(AsterError::database_operation)?
+        .into_option()
+        .map(Locked::into_row);
     match texture {
         Some(row) => Ok(Some(attach_blob(db, row).await?)),
         None => Ok(None),
