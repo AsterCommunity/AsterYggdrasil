@@ -13,15 +13,10 @@ use super::{
 };
 
 const PRODUCT_TABLE_ORDER: &[&str] = &[
-    "users",
-    "user_profiles",
-    "auth_sessions",
-    "contact_verification_tokens",
+    "account_profiles",
     "user_invitations",
     "external_auth_providers",
     "external_auth_identities",
-    "external_auth_login_flows",
-    "external_auth_email_verification_flows",
     "passkeys",
     "user_operator_scopes",
     "user_bans",
@@ -45,19 +40,19 @@ const PRODUCT_TABLE_ORDER: &[&str] = &[
     "scheduled_tasks",
 ];
 
-/// Every table the copy moves, in copy order: the product tables, then the
-/// Forge-owned tables of the sets the target migrates with, in Forge's run
-/// order (required domains first). Forge tables reference only one another,
-/// so copying them after the product rows is safe, and a Forge release that
-/// adds a table is copied without a change here.
+/// Every table the copy moves, in copy order: the Forge-owned tables of the
+/// sets the target migrates with, in Forge's run order (required domains
+/// first), then the product tables. Forge tables reference only one another,
+/// while product tables reference Forge's (`account_profiles.id` is an
+/// `aster_forge_auth_accounts` id), so Forge rows are copied first. A Forge
+/// release that adds a table is copied without a change here.
 pub(super) fn copy_table_order() -> Result<Vec<&'static str>> {
     let forge_tables = aster_yggdrasil_migration::forge_migrations()
         .tables()
         .map_aster_err(AsterError::internal_error)?;
-    Ok(PRODUCT_TABLE_ORDER
-        .iter()
-        .copied()
-        .chain(forge_tables)
+    Ok(forge_tables
+        .into_iter()
+        .chain(PRODUCT_TABLE_ORDER.iter().copied())
         .collect())
 }
 
