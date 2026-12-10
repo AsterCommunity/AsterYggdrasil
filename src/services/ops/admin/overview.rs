@@ -558,7 +558,7 @@ mod tests {
         auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
         user_repo, yggdrasil_token_repo,
     };
-    use crate::runtime::{AppState, AppStateParts};
+    use crate::runtime::{AppState, test_support};
     use crate::services::ops::task::types::{
         RuntimeSystemHealthComponent, RuntimeSystemHealthResult, RuntimeSystemHealthStatus,
     };
@@ -577,56 +577,15 @@ mod tests {
             "asteryggdrasil-admin-overview-{}",
             uuid::Uuid::new_v4()
         ));
-        let db_cfg = aster_forge_db::DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = crate::db::connection::open_test_writer(&db_cfg)
-            .await
-            .expect("admin overview test database should connect");
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("admin overview test migrations should run");
-        crate::services::ops::config::ensure_defaults(&db)
-            .await
-            .expect("admin overview test defaults should seed");
-
-        let runtime_config = Arc::new(crate::config::RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("admin overview test runtime config should reload");
         let config = Arc::new(crate::config::Config {
-            database: db_cfg,
             texture_storage: aster_yggdrasil_texture_storage::TextureStorageConfig {
                 backend: "local".to_string(),
                 local_root: texture_root.to_string_lossy().to_string(),
                 ..Default::default()
             },
-            cache: aster_forge_cache::CacheConfig {
-                ..Default::default()
-            },
             ..Default::default()
         });
-        let cache = aster_forge_cache::create_cache(&config.cache).await;
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("admin overview test object storage should initialize");
-
-        AppState::from_parts(AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: aster_forge_db::DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("admin overview test AppState should build")
+        test_support::setup_state_with_config(test_support::connect_in_memory().await, config).await
     }
 
     async fn insert_user(

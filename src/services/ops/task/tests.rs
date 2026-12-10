@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::{AppState, AppStateParts};
+use crate::runtime::AppState;
 use crate::services::ops::task::admin::{build_task_info, validate_admin_task_cleanup_status};
 use crate::services::ops::task::create::create_typed_task_record;
 use crate::services::ops::task::lease::{
@@ -23,27 +23,6 @@ use std::time::Duration as StdDuration;
 use tokio_util::sync::CancellationToken;
 
 async fn test_state() -> AppState {
-    let db_cfg = aster_forge_db::DatabaseConfig {
-        url: "sqlite::memory:".into(),
-        pool_size: 1,
-        retry_count: 0,
-    };
-    let db = crate::db::connection::open_test_writer(&db_cfg)
-        .await
-        .expect("task service test database should connect");
-    aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-        .await
-        .expect("task service test migrations should run");
-    crate::services::ops::config::ensure_defaults(&db)
-        .await
-        .expect("task service test defaults should seed");
-
-    let runtime_config = Arc::new(crate::config::RuntimeConfig::new());
-    runtime_config
-        .reload(&db)
-        .await
-        .expect("task service runtime config should reload");
-
     let test_dir = format!("/tmp/asteryggdrasil-task-service-{}", uuid::Uuid::new_v4());
     let temp_dir = format!("{test_dir}/temp");
     std::fs::create_dir_all(&temp_dir).expect("task service temp dir should exist");
@@ -53,29 +32,13 @@ async fn test_state() -> AppState {
             temp_dir,
             ..Default::default()
         },
-        database: db_cfg,
-        cache: aster_forge_cache::CacheConfig {
-            ..Default::default()
-        },
         ..Default::default()
     });
-    let cache = aster_forge_cache::create_cache(&config.cache).await;
-    let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-        .expect("object storage should initialize");
-    AppState::from_parts(AppStateParts {
-        audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-        db_handles: aster_forge_db::DbHandles::single(db),
+    crate::runtime::test_support::setup_state_with_config(
+        crate::runtime::test_support::connect_in_memory().await,
         config,
-        runtime_config,
-        cache,
-        texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-            "aster_yggdrasil",
-        ),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-    })
-    .expect("task service test AppState should build")
+    )
+    .await
 }
 
 fn task_model(
