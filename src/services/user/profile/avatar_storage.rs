@@ -21,7 +21,7 @@ fn expected_user_avatar_prefix(user_id: i64, version: i32) -> String {
 }
 
 pub(super) fn resolve_stored_avatar_prefix(profile: &account_profile::Model) -> Option<&str> {
-    let stored_prefix = stored_avatar_prefix(Some(profile))?;
+    let stored_prefix = stored_avatar_prefix(profile)?;
     let expected = expected_user_avatar_prefix(profile.id, profile.avatar_version);
     if stored_prefix == expected {
         Some(stored_prefix)
@@ -58,7 +58,7 @@ pub(crate) async fn delete_upload_objects<S: TextureStorageRuntimeState>(
     }
 
     let Some(prefix) = resolve_stored_avatar_prefix(profile) else {
-        if stored_avatar_prefix(Some(profile)).is_some() {
+        if stored_avatar_prefix(profile).is_some() {
             tracing::warn!(
                 user_id = profile.id,
                 avatar_version = profile.avatar_version,

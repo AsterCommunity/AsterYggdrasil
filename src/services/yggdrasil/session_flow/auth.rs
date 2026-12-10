@@ -55,7 +55,7 @@ where
         return Err(YggdrasilError::new(YggdrasilErrorKind::UnsupportedAgent));
     }
 
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let login_target = verify_login(state, &body.username, &body.password, &policy).await?;
 
     let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), login_target.user.id)
@@ -212,7 +212,7 @@ where
         existing.selected_profile_id
     };
 
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let issued = refresh_token(
         state,
         &body.access_token,
@@ -360,7 +360,7 @@ where
         identifier_len = username.len(),
         "starting yggdrasil signout"
     );
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let login_target = resolve_login_target(state, username, &policy).await?;
     if !login_target.user.status.is_active() {
         tracing::debug!(

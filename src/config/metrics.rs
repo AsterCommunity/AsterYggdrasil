@@ -233,7 +233,11 @@ mod tests {
                 false,
                 true,
                 "scrape",
-                &aster_forge_crypto::hash_password("secret").unwrap(),
+                &aster_forge_crypto::hash_password(
+                    "secret",
+                    &aster_forge_crypto::PasswordHashPolicy::default(),
+                )
+                .unwrap(),
             );
             let error = config.validate().unwrap_err();
             assert!(error.to_string().contains("basic_auth requires"), "{error}");
@@ -243,7 +247,11 @@ mod tests {
         /// differently) and no control characters.
         #[test]
         fn basic_auth_rejects_invalid_usernames() {
-            let valid_hash = aster_forge_crypto::hash_password("secret").unwrap();
+            let valid_hash = aster_forge_crypto::hash_password(
+                "secret",
+                &aster_forge_crypto::PasswordHashPolicy::default(),
+            )
+            .unwrap();
             for username in ["", " ", "scrape\n", "us:er", "bad\nuser"] {
                 let config = config_with_auth(true, true, username, &valid_hash);
                 let error = config.validate().unwrap_err();
@@ -275,7 +283,11 @@ mod tests {
 
         #[test]
         fn basic_auth_accepts_a_valid_verifier_and_redacts_debug() {
-            let hash = aster_forge_crypto::hash_password("secret").unwrap();
+            let hash = aster_forge_crypto::hash_password(
+                "secret",
+                &aster_forge_crypto::PasswordHashPolicy::default(),
+            )
+            .unwrap();
             let config = config_with_auth(true, true, "scrape", &hash);
             config.validate().unwrap();
             let debug = format!("{config:?}");

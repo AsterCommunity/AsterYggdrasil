@@ -53,7 +53,7 @@ pub fn current_texture_preview_url(
     if texture_type != MinecraftTextureType::Skin || !is_valid_texture_hash(hash) {
         return None;
     }
-    let policy = RuntimeTexturePreviewPolicy::from_runtime_config(runtime_config);
+    let policy = runtime_config.texture_preview();
     Some(format!(
         "/api/v1/texture-previews/{hash}/{}",
         preview_file_name(&policy.spec, texture_model)
@@ -111,7 +111,7 @@ where
     // row fields alone, so the endpoint resolves it without touching object
     // storage; the raw source bytes are only read by the render task path.
     let texture_model = resolve_preview_texture_model(state, hash).await?;
-    let policy = RuntimeTexturePreviewPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().texture_preview();
     let expected_file_name = preview_file_name(&policy.spec, texture_model);
     if file_name != expected_file_name {
         tracing::debug!(
@@ -196,7 +196,7 @@ pub async fn generate_preview_object(
         return Err(texture_preview_not_found("texture variant"));
     }
 
-    let policy = RuntimeTexturePreviewPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().texture_preview();
     let expected_file_name = preview_file_name(&policy.spec, payload.texture_model);
     let storage_key = preview_storage_key(&payload.texture_hash, &expected_file_name);
     if state.texture_storage().exists(&storage_key).await? {
@@ -495,7 +495,7 @@ mod task_and_lookup_tests {
         state: &crate::runtime::AppState,
         model: MinecraftTextureModel,
     ) -> String {
-        let policy = RuntimeTexturePreviewPolicy::from_runtime_config(state.runtime_config());
+        let policy = state.runtime_config().texture_preview();
         preview_file_name(&policy.spec, model)
     }
 
@@ -720,7 +720,7 @@ mod variant_identity_tests {
         state: &crate::runtime::AppState,
         model: MinecraftTextureModel,
     ) -> String {
-        let policy = RuntimeTexturePreviewPolicy::from_runtime_config(state.runtime_config());
+        let policy = state.runtime_config().texture_preview();
         preview_file_name(&policy.spec, model)
     }
 

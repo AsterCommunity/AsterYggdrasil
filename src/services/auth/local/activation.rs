@@ -53,7 +53,7 @@ where
 {
     let info = AuditRequestInfo::from_request(req);
     // The sign-in backoff counts a wrong password against the same source as a sign-in.
-    let source = super::sign_in::RequestClient::of(state, req).source();
+    let source = super::sign_in::RequestClient::of(state, req).backoff_source()?;
     match state
         .accounts()
         .flows()

@@ -526,7 +526,7 @@ where
         return Ok(0);
     };
 
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let Some(public_base_url) = policy.public_base_urls.first() else {
         return Err("public base URL is required for forwarded texture proxy URLs".to_string());
     };

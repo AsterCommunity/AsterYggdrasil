@@ -126,12 +126,13 @@ aster_forge_config::define_config_registry! {
         .i18n("settings_item_auth_register_activation_enabled_label", "settings_item_auth_register_activation_enabled_desc")
         .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
         .described("Require activation before newly registered users can sign in");
-    /// Registration activation token lifetime in seconds.
+    /// How long a registration waits for its activation, in seconds (10 minutes to 30 days).
+    /// Forge's account store reads it once at startup, so a change applies after a restart.
     pub const AUTH_REGISTER_ACTIVATION_TTL_SECS: RegistrationWindow = ("auth_register_activation_ttl_secs", RegistrationWindow::secs::<86_400>)
         .i18n("settings_item_auth_register_activation_ttl_secs_label", "settings_item_auth_register_activation_ttl_secs_desc")
         .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
-        .restart_required()
-        .described("Registration window in seconds (10 minutes to 30 days): how long an activation link works and an unactivated account is kept; read at startup");
+        .described("How long a registration waits for its activation, in seconds (600 to 2592000); applies after a restart")
+        .restart_required();
     /// User invitation token lifetime in seconds.
     pub const AUTH_USER_INVITATION_TTL_SECS: TokenTtl = ("auth_user_invitation_ttl_secs", TokenTtl::secs::<604_800>)
         .i18n("settings_item_auth_user_invitation_ttl_secs_label", "settings_item_auth_user_invitation_ttl_secs_desc")

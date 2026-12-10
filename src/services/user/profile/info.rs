@@ -1,12 +1,14 @@
 //! User profile presentation helpers.
 
+use std::collections::HashMap;
+
 use aster_forge_utils::avatar::gravatar_url;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
 use crate::runtime::RuntimeConfigRuntimeState;
-use aster_yggdrasil_model::entities::account_profile;
+use crate::services::user::account::AccountUser;
 use aster_yggdrasil_model::types::user::AvatarSource;
 
 use super::shared::{AVATAR_SIZE_LG, AVATAR_SIZE_SM, stored_avatar_prefix};
@@ -62,16 +64,13 @@ fn avatar_api_path(user_id: i64, version: i32, size: u32, audience: AvatarAudien
 }
 
 fn build_avatar_info(
-    account_id: i64,
-    email: &str,
-    profile: Option<&account_profile::Model>,
+    user: &AccountUser,
     audience: AvatarAudience,
     gravatar_base_url: &str,
 ) -> AvatarInfo {
-    let source = profile
-        .map(|profile| profile.avatar_source)
-        .unwrap_or(AvatarSource::None);
-    let version = profile.map(|profile| profile.avatar_version).unwrap_or(0);
+    let profile = user.profile();
+    let source = profile.avatar_source;
+    let version = profile.avatar_version;
 
     match source {
         AvatarSource::None => AvatarInfo {
@@ -82,8 +81,16 @@ fn build_avatar_info(
         },
         AvatarSource::Gravatar => AvatarInfo {
             source,
-            url_512: Some(gravatar_url(email, AVATAR_SIZE_SM, gravatar_base_url)),
-            url_1024: Some(gravatar_url(email, AVATAR_SIZE_LG, gravatar_base_url)),
+            url_512: Some(gravatar_url(
+                user.email(),
+                AVATAR_SIZE_SM,
+                gravatar_base_url,
+            )),
+            url_1024: Some(gravatar_url(
+                user.email(),
+                AVATAR_SIZE_LG,
+                gravatar_base_url,
+            )),
             version,
         },
         AvatarSource::Upload => {
@@ -92,26 +99,42 @@ fn build_avatar_info(
             AvatarInfo {
                 source,
                 url_512: has_upload
-                    .then(|| avatar_api_path(account_id, version, AVATAR_SIZE_SM, audience)),
+                    .then(|| avatar_api_path(user.id(), version, AVATAR_SIZE_SM, audience)),
                 url_1024: has_upload
-                    .then(|| avatar_api_path(account_id, version, AVATAR_SIZE_LG, audience)),
+                    .then(|| avatar_api_path(user.id(), version, AVATAR_SIZE_LG, audience)),
                 version,
             }
         }
     }
 }
 
-/// Assembles the display profile (display name plus avatar URLs for the audience) of an account,
-/// from its address (for Gravatar) and its optional profile row.
+/// Assembles the display profile (display name plus avatar URLs for the
+/// audience) from an account and its profile row.
 pub fn build_profile_info(
-    account_id: i64,
-    email: &str,
-    profile: Option<&account_profile::Model>,
+    user: &AccountUser,
     audience: AvatarAudience,
     gravatar_base_url: &str,
 ) -> UserProfileInfo {
     UserProfileInfo {
-        display_name: profile.and_then(|profile| profile.display_name.clone()),
-        avatar: build_avatar_info(account_id, email, profile, audience, gravatar_base_url),
+        display_name: user.profile().display_name.clone(),
+        avatar: build_avatar_info(user, audience, gravatar_base_url),
     }
+}
+
+/// The display profiles of `users`, keyed by user id, for hydrating listings.
+pub fn profile_info_map<S: RuntimeConfigRuntimeState>(
+    state: &S,
+    users: &[AccountUser],
+    audience: AvatarAudience,
+) -> HashMap<i64, UserProfileInfo> {
+    let gravatar_base_url = resolve_gravatar_base_url(state);
+    users
+        .iter()
+        .map(|user| {
+            (
+                user.id(),
+                build_profile_info(user, audience, &gravatar_base_url),
+            )
+        })
+        .collect()
 }

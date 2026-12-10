@@ -47,3 +47,22 @@ pub(crate) async fn test_database(prefix: &str) -> aster_forge_test::database::T
         TestBackend::MySql => TestDatabase::mysql(container_suite(), prefix).await,
     }
 }
+
+/// The variable holding the URL of a restored pre-adoption database (`tmp/ygg-pre-adoption-db`),
+/// set by `scripts/check-seeded-adoption.sh`.
+const SEEDED_URL_VARIABLE: &str = "YGG_SEEDED_DATABASE_URL";
+
+/// A connection to the restored pre-adoption database the seeded check passes: one connection,
+/// which SQLite migrations need (a single-connection writer) and which suits every backend.
+pub(crate) async fn seeded_database() -> sea_orm_migration::sea_orm::DatabaseConnection {
+    let url = std::env::var(SEEDED_URL_VARIABLE).unwrap_or_else(|_| {
+        panic!(
+            "{SEEDED_URL_VARIABLE} names the restored copy; see scripts/check-seeded-adoption.sh"
+        )
+    });
+    let mut options = sea_orm_migration::sea_orm::ConnectOptions::new(url);
+    options.max_connections(1);
+    sea_orm_migration::sea_orm::Database::connect(options)
+        .await
+        .unwrap()
+}

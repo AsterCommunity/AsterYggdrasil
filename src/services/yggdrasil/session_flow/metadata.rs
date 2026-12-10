@@ -8,7 +8,7 @@ use aster_yggdrasil_protocol::{YggdrasilMeta, YggdrasilMetaLinks, YggdrasilMetaR
 /// public key used to verify signed texture responses.
 pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
     let runtime_config = state.runtime_config();
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(runtime_config);
+    let policy = runtime_config.yggdrasil();
     let signature_publickey = signature::signature_public_key(&policy).unwrap_or_else(|error| {
         tracing::warn!(
             error = %error,
@@ -36,7 +36,7 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
 
 fn meta_links(runtime_config: &RuntimeConfig) -> Option<YggdrasilMetaLinks> {
     let public_site_url = site_url::public_site_url(runtime_config)?;
-    let auth_policy = auth_runtime::RuntimeAuthPolicy::from_runtime_config(runtime_config);
+    let auth_policy = runtime_config.auth();
 
     Some(YggdrasilMetaLinks {
         homepage: site_url::join_origin_and_path(&public_site_url, "/"),
@@ -53,7 +53,7 @@ fn meta_links(runtime_config: &RuntimeConfig) -> Option<YggdrasilMetaLinks> {
 mod tests {
     use super::meta_links;
     use crate::config::RuntimeConfig;
-    use crate::config::site_url::PUBLIC_SITE_URL_KEY;
+    use crate::config::definitions::PUBLIC_SITE_URL;
     use aster_forge_db::system_config;
     use chrono::Utc;
 
@@ -62,11 +62,11 @@ mod tests {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
-            value_type: aster_forge_config::ConfigValueType::String,
+            value_type: aster_forge_config::system::ConfigValueType::String,
             requires_restart: false,
             is_sensitive: false,
-            source: aster_forge_config::ConfigSource::System,
-            visibility: aster_forge_config::ConfigVisibility::Private,
+            source: aster_forge_config::system::ConfigSource::System,
+            visibility: aster_forge_config::system::ConfigVisibility::Private,
             namespace: String::new(),
             category: crate::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
             description: "test".to_string(),
@@ -79,11 +79,11 @@ mod tests {
     fn register_link_points_into_the_app_and_homepage_at_the_landing_page() {
         let runtime_config = RuntimeConfig::new();
         runtime_config.apply(config_model(
-            PUBLIC_SITE_URL_KEY,
+            PUBLIC_SITE_URL.key(),
             r#"["https://skin.example.com"]"#,
         ));
         runtime_config.apply(config_model(
-            crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION_KEY,
+            crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
             "true",
         ));
 

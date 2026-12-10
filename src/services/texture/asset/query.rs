@@ -271,7 +271,7 @@ pub fn texture_metadata<S>(
 where
     S: RuntimeConfigRuntimeState,
 {
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     MinecraftTextureMetadata {
         id: texture.binding.id,
         texture_id: texture.texture.id,
@@ -315,7 +315,7 @@ where
     S: RuntimeConfigRuntimeState,
 {
     let skin = default_skin::for_profile_uuid(&profile.uuid);
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     Ok(MinecraftTextureMetadata {
         id: 0,
         texture_id: 0,
@@ -457,7 +457,7 @@ fn wardrobe_texture_metadata_from_parts<S>(
 where
     S: RuntimeConfigRuntimeState,
 {
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let library_status = match entry {
         Some(entry) => match entry.status {
             aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::PendingReview => {
@@ -764,7 +764,7 @@ where
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
     let wardrobe = derived.wardrobe;
     let entry = derived.library_entry;
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let library_status = match entry {
         Some(entry) => match entry.status {
             MinecraftTextureLibraryRoundStatus::PendingReview => {

@@ -713,6 +713,39 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
     }
 }
 
+/// A Forge store whose tables the migrations did not verify, or a `MySQL` server whose packet
+/// limit is too small for it: startup refuses with the store and the gap.
+impl From<aster_forge_db::schema::StoreNotReady> for AsterError {
+    fn from(value: aster_forge_db::schema::StoreNotReady) -> Self {
+        Self::config_error(value.to_string())
+    }
+}
+
+/// System config store errors by variant: a missing key is a missing record, a system key
+/// cannot be deleted, a refused value is the caller's mistake, a database failure keeps
+/// Forge's classification, and the rest are internal.
+impl From<aster_forge_config::system::SystemConfigStoreError> for AsterError {
+    fn from(value: aster_forge_config::system::SystemConfigStoreError) -> Self {
+        use aster_forge_config::system::SystemConfigStoreError as E;
+        match value {
+            E::KeyNotFound { key } => Self::record_not_found(format!("config key '{key}'")),
+            E::SystemKeyDeletionForbidden { .. } => {
+                Self::auth_forbidden("cannot delete system configuration")
+            }
+            E::RegisteredKeyAsCustom { .. }
+            | E::SensitivityOnSystemKey { .. }
+            | E::SensitivityRemoval { .. } => Self::validation_error(value.to_string()),
+            E::RefusedValue(error) => Self::from(error),
+            E::Database(error) => Self::from(error),
+            E::UnregisteredSystemKey { .. }
+            | E::ForeignCheckedValue { .. }
+            | E::InvalidRegistry(_)
+            | E::Clock(_)
+            | E::AfterInsert(_) => Self::internal_error(value.to_string()),
+        }
+    }
+}
+
 impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskCoreError) -> Self {
         let interruption = match &value {
@@ -726,9 +759,15 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
             aster_forge_tasks::TaskCoreError::WorkerShutdownRequested { .. } => {
                 TaskInterruption::WorkerShutdownRequested
             }
-            aster_forge_tasks::TaskCoreError::Codec(_)
-            | aster_forge_tasks::TaskCoreError::InvalidValue(_)
-            | aster_forge_tasks::TaskCoreError::Io(_) => {
+            aster_forge_tasks::TaskCoreError::Codec { .. }
+            | aster_forge_tasks::TaskCoreError::KindMismatch { .. }
+            | aster_forge_tasks::TaskCoreError::ProcessingTokenOverflow { .. }
+            | aster_forge_tasks::TaskCoreError::ClaimOverCapacity { .. }
+            | aster_forge_tasks::TaskCoreError::InvalidClaim { .. }
+            | aster_forge_tasks::TaskCoreError::UnknownStep { .. }
+            | aster_forge_tasks::TaskCoreError::HeartbeatTooSlow { .. }
+            | aster_forge_tasks::TaskCoreError::ShutdownBudgetTooLong { .. }
+            | aster_forge_tasks::TaskCoreError::Io { .. } => {
                 return Self::internal_error(value.to_string());
             }
         };
@@ -739,24 +778,22 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     }
 }
 
+/// External sign-in errors by variant: a refused input is the caller's mistake, a provider
+/// failure the provider's answer, a misassembled driver or missing TLS backend a configuration
+/// problem, and a malformed stored value an internal one.
 impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
     fn from(value: aster_forge_external_auth::ExternalAuthError) -> Self {
+        use aster_forge_external_auth::ExternalAuthError as E;
+        let message = value.to_string();
         match value {
-            aster_forge_external_auth::ExternalAuthError::Validation(message) => {
-                Self::validation_error(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::Config(message) => {
-                Self::config_error(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::InvalidCredentials(message) => {
-                Self::auth_invalid_credentials(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::State(message) => {
-                Self::database_operation(message)
-            }
-            aster_forge_external_auth::ExternalAuthError::Internal(message) => {
-                Self::internal_error(message)
-            }
+            E::InvalidInput { .. } => Self::validation_error(message),
+            E::Provider(_) => Self::external_auth_error(message),
+            E::DriverNotRegistered { .. }
+            | E::DriverDescriptorMismatch { .. }
+            | E::ProtocolMismatch { .. }
+            | E::HttpClient(_)
+            | E::Tls(_) => Self::config_error(message),
+            E::InvalidStored { .. } => Self::internal_error(message),
         }
     }
 }
@@ -860,222 +897,4 @@ pub fn auth_forbidden_with_code(code: AsterErrorCode, message: impl Into<String>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{AsterError, MapAsterErr, display_error};
-    use crate::api::error_code::AsterErrorCode;
-    use actix_web::ResponseError;
-    use actix_web::body::to_bytes;
-    use actix_web::http::StatusCode;
-
-    #[test]
-    fn error_variants_map_to_public_codes_statuses_and_retryability() {
-        let cases = [
-            (
-                AsterError::database_connection("db connect"),
-                "E001",
-                AsterErrorCode::DatabaseError,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Some(true),
-            ),
-            (
-                AsterError::database_operation("db op"),
-                "E002",
-                AsterErrorCode::DatabaseError,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Some(false),
-            ),
-            (
-                AsterError::config_error("config"),
-                "E003",
-                AsterErrorCode::ConfigError,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                None,
-            ),
-            (
-                AsterError::internal_error("internal"),
-                "E004",
-                AsterErrorCode::InternalServerError,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                None,
-            ),
-            (
-                AsterError::validation_error("bad"),
-                "E005",
-                AsterErrorCode::BadRequest,
-                StatusCode::BAD_REQUEST,
-                None,
-            ),
-            (
-                AsterError::record_not_found("missing"),
-                "E006",
-                AsterErrorCode::NotFound,
-                StatusCode::NOT_FOUND,
-                None,
-            ),
-            (
-                AsterError::auth_invalid_credentials("invalid credentials"),
-                "E010",
-                AsterErrorCode::AuthCredentialsFailed,
-                StatusCode::UNAUTHORIZED,
-                None,
-            ),
-            (
-                AsterError::auth_token_expired("expired"),
-                "E011",
-                AsterErrorCode::AuthTokenExpired,
-                StatusCode::UNAUTHORIZED,
-                None,
-            ),
-            (
-                AsterError::auth_token_invalid("invalid"),
-                "E012",
-                AsterErrorCode::AuthTokenInvalid,
-                StatusCode::UNAUTHORIZED,
-                None,
-            ),
-            (
-                AsterError::auth_forbidden("forbidden"),
-                "E013",
-                AsterErrorCode::Forbidden,
-                StatusCode::FORBIDDEN,
-                None,
-            ),
-            (
-                AsterError::external_auth_error("external"),
-                "E020",
-                AsterErrorCode::ExternalAuthError,
-                StatusCode::BAD_REQUEST,
-                None,
-            ),
-        ];
-
-        for (error, internal_code, public_code, status, retryable) in cases {
-            assert_eq!(error.code(), internal_code);
-            assert_eq!(error.api_error_code(), public_code);
-            assert_eq!(error.status_code(), status);
-            assert_eq!(ResponseError::status_code(&error), status);
-            assert_eq!(error.retryable(), retryable);
-            assert_eq!(error.to_string(), error.message());
-        }
-    }
-
-    /// Forge's classification decides the variant and whether a retry is
-    /// safe: a transient lock conflict is, a constraint or an unclassified
-    /// failure is not.
-    #[test]
-    fn database_errors_follow_forge_classification() {
-        let deadlock = AsterError::from(aster_forge_db::DbError::Inferred {
-            kind: aster_forge_db::DatabaseErrorKind::Deadlock,
-            what: "deadlock",
-        });
-        assert_eq!(
-            deadlock.database_error_kind(),
-            Some(aster_forge_db::DatabaseErrorKind::Deadlock)
-        );
-        assert!(!deadlock.database_commit_outcome_is_unknown());
-        assert_eq!(deadlock.retryable(), Some(true));
-
-        let taken = AsterError::from(aster_forge_db::DbError::Inferred {
-            kind: aster_forge_db::DatabaseErrorKind::UniqueConstraint,
-            what: "key taken",
-        });
-        assert_eq!(taken.retryable(), Some(false));
-
-        let not_inserted = AsterError::from(sea_orm::DbErr::RecordNotInserted);
-        assert_eq!(not_inserted.code(), "E002");
-        assert_eq!(not_inserted.retryable(), Some(false));
-    }
-
-    /// No database failure puts its message (driver text, SQL fragments) into
-    /// a response body; the body carries the fixed text and the code.
-    #[actix_web::test]
-    async fn database_failures_never_reach_the_response_body() {
-        const DETAIL: &str = "SELECT password_hash FROM users WHERE id = 7";
-        for error in [
-            AsterError::from(sea_orm::DbErr::Custom(DETAIL.into())),
-            AsterError::from(sea_orm::DbErr::Exec(sea_orm::RuntimeErr::Internal(
-                DETAIL.into(),
-            ))),
-            AsterError::database_connection(DETAIL),
-            AsterError::database_operation(DETAIL),
-            AsterError::database_operation_classified(
-                DETAIL,
-                aster_forge_db::DatabaseErrorKind::UniqueConstraint,
-            ),
-            AsterError::database_commit_outcome_unknown(DETAIL, None),
-        ] {
-            let code = error.api_error_code();
-            let response = error.error_response();
-            let body = to_bytes(response.into_body()).await.unwrap();
-            let text = String::from_utf8(body.to_vec()).unwrap();
-            assert!(!text.contains("password_hash"), "{text}");
-            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(value["code"], code.as_str());
-            assert_eq!(value["msg"], super::DATABASE_FAILURE_PUBLIC_MESSAGE);
-        }
-    }
-
-    #[actix_web::test]
-    async fn error_response_exposes_public_code_without_internal_code() {
-        let response = AsterError::auth_invalid_credentials("invalid credentials").error_response();
-
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        let body = to_bytes(response.into_body()).await.unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(
-            value["code"],
-            AsterErrorCode::AuthCredentialsFailed.as_str()
-        );
-        assert!(value.get("internal_code").is_none());
-        // auth_invalid_credentials carries no retryability metadata, so the
-        // Forge envelope omits the error object entirely.
-        assert!(value["error"].is_null());
-    }
-
-    #[test]
-    fn jsonwebtoken_errors_map_expired_signature_to_expired_token() {
-        let decoding_key = jsonwebtoken::DecodingKey::from_secret(b"secret").unwrap();
-        let token_error = jsonwebtoken::decode::<serde_json::Value>(
-            "not-a-jwt",
-            &decoding_key,
-            &jsonwebtoken::Validation::default(),
-        )
-        .unwrap_err();
-        let error = AsterError::from(token_error);
-
-        assert_eq!(error.api_error_code(), AsterErrorCode::AuthTokenInvalid);
-        assert_eq!(error.status_code(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[test]
-    fn map_aster_err_helpers_preserve_record_not_found_special_case() {
-        let db_error: std::result::Result<(), sea_orm::DbErr> =
-            Err(sea_orm::DbErr::RecordNotFound("row missing".to_string()));
-        let mapped = db_error
-            .map_aster_err_ctx("load user", AsterError::database_operation)
-            .unwrap_err();
-
-        assert_eq!(mapped.api_error_code(), AsterErrorCode::NotFound);
-        assert_eq!(mapped.message(), "load user: row missing");
-
-        let display_error_result: std::result::Result<(), &str> = Err("plain error");
-        let mapped = display_error_result
-            .map_aster_err(AsterError::config_error)
-            .unwrap_err();
-        assert_eq!(mapped.api_error_code(), AsterErrorCode::ConfigError);
-        assert_eq!(mapped.message(), "plain error");
-
-        let fixed_error_result: std::result::Result<(), &str> = Err("ignored");
-        let mapped = fixed_error_result
-            .map_aster_err_with(|| AsterError::internal_error("fixed"))
-            .unwrap_err();
-        assert_eq!(mapped.api_error_code(), AsterErrorCode::InternalServerError);
-        assert_eq!(mapped.message(), "fixed");
-    }
-
-    #[test]
-    fn display_error_uses_display_representation() {
-        assert_eq!(display_error("plain"), "plain");
-        assert_eq!(display_error(42), "42");
-    }
-}
+mod tests;

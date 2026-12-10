@@ -3,18 +3,33 @@
 # (tmp/ygg-pre-adoption-db, see its MANIFEST.md).
 #
 #   YGG_SEED_DIR=/path/to/ygg-pre-adoption-db \
-#   crates/aster_yggdrasil_migration/scripts/check-seeded-adoption.sh <test path> [sqlite|postgres|mysql|all]
+#   crates/aster_yggdrasil_migration/scripts/check-seeded-adoption.sh <test path> \
+#       [sqlite|postgres|mysql|all] [seeded|collision]
 #
 # <test path> is the test's path in the crate, e.g.
 # infra_adoption_tests::seeded::seeded_database_imports_the_infrastructure_tables.
-# YGG_SEED_DIR holds `sqlite/ygg.db`, `postgres/dump.sql` and `mysql/dump.sql`; it is only read.
+# The variant picks the database: `seeded` (the default) the pre-adoption database, `collision`
+# the username collision variant (MANIFEST §15): `sqlite/ygg-username-collision.db`, and on
+# PostgreSQL the dump with the two case-only names of `seeded-collision.postgres.sql` added. MySQL
+# has no collision variant (its legacy collation cannot hold one); `all` skips it there.
+# YGG_SEED_DIR holds `sqlite/`, `postgres/dump.sql` and `mysql/dump.sql`; it is only read.
 # Extra arguments for `cargo nextest run` (for example `--config <patch.toml>`) go in
 # YGG_CARGO_ARGS. PostgreSQL and MySQL run in containers named `aster-test-ygg-seeded-<pid>-*`,
 # removed with their volumes at exit.
 set -euo pipefail
 
-test_path="${1:?usage: $0 <test path> [sqlite|postgres|mysql|all]}"
+usage="usage: $0 <test path> [sqlite|postgres|mysql|all] [seeded|collision]"
+test_path="${1:?$usage}"
 backend="${2:-all}"
+variant="${3:-seeded}"
+case "$variant" in
+    seeded | collision) ;;
+    *)
+        echo "$usage" >&2
+        exit 2
+        ;;
+esac
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 seed="${YGG_SEED_DIR:?set YGG_SEED_DIR to the pre-adoption database directory}"
 work="$(mktemp -d)"
 prefix="aster-test-ygg-seeded-$$"
@@ -29,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 
 run_test() {
-    echo "== $test_path on ${1%%:*}"
+    echo "== $test_path ($variant) on ${1%%:*}"
     # shellcheck disable=SC2086
     YGG_SEEDED_DATABASE_URL="$1" cargo nextest run ${YGG_CARGO_ARGS:-} --profile ci \
         -p aster_yggdrasil_migration --run-ignored only -E "test(=$test_path)"
@@ -40,8 +55,16 @@ port_of() {
 }
 
 check_sqlite() {
-    cp "$seed/sqlite/ygg.db" "$work/ygg.db"
-    run_test "sqlite://$work/ygg.db?mode=rw"
+    local database=ygg
+    if [[ "$variant" == collision ]]; then
+        database=ygg-username-collision
+    fi
+    for suffix in "" -wal -shm; do
+        if [[ -f "$seed/sqlite/$database.db$suffix" ]]; then
+            cp "$seed/sqlite/$database.db$suffix" "$work/"
+        fi
+    done
+    run_test "sqlite://$work/$database.db?mode=rw"
 }
 
 check_postgres() {
@@ -55,10 +78,18 @@ check_postgres() {
     docker exec "$name" createdb -U postgres ygg
     docker exec -i "$name" psql -q -v ON_ERROR_STOP=1 -U postgres -d ygg \
         <"$seed/postgres/dump.sql" >/dev/null
+    if [[ "$variant" == collision ]]; then
+        docker exec -i "$name" psql -q -v ON_ERROR_STOP=1 -U postgres -d ygg \
+            <"$here/seeded-collision.postgres.sql" >/dev/null
+    fi
     run_test "postgres://postgres:seeded@127.0.0.1:$(port_of "$name" 5432)/ygg"
 }
 
 check_mysql() {
+    if [[ "$variant" == collision ]]; then
+        echo "== no collision variant on MySQL: its legacy collation cannot hold one" >&2
+        return 1
+    fi
     local name="$prefix-mysql"
     containers+=("$name")
     docker run -d --name "$name" -e MYSQL_ROOT_PASSWORD=seeded -e MYSQL_DATABASE=ygg \
@@ -78,11 +109,13 @@ case "$backend" in
     all)
         check_sqlite
         check_postgres
-        check_mysql
+        if [[ "$variant" == seeded ]]; then
+            check_mysql
+        fi
         ;;
     *)
-        echo "usage: $0 <test path> [sqlite|postgres|mysql|all]" >&2
+        echo "$usage" >&2
         exit 2
         ;;
 esac
-echo "seeded adoption: $test_path on $backend passed"
+echo "seeded adoption: $test_path ($variant) on $backend passed"

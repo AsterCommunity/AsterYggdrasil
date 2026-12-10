@@ -160,7 +160,7 @@ mod tests {
         let mismatch = actix_web::test::TestRequest::patch()
             .uri("/api/v1/auth/profile")
             .insert_header(("Cookie", format!("{}=token-a", token_names().cookie_name())))
-            .insert_header((token_names().header_name(), "token-b"))
+            .insert_header((token_names().header_name_str(), "token-b"))
             .to_http_request();
         let err = ensure_double_submit_token(&mismatch).unwrap_err();
         assert_eq!(error_code(&err), Some(AsterErrorCode::AuthCsrfInvalid));

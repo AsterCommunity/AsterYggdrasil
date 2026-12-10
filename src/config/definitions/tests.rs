@@ -119,3 +119,16 @@ fn the_product_setting_types_round_trip() {
     assert_setting_round_trips(&TEXTURE_PREVIEW_ENGINE, &["skin-2d"]);
     assert_setting_round_trips(&TEXTURE_PREVIEW_BACKGROUND, &["transparent", "#102030ff"]);
 }
+
+#[test]
+fn registration_window_is_restart_only_with_forge_bounds() {
+    use aster_forge_auth::accounts::RegistrationWindow;
+    let definition = CONFIG_REGISTRY
+        .definitions()
+        .find(|definition| definition.key() == AUTH_REGISTER_ACTIVATION_TTL_SECS.key())
+        .unwrap();
+    assert!(definition.requires_restart());
+    assert!(RegistrationWindow::try_from(599_u64).is_err());
+    assert!(RegistrationWindow::try_from(600_u64).is_ok());
+    assert!(RegistrationWindow::try_from(2_592_001_u64).is_err());
+}

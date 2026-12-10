@@ -33,6 +33,7 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::services::user::account::AccountUser;
 use crate::services::user::profile::{self, AvatarAudience, UserProfileInfo};
 
 pub use create::create_user;
@@ -344,34 +345,32 @@ where
 {
     let ids: Vec<i64> = accounts.iter().map(|account| account.id().get()).collect();
     let db = state.reader_db();
-    let profiles = account_profile_repo::find_by_ids(db, &ids).await?;
+    let mut profiles = account_profile_repo::find_by_ids(db, &ids).await?;
     let profile_counts = minecraft_profile_repo::count_by_user_ids(db, &ids).await?;
     let scopes = user_operator_scope_repo::list_for_user_ids(db, &ids).await?;
     let gravatar_base_url = profile::resolve_gravatar_base_url(state);
-    Ok(accounts
-        .into_iter()
-        .map(|account| {
-            admin_info(
-                account,
-                &profiles,
-                &profile_counts,
-                &scopes,
-                &gravatar_base_url,
-            )
-        })
-        .collect())
+    let mut users = Vec::with_capacity(accounts.len());
+    for account in accounts {
+        let id = account.id().get();
+        // Every account Yggdrasil creates or imported has its profile row; one without it is set
+        // aside rather than failing the whole page.
+        let Some(profile) = profiles.remove(&id) else {
+            tracing::warn!(account_id = id, "account without a profile row left out of the users list");
+            continue;
+        };
+        let user = AccountUser::new(account, profile)?;
+        users.push(admin_info(&user, &profile_counts, &scopes, &gravatar_base_url));
+    }
+    Ok(users)
 }
 
 fn admin_info(
-    account: Account,
-    profiles: &HashMap<i64, account_profile::Model>,
+    user: &AccountUser,
     profile_counts: &HashMap<i64, u64>,
     scopes: &BTreeMap<i64, Vec<PermissionId>>,
     gravatar_base_url: &str,
 ) -> AdminUserInfo {
-    let id = account.id().get();
-    let profile = profiles.get(&id);
-    let role = profile.map_or(UserRole::User, |profile| profile.role);
+    let (id, account, role) = (user.id(), user.account(), user.role());
     let standing = account.standing();
     AdminUserInfo {
         id,
@@ -393,14 +392,8 @@ fn admin_info(
         must_change_password: account.must_change_password(),
         session_version: account.session_version().value(),
         profile_count: profile_counts.get(&id).copied().unwrap_or(0),
-        profile: profile::build_profile_info(
-            id,
-            account.email(),
-            profile,
-            AvatarAudience::AdminUser,
-            gravatar_base_url,
-        ),
+        profile: profile::build_profile_info(user, AvatarAudience::AdminUser, gravatar_base_url),
         created_at: account.created_at(),
-        updated_at: profile.map_or(account.created_at(), |profile| profile.updated_at),
+        updated_at: user.profile().updated_at,
     }
 }

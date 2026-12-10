@@ -53,7 +53,9 @@ pub async fn list_passkeys(
     page: web::Query<LimitQuery>,
     cursor_query: web::Query<AuthCreatedAtCursorQuery>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let limit = page.limit_or(20, 100);
     let cursor = parse_datetime_id_cursor(
         cursor_query.after_created_at,
@@ -61,13 +63,13 @@ pub async fn list_passkeys(
         "passkey",
     )?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         limit,
         "auth passkey list request received"
     );
-    let items = passkey::list_passkeys_cursor(state.get_ref(), user.id, limit, cursor).await?;
+    let items = passkey::list_passkeys_cursor(state.get_ref(), user.id(), limit, cursor).await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         returned = items.items.len(),
         total = items.total,
         "auth passkey list request completed"
@@ -95,14 +97,16 @@ pub async fn start_passkey_registration(
     req: HttpRequest,
     body: web::Json<PasskeyRegisterStartReq>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         has_name = body.name.is_some(),
         "auth passkey registration start request received"
     );
-    let resp = passkey::start_registration(state.get_ref(), user.id, body.name.as_deref()).await?;
-    tracing::debug!(user_id = user.id, flow_id = %resp.flow_id, "auth passkey registration start request completed");
+    let resp = passkey::start_registration(state.get_ref(), &user, body.name.as_deref()).await?;
+    tracing::debug!(user_id = user.id(), flow_id = %resp.flow_id, "auth passkey registration start request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(resp)))
 }
 
@@ -127,18 +131,21 @@ pub async fn finish_passkey_registration(
     req: HttpRequest,
     body: web::Json<PasskeyRegisterFinishReq>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    tracing::debug!(user_id = user.id, flow_id = %body.flow_id, has_name = body.name.is_some(), "auth passkey registration finish request received");
+    let signed_in = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    let user_id = signed_in.user().id();
+    tracing::debug!(user_id = user_id, flow_id = %body.flow_id, has_name = body.name.is_some(), "auth passkey registration finish request received");
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let passkey = passkey::finish_registration(
         state.get_ref(),
-        user.id,
+        &signed_in,
         &body.flow_id,
         body.credential.clone(),
         body.name.as_deref(),
     )
     .await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(&req, user_id);
     let details = passkey_info_audit_details(&passkey);
     audit::log_with_details(
         state.get_ref(),
@@ -151,7 +158,7 @@ pub async fn finish_passkey_registration(
     )
     .await;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user_id,
         passkey_id = passkey.id,
         "auth passkey registration finish request completed"
     );
@@ -182,17 +189,19 @@ pub async fn rename_passkey(
     path: web::Path<i64>,
     body: web::Json<PatchPasskeyReq>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let id = path.into_inner();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         passkey_id = id,
         "auth passkey rename request received"
     );
-    let previous = passkey::find_for_user(state.get_ref(), id, user.id).await?;
-    let passkey = passkey::rename_passkey(state.get_ref(), user.id, id, &body.name).await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+    let previous = passkey::find_for_user(state.get_ref(), id, user.id()).await?;
+    let passkey = passkey::rename_passkey(state.get_ref(), user.id(), id, &body.name).await?;
+    let audit_ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &audit_ctx,
@@ -215,7 +224,7 @@ pub async fn rename_passkey(
     )
     .await;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         passkey_id = passkey.id,
         "auth passkey rename request completed"
     );
@@ -243,20 +252,22 @@ pub async fn delete_passkey(
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let id = path.into_inner();
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         passkey_id = id,
         "auth passkey delete request received"
     );
-    let passkey = passkey::find_for_user(state.get_ref(), id, user.id).await?;
+    let passkey = passkey::find_for_user(state.get_ref(), id, user.id()).await?;
     let passkey_name = passkey.name.clone();
-    if !passkey::delete_passkey(state.get_ref(), user.id, id).await? {
+    if !passkey::delete_passkey(state.get_ref(), user.id(), id).await? {
         return Err(AsterError::record_not_found(format!("passkey #{id}")));
     }
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &audit_ctx,
@@ -279,7 +290,7 @@ pub async fn delete_passkey(
     )
     .await;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         passkey_id = id,
         "auth passkey delete request completed"
     );

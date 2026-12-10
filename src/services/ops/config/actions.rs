@@ -1,11 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::config::definitions::CONFIG_REGISTRY;
-use crate::config::yggdrasil::{
-    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-};
-use crate::config::{auth_runtime, mail, system_config as runtime_system_config};
-use crate::db::repository::{system_config_repo, user_repo};
+use crate::config::definitions::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
+use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -20,7 +17,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use aster_forge_config::ConfigValue;
+use aster_forge_config::system::{ConfigValue, SystemConfigUpsert};
+use aster_forge_validation::email::NormalizedEmail;
 
 /// Config key whose actions operate on the mail subsystem.
 pub const MAIL_CONFIG_ACTION_KEY: &str = "mail";
@@ -153,10 +151,10 @@ async fn execute_mail_action(
             let actor = user_repo::find_by_id(state.reader_db(), input.actor_user_id).await?;
             let requested_target = mail_action_target_email(input.values)?;
             let requested_target = requested_target.as_deref().unwrap_or(&actor.email);
-            let normalized_target = mail::normalize_mail_address_config_value(requested_target)?;
-            if normalized_target.is_empty() {
+            if requested_target.trim().is_empty() {
                 return Err(AsterError::validation_error("target_email is required"));
             }
+            let normalized_target = NormalizedEmail::parse(requested_target)?.into_string();
 
             tracing::debug!(
                 actor_user_id = input.actor_user_id,
@@ -266,10 +264,11 @@ async fn execute_auth_captcha_action(
     match input.action {
         ConfigActionType::PreviewCaptcha => {
             let overrides = normalize_captcha_action_values(state, input.values)?;
-            let policy = auth_runtime::RuntimeCaptchaPolicy::from_runtime_config_with_overrides(
-                state.runtime_config(),
-                &overrides,
-            );
+            let policy = state
+                .runtime_config()
+                .captcha()
+                .with_pending(&overrides)
+                .map_err(|error| AsterError::validation_error(error.to_string()))?;
             Ok(ConfigActionResult {
                 message: "Captcha preview generated".to_string(),
                 target_email: None,
@@ -297,29 +296,27 @@ async fn execute_yggdrasil_action(
             );
             let private_key = signature::generate_private_key_pem(4096)?;
             let public_key = signature::public_key_pem_from_private_key_pem(&private_key)?;
-            let private_saved = system_config_repo::upsert_with_options(
-                state.writer_db(),
-                YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-                &private_key,
-                None,
-                Some(input.actor_user_id),
-            )
-            .await?;
-            let public_saved = system_config_repo::upsert_with_options(
-                state.writer_db(),
-                YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-                &public_key,
-                None,
-                Some(input.actor_user_id),
-            )
-            .await?;
-            state.runtime_config().apply(private_saved);
-            state.runtime_config().apply(public_saved);
+            let values = state.runtime_config().values();
+            for (key, value) in [
+                (YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &private_key),
+                (YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(), &public_key),
+            ] {
+                let saved = state
+                    .system_config()
+                    .upsert(SystemConfigUpsert {
+                        value: CONFIG_REGISTRY.storage_value(values.as_ref(), key, value)?,
+                        visibility: None,
+                        sensitivity: None,
+                        updated_by: Some(input.actor_user_id),
+                    })
+                    .await?;
+                values.apply(saved);
+            }
             super::system::publish_config_reload(
                 state,
                 [
-                    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-                    YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
+                    YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
+                    YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(),
                 ],
                 "upsert",
             )
@@ -359,36 +356,36 @@ fn normalize_captcha_action_values(
                 "{key} is not supported by captcha preview"
             )));
         }
-        let Some(definition) = runtime_system_config::get_definition(key) else {
-            return Err(AsterError::validation_error(format!(
-                "unknown captcha config key: {key}"
-            )));
-        };
-        let storage_value = value.to_storage_for_type(definition.value_type)?;
-        let normalized_value = CONFIG_REGISTRY.normalize_value(
-            state.runtime_config().as_ref(),
+        let storage_value = CONFIG_REGISTRY.value_to_storage_for_key(
+            state.runtime_config().values().as_ref(),
             key,
-            &storage_value,
+            value,
         )?;
-        overrides.insert(key.clone(), normalized_value);
+        overrides.insert(key.clone(), storage_value.as_str().to_owned());
     }
 
     Ok(overrides)
 }
 
 fn is_auth_captcha_config_key(key: &str) -> bool {
-    matches!(
-        key,
-        auth_runtime::AUTH_CAPTCHA_ENABLED_KEY
-            | auth_runtime::AUTH_CAPTCHA_LOGIN_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_REGISTER_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_TTL_SECS_KEY
-            | auth_runtime::AUTH_CAPTCHA_PRESET_KEY
-            | auth_runtime::AUTH_CAPTCHA_LENGTH_KEY
-            | auth_runtime::AUTH_CAPTCHA_MAX_ATTEMPTS_KEY
-    )
+    use crate::config::definitions::{
+        AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED, AUTH_CAPTCHA_LENGTH,
+        AUTH_CAPTCHA_LOGIN_REQUIRED, AUTH_CAPTCHA_MAX_ATTEMPTS, AUTH_CAPTCHA_PRESET,
+        AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED, AUTH_CAPTCHA_REGISTER_REQUIRED,
+        AUTH_CAPTCHA_TTL_SECS,
+    };
+    [
+        AUTH_CAPTCHA_ENABLED.key(),
+        AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
+        AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
+        AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
+        AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED.key(),
+        AUTH_CAPTCHA_TTL_SECS.key(),
+        AUTH_CAPTCHA_PRESET.key(),
+        AUTH_CAPTCHA_LENGTH.key(),
+        AUTH_CAPTCHA_MAX_ATTEMPTS.key(),
+    ]
+    .contains(&key)
 }
 
 #[cfg(test)]

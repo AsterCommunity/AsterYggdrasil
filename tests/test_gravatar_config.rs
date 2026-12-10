@@ -4,7 +4,7 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::config::definitions::GRAVATAR_BASE_URL_KEY;
+use aster_yggdrasil::config::definitions::GRAVATAR_BASE_URL;
 use aster_yggdrasil::db::repository::{system_config_repo, user_repo};
 use aster_yggdrasil::entities::user;
 use aster_yggdrasil::runtime::AppState;
@@ -52,7 +52,7 @@ async fn gravatar_config_default_and_custom_base_url_drive_avatar_urls() {
     assert!(default_url.contains("r=g"));
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL.key()}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "https://cravatar.cn/avatar"
@@ -68,7 +68,7 @@ async fn gravatar_config_default_and_custom_base_url_drive_avatar_urls() {
     assert_eq!(
         state_for_assert
             .runtime_config()
-            .get(GRAVATAR_BASE_URL_KEY)
+            .get(GRAVATAR_BASE_URL.key())
             .as_deref(),
         Some("https://cravatar.cn/avatar")
     );
@@ -89,7 +89,7 @@ async fn gravatar_config_normalizes_empty_values_and_trailing_slashes() {
     let token = setup_admin!(app);
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL.key()}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": " https://mirror.example.com/avatar/ "
@@ -117,7 +117,7 @@ async fn gravatar_config_normalizes_empty_values_and_trailing_slashes() {
     );
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL.key()}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "   "
@@ -146,7 +146,7 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
     let token = setup_admin!(app);
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL.key()}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "https://mirror.example.com/avatar"
@@ -162,7 +162,7 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
         "not a url",
     ] {
         let req = test::TestRequest::put()
-            .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+            .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL.key()}"))
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({
                 "value": invalid_value
@@ -179,7 +179,7 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
         assert_eq!(
             state_for_assert
                 .runtime_config()
-                .get(GRAVATAR_BASE_URL_KEY)
+                .get(GRAVATAR_BASE_URL.key())
                 .as_deref(),
             Some("https://mirror.example.com/avatar"),
             "invalid Gravatar base URL must not overwrite runtime config"
@@ -196,7 +196,7 @@ async fn gravatar_config_runtime_blank_value_falls_back_to_default() {
 
     let config = system_config_repo::upsert(
         state_for_assert.writer_db(),
-        GRAVATAR_BASE_URL_KEY,
+        GRAVATAR_BASE_URL.key(),
         "   ",
         1,
     )

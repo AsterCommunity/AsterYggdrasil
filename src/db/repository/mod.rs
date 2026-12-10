@@ -14,7 +14,6 @@ pub mod minecraft_texture_repo;
 pub mod minecraft_texture_report_repo;
 pub mod minecraft_texture_tag_repo;
 pub mod passkey_repo;
-pub mod system_config_repo;
 pub mod texture_blob_repo;
 pub mod texture_library_round_repo;
 mod texture_search;

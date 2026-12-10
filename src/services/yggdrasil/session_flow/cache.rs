@@ -207,7 +207,7 @@ fn profile_properties_key<S>(state: &S, profile: &minecraft_profile::Model, sign
 where
     S: RuntimeConfigRuntimeState,
 {
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     format!(
         "{}{}:{}:{}:{}",
         profile_properties_prefix(profile.id),

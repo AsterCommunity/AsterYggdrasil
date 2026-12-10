@@ -1,24 +1,10 @@
 use std::collections::BTreeMap;
 
 use sea_orm_migration::SchemaManager;
-use sea_orm_migration::sea_orm::{
-    ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, Statement,
-};
+use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 
 use crate::Migrator;
-use crate::test_support::system_clock;
-
-/// The variable holding the restored copy's URL.
-const URL_VARIABLE: &str = "YGG_SEEDED_DATABASE_URL";
-
-async fn connect() -> DatabaseConnection {
-    let url = std::env::var(URL_VARIABLE)
-        .unwrap_or_else(|_| panic!("{URL_VARIABLE} names the restored copy; see the script"));
-    let mut options = ConnectOptions::new(url);
-    // SQLite migrations need a single-connection writer; one connection suits every backend.
-    options.max_connections(1);
-    Database::connect(options).await.unwrap()
-}
+use crate::test_support::{seeded_database, system_clock};
 
 /// `column` as text on every backend, so stored values compare exactly across the import.
 fn text(backend: DatabaseBackend, column: &str) -> String {
@@ -109,7 +95,7 @@ async fn has_table(db: &DatabaseConnection, table: &str) -> bool {
 #[tokio::test]
 #[ignore = "needs a restored pre-adoption database: scripts/check-seeded-adoption.sh"]
 async fn seeded_database_imports_the_infrastructure_tables() {
-    let db = connect().await;
+    let db = seeded_database().await;
     let audit_before = audit(&db, "audit_logs").await;
     let config_before = config(&db, "system_config").await;
     let outbox_before = outbox(&db, "mail_outbox").await;

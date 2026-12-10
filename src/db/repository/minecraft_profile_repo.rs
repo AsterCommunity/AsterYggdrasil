@@ -2,8 +2,9 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::search_query;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 use chrono::{DateTime, Utc};
@@ -155,13 +156,14 @@ pub async fn delete_by_id<C: ConnectionTrait>(
 /// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite, where
 /// the single-writer model provides the same serialization). Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(
+pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
 ) -> Result<Option<minecraft_profile::Model>> {
     MinecraftProfile::find_by_id(id)
         .one_for_update(db)
         .await
+        .map(|row| row.into_option().map(Locked::into_row))
         .map_aster_err(AsterError::database_operation)
 }
 
@@ -253,7 +255,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 fn apply_filters(
@@ -314,10 +316,10 @@ pub async fn list_by_names<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Counts Minecraft profiles per account in one grouped query.
+/// Counts Minecraft profiles per user in one grouped query.
 ///
-/// Returns a map keyed by account id; accounts in `user_ids` without profiles are absent from
-/// the map, and an empty slice returns an empty map without querying.
+/// Returns a map keyed by user id; users in `user_ids` without profiles are absent from the
+/// map, and an empty slice returns an empty map without querying.
 pub async fn count_by_user_ids<C: ConnectionTrait>(
     db: &C,
     user_ids: &[i64],
@@ -326,7 +328,7 @@ pub async fn count_by_user_ids<C: ConnectionTrait>(
         return Ok(std::collections::HashMap::new());
     }
 
-    let rows = minecraft_profile::Entity::find()
+    let rows = MinecraftProfile::find()
         .select_only()
         .column(minecraft_profile::Column::UserId)
         .column_as(minecraft_profile::Column::Id.count(), "profile_count")
@@ -335,7 +337,7 @@ pub async fn count_by_user_ids<C: ConnectionTrait>(
         .into_tuple::<(i64, i64)>()
         .all(db)
         .await
-        .map_err(AsterError::from)?;
+        .map_aster_err(AsterError::database_operation)?;
 
     rows.into_iter()
         .map(|(user_id, count)| {

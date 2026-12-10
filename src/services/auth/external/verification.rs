@@ -131,7 +131,7 @@ pub async fn start_email_verification(
             }
         }
         None => {
-            let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+            let auth_policy = state.runtime_config().auth();
             if !auth_policy.allow_user_registration {
                 return Err(auth_forbidden_with_code(
                     ApiErrorCode::AuthRegistrationDisabled,
@@ -144,7 +144,7 @@ pub async fn start_email_verification(
     let verification_token = sender::build_verification_token();
     let verification_token_hash = token_hash(&verification_token);
     let provider_name = provider.display_name.clone();
-    let site_name = branding::title_or_default(state.runtime_config());
+    let site_name = state.runtime_config().branding().title.clone();
     let expires_in = format_mail_duration_seconds((flow.expires_at - now).num_seconds());
     let txn = aster_forge_db::transaction::begin_write(state.writer_db()).await?;
     let result = async {
