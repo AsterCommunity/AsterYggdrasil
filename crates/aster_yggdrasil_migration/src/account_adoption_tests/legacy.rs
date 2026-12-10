@@ -1,6 +1,6 @@
 //! Legacy rows, written in the shape the last release left them, before the adoption migrations.
 
-use sea_orm_migration::prelude::{Alias, Expr, Query, SimpleExpr};
+use sea_orm_migration::prelude::{Alias, Expr, Query};
 use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
@@ -37,8 +37,8 @@ pub(super) fn public_uuid(id: i64) -> String {
     format!("{id:012x}4000a000{id:012x}")
 }
 
-/// Inserts `statement`'s row.
-async fn insert(db: &DatabaseConnection, table: &str, values: Vec<(&str, SimpleExpr)>) {
+/// Inserts one row of `values` into `table`.
+async fn insert(db: &DatabaseConnection, table: &str, values: Vec<(&str, Expr)>) {
     let (columns, values): (Vec<_>, Vec<_>) = values.into_iter().unzip();
     let mut insert = Query::insert();
     insert
@@ -57,40 +57,32 @@ pub(super) async fn user(db: &DatabaseConnection, user: &NewUser) {
         db,
         "users",
         vec![
-            ("id", Expr::val(user.id).into()),
-            ("public_uuid", Expr::val(public_uuid(user.id)).into()),
-            ("username", Expr::val(user.username).into()),
+            ("id", Expr::val(user.id)),
+            ("public_uuid", Expr::val(public_uuid(user.id))),
+            ("username", Expr::val(user.username)),
             (
                 "email",
                 Expr::val(format!(
                     "{}.{}@example.org",
                     user.username.to_ascii_lowercase(),
                     user.id
-                ))
-                .into(),
+                )),
             ),
             (
                 "password_hash",
                 Expr::val(format!(
                     "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$hash-of-{}",
                     user.id
-                ))
-                .into(),
+                )),
             ),
-            ("role", Expr::val(user.role).into()),
-            ("status", Expr::val(user.status).into()),
-            ("session_version", Expr::val(user.session_version).into()),
-            (
-                "email_verified_at",
-                Expr::val(user.verified.then_some(now)).into(),
-            ),
-            ("created_at", Expr::val(now).into()),
-            ("updated_at", Expr::val(now).into()),
-            ("pending_email", Expr::val(user.pending_email).into()),
-            (
-                "must_change_password",
-                Expr::val(user.must_change_password).into(),
-            ),
+            ("role", Expr::val(user.role)),
+            ("status", Expr::val(user.status)),
+            ("session_version", Expr::val(user.session_version)),
+            ("email_verified_at", Expr::val(user.verified.then_some(now))),
+            ("created_at", Expr::val(now)),
+            ("updated_at", Expr::val(now)),
+            ("pending_email", Expr::val(user.pending_email)),
+            ("must_change_password", Expr::val(user.must_change_password)),
         ],
     )
     .await;
@@ -103,12 +95,12 @@ pub(super) async fn profile(db: &DatabaseConnection, user: i64, display_name: &s
         db,
         "user_profiles",
         vec![
-            ("user_id", Expr::val(user).into()),
-            ("display_name", Expr::val(display_name).into()),
-            ("avatar_source", Expr::val("none").into()),
-            ("avatar_version", Expr::val(0).into()),
-            ("created_at", Expr::val(now).into()),
-            ("updated_at", Expr::val(now).into()),
+            ("user_id", Expr::val(user)),
+            ("display_name", Expr::val(display_name)),
+            ("avatar_source", Expr::val("none")),
+            ("avatar_version", Expr::val(0)),
+            ("created_at", Expr::val(now)),
+            ("updated_at", Expr::val(now)),
         ],
     )
     .await;
@@ -122,12 +114,12 @@ pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i
         db,
         "user_operator_scopes",
         vec![
-            ("user_id", Expr::val(operator).into()),
+            ("user_id", Expr::val(operator)),
             (
                 "scope",
-                Expr::val("com.astercosm.yggdrasil.permission.admin.audit").into(),
+                Expr::val("com.astercosm.yggdrasil.permission.admin.audit"),
             ),
-            ("created_at", Expr::val(now).into()),
+            ("created_at", Expr::val(now)),
         ],
     )
     .await;
@@ -135,12 +127,12 @@ pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i
         db,
         "auth_sessions",
         vec![
-            ("id", Expr::val("session-1").into()),
-            ("user_id", Expr::val(admin).into()),
-            ("current_refresh_jti", Expr::val("jti-1").into()),
-            ("refresh_expires_at", Expr::val(now).into()),
-            ("created_at", Expr::val(now).into()),
-            ("last_seen_at", Expr::val(now).into()),
+            ("id", Expr::val("session-1")),
+            ("user_id", Expr::val(admin)),
+            ("current_refresh_jti", Expr::val("jti-1")),
+            ("refresh_expires_at", Expr::val(now)),
+            ("created_at", Expr::val(now)),
+            ("last_seen_at", Expr::val(now)),
         ],
     )
     .await;
@@ -148,13 +140,13 @@ pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i
         db,
         "contact_verification_tokens",
         vec![
-            ("user_id", Expr::val(unverified).into()),
-            ("channel", Expr::val("email").into()),
-            ("purpose", Expr::val("register_activation").into()),
-            ("target", Expr::val("pending@example.org").into()),
-            ("token_hash", Expr::val("a".repeat(64)).into()),
-            ("expires_at", Expr::val(now).into()),
-            ("created_at", Expr::val(now).into()),
+            ("user_id", Expr::val(unverified)),
+            ("channel", Expr::val("email")),
+            ("purpose", Expr::val("register_activation")),
+            ("target", Expr::val("pending@example.org")),
+            ("token_hash", Expr::val("a".repeat(64))),
+            ("expires_at", Expr::val(now)),
+            ("created_at", Expr::val(now)),
         ],
     )
     .await;
@@ -163,18 +155,15 @@ pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i
             db,
             "user_invitations",
             vec![
-                ("id", Expr::val(id).into()),
-                (
-                    "email",
-                    Expr::val(format!("invitee{id}@example.org")).into(),
-                ),
-                ("token_hash", Expr::val(id.to_string().repeat(64)).into()),
-                ("status", Expr::val(status).into()),
-                ("invited_by", Expr::val(admin).into()),
-                ("accepted_user_id", Expr::val(accepted).into()),
-                ("expires_at", Expr::val(now).into()),
-                ("created_at", Expr::val(now).into()),
-                ("updated_at", Expr::val(now).into()),
+                ("id", Expr::val(id)),
+                ("email", Expr::val(format!("invitee{id}@example.org"))),
+                ("token_hash", Expr::val(id.to_string().repeat(64))),
+                ("status", Expr::val(status)),
+                ("invited_by", Expr::val(admin)),
+                ("accepted_user_id", Expr::val(accepted)),
+                ("expires_at", Expr::val(now)),
+                ("created_at", Expr::val(now)),
+                ("updated_at", Expr::val(now)),
             ],
         )
         .await;

@@ -138,9 +138,12 @@ async fn collisions(conn: &impl ConnectionTrait) -> Result<Vec<CollisionGroup>, 
         .query_all_raw(Statement::from_string(
             backend,
             format!(
-                "SELECT LOWER(username), id, username FROM {USERS} WHERE LOWER(username) IN \
-                 (SELECT LOWER(username) FROM {USERS} GROUP BY LOWER(username) \
-                 HAVING COUNT(*) > 1) ORDER BY LOWER(username), id"
+                // A derived table: MySQL refuses the same grouping inside `IN (...)` under
+                // `ONLY_FULL_GROUP_BY` (error 1055).
+                "SELECT g.lowered, u.id, u.username FROM {USERS} u JOIN \
+                 (SELECT LOWER(username) AS lowered FROM {USERS} GROUP BY lowered \
+                 HAVING COUNT(*) > 1) g ON LOWER(u.username) = g.lowered \
+                 ORDER BY g.lowered, u.id"
             ),
         ))
         .await?;

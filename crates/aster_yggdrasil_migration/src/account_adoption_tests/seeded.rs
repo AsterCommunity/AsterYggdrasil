@@ -2,9 +2,9 @@
 //! run by `scripts/check-seeded-account-adoption.sh`, which restores a copy and passes its URL in
 //! `YGG_SEEDED_DATABASE_URL`.
 
-use sea_orm_migration::sea_orm::{ConnectOptions, Database, DatabaseConnection};
+use sea_orm_migration::sea_orm::{ConnectOptions, Database, DatabaseBackend, DatabaseConnection};
 
-use super::database::{has_table, migrate, recorded, scalar};
+use super::database::{has_table, migrate, mysql_collation, recorded, scalar};
 use super::state::{Before, ids, search_usernames};
 use super::{FIRST, RESHAPE};
 
@@ -112,6 +112,15 @@ async fn seeded_database_adopts_every_manifest_fact() {
     // §3, §4: panel sessions and contact tokens are discarded: every one of them is unusable.
     for table in ["auth_sessions", "contact_verification_tokens"] {
         assert!(!has_table(&db, table).await, "{table} discarded");
+    }
+    // §16: on MySQL the names and addresses compare byte for byte now (Forge's account table).
+    if db.get_database_backend() == DatabaseBackend::MySql {
+        for column in ["username", "email"] {
+            assert_eq!(
+                mysql_collation(&db, aster_forge_auth::ACCOUNTS_TABLE, column).await,
+                "utf8mb4_0900_bin"
+            );
+        }
     }
     // §16: the search runs over the lowercased names, through Forge.
     assert_eq!(search_usernames(&db, "Bob").await, vec![2]);
