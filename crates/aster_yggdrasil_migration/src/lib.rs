@@ -39,6 +39,11 @@ mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
 mod m20261209_000001_byte_exact_identifiers;
+mod m20261210_000001_import_system_config;
+mod m20261210_000002_discard_runtime_leases;
+mod m20261210_000003_import_scheduled_tasks;
+mod m20261210_000004_import_mail_outbox;
+mod m20261210_000005_import_audit_logs;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
@@ -79,6 +84,11 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
             Box::new(m20261209_000001_byte_exact_identifiers::Migration),
+            Box::new(m20261210_000001_import_system_config::Migration),
+            Box::new(m20261210_000002_discard_runtime_leases::Migration),
+            Box::new(m20261210_000003_import_scheduled_tasks::Migration),
+            Box::new(m20261210_000004_import_mail_outbox::Migration),
+            Box::new(m20261210_000005_import_audit_logs::Migration),
         ]
     }
 }
