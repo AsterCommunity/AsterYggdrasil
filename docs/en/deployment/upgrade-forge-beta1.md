@@ -16,6 +16,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Everyone signs in again**, in the panel and in every launcher. Earlier panel sessions and launcher tokens no longer work.
 - **Pending links are void.** Activation, password reset and email change links mailed before the upgrade stop working; request new ones. A pending email change is dropped: change the address again. An account still awaiting activation asks for a new activation mail.
 - **Pending invitations are cleared.** Unsent invitation mails are dropped. Send the invitations again.
+- **Invited accounts start as assumed.** An account created by accepting an invitation has an assumed address, not a confirmed one (the users list shows its email standing as "assumed").
 - **External sign-ins in progress restart.**
 - **Usernames are lowercase.** `CarolCrafts` and `carolcrafts` are the same name; both sign in.
 - **Activation takes the password.** The activation link opens a page that asks for the account's password and signs in.
