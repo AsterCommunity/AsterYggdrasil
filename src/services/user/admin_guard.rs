@@ -80,16 +80,16 @@ pub(crate) const fn guarded_change(change: &AdminChange<'_>) -> Option<GuardedAc
     }
 }
 
-/// Whether `action` may be done to `target` now, decided under the locks: the answer of the
-/// account hooks (`may_administer_in`, `may_delete_in`) and of the role change.
-pub(crate) async fn allows_in<T: InTransaction>(
+/// The verdict on `action` to `target` now, decided under the locks: the answer of the account
+/// hooks (`may_administer_in`, `may_delete_in`) and of the role change.
+pub(crate) async fn verdict_in<T: InTransaction>(
     txn: &T,
     accounts: &AccountStore,
     target: AccountId,
     action: GuardedAction,
-) -> Result<bool> {
+) -> Result<GuardVerdict> {
     let standing = standing_in(txn, accounts, target).await?;
-    Ok(judge(standing, action) == GuardVerdict::Allowed)
+    Ok(judge(standing, action))
 }
 
 /// Reads `target`'s standing in `txn`, after Forge's lock of the target (and the actor): locks

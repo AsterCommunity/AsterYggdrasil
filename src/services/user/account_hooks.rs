@@ -23,7 +23,7 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil_model::types::user::UserRole;
 use serde::Serialize;
 
-use super::admin_guard::{self, GuardedAction};
+use super::admin_guard::{self, GuardVerdict, GuardedAction};
 use crate::config::RuntimeConfig;
 use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
@@ -354,13 +354,14 @@ impl AccountHooks for YggdrasilAccountHooks {
         _actor: Option<AccountId>,
         target: &Account,
     ) -> Result<bool> {
-        admin_guard::allows_in(
+        let verdict = admin_guard::verdict_in(
             &txn.transaction(),
             &self.accounts,
             target.id(),
             GuardedAction::Delete,
         )
-        .await
+        .await?;
+        Ok(verdict == GuardVerdict::Allowed)
     }
 
     async fn may_release_name_in(
@@ -382,8 +383,14 @@ impl AccountHooks for YggdrasilAccountHooks {
     ) -> Result<bool> {
         match admin_guard::guarded_change(change) {
             Some(action) => {
-                admin_guard::allows_in(&txn.transaction(), &self.accounts, target.id(), action)
-                    .await
+                let verdict = admin_guard::verdict_in(
+                    &txn.transaction(),
+                    &self.accounts,
+                    target.id(),
+                    action,
+                )
+                .await?;
+                Ok(verdict == GuardVerdict::Allowed)
             }
             None => Ok(true),
         }
