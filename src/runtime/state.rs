@@ -1,6 +1,6 @@
 //! Shared product runtime state.
 
-use crate::api::middleware::rate_limit::IpRateLimits;
+use crate::api::middleware::rate_limit::{IpRateLimits, rate_limit_metrics};
 use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
@@ -83,17 +83,27 @@ pub struct AppStateParts {
     pub metrics: SharedMetricsRecorder,
     /// Buffered asynchronous audit log writer.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// The process's one GCRA limiter on `cache`, already past its startup
+    /// checks; every rate-limit tier is built on it.
+    pub rate_limiter: aster_forge_cache::GcraLimiter,
 }
 
 impl AppState {
     /// Assembles [`AppState`] from injectable parts, constructing the
-    /// process-derived members (uptime instant, rate limiter, session
+    /// process-derived members (uptime instant, rate-limit tiers, session
     /// forward HTTP client, dispatch wakeup) that cannot be injected.
     pub fn from_parts(parts: AppStateParts) -> Result<Self> {
-        let yggdrasil_rate_limiter = Self::new_yggdrasil_rate_limiter(&parts.config);
-        let ip_rate_limits = IpRateLimits::from_config(
+        let rate_limit_metrics = rate_limit_metrics(&parts.metrics)?;
+        let yggdrasil_rate_limiter = YggdrasilRateLimiter::new(
+            &parts.rate_limiter,
+            &parts.config.rate_limit,
+            &rate_limit_metrics,
+        );
+        let ip_rate_limits = IpRateLimits::new(
+            &parts.rate_limiter,
             &parts.config.rate_limit,
             &parts.config.network_trust.trusted_proxies,
+            &rate_limit_metrics,
         );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
@@ -132,11 +142,6 @@ impl AppState {
     /// isolated states without sharing wake signals.
     pub fn new_background_task_dispatch_wakeup() -> aster_forge_tasks::TaskWakeup {
         aster_forge_tasks::TaskWakeup::default()
-    }
-
-    /// Builds the Yggdrasil rate limiter from the static rate-limit config.
-    pub fn new_yggdrasil_rate_limiter(config: &Config) -> YggdrasilRateLimiter {
-        YggdrasilRateLimiter::from_config(&config.rate_limit)
     }
 
     /// Builds the outbound HTTP client used for Yggdrasil session forwarding,

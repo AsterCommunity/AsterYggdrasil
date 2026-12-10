@@ -6,6 +6,7 @@ mod common;
 use actix_web::{App, HttpResponse, HttpServer, Responder, http::header, test, web};
 use aster_forge_crypto::sha256_hex;
 use aster_yggdrasil::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
+use aster_yggdrasil::config::RateLimitConfig;
 use aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION;
 use aster_yggdrasil::config::definitions::PUBLIC_SITE_URL;
 use aster_yggdrasil::config::definitions::{
@@ -17,7 +18,6 @@ use aster_yggdrasil::config::definitions::{
     YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
     YGGDRASIL_TOKEN_TTL_DAYS,
 };
-use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
 use aster_yggdrasil::db::repository::texture_blob_repo;
 use aster_yggdrasil::db::repository::{minecraft_profile_repo, system_config_repo, user_repo};
 use aster_yggdrasil::entities::{
@@ -143,13 +143,18 @@ async fn setup_yggdrasil_with_strict_auth_rate_limit() -> aster_yggdrasil::runti
     let mut state = setup_yggdrasil().await;
     let config = RateLimitConfig {
         enabled: true,
-        auth: RateLimitTier {
-            seconds_per_request: NonZeroU64::new(60).unwrap(),
-            burst_size: NonZeroU32::new(1).unwrap(),
-        },
+        auth: aster_forge_cache::GcraLimitConfig::new(
+            NonZeroU64::new(60).unwrap(),
+            NonZeroU32::new(1).unwrap(),
+        )
+        .unwrap(),
         ..Default::default()
     };
-    state.yggdrasil_rate_limiter = YggdrasilRateLimiter::from_config(&config);
+    state.yggdrasil_rate_limiter = YggdrasilRateLimiter::new(
+        &common::rate_limiter(&state.cache).await,
+        &config,
+        &aster_forge_middleware::rate_limit::RateLimitMetrics::disabled(),
+    );
     state
 }
 
@@ -2374,7 +2379,8 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
 async fn yggdrasil_join_records_forwarded_ip_from_trusted_proxy() {
     let mut state = setup_yggdrasil_with_memory_cache().await;
     let mut config = state.config.as_ref().clone();
-    config.network_trust.trusted_proxies = vec!["10.0.0.0/8".to_string()];
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(&["10.0.0.0/8"]).unwrap();
     state.config = Arc::new(config);
 
     let app = create_test_app!(state);
@@ -2421,7 +2427,8 @@ async fn yggdrasil_join_records_forwarded_ip_from_trusted_proxy() {
 async fn yggdrasil_join_ignores_forwarded_ip_from_untrusted_peer() {
     let mut state = setup_yggdrasil_with_memory_cache().await;
     let mut config = state.config.as_ref().clone();
-    config.network_trust.trusted_proxies = vec!["10.0.0.0/8".to_string()];
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(&["10.0.0.0/8"]).unwrap();
     state.config = Arc::new(config);
 
     let app = create_test_app!(state);

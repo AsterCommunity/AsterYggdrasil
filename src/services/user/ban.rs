@@ -8,7 +8,6 @@ use crate::db::repository::{user_ban_repo, user_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, PermissionRegistryRuntimeState};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
-use aster_forge_utils::text::char_count;
 use aster_yggdrasil_model::entities::{user_ban, user_ban_event};
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
 use aster_yggdrasil_model::types::{
@@ -766,7 +765,7 @@ fn normalize_required_text(
     label: &str,
 ) -> Result<String> {
     let value = value.trim();
-    if value.is_empty() || char_count(value) > max_chars {
+    if value.is_empty() || value.chars().count() > max_chars {
         return Err(AsterError::validation_error_code(
             code,
             format!("{label} must be 1-{max_chars} characters"),
@@ -787,7 +786,7 @@ fn normalize_optional_text(
             if value.is_empty() {
                 return Ok(None);
             }
-            if char_count(value) > max_chars {
+            if value.chars().count() > max_chars {
                 return Err(AsterError::validation_error_code(
                     code,
                     format!("{label} must not exceed {max_chars} characters"),

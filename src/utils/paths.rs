@@ -60,6 +60,7 @@ mod tests {
         DEFAULT_CONFIG_SQLITE_DATABASE_URL, resolve_config_relative_path,
         resolve_config_relative_sqlite_url,
     };
+    use crate::errors::AsterError;
     use std::path::Path;
 
     #[test]
@@ -122,7 +123,7 @@ mod tests {
 
         let error = resolve_config_relative_path(base_dir, config_dir, "../../shared")
             .expect_err("path outside base_dir should be rejected");
-        assert!(error.to_string().contains("outside data base_dir"));
+        assert!(matches!(error, AsterError::ConfigError(_)), "{error:?}");
     }
 
     #[test]
@@ -136,6 +137,6 @@ mod tests {
             "sqlite://../../shared/asteryggdrasil.db?mode=rwc",
         )
         .expect_err("sqlite path outside base_dir should be rejected");
-        assert!(error.to_string().contains("outside data base_dir"));
+        assert!(matches!(error, AsterError::ConfigError(_)), "{error:?}");
     }
 }

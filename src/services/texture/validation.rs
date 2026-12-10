@@ -2,7 +2,6 @@
 //! wardrobe moderation flows.
 
 use crate::db::repository::wardrobe_item_repo;
-use aster_forge_utils::text::char_count;
 
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo, user_repo,
@@ -250,7 +249,7 @@ fn normalize_review_note(value: &str) -> Result<Option<String>> {
     if value.is_empty() {
         return Ok(None);
     }
-    if char_count(value) > 512 {
+    if value.chars().count() > 512 {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryReviewNoteInvalid,
             "review note must not exceed 512 characters",
@@ -268,7 +267,7 @@ pub(in crate::services::texture) fn normalize_report_message(
             if value.is_empty() {
                 return Ok(None);
             }
-            if char_count(value) > 1000 {
+            if value.chars().count() > 1000 {
                 return Err(AsterError::validation_error_code(
                     crate::api::error_code::AsterErrorCode::TextureReportMessageInvalid,
                     "report message must not exceed 1000 characters",
@@ -289,7 +288,7 @@ pub(in crate::services::texture) fn normalize_admin_report_note(
             if value.is_empty() {
                 return Ok(None);
             }
-            if char_count(value) > 512 {
+            if value.chars().count() > 512 {
                 return Err(AsterError::validation_error_code(
                     crate::api::error_code::AsterErrorCode::TextureReportMessageInvalid,
                     "admin note must not exceed 512 characters",
@@ -318,7 +317,7 @@ pub fn normalize_texture_display_name(value: &str) -> Result<Option<String>> {
     if value.is_empty() {
         return Ok(None);
     }
-    if char_count(value) > 96 {
+    if value.chars().count() > 96 {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::WardrobeTextureNameInvalid,
             "texture display name must not exceed 96 characters",
@@ -345,7 +344,7 @@ pub(in crate::services::texture) fn normalize_texture_tag_name(
     value: &str,
 ) -> Result<(String, String)> {
     let name = value.trim();
-    if name.is_empty() || char_count(name) > 64 {
+    if name.is_empty() || name.chars().count() > 64 {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTagNameInvalid,
             "texture library tag name must be 1-64 characters",

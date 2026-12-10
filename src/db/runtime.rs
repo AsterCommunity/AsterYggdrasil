@@ -96,7 +96,7 @@ pub async fn prepare_database(
 
 /// A refused history or a product setup mistake is a configuration error the
 /// operator acts on; a failed run is a database failure.
-fn migration_error(error: &ForgeMigrationsError) -> AsterError {
+pub(crate) fn migration_error(error: &ForgeMigrationsError) -> AsterError {
     match error.kind() {
         ForgeMigrationsErrorKind::RefusedHistory | ForgeMigrationsErrorKind::Misconfigured => {
             AsterError::config_error(error.to_string())

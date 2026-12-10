@@ -19,24 +19,27 @@ use serde_json::{Value, json};
 async fn setup_with_backoff() -> AppState {
     let base = common::setup().await;
     let mut config = (*base.config).clone();
-    let wide = aster_yggdrasil::config::RateLimitTier {
-        seconds_per_request: NonZeroU64::new(1).unwrap(),
-        burst_size: NonZeroU32::new(1_000).unwrap(),
-    };
+    let wide = aster_forge_cache::GcraLimitConfig::new(
+        NonZeroU64::new(1).unwrap(),
+        NonZeroU32::new(1_000).unwrap(),
+    )
+    .unwrap();
     config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
         enabled: true,
-        auth: wide.clone(),
-        public: wide.clone(),
-        api: wide.clone(),
+        auth: wide,
+        public: wide,
+        api: wide,
         write: wide,
+        ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
+    let cache = common::test_cache(&aster_forge_cache::CacheConfig {
         backend: "memory".to_string(),
         default_ttl: 60,
         ..Default::default()
     })
     .await;
     let state = AppState::from_parts(AppStateParts {
+        rate_limiter: common::rate_limiter(&cache).await,
         db_handles: base.db_handles,
         config: std::sync::Arc::new(config),
         runtime_config: base.runtime_config,

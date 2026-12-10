@@ -2,8 +2,8 @@
 
 use crate::api::middleware::csrf;
 use crate::services::auth::request::ACCESS_COOKIE;
-use actix_web::cookie::time::Duration as CookieDuration;
-use actix_web::cookie::{Cookie, SameSite};
+use actix_web::cookie_0_18::time::Duration as CookieDuration;
+use actix_web::cookie_0_18::{Cookie, SameSite};
 
 pub(super) const REFRESH_COOKIE: &str = "aster_refresh";
 const ACCESS_COOKIE_PATH: &str = "/";
@@ -16,22 +16,22 @@ fn build_cookie(
     max_age_secs: i64,
     secure: bool,
 ) -> Cookie<'static> {
-    Cookie::build(name.to_string(), value.to_string())
+    Cookie::build((name.to_string(), value.to_string()))
         .path(path.to_string())
         .http_only(true)
         .same_site(SameSite::Lax)
         .secure(secure)
         .max_age(CookieDuration::seconds(max_age_secs))
-        .finish()
+        .build()
 }
 
 fn clear_cookie(name: &str, path: &str, secure: bool) -> Cookie<'static> {
-    Cookie::build(name.to_string(), "")
+    Cookie::build((name.to_string(), ""))
         .path(path.to_string())
         .http_only(true)
         .secure(secure)
         .max_age(CookieDuration::ZERO)
-        .finish()
+        .build()
 }
 
 pub(super) fn build_access_cookie(value: &str, max_age_secs: i64, secure: bool) -> Cookie<'static> {
@@ -67,24 +67,24 @@ pub(super) fn clear_refresh_cookie(secure: bool) -> Cookie<'static> {
 }
 
 pub(super) fn build_csrf_cookie(value: &str, max_age_secs: i64, secure: bool) -> Cookie<'static> {
-    Cookie::build(
+    Cookie::build((
         csrf::token_names().cookie_name().to_string(),
         value.to_string(),
-    )
+    ))
     .path("/".to_string())
     .http_only(false)
     .same_site(SameSite::Lax)
     .secure(secure)
     .max_age(CookieDuration::seconds(max_age_secs))
-    .finish()
+    .build()
 }
 
 pub(super) fn clear_csrf_cookie(secure: bool) -> Cookie<'static> {
-    Cookie::build(csrf::token_names().cookie_name().to_string(), "")
+    Cookie::build((csrf::token_names().cookie_name().to_string(), ""))
         .path("/".to_string())
         .http_only(false)
         .same_site(SameSite::Lax)
         .secure(secure)
         .max_age(CookieDuration::ZERO)
-        .finish()
+        .build()
 }

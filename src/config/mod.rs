@@ -62,8 +62,7 @@ pub use deployment::{DeploymentConfig, DeploymentProfile};
 pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig, RuntimeValues};
 pub use schema::{
     AuthConfig, Config, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME,
-    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, RateLimitTier,
-    ServerConfig,
+    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, ServerConfig,
 };
 pub use worker::WorkerConfig;
 

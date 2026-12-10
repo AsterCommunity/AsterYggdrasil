@@ -167,6 +167,7 @@ pub async fn authenticate(
     if let Some(rejection) = state
         .yggdrasil_rate_limiter()
         .check_authenticate(&body.username)
+        .await
     {
         tracing::warn!(
             username_hash = %aster_forge_crypto::sha256_hex(body.username.trim().to_ascii_lowercase().as_bytes()),
@@ -379,7 +380,11 @@ pub async fn signout(
         username_len = body.username.len(),
         "received yggdrasil signout request"
     );
-    if let Some(rejection) = state.yggdrasil_rate_limiter().check_signout(&body.username) {
+    if let Some(rejection) = state
+        .yggdrasil_rate_limiter()
+        .check_signout(&body.username)
+        .await
+    {
         tracing::warn!(
             username_hash = %aster_forge_crypto::sha256_hex(body.username.trim().to_ascii_lowercase().as_bytes()),
             retry_after_seconds = rejection.retry_after_seconds(),

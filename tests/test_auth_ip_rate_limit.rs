@@ -13,7 +13,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
+use aster_yggdrasil::config::RateLimitConfig;
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
 use serde_json::{Value, json};
 
@@ -26,23 +26,23 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
     let mut config = (*base.config).clone();
     config.rate_limit = RateLimitConfig {
         enabled,
-        auth: RateLimitTier {
-            seconds_per_request: NonZeroU64::new(60).unwrap(),
-            burst_size: NonZeroU32::new(1).unwrap(),
-        },
+        auth: aster_forge_cache::GcraLimitConfig::new(
+            NonZeroU64::new(60).unwrap(),
+            NonZeroU32::new(1).unwrap(),
+        )
+        .unwrap(),
         ..Default::default()
     };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
+    let cache = common::test_cache(&aster_forge_cache::CacheConfig {
         backend: "memory".to_string(),
         default_ttl: 60,
         ..Default::default()
     })
     .await;
     let state = AppState::from_parts(AppStateParts {
+        rate_limiter: common::rate_limiter(&cache).await,
         db_handles: base.db_handles,
         config: std::sync::Arc::new(config),
         runtime_config: base.runtime_config,
