@@ -22,7 +22,10 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Activation takes the password.** The activation link opens a page that asks for the account's password and signs in.
 - **Registration hides taken addresses.** With activation on, registering with an address that already has an account answers "check your mail" like any other registration; the owner of that address gets a notice instead of a link. With activation off, a taken name or address is answered as such.
 - **A password reset signs you in to review your access.** If the address was never confirmed, the reset also removes the account's passkeys, linked sign-ins and launcher sessions; the reset page says so before the new password is set.
+- **Confirming an email change needs a signed-in session.** The link opens a page that asks you to sign in (if you are not) and to confirm; the panel no longer shows which address a pending change goes to, but settings can resend or cancel it.
 - **Changing your own password keeps this session**: every other session ends.
+- **Adding a passkey needs a recent sign-in**, within the last 10 minutes; otherwise sign in again first.
+- **The devices list shows live sessions only.** Signed-out and expired sessions no longer appear.
 - **Sign-in refusals are one answer.** A wrong password, an unknown account, a disabled account and one awaiting activation all answer "invalid credentials".
 - **Legacy password hashes are upgraded** at the next sign-in.
 
@@ -37,7 +40,9 @@ This release moves accounts, sessions, mail, audit, configuration and background
   - a trusted Microsoft tenant is stored as its tenant UUID; enable the `xms_edov` optional claim in the app registration;
   - provider routes are admin-only: operators lose the external-auth provider scope;
   - provider client secrets are stored encrypted.
+- **The users list shows each account's email standing** (awaiting activation, unchecked, assumed, confirmed) instead of a count of active sessions.
 - **Database errors no longer show driver text** in responses.
+- **API clients:** new error codes `auth.access_review_required`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid` and `auth.email_change_limited`; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`; `GET /api/v1/auth/contact-verification/confirm` is removed.
 - **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`.
 
 ## Setting bounds
