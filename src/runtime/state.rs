@@ -6,7 +6,7 @@ use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
-use aster_forge_config::ConfigSyncRuntime;
+use aster_forge_config::system::ConfigSyncRuntime;
 use aster_forge_db::DbHandles;
 use aster_forge_mail::MailSender;
 use aster_forge_metrics::SharedMetricsRecorder;

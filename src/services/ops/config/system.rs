@@ -1,6 +1,7 @@
-use crate::config::definitions::{AUTH_COOKIE_SECURE_KEY, CONFIG_REGISTRY};
+use crate::config::definitions::AUTH_COOKIE_SECURE;
+use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::definitions::YGGDRASIL_SIGNATURE_PRIVATE_KEY;
 use crate::config::system_config as shared_system_config;
-use crate::config::yggdrasil::YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY;
 use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -8,8 +9,8 @@ use crate::runtime::{
 };
 use crate::services::ops::audit::{self, AuditContext};
 use aster_forge_api::{CursorPage, IdCursor};
-use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-use aster_forge_config::{ConfigValue, config_value_audit_string};
+use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
+use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_db::PresentedSystemConfig;
 use aster_forge_db::system_config;
 use sea_orm::ConnectionTrait;
@@ -138,7 +139,8 @@ pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
     }
 
     tracing::debug!("bootstrapping insecure cookie config");
-    system_config_repo::ensure_system_value_if_missing(db, AUTH_COOKIE_SECURE_KEY, "false").await?;
+    system_config_repo::ensure_system_value_if_missing(db, AUTH_COOKIE_SECURE.key(), "false")
+        .await?;
     Ok(())
 }
 
@@ -424,7 +426,7 @@ fn validate_visibility_target(key: &str, visibility: Option<ConfigVisibility>) -
 }
 
 fn validate_direct_config_update_target(key: &str) -> Result<()> {
-    if key == YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY {
+    if key == YGGDRASIL_SIGNATURE_PRIVATE_KEY.key() {
         return Err(AsterError::validation_error(
             "yggdrasil signature private key cannot be updated directly; use rotate_yggdrasil_signature_key config action",
         ));
@@ -451,9 +453,8 @@ mod tests {
         ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, ensure_defaults,
         get_by_key, list_cursor, set_with_audit, set_with_visibility,
     };
-    use crate::config::definitions::{
-        ALL_CONFIGS, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY, PUBLIC_SITE_URL_KEY,
-    };
+    use crate::config::definitions::ALL_CONFIGS;
+    use crate::config::definitions::{AUTH_COOKIE_SECURE, BRANDING_TITLE, PUBLIC_SITE_URL};
     use crate::config::{Config, RuntimeConfig};
     use crate::db;
     use crate::db::repository::system_config_repo;
@@ -462,7 +463,7 @@ mod tests {
     use crate::services::ops::config::SystemConfig;
     use crate::services::ops::config::system::SystemConfigMutationState;
     use aster_forge_cache::CacheConfig;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
+    use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
     use aster_forge_db::DatabaseConfig;
     use aster_forge_db::DbHandles;
     async fn build_test_state() -> AppState {
@@ -505,7 +506,7 @@ mod tests {
             cache,
             texture_storage,
             mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test(
+            config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
                 "aster_yggdrasil",
             ),
             metrics: aster_forge_metrics::NoopMetrics::arc(),
@@ -611,15 +612,15 @@ mod tests {
         assert!(page.next_cursor.is_some());
         assert_eq!(page.items.len(), 2);
 
-        let initial = get_by_key(&state, BRANDING_TITLE_KEY).await.unwrap();
-        assert_eq!(initial.key, BRANDING_TITLE_KEY);
+        let initial = get_by_key(&state, BRANDING_TITLE.key()).await.unwrap();
+        assert_eq!(initial.key, BRANDING_TITLE.key());
         assert_eq!(
             initial.value,
             ConfigValue::String("AsterYggdrasil".to_string())
         );
         assert_eq!(initial.source, ConfigSource::System);
 
-        let updated = set(&state, BRANDING_TITLE_KEY, "  Template Title  ", 42)
+        let updated = set(&state, BRANDING_TITLE.key(), "  Template Title  ", 42)
             .await
             .unwrap();
         assert_eq!(
@@ -628,13 +629,13 @@ mod tests {
         );
         assert_eq!(updated.updated_by, Some(42));
         assert_eq!(
-            state.runtime_config().get(BRANDING_TITLE_KEY).as_deref(),
+            state.runtime_config().get(BRANDING_TITLE.key()).as_deref(),
             Some("Template Title")
         );
 
         let origins = set(
             &state,
-            PUBLIC_SITE_URL_KEY,
+            PUBLIC_SITE_URL.key(),
             vec![
                 "https://forge.example.com/".to_string(),
                 " https://admin.example.com ".to_string(),
@@ -651,11 +652,11 @@ mod tests {
             ])
         );
         assert_eq!(
-            state.runtime_config().get(PUBLIC_SITE_URL_KEY).as_deref(),
+            state.runtime_config().get(PUBLIC_SITE_URL.key()).as_deref(),
             Some(r#"["https://forge.example.com","https://admin.example.com"]"#)
         );
 
-        let error = set(&state, PUBLIC_SITE_URL_KEY, "not-an-array", 44)
+        let error = set(&state, PUBLIC_SITE_URL.key(), "not-an-array", 44)
             .await
             .unwrap_err();
         assert!(error.message().contains("must be a JSON array"));
@@ -680,7 +681,7 @@ mod tests {
 
         bootstrap_insecure_cookies(&db, true).await.unwrap();
 
-        let config = system_config_repo::find_by_key(&db, AUTH_COOKIE_SECURE_KEY)
+        let config = system_config_repo::find_by_key(&db, AUTH_COOKIE_SECURE.key())
             .await
             .unwrap()
             .unwrap();
@@ -692,14 +693,14 @@ mod tests {
     async fn bootstrap_insecure_cookies_does_not_override_existing_cookie_secure() {
         let state = build_test_state().await;
 
-        set(&state, AUTH_COOKIE_SECURE_KEY, "true", 42)
+        set(&state, AUTH_COOKIE_SECURE.key(), "true", 42)
             .await
             .unwrap();
         bootstrap_insecure_cookies(state.writer_db(), true)
             .await
             .unwrap();
 
-        let config = get_by_key(&state, AUTH_COOKIE_SECURE_KEY).await.unwrap();
+        let config = get_by_key(&state, AUTH_COOKIE_SECURE.key()).await.unwrap();
         assert_eq!(config.value, ConfigValue::String("true".to_string()));
     }
 
@@ -741,7 +742,7 @@ mod tests {
 
         let error = set_with_visibility(
             &state,
-            BRANDING_TITLE_KEY,
+            BRANDING_TITLE.key(),
             "Visible Title",
             Some(ConfigVisibility::Public),
             9,
@@ -777,7 +778,7 @@ mod tests {
                 .is_none()
         );
 
-        let system_error = delete(&state, BRANDING_TITLE_KEY).await.unwrap_err();
+        let system_error = delete(&state, BRANDING_TITLE.key()).await.unwrap_err();
         assert!(
             system_error
                 .message()
@@ -799,7 +800,7 @@ mod tests {
 
         let updated = set_with_audit(
             &state,
-            BRANDING_TITLE_KEY,
+            BRANDING_TITLE.key(),
             &ConfigValue::String("Audited Title".to_string()),
             99,
             &audit_ctx,
@@ -811,7 +812,7 @@ mod tests {
             ConfigValue::String("Audited Title".to_string())
         );
         assert_eq!(
-            state.runtime_config().get(BRANDING_TITLE_KEY).as_deref(),
+            state.runtime_config().get(BRANDING_TITLE.key()).as_deref(),
             Some("Audited Title")
         );
 

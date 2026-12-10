@@ -147,7 +147,7 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     let runtime_config = state.runtime_config.clone();
     let mail_sender = state.mail_sender.clone();
     state.runtime_config.apply(common::system_config_model(
-        site_url::PUBLIC_SITE_URL_KEY,
+        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
         r#"["https://drive.example.test"]"#,
     ));
     let app = create_test_app!(state);
@@ -226,7 +226,7 @@ async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
     let state = common::setup().await;
     let db = state.writer_db().clone();
     state.runtime_config.apply(common::system_config_model(
-        auth_runtime::AUTH_USER_INVITATION_TTL_SECS_KEY,
+        aster_yggdrasil::config::definitions::AUTH_USER_INVITATION_TTL_SECS.key(),
         "3600",
     ));
     let app = create_test_app!(state);
@@ -544,7 +544,7 @@ async fn test_invitations_require_admin_but_accept_when_public_registration_disa
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
     state.runtime_config.apply(common::system_config_model(
-        auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY,
+        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
         "false",
     ));
     admin_create_user!(
@@ -594,7 +594,7 @@ async fn test_invitation_accept_respects_captcha_policy() {
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
     state.runtime_config.apply(common::system_config_model(
-        auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
         "true",
     ));
 
@@ -610,7 +610,7 @@ async fn test_invitation_accept_respects_captcha_policy() {
     assert!(row.accepted_user_id.is_none());
 
     state.runtime_config.apply(common::system_config_model(
-        auth_runtime::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED_KEY,
+        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
         "false",
     ));
     let invitation = create_invitation!(app, admin_token, "captcha-switch@example.com");
@@ -630,7 +630,7 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
     let (admin_token, _) = register_and_login!(app);
 
     state.runtime_config.apply(common::system_config_model(
-        local_email_policy::AUTH_LOCAL_EMAIL_ALLOWLIST_KEY,
+        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
         r#"["allowed.test"]"#,
     ));
 
@@ -642,7 +642,7 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
     let token = extract_invitation_token(&invitation);
 
     state.runtime_config.apply(common::system_config_model(
-        local_email_policy::AUTH_LOCAL_EMAIL_BLOCKLIST_KEY,
+        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
         r#"["policy@allowed.test"]"#,
     ));
 

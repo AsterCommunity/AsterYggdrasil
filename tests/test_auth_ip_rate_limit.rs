@@ -49,14 +49,16 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
         cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })
     .expect("rate limit test AppState should build");
     let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
         state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
         r#"["http://localhost"]"#,
         None,
         None,
@@ -494,7 +496,7 @@ async fn web_login_ip_limit_runs_before_the_captcha() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state.clone());
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
         "true",
     ));
     let login = LOGIN;

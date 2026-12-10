@@ -53,9 +53,7 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
             let state = req
                 .app_data::<web::Data<AppState>>()
                 .ok_or_else(|| AsterError::internal_error("AppState not found"))?;
-            Ok(cors::runtime_cors_policy(
-                state.get_ref().runtime_config.as_ref(),
-            ))
+            Ok(state.get_ref().runtime_config.as_ref().cors_policy())
         },
         is_cors_exempt_path,
         map_cors_error,

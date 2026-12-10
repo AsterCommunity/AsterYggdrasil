@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use aster_forge_config::ConfigVisibility;
+use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::permission::PermissionId;
 use aster_yggdrasil_model::types::user::{UserBanStatus, UserRole, UserStatus};
 use aster_yggdrasil_model::types::yggdrasil::{
@@ -398,7 +398,7 @@ mod tests {
         MailAuditDetails, TaskRetryAuditDetails, UserAuditDetails, UserSessionRevokeAuditDetails,
         details,
     };
-    use aster_forge_config::ConfigVisibility;
+    use aster_forge_config::system::ConfigVisibility;
     use aster_yggdrasil_model::types::{
         task::BackgroundTaskKind, task::BackgroundTaskStatus, user::UserRole, user::UserStatus,
     };

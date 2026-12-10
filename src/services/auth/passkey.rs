@@ -299,7 +299,7 @@ fn build_webauthn(state: &impl SharedRuntimeState) -> Result<Webauthn> {
     let primary_origin = primary_public_origin(state)?;
     let primary = url::Url::parse(&primary_origin).map_aster_err(webauthn_config_error)?;
     let rp_id = rp_id_from_origin(&primary)?;
-    let rp_name = branding::title_or_default(state.runtime_config());
+    let rp_name = state.runtime_config().branding().title.clone();
     let mut builder = WebauthnBuilder::new(&rp_id, &primary)
         .map_err(webauthn_config_error)?
         .rp_name(&rp_name);
@@ -316,7 +316,7 @@ fn build_webauthn(state: &impl SharedRuntimeState) -> Result<Webauthn> {
 }
 
 fn ensure_passkey_login_enabled(state: &impl SharedRuntimeState) -> Result<()> {
-    if RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).passkey_login_enabled {
+    if state.runtime_config().auth().passkey_login_enabled {
         tracing::debug!("passkey login policy allows login");
         return Ok(());
     }

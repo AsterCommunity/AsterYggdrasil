@@ -9,7 +9,7 @@ use crate::services::ops::task::lease::{
 use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
 use crate::services::ops::task::spec::SystemRuntimeTask;
 use crate::services::ops::task::types::{RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult};
-use aster_forge_config::{ConfigSource, ConfigVisibility};
+use aster_forge_config::system::{ConfigSource, ConfigVisibility};
 use aster_forge_tasks::{
     TaskExecutionContext, TaskLease, TaskLeaseGuard, TaskStepInfo, TaskStepStatus,
 };
@@ -70,7 +70,9 @@ async fn test_state() -> AppState {
         cache,
         texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
     })
     .expect("task service test AppState should build")
@@ -217,9 +219,11 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
         .runtime_config()
         .apply(aster_forge_db::system_config::Model {
             id: 999,
-            key: operations::TASK_RETENTION_HOURS_KEY.to_string(),
+            key: crate::config::definitions::TASK_RETENTION_HOURS
+                .key()
+                .to_string(),
             value: "48".to_string(),
-            value_type: aster_forge_config::ConfigValueType::Number,
+            value_type: aster_forge_config::system::ConfigValueType::Number,
             requires_restart: false,
             is_sensitive: false,
             source: ConfigSource::System,

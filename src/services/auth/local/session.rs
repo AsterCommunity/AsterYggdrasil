@@ -549,8 +549,7 @@ where
 {
     use aster_forge_auth::{SessionId, SessionVersion, Subject};
 
-    let auth_policy =
-        crate::config::auth_runtime::RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let auth_policy = state.runtime_config().auth();
     let runtimes = state.runtime_config().auth_runtimes()?;
     let session = SessionId::new(
         session_id

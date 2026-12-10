@@ -3,7 +3,7 @@
 use crate::cli::common::database::{quote_ident, scalar_i64, source_table_names};
 use std::collections::BTreeSet;
 
-use crate::errors::{AsterError, Result};
+use crate::errors::{AsterError, MapAsterErr, Result};
 use sea_orm::{ConnectionTrait, DatabaseConnection};
 
 use super::{
@@ -12,7 +12,7 @@ use super::{
     schema::load_table_plan,
 };
 
-pub(super) const COPY_TABLE_ORDER: &[&str] = &[
+const PRODUCT_TABLE_ORDER: &[&str] = &[
     "users",
     "user_profiles",
     "auth_sessions",
@@ -43,16 +43,23 @@ pub(super) const COPY_TABLE_ORDER: &[&str] = &[
     "background_tasks",
     "runtime_leases",
     "scheduled_tasks",
-    // Forge-owned tables, created by the Forge migrations the target runs
-    // (`aster_yggdrasil_migration::forge_migrations`). A source table missing
-    // from this list is refused as unsupported, so a Forge release that adds
-    // one cannot be copied silently without it.
-    "aster_forge_runtime_leases",
-    "aster_forge_scheduled_tasks",
-    "aster_forge_system_config",
-    "aster_forge_mail_outbox",
-    "aster_forge_audit_logs",
 ];
+
+/// Every table the copy moves, in copy order: the product tables, then the
+/// Forge-owned tables of the sets the target migrates with, in Forge's run
+/// order (required domains first). Forge tables reference only one another,
+/// so copying them after the product rows is safe, and a Forge release that
+/// adds a table is copied without a change here.
+pub(super) fn copy_table_order() -> Result<Vec<&'static str>> {
+    let forge_tables = aster_yggdrasil_migration::forge_migrations()
+        .tables()
+        .map_aster_err(AsterError::internal_error)?;
+    Ok(PRODUCT_TABLE_ORDER
+        .iter()
+        .copied()
+        .chain(forge_tables)
+        .collect())
+}
 
 pub(super) const MIGRATION_TABLE: &str = "seaql_migrations";
 pub(super) const CHECKPOINT_TABLE: &str = "aster_cli_database_migrations";
@@ -64,14 +71,15 @@ pub(super) const FAIL_AFTER_BATCHES_ENV: &str = "ASTER_CLI_FAIL_AFTER_BATCHES";
 pub(super) async fn load_source_plans(source: &DatabaseConnection) -> Result<Vec<TablePlan>> {
     let backend = source.get_database_backend();
     let existing_tables = source_table_names(source, backend).await?;
-    validate_source_tables(&existing_tables)?;
+    let copy_order = copy_table_order()?;
+    validate_source_tables(&copy_order, &existing_tables)?;
     let existing = existing_tables
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    let mut plans = Vec::with_capacity(COPY_TABLE_ORDER.len());
-    for table in COPY_TABLE_ORDER {
-        if !existing.contains(table) {
+    let mut plans = Vec::with_capacity(copy_order.len());
+    for table in copy_order {
+        if !existing.contains(&table) {
             return Err(AsterError::validation_error(format!(
                 "source database is missing expected table '{table}'"
             )));
@@ -116,8 +124,8 @@ pub(super) async fn load_source_plans(source: &DatabaseConnection) -> Result<Vec
     Ok(plans)
 }
 
-fn validate_source_tables(existing_tables: &[String]) -> Result<()> {
-    let known = COPY_TABLE_ORDER
+fn validate_source_tables(copy_order: &[&'static str], existing_tables: &[String]) -> Result<()> {
+    let known = copy_order
         .iter()
         .copied()
         // Migration histories and schema backfill markers are written by the

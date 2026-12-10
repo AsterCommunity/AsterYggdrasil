@@ -284,7 +284,11 @@ mod tests {
                 basic_auth: Some(aster_forge_metrics::MetricsBasicAuthConfig {
                     enabled: true,
                     username: "prometheus".to_owned(),
-                    password_hash: aster_forge_crypto::hash_password("scrape-pass").unwrap(),
+                    password_hash: aster_forge_crypto::hash_password(
+                        "scrape-pass",
+                        &aster_forge_crypto::PasswordHashPolicy::default(),
+                    )
+                    .unwrap(),
                 }),
             },
             ..ObservabilityConfig::default()

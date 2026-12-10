@@ -783,7 +783,7 @@ async fn start_login_persists_pkce_flow_and_rejects_replayed_state() {
     let (mock_provider, server) = start_mock_external_auth_provider().await;
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
+        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     ));
     let app = create_test_app!(state.clone());
@@ -1351,7 +1351,7 @@ async fn finish_callback_respects_global_registration_setting_for_auto_provision
     )
     .await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY,
+        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
         "false",
     ));
 
@@ -1409,7 +1409,7 @@ async fn manual_binding_respects_global_registration_setting_only_when_email_ver
     )
     .await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY,
+        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
         "false",
     ));
 
@@ -1464,7 +1464,7 @@ async fn finish_callback_auto_link_by_verified_email_ignores_global_registration
     )
     .await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY,
+        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
         "false",
     ));
 
@@ -1828,7 +1828,7 @@ async fn oidc_email_verification_respects_global_registration_setting() {
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
     let flow_token = oidc_email_required_flow(&resp);
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY,
+        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
         "false",
     ));
 

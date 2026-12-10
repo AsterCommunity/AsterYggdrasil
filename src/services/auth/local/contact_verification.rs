@@ -45,9 +45,7 @@ where
     S: RuntimeConfigRuntimeState,
     C: ConnectionTrait,
 {
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().contact_verification();
     let Some(latest) = contact_verification_token_repo::find_latest_active_for_user(
         db,
         user_id,
@@ -88,10 +86,8 @@ where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
     let normalized_email = normalize_email(new_email)?;
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let site_name = crate::config::branding::title_or_default(state.runtime_config());
+    let policy = state.runtime_config().contact_verification();
+    let site_name = state.runtime_config().branding().title.clone();
     let user = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Every eligibility decision reads the locked row: an unlocked
         // pre-transaction snapshot would let a concurrent email change,
@@ -109,10 +105,9 @@ where
                 "new email must be different from current email",
             ));
         }
-        crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-            state.runtime_config(),
-        )
-        .check(&normalized_email)?;
+        (state.runtime_config(),)
+            .local_email_policy()
+            .check(&normalized_email)?;
         ensure_email_available(txn, &normalized_email, Some(existing.id)).await?;
         if existing.pending_email.as_deref() == Some(normalized_email.as_str())
             && !resend_cooldown_allowed(state, txn, existing.id, VerificationPurpose::ContactChange)
@@ -173,10 +168,8 @@ pub async fn resend_email_change<S>(state: &S, user_id: i64) -> Result<Option<Au
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState + RuntimeConfigRuntimeState,
 {
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let site_name = crate::config::branding::title_or_default(state.runtime_config());
+    let policy = state.runtime_config().contact_verification();
+    let site_name = state.runtime_config().branding().title.clone();
     let sent = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // The pending address is read from the locked row, never from an
         // earlier snapshot: a concurrent change to a newer address would
@@ -195,10 +188,9 @@ where
         }
         // Same allowlist + blocklist policy as submit and confirm, so a
         // resend never mails a link the confirmation step would reject.
-        crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-            state.runtime_config(),
-        )
-        .check(&pending_email)?;
+        (state.runtime_config(),)
+            .local_email_policy()
+            .check(&pending_email)?;
         ensure_email_available(txn, &pending_email, Some(user.id)).await?;
         if !resend_cooldown_allowed(state, txn, user.id, VerificationPurpose::ContactChange).await?
         {
@@ -240,10 +232,8 @@ where
     else {
         return Ok(PasswordResetRequestResult { user: None });
     };
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let site_name = crate::config::branding::title_or_default(state.runtime_config());
+    let policy = state.runtime_config().contact_verification();
+    let site_name = state.runtime_config().branding().title.clone();
     // `None`: ineligible, nothing sent. `Some`: a reset email was queued or
     // the request hit the cooldown; both are audited the same way.
     let eligible = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
@@ -323,7 +313,7 @@ where
     // Hash before the transaction: Argon2 must not run while the user-row
     // lock below is held.
     let new_hash = hash_password_with_runtime(state, new_password).await?;
-    let site_name = crate::config::branding::title_or_default(state.runtime_config());
+    let site_name = state.runtime_config().branding().title.clone();
     let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Locked read: this transaction writes the user row, so the reset
         // decision serializes against concurrent admin writes and other
@@ -405,10 +395,8 @@ where
         return Ok(RegisterActivationResendOutcome::EmailNotFound);
     };
 
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
-    let site_name = crate::config::branding::title_or_default(state.runtime_config());
+    let policy = state.runtime_config().contact_verification();
+    let site_name = state.runtime_config().branding().title.clone();
     aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Decided on the locked row: concurrent resends serialize here, so
         // only the first one passes the cooldown and sends a mail.
@@ -421,11 +409,10 @@ where
         if is_email_verified(&user) {
             return Ok(RegisterActivationResendOutcome::AlreadyActive);
         }
-        if crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-            state.runtime_config(),
-        )
-        .check(&user.email)
-        .is_err()
+        if (state.runtime_config(),)
+            .local_email_policy()
+            .check(&user.email)
+            .is_err()
         {
             return Ok(RegisterActivationResendOutcome::EmailPolicyRejected);
         }
@@ -552,16 +539,14 @@ where
                 // request time: a domain blocklisted between the request and
                 // the click must not land as the account email
                 // ("never grandfather a block", AsterDrive's rule).
-                crate::config::local_email_policy::LocalEmailPolicy::from_runtime_config(
-                    state.runtime_config(),
-                )
-                .check(&target)?;
+                (state.runtime_config(),)
+                    .local_email_policy()
+                    .check(&target)?;
                 ensure_email_available(txn, &target, Some(user.id)).await?;
                 if user.email != target {
                     let previous_email = user.email.clone();
                     let username = user.username.clone();
-                    let site_name =
-                        crate::config::branding::title_or_default(state.runtime_config());
+                    let site_name = state.runtime_config().branding().title.clone();
                     // Targeted update: only the contact fields change; a
                     // full-row write-back would revert concurrent admin
                     // changes (role/status/password).
@@ -645,9 +630,7 @@ where
     S: RuntimeConfigRuntimeState,
     C: ConnectionTrait,
 {
-    let policy = crate::config::auth_runtime::RuntimeContactVerificationPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().contact_verification();
     let Some(latest) = contact_verification_token_repo::find_latest_active_for_user(
         db,
         user_id,
