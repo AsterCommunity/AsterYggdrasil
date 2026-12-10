@@ -7,7 +7,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::config::{auth_runtime, branding, local_email_policy::LocalEmailPolicy, site_url};
+use crate::config::definitions::AUTH_USER_INVITATION_TTL_SECS;
+use crate::config::site_url;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_invitation_repo;
 use crate::errors::{AsterError, Result};
@@ -86,20 +87,25 @@ pub async fn create_invitation<S>(
 where
     S: SharedRuntimeState,
 {
-    let email = aster_forge_validation::email::normalize_email(email)?;
-    LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&email)?;
+    let email = NormalizedEmail::parse(email.trim())
+        .map_err(|_| AsterError::validation_error("email address is invalid"))?
+        .into_string();
+    state.runtime_config().local_email_policy().check(&email)?;
 
     let token = aster_forge_utils::id::new_short_token();
     let token_hash = hash::sha256_hex(token.as_bytes());
     let now = Utc::now();
     let ttl_secs = u64_to_i64(
-        auth_runtime::user_invitation_ttl_secs(state.runtime_config()),
+        AUTH_USER_INVITATION_TTL_SECS
+            .read(state.runtime_config().values())
+            .map_err(|error| AsterError::internal_error(format!("invitation lifetime: {error}")))?
+            .as_secs(),
         "user invitation ttl",
     )?;
     let expires_at = now + Duration::seconds(ttl_secs);
     let invitation_url = invitation_url(state.runtime_config(), &token);
     let expires_in = format_mail_duration_seconds(ttl_secs);
-    let site_name = branding::title_or_default(state.runtime_config());
+    let site_name = state.runtime_config().branding().title.clone();
 
     let invitation =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
