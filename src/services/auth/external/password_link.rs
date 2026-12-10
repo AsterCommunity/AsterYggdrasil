@@ -77,7 +77,7 @@ pub async fn link_with_password(
     }
 
     let claims = claims_without_provider_email(&flow);
-    let txn = aster_forge_db::transaction::begin(state.writer_db()).await?;
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db()).await?;
     let result = async {
         let consumed =
             external_auth_email_verification_flow_repo::mark_consumed_if_unused(&txn, flow.id, now)

@@ -21,7 +21,7 @@ use crate::services::texture::shared::{
     PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::user as user_services;
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -441,7 +441,7 @@ where
     let texture_type = binding.binding.texture_type;
     let scanned_texture_id = binding.texture.id;
     let owner_id = binding.texture.user_id;
-    let decision = with_effects(
+    let decision = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async move |txn, effects| -> crate::errors::Result<Option<BoundTextureCollection>> {

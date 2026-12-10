@@ -498,20 +498,17 @@ mod tests {
         bump_session_version, count_all, create, delete_by_id, exists_any, find_by_id,
         find_by_identifier, find_by_ids, find_by_public_uuid,
     };
-    use crate::config::DatabaseConfig;
+    use aster_forge_db::DatabaseConfig;
     use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .expect("user repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("user repo test migrations should succeed");
         db

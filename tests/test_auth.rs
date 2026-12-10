@@ -4157,7 +4157,7 @@ async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
     .unwrap();
     const CONTESTED: &str = "contested@example.com";
 
-    let rival = aster_forge_db::transaction::begin(peer.writer_db())
+    let rival = aster_forge_db::transaction::begin_write(peer.writer_db())
         .await
         .unwrap();
     aster_yggdrasil::entities::user::Entity::update_many()

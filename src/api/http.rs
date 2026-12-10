@@ -99,13 +99,16 @@ fn build_http_service_component(
     // One scrape-auth checker per process, shared by all HTTP workers and
     // independent of login's Argon2 work budget.
     #[cfg(feature = "metrics")]
-    let metrics_auth = web::Data::new(crate::api::middleware::metrics_auth::MetricsAuth::new(
-        observability
-            .prometheus
-            .basic_auth
-            .clone()
-            .unwrap_or_default(),
-    ));
+    let metrics_auth = web::Data::new(
+        aster_forge_middleware::metrics_auth::actix::MetricsBasicAuth::new(
+            observability
+                .prometheus
+                .basic_auth
+                .clone()
+                .unwrap_or_default(),
+            crate::api::routes::health::METRICS_REALM,
+        ),
+    );
     let server = HttpServer::new(move || {
         // The Prometheus export resource reads the instance-owned Forge provider
         // from app data. Only inject it when the pull exporter is configured.
@@ -123,10 +126,10 @@ fn build_http_service_component(
         // would emit an INFO line for every asset request, and the embedded
         // frontend's service-worker prefetch makes that pure noise.
         app.wrap(middleware::Compress::default())
-            .wrap(aster_forge_middleware::actix::request_id::RequestIdMiddleware)
+            .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
             .wrap(crate::api::middleware::cors::RuntimeCors)
-            .wrap(aster_forge_middleware::actix::security_headers::default_headers())
-            .wrap(aster_forge_middleware::actix::metrics::MetricsMiddleware)
+            .wrap(aster_forge_middleware::security_headers::actix::default_headers())
+            .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
             .app_data(state.clone())
             .app_data(shutdown_data.clone())
             .app_data(metrics_data.clone())

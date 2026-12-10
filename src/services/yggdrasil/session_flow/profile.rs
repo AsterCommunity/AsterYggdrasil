@@ -6,7 +6,7 @@ use crate::runtime::{
 };
 use crate::services::commit_effects::CommitEffects;
 use crate::services::{texture, user};
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::YggdrasilProfile;
@@ -221,7 +221,7 @@ async fn delete_profile<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let result = with_effects(
+    let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
@@ -351,7 +351,7 @@ where
     // while the rename runs; the transaction records the final set again.
     let token_hashes =
         super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
-    let result = with_effects(
+    let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {

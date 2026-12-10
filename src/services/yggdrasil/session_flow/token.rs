@@ -8,7 +8,7 @@ use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRunt
 use crate::services::commit_effects::CommitEffects;
 use crate::services::user;
 use aster_forge_crypto::sha256_hex;
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
 use aster_yggdrasil_model::types::permission::capability;
 
@@ -94,7 +94,7 @@ where
         "issuing yggdrasil token"
     );
     // Pruned tokens are evicted after a confirmed or unknown commit outcome.
-    with_effects(
+    with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
@@ -143,7 +143,7 @@ where
     // or roll back together. The old and pruned tokens are evicted after a
     // confirmed or unknown commit outcome, so a committed-but-unreported
     // refresh never leaves the revoked token accepted from the cache.
-    let refreshed = with_effects(
+    let refreshed = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {

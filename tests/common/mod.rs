@@ -425,7 +425,7 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
             .await
             .expect("postgres template database connection should succeed");
 
-    aster_yggdrasil_migration::Migrator::up(&db, None)
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
         .await
         .expect("postgres template database migrations should succeed");
     db.close()
@@ -624,7 +624,7 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
             .await
             .expect("mysql schema template connection should succeed");
 
-    aster_yggdrasil_migration::Migrator::up(&db, None)
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
         .await
         .expect("mysql schema template migrations should succeed");
 
@@ -689,9 +689,12 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
     if should_use_mysql_schema_template(database_url) {
         clone_mysql_schema_from_template(&writer).await;
     } else {
-        aster_yggdrasil_migration::Migrator::up(&writer, None)
-            .await
-            .expect("test database migrations should run");
+        aster_yggdrasil_migration::Migrator::run(
+            &writer,
+            aster_yggdrasil::runtime::clock::system_clock(),
+        )
+        .await
+        .expect("test database migrations should run");
     }
 
     aster_yggdrasil::services::ops::config::ensure_defaults(&writer)
@@ -1002,10 +1005,10 @@ macro_rules! create_test_app {
 
         test::init_service(
             App::new()
-                .wrap(aster_forge_middleware::actix::request_id::RequestIdMiddleware)
+                .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
                 .wrap(aster_yggdrasil::api::middleware::cors::RuntimeCors)
-                .wrap(aster_forge_middleware::actix::security_headers::default_headers())
-                .wrap(aster_forge_middleware::actix::metrics::MetricsMiddleware)
+                .wrap(aster_forge_middleware::security_headers::actix::default_headers())
+                .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
                 .app_data(web::PayloadConfig::new(10 * 1024 * 1024))
                 .app_data(web::JsonConfig::default().limit(1024 * 1024))
                 .app_data(web::Data::new(metrics))

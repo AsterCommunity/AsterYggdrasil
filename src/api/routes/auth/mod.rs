@@ -23,7 +23,7 @@ use crate::runtime::AppState;
 use crate::services::auth::local;
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, web};
-use aster_forge_middleware::actix::csrf::{RequestSourceMode, build_csrf_token};
+use aster_forge_middleware::csrf::{RequestSourceMode, build_csrf_token};
 use aster_forge_utils::numbers::u64_to_i64;
 use serde::Serialize;
 

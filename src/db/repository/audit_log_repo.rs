@@ -138,21 +138,18 @@ mod tests {
         AuditLogQuery, count_distinct_users_created_between_with_actions, delete_before,
         find_with_filters_cursor,
     };
-    use crate::config::DatabaseConfig;
+    use aster_forge_db::DatabaseConfig;
     use aster_yggdrasil_model::entities::audit_log;
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
     async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .expect("audit log repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("audit log repo test migrations should succeed");
         db

@@ -279,7 +279,6 @@ mod tests {
     use chrono::Utc;
 
     use super::{AuthRuntimes, RuntimeConfig};
-    use crate::config::DatabaseConfig;
     use crate::config::audit;
     use crate::config::definitions::{
         AUTH_ACCESS_TOKEN_TTL_SECS_KEY, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY,
@@ -288,6 +287,7 @@ mod tests {
     use crate::db;
     use crate::db::repository::system_config_repo;
     use aster_forge_config::{ConfigSource, ConfigValueType};
+    use aster_forge_db::DatabaseConfig;
     use aster_forge_db::system_config;
     use aster_yggdrasil_model::types::audit::AuditAction;
     async fn setup_db() -> sea_orm::DatabaseConnection {
@@ -301,7 +301,7 @@ mod tests {
         )
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .unwrap();
         system_config_repo::ensure_defaults(&db).await.unwrap();

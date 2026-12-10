@@ -19,7 +19,7 @@ use aster_forge_api::{
 };
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor, StringIdCursor};
-use aster_forge_middleware::actix::csrf::RequestSourceMode;
+use aster_forge_middleware::csrf::RequestSourceMode;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::{Deserialize, Serialize};
 

@@ -577,15 +577,15 @@ mod tests {
             "asteryggdrasil-admin-overview-{}",
             uuid::Uuid::new_v4()
         ));
-        let db_cfg = crate::config::DatabaseConfig {
+        let db_cfg = aster_forge_db::DatabaseConfig {
             url: "sqlite::memory:".into(),
             pool_size: 1,
             retry_count: 0,
         };
-        let db = crate::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+        let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .expect("admin overview test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("admin overview test migrations should run");
         crate::services::ops::config::ensure_defaults(&db)
