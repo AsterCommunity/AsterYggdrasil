@@ -63,6 +63,17 @@ async fn prepare_state(
         .await?;
     crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
+    let accounts = crate::runtime::accounts::AccountKernel::connect(
+        &database.ready,
+        crate::runtime::accounts::AccountKernelInputs {
+            auth: &config.auth,
+            registration_window: crate::runtime::accounts::registration_window(&runtime_config)?,
+            rate_limit_enabled: config.rate_limit.enabled,
+            cache: Arc::clone(&cache),
+            time_source: Arc::clone(&time_source),
+        },
+    )
+    .await?;
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
         &config.rate_limit,
@@ -86,6 +97,7 @@ async fn prepare_state(
         metrics: metrics.clone(),
         audit_writer,
         rate_limiter,
+        accounts,
     })
 }
 
