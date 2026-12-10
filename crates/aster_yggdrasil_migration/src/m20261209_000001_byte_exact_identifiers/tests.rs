@@ -8,23 +8,12 @@ use crate::test_support::{system_clock, test_database};
 /// drops) or canonicalizes; each step removes its entries, and the assertion
 /// fails on an entry that went stale.
 const PENDING_ELSEWHERE: &[(&str, &str)] = &[
-    ("auth_sessions", "id"),
-    ("auth_sessions", "current_refresh_jti"),
-    ("contact_verification_tokens", "token_hash"),
-    ("contact_verification_tokens", "channel"),
-    ("contact_verification_tokens", "purpose"),
-    ("external_auth_email_verification_flows", "flow_token_hash"),
     ("external_auth_identities", "identity_namespace"),
     ("external_auth_identities", "subject"),
-    ("external_auth_login_flows", "state_hash"),
     ("external_auth_providers", "provider_kind"),
     ("external_auth_providers", "key"),
     ("minecraft_profiles", "name"),
     ("passkeys", "credential_id"),
-    ("users", "public_uuid"),
-    ("users", "username"),
-    ("users", "email"),
-    ("users", "pending_email"),
 ];
 
 /// Every listed table and column exists on every backend, and on MySQL each
