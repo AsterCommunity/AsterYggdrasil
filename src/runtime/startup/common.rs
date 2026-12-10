@@ -106,6 +106,14 @@ async fn prepare_state(
         system_config,
         mail_outbox_store,
         clock,
+        runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore::connect(
+            &database.ready,
+            (),
+        )?,
+        scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(
+            &database.ready,
+            (),
+        )?,
         rate_limiter,
     })
 }

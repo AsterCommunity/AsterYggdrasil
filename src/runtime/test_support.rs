@@ -128,6 +128,10 @@ pub async fn setup_state_with_mailbox(
         system_config,
         mail_outbox_store,
         clock,
+        runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore::connect(&ready, ())
+            .expect("the test runtime lease store should connect"),
+        scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
+            .expect("the test scheduled task store should connect"),
         rate_limiter,
     })
     .expect("test AppState should build");

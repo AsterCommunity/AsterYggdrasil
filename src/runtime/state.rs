@@ -57,6 +57,10 @@ pub struct AppState {
     /// The process clock the Forge stores read; product code dating rows after its locks reads
     /// it too.
     pub clock: Clock,
+    /// Forge's runtime lease store: the leased scheduled maintenance group's lease.
+    pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
+    /// Forge's scheduled task store: the maintenance tasks' due runs.
+    pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
     /// The mail outbox dispatcher; its wakeup is notified after a transaction that queued mail
     /// commits.
     pub mail_outbox: MailOutbox,
@@ -107,6 +111,10 @@ pub struct AppStateParts {
     pub mail_outbox_store: MailOutboxStore,
     /// The process clock the Forge stores were connected with.
     pub clock: Clock,
+    /// Forge's runtime lease store.
+    pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
+    /// Forge's scheduled task store.
+    pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
@@ -157,6 +165,8 @@ impl AppState {
             mail_outbox_store: parts.mail_outbox_store,
             mail_outbox,
             clock: parts.clock,
+            runtime_lease_store: parts.runtime_lease_store,
+            scheduled_task_store: parts.scheduled_task_store,
             started_at: Self::new_started_at(),
             yggdrasil_rate_limiter,
             ip_rate_limits,
@@ -263,6 +273,16 @@ impl AppState {
     /// The process clock: read after a transaction's locks (`clock.now(&locked)`).
     pub fn clock(&self) -> &Clock {
         &self.clock
+    }
+
+    /// Forge's runtime lease store.
+    pub fn runtime_lease_store(&self) -> &aster_forge_runtime::RuntimeLeaseDbStore {
+        &self.runtime_lease_store
+    }
+
+    /// Forge's scheduled task store.
+    pub fn scheduled_task_store(&self) -> &aster_forge_tasks::ScheduledTaskDbStore {
+        &self.scheduled_task_store
     }
 
     /// Forge's mail outbox store: queue mail with `create_in` in the business transaction.
