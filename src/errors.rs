@@ -573,6 +573,27 @@ impl From<aster_forge_db::DbError> for AsterError {
     }
 }
 
+/// Forge's account and session store, by variant: its database failures keep Forge's outcome
+/// classification, an exhausted session version or a lost name claim asks the client to retry
+/// later (retryable), and everything else (a row the store never writes, the clock, signing) is internal.
+impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
+    fn from(value: aster_forge_auth::accounts::AccountStoreError) -> Self {
+        use aster_forge_auth::accounts::AccountStoreError;
+        match value {
+            AccountStoreError::Database(error) => Self::from(error),
+            AccountStoreError::GeneratedKeyTaken | AccountStoreError::ClaimLost => {
+                Self::runtime_unavailable_retryable(value.to_string())
+            }
+            AccountStoreError::SessionVersionExhausted { .. }
+            | AccountStoreError::CorruptRow { .. }
+            | AccountStoreError::CursorOrderMismatch { .. }
+            | AccountStoreError::Clock(_)
+            | AccountStoreError::AfterInsert(_)
+            | AccountStoreError::Signing(_) => Self::internal_error(value.to_string()),
+        }
+    }
+}
+
 /// Opening the database at startup: a refused configuration or an
 /// unsupported server is a configuration error, an unreachable server a
 /// connection error.
