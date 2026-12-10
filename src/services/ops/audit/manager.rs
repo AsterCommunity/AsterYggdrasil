@@ -9,13 +9,13 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 /// Checks the runtime configuration's audit recording allowlist for one
 /// action; unlisted actions are dropped before any write work happens.
 pub fn should_record<S: RuntimeConfigRuntimeState>(state: &S, action: AuditAction) -> bool {
-    state.runtime_config().should_record_audit_action(action)
+    state.runtime_config().audit_log().should_record(action)
 }
 
 /// [`should_record`] variant taking the runtime configuration explicitly, for
 /// call sites that hold a config reference instead of full runtime state.
 pub fn should_record_with_config(runtime_config: &RuntimeConfig, action: AuditAction) -> bool {
-    runtime_config.should_record_audit_action(action)
+    runtime_config.audit_log().should_record(action)
 }
 
 /// Audit record skeleton for the lazy-details entry points; details JSON is

@@ -7,7 +7,7 @@
 use crate::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
 use crate::errors::{AsterError, Result};
 use aster_forge_api::CursorSlice;
-use aster_forge_config::ConfigVisibility;
+use aster_forge_config::system::ConfigVisibility;
 use aster_forge_db::system_config::{self, SystemConfigDbBinding, SystemConfigUpsert};
 use sea_orm::ConnectionTrait;
 
@@ -178,14 +178,12 @@ mod tests {
         delete_by_key, delete_deprecated_keys, ensure_defaults, ensure_system_value_if_missing,
         find_all, find_by_key, find_cursor, lock_by_key, upsert_with_actor,
     };
+    use crate::config::definitions::{AUTH_COOKIE_SECURE, BRANDING_TITLE, PUBLIC_SITE_URL};
     use crate::config::{
         DatabaseConfig,
-        definitions::{
-            ALL_CONFIGS, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY, DEPRECATED_AVATAR_DIR_KEY,
-            PUBLIC_SITE_URL_KEY,
-        },
+        definitions::{ALL_CONFIGS, DEPRECATED_AVATAR_DIR_KEY},
     };
-    use aster_forge_config::{ConfigSource, ConfigValueType};
+    use aster_forge_config::system::{ConfigSource, ConfigValueType};
     use aster_forge_db::system_config;
 
     async fn build_test_db() -> sea_orm::DatabaseConnection {
@@ -210,7 +208,7 @@ mod tests {
         assert_eq!(inserted, ALL_CONFIGS.len());
         assert_eq!(ensure_defaults(&db).await.unwrap(), 0);
 
-        let mut active: system_config::ActiveModel = find_by_key(&db, BRANDING_TITLE_KEY)
+        let mut active: system_config::ActiveModel = find_by_key(&db, BRANDING_TITLE.key())
             .await
             .unwrap()
             .unwrap()
@@ -224,7 +222,10 @@ mod tests {
         active.update(&db).await.unwrap();
 
         assert_eq!(ensure_defaults(&db).await.unwrap(), 0);
-        let repaired = find_by_key(&db, BRANDING_TITLE_KEY).await.unwrap().unwrap();
+        let repaired = find_by_key(&db, BRANDING_TITLE.key())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(repaired.source, ConfigSource::System);
         assert_eq!(repaired.value_type, ConfigValueType::String);
         assert!(!repaired.requires_restart);
@@ -275,11 +276,11 @@ mod tests {
         assert!(page.has_more);
         assert_eq!(page.items.len(), 2);
 
-        lock_by_key(&db, BRANDING_TITLE_KEY).await.unwrap();
+        lock_by_key(&db, BRANDING_TITLE.key()).await.unwrap();
         let missing = lock_by_key(&db, "missing_lock_key").await.unwrap_err();
         assert!(missing.message().contains("config key 'missing_lock_key'"));
 
-        let system_error = delete_by_key(&db, BRANDING_TITLE_KEY).await.unwrap_err();
+        let system_error = delete_by_key(&db, BRANDING_TITLE.key()).await.unwrap_err();
         assert!(
             system_error
                 .message()
@@ -294,16 +295,24 @@ mod tests {
         let db = build_test_db().await;
 
         assert!(
-            ensure_system_value_if_missing(&db, PUBLIC_SITE_URL_KEY, r#"["https://example.com"]"#)
-                .await
-                .unwrap()
+            ensure_system_value_if_missing(
+                &db,
+                PUBLIC_SITE_URL.key(),
+                r#"["https://example.com"]"#
+            )
+            .await
+            .unwrap()
         );
         assert!(
-            !ensure_system_value_if_missing(&db, PUBLIC_SITE_URL_KEY, r#"["https://ignored.com"]"#)
-                .await
-                .unwrap()
+            !ensure_system_value_if_missing(
+                &db,
+                PUBLIC_SITE_URL.key(),
+                r#"["https://ignored.com"]"#
+            )
+            .await
+            .unwrap()
         );
-        let stored = find_by_key(&db, PUBLIC_SITE_URL_KEY)
+        let stored = find_by_key(&db, PUBLIC_SITE_URL.key())
             .await
             .unwrap()
             .unwrap();
@@ -316,7 +325,7 @@ mod tests {
         assert!(unknown.message().contains("unknown_config_key"));
 
         assert!(
-            ensure_system_value_if_missing(&db, AUTH_COOKIE_SECURE_KEY, "true")
+            ensure_system_value_if_missing(&db, AUTH_COOKIE_SECURE.key(), "true")
                 .await
                 .unwrap()
         );

@@ -132,7 +132,7 @@ where
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
     validate_profile_name(name)?;
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     // Name-uniqueness check and insert share one writer transaction: the
     // unique index is the hard backstop for a concurrent collision, and it
     // surfaces as the friendly "name taken" error instead of a raw DB

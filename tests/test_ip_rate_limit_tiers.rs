@@ -14,7 +14,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
+use aster_yggdrasil::config::RateLimitConfig;
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
 use serde_json::Value;
 
@@ -24,11 +24,12 @@ const BURST: u32 = 3;
 /// while a test runs.
 const PERIOD_SECS: u64 = 60;
 
-fn tier(burst: u32) -> RateLimitTier {
-    RateLimitTier {
-        seconds_per_request: NonZeroU64::new(PERIOD_SECS).unwrap(),
-        burst_size: NonZeroU32::new(burst).unwrap(),
-    }
+fn tier(burst: u32) -> aster_forge_cache::GcraLimitConfig {
+    aster_forge_cache::GcraLimitConfig::new(
+        NonZeroU64::new(PERIOD_SECS).unwrap(),
+        NonZeroU32::new(burst).unwrap(),
+    )
+    .unwrap()
 }
 
 /// `public` and `api` tiers of [`BURST`] requests per minute; `auth` and
@@ -42,18 +43,19 @@ async fn setup_with_tiers(enabled: bool, trusted_proxies: &[&str]) -> AppState {
         api: tier(BURST),
         ..Default::default()
     };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
     AppState::from_parts(AppStateParts {
+        rate_limiter: common::rate_limiter(&base.cache).await,
         db_handles: base.db_handles,
         config: std::sync::Arc::new(config),
         runtime_config: base.runtime_config,
         cache: base.cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })

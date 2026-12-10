@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::config::definitions::CONFIG_REGISTRY;
-use crate::config::yggdrasil::{
-    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
-};
+use crate::config::definitions::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::config::{auth_runtime, mail, system_config as runtime_system_config};
 use crate::db::repository::{system_config_repo, user_repo};
 use crate::errors::{AsterError, Result};
@@ -20,7 +18,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use aster_forge_config::ConfigValue;
+use aster_forge_config::system::ConfigValue;
 
 /// Config key whose actions operate on the mail subsystem.
 pub const MAIL_CONFIG_ACTION_KEY: &str = "mail";
@@ -299,7 +297,7 @@ async fn execute_yggdrasil_action(
             let public_key = signature::public_key_pem_from_private_key_pem(&private_key)?;
             let private_saved = system_config_repo::upsert_with_options(
                 state.writer_db(),
-                YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+                YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
                 &private_key,
                 None,
                 Some(input.actor_user_id),
@@ -307,7 +305,7 @@ async fn execute_yggdrasil_action(
             .await?;
             let public_saved = system_config_repo::upsert_with_options(
                 state.writer_db(),
-                YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
+                YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(),
                 &public_key,
                 None,
                 Some(input.actor_user_id),
@@ -318,8 +316,8 @@ async fn execute_yggdrasil_action(
             super::system::publish_config_reload(
                 state,
                 [
-                    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-                    YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY,
+                    YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
+                    YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(),
                 ],
                 "upsert",
             )
@@ -377,18 +375,24 @@ fn normalize_captcha_action_values(
 }
 
 fn is_auth_captcha_config_key(key: &str) -> bool {
-    matches!(
-        key,
-        auth_runtime::AUTH_CAPTCHA_ENABLED_KEY
-            | auth_runtime::AUTH_CAPTCHA_LOGIN_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_REGISTER_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED_KEY
-            | auth_runtime::AUTH_CAPTCHA_TTL_SECS_KEY
-            | auth_runtime::AUTH_CAPTCHA_PRESET_KEY
-            | auth_runtime::AUTH_CAPTCHA_LENGTH_KEY
-            | auth_runtime::AUTH_CAPTCHA_MAX_ATTEMPTS_KEY
-    )
+    use crate::config::definitions::{
+        AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED, AUTH_CAPTCHA_LENGTH,
+        AUTH_CAPTCHA_LOGIN_REQUIRED, AUTH_CAPTCHA_MAX_ATTEMPTS, AUTH_CAPTCHA_PRESET,
+        AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED, AUTH_CAPTCHA_REGISTER_REQUIRED,
+        AUTH_CAPTCHA_TTL_SECS,
+    };
+    [
+        AUTH_CAPTCHA_ENABLED.key(),
+        AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
+        AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
+        AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
+        AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED.key(),
+        AUTH_CAPTCHA_TTL_SECS.key(),
+        AUTH_CAPTCHA_PRESET.key(),
+        AUTH_CAPTCHA_LENGTH.key(),
+        AUTH_CAPTCHA_MAX_ATTEMPTS.key(),
+    ]
+    .contains(&key)
 }
 
 #[cfg(test)]

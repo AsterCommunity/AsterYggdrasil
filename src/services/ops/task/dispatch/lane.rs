@@ -17,7 +17,10 @@ pub(super) const TASK_LANES: [TaskLane; 1] = [TaskLane::Fallback];
 /// both the process-local lane limit and the cluster-wide quota that the claim
 /// transaction rechecks behind the config row lock.
 pub(super) fn task_lane_configs(state: &impl RuntimeConfigRuntimeState) -> Vec<TaskLaneConfig> {
-    let limit = operations::background_task_max_concurrency(state.runtime_config());
+    let limit = state
+        .runtime_config()
+        .operations()
+        .background_task_max_concurrency;
     vec![TaskLaneConfig {
         lane: TaskLane::Fallback,
         kinds: registry::task_lane_kinds(TaskLane::Fallback),

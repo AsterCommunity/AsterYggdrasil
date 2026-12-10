@@ -17,8 +17,8 @@ use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
 use aster_forge_api::NullablePatch;
-use aster_forge_config::ConfigValue;
-use aster_forge_config::ConfigVisibility;
+use aster_forge_config::system::ConfigValue;
+use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
     permission::PermissionId, task::BackgroundTaskKind, task::BackgroundTaskStatus,

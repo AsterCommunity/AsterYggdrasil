@@ -45,7 +45,7 @@ where
         uploadable_textures_present = !profile.uploadable_textures.trim().is_empty(),
         "building yggdrasil profile properties"
     );
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let value = texture_property_value(&policy, profile, &textures)?;
     let signature = if signed {
         signature::sign_texture_property(&policy, &value).map_err(YggdrasilError::from)?

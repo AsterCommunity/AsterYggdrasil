@@ -1,16 +1,27 @@
 //! Yggdrasil protocol rate limiting helpers.
 
-use crate::config::{RateLimitConfig, RateLimitTier};
-use aster_forge_middleware::actix::rate_limit::{NormalizedStringRateLimiter, RateLimitRejection};
+use crate::config::RateLimitConfig;
+use aster_forge_cache::{GcraFallback, GcraLimiter};
+use aster_forge_middleware::rate_limit::{
+    NormalizedStringRateLimiter, RateLimitMetrics, RateLimitRejection, RateLimitTier,
+};
+use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
 use std::sync::Arc;
+
+const AUTHENTICATE_TIER: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.rate-limit.authenticate");
+const SIGNOUT_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.signout");
 
 /// Per-username rate limiter for Yggdrasil protocol endpoints that accept a
 /// plain-text account identifier.
 ///
 /// Keeps separate buckets for authenticate and signout so one exhausted flow
 /// cannot lock the other out; usernames are normalized before bucketing so
-/// case and whitespace variants share a quota.
+/// case and whitespace variants share a quota. Both guard credentials, so
+/// while a shared Redis store is unavailable they refuse instead of falling
+/// back to per-instance buckets, which would multiply the guessing budget by
+/// the number of instances.
 #[derive(Clone)]
 pub struct YggdrasilRateLimiter {
     authenticate: Arc<NormalizedStringRateLimiter>,
@@ -18,35 +29,49 @@ pub struct YggdrasilRateLimiter {
 }
 
 impl YggdrasilRateLimiter {
-    /// Builds both bucket families from the runtime rate limit config; when
-    /// the feature is disabled every check passes.
-    pub fn from_config(config: &RateLimitConfig) -> Self {
+    /// Builds both bucket families on the process's `limiter` with the
+    /// `rate_limit.auth` thresholds; when the feature is disabled every check
+    /// passes.
+    pub fn new(
+        limiter: &GcraLimiter,
+        config: &RateLimitConfig,
+        metrics: &RateLimitMetrics,
+    ) -> Self {
+        let keyed = |id| {
+            Arc::new(NormalizedStringRateLimiter::new(
+                config.enabled,
+                limiter,
+                RateLimitTier::new(id, config.auth, GcraFallback::Refuse, metrics.clone()),
+            ))
+        };
         Self {
-            authenticate: Arc::new(build_keyed_limiter(config.enabled, &config.auth)),
-            signout: Arc::new(build_keyed_limiter(config.enabled, &config.auth)),
+            authenticate: keyed(AUTHENTICATE_TIER),
+            signout: keyed(SIGNOUT_TIER),
         }
     }
 
     /// Consumes one authenticate slot for the given username, returning a
-    /// rejection when the bucket is exhausted.
-    pub fn check_authenticate(&self, username: &str) -> Option<YggdrasilRateLimitRejection> {
-        self.check(&self.authenticate, username)
+    /// rejection when the bucket is exhausted or no decision was possible.
+    pub async fn check_authenticate(&self, username: &str) -> Option<YggdrasilRateLimitRejection> {
+        Self::check(&self.authenticate, username).await
     }
 
     /// Consumes one signout slot for the given username, returning a
-    /// rejection when the bucket is exhausted.
-    pub fn check_signout(&self, username: &str) -> Option<YggdrasilRateLimitRejection> {
-        self.check(&self.signout, username)
+    /// rejection when the bucket is exhausted or no decision was possible.
+    pub async fn check_signout(&self, username: &str) -> Option<YggdrasilRateLimitRejection> {
+        Self::check(&self.signout, username).await
     }
 
-    fn check(&self, limiter: &KeyedLimiter, username: &str) -> Option<YggdrasilRateLimitRejection> {
+    async fn check(
+        limiter: &NormalizedStringRateLimiter,
+        username: &str,
+    ) -> Option<YggdrasilRateLimitRejection> {
         limiter
             .check(username)
+            .await
             .map(|inner| YggdrasilRateLimitRejection { inner })
     }
 }
-
-type KeyedLimiter = NormalizedStringRateLimiter;
 
 /// A rejected Yggdrasil protocol request; carries the wait time and renders
 /// the protocol error body.
@@ -79,10 +104,10 @@ pub fn too_many_requests_response(retry_after_seconds: u64) -> actix_web::HttpRe
 /// Rejection factory for the per-IP limiter on Yggdrasil endpoints; Forge has
 /// already set the status and `Retry-After` on the builder.
 pub fn ip_rate_limit_response(
-    retry_after_seconds: u64,
+    rejection: RateLimitRejection,
     mut response: actix_web::HttpResponseBuilder,
 ) -> actix_web::HttpResponse {
-    response.json(too_many_requests_body(retry_after_seconds))
+    response.json(too_many_requests_body(rejection.retry_after_seconds()))
 }
 
 fn too_many_requests_body(retry_after_seconds: u64) -> YggdrasilErrorBody {
@@ -93,62 +118,5 @@ fn too_many_requests_body(retry_after_seconds: u64) -> YggdrasilErrorBody {
     }
 }
 
-fn build_keyed_limiter(enabled: bool, tier: &RateLimitTier) -> KeyedLimiter {
-    NormalizedStringRateLimiter::new(enabled, tier.seconds_per_request, tier.burst_size)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::YggdrasilRateLimiter;
-    use crate::config::{RateLimitConfig, RateLimitTier};
-    use std::num::{NonZeroU32, NonZeroU64};
-
-    fn strict_config(enabled: bool) -> RateLimitConfig {
-        RateLimitConfig {
-            enabled,
-            auth: RateLimitTier {
-                seconds_per_request: NonZeroU64::new(60).unwrap(),
-                burst_size: NonZeroU32::new(1).unwrap(),
-            },
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn disabled_limiter_does_not_reject() {
-        let limiter = YggdrasilRateLimiter::from_config(&strict_config(false));
-
-        assert!(limiter.check_authenticate("admin@example.com").is_none());
-        assert!(limiter.check_authenticate("admin@example.com").is_none());
-        assert!(limiter.check_signout("admin@example.com").is_none());
-        assert!(limiter.check_signout("admin@example.com").is_none());
-    }
-
-    #[test]
-    fn authenticate_and_signout_have_separate_buckets() {
-        let limiter = YggdrasilRateLimiter::from_config(&strict_config(true));
-
-        assert!(limiter.check_authenticate("admin@example.com").is_none());
-        assert!(limiter.check_authenticate("admin@example.com").is_some());
-        assert!(limiter.check_signout("admin@example.com").is_none());
-        assert!(limiter.check_signout("admin@example.com").is_some());
-    }
-
-    #[test]
-    fn authenticate_bucket_is_keyed_by_normalized_username() {
-        let limiter = YggdrasilRateLimiter::from_config(&strict_config(true));
-
-        assert!(limiter.check_authenticate("Admin@Example.com").is_none());
-        assert!(limiter.check_authenticate("other@example.com").is_none());
-        assert!(limiter.check_authenticate(" admin@example.com ").is_some());
-    }
-
-    #[test]
-    fn signout_bucket_is_keyed_by_normalized_username() {
-        let limiter = YggdrasilRateLimiter::from_config(&strict_config(true));
-
-        assert!(limiter.check_signout("Admin@Example.com").is_none());
-        assert!(limiter.check_signout("other@example.com").is_none());
-        assert!(limiter.check_signout(" admin@example.com ").is_some());
-    }
-}
+mod tests;

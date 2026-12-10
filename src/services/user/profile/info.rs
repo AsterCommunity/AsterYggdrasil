@@ -7,7 +7,6 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::config::avatar;
 use crate::db::repository::user_profile_repo;
 use crate::errors::Result;
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
@@ -52,7 +51,11 @@ pub struct UserProfileInfo {
 /// Returns the configured Gravatar base URL, falling back to the default
 /// mirror when unset.
 pub fn resolve_gravatar_base_url(state: &impl RuntimeConfigRuntimeState) -> String {
-    avatar::gravatar_base_url_or_default(state.runtime_config())
+    state
+        .runtime_config()
+        .gravatar_base_url()
+        .as_str()
+        .to_owned()
 }
 
 fn avatar_api_path(user_id: i64, version: i32, size: u32, audience: AvatarAudience) -> String {

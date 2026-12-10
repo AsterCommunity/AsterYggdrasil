@@ -5,7 +5,7 @@
 //!
 //! The synthetic cases run on the backend `ASTER_TEST_DATABASE_BACKEND` names (`sqlite`, the
 //! default, `postgres` or `mysql`). The seeded cases (`seeded`) run against the pre-adoption
-//! databases and are ignored unless `scripts/check-seeded-account-adoption.sh` starts them.
+//! databases and are ignored unless `scripts/check-seeded-adoption.sh` starts them.
 
 mod collision;
 mod database;

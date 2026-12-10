@@ -82,19 +82,21 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let email = aster_forge_validation::email::normalize_email(email)?;
-    LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&email)?;
+    state.runtime_config().local_email_policy().check(&email)?;
 
     let token = aster_forge_utils::id::new_short_token();
     let token_hash = hash::sha256_hex(token.as_bytes());
     let now = Utc::now();
     let ttl_secs = u64_to_i64(
-        auth_runtime::user_invitation_ttl_secs(state.runtime_config()),
+        crate::config::definitions::AUTH_USER_INVITATION_TTL_SECS
+            .read(&**state.runtime_config().values())?
+            .as_secs(),
         "user invitation ttl",
     )?;
     let expires_at = now + Duration::seconds(ttl_secs);
     let invitation_url = invitation_url(state.runtime_config(), &token);
     let expires_in = format_mail_duration_seconds(ttl_secs);
-    let site_name = branding::title_or_default(state.runtime_config());
+    let site_name = state.runtime_config().branding().title.clone();
 
     let invitation =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
@@ -232,7 +234,10 @@ where
         let invitation = refresh_expired_status(txn, invitation).await?;
         ensure_invitation_pending(&invitation)?;
         ensure_invitation_not_expired(txn, &invitation).await?;
-        LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&invitation.email)?;
+        state
+            .runtime_config()
+            .local_email_policy()
+            .check(&invitation.email)?;
         ensure_email_available(txn, &invitation.email).await?;
 
         let user = create_user_with_role(

@@ -1,40 +1,29 @@
-//! Runtime public texture library configuration.
+//! Runtime public texture library settings.
 
-use crate::config::RuntimeConfig;
+use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
 
-pub use crate::config::definitions::{
-    TEXTURE_LIBRARY_ENABLED_KEY, TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
+use crate::config::definitions::{
+    Product, TEXTURE_LIBRARY_ENABLED, TEXTURE_LIBRARY_REVIEW_REQUIRED,
 };
 
-/// Whether the public texture library is open by default; defaults to true so
-/// self-hosted skin sites expose browsing out of the box.
-pub const DEFAULT_TEXTURE_LIBRARY_ENABLED: bool = true;
-/// Whether library entries require moderator review before appearing by
-/// default; defaults to true so public listings stay curated unless the
-/// operator opts out.
-pub const DEFAULT_TEXTURE_LIBRARY_REVIEW_REQUIRED: bool = true;
-
-/// Snapshot of the runtime texture library policy flags, resolved once per
-/// request path instead of re-reading individual keys.
+/// Whether the public texture library is open and whether submissions wait for review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeTextureLibraryPolicy {
-    /// Whether the public texture library is open for browsing.
+    /// Whether the public texture library is open.
     pub enabled: bool,
-    /// Whether entries must pass review before being listed publicly.
+    /// Whether a texture submitted to the library waits for an admin's review.
     pub review_required: bool,
 }
 
 impl RuntimeTextureLibraryPolicy {
-    /// Resolves both policy flags from the runtime config store, applying the
-    /// documented defaults when keys are missing.
-    pub fn from_runtime_config(runtime_config: &RuntimeConfig) -> Self {
-        Self {
-            enabled: runtime_config
-                .get_bool_or(TEXTURE_LIBRARY_ENABLED_KEY, DEFAULT_TEXTURE_LIBRARY_ENABLED),
-            review_required: runtime_config.get_bool_or(
-                TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
-                DEFAULT_TEXTURE_LIBRARY_REVIEW_REQUIRED,
-            ),
-        }
+    /// The policy the stored settings give.
+    ///
+    /// # Errors
+    /// Returns the [`ConfigReadError`] of a stored value that does not parse.
+    pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
+        Ok(Self {
+            enabled: TEXTURE_LIBRARY_ENABLED.read(values)?.get(),
+            review_required: TEXTURE_LIBRARY_REVIEW_REQUIRED.read(values)?.get(),
+        })
     }
 }

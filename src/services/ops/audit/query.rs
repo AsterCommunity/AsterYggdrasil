@@ -118,16 +118,14 @@ pub async fn recent<S: SharedRuntimeState>(
 }
 
 /// Deletes audit records older than the runtime-configured retention window
-/// (`audit_log_retention_days`, defaulting to 90); returns the rows removed.
+/// (`audit_log_retention_days`, 180 days by default); returns the rows removed.
 pub async fn cleanup_expired<S>(state: &S) -> crate::errors::Result<u64>
 where
     S: SharedRuntimeState,
 {
-    let retention_days = state
-        .runtime_config()
-        .get_i64("audit_log_retention_days")
-        .filter(|days| *days > 0)
-        .unwrap_or(90);
+    let retention_days: i64 = crate::config::definitions::AUDIT_LOG_RETENTION_DAYS
+        .read(&**state.runtime_config().values())?
+        .get();
     let cutoff = Utc::now() - chrono::Duration::days(retention_days);
     audit_log_repo::delete_before(state.writer_db(), cutoff).await
 }

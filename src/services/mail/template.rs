@@ -755,11 +755,11 @@ mod tests {
             id: 1,
             key: key.to_string(),
             value: value.to_string(),
-            value_type: aster_forge_config::ConfigValueType::Multiline,
+            value_type: aster_forge_config::system::ConfigValueType::Multiline,
             requires_restart: false,
             is_sensitive: false,
-            source: aster_forge_config::ConfigSource::System,
-            visibility: aster_forge_config::ConfigVisibility::Private,
+            source: aster_forge_config::system::ConfigSource::System,
+            visibility: aster_forge_config::system::ConfigVisibility::Private,
             namespace: String::new(),
             category: CONFIG_CATEGORY_MAIL_TEMPLATE.to_string(),
             description: "test".to_string(),
@@ -929,7 +929,7 @@ mod tests {
     fn render_keeps_existing_full_html_documents() {
         let runtime_config = RuntimeConfig::new();
         runtime_config.apply(config_model(
-            crate::config::mail::MAIL_TEMPLATE_PASSWORD_RESET_HTML_KEY,
+            crate::config::definitions::MAIL_TEMPLATE_PASSWORD_RESET_HTML.key(),
             "<!doctype html><html><body><p>Hello {{username}}</p></body></html>",
         ));
 
