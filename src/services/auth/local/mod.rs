@@ -5,22 +5,31 @@
 
 pub mod shared;
 
-mod contact_verification;
+mod activation;
+mod email_change;
+mod flow_policy;
 mod login;
 mod password_change;
+mod password_reset;
 mod registration;
 mod session;
 mod token_scope;
 mod tokens;
 
-pub use contact_verification::{
-    ContactVerificationConfirmResult, PasswordResetRequestResult, RegisterActivationResendOutcome,
-    cleanup_expired_contact_verification_tokens, confirm_contact_verification,
-    confirm_password_reset, request_email_change, request_password_reset, resend_email_change,
-    resend_register_activation,
+pub use activation::{
+    ActivationOutcome, confirm_activation, remove_unactivated_accounts, request_activation,
 };
+pub use email_change::{
+    EmailChangeConfirmed, EmailChangeRequested, cancel_email_change, confirm_email_change,
+    request_email_change, resend_email_change,
+};
+pub use flow_policy::{USERNAMES, flow_policy};
 pub use login::{login, logout, refresh};
-pub use password_change::{change_password, change_password_with_audit};
+pub use password_change::change_password;
+pub use password_reset::{
+    PasswordResetOutcome, PasswordResetPreview, confirm_password_reset, preview_password_reset,
+    request_password_reset,
+};
 pub use registration::{
     RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,
 };
