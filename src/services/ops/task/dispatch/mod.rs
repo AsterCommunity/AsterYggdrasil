@@ -14,8 +14,6 @@ mod execute;
 mod lane;
 mod maintenance;
 
-use chrono::{DateTime, Utc};
-
 pub use consumer::FallbackTaskConsumer;
 pub(in crate::services::ops::task) use lane::TaskLane;
 pub use maintenance::cleanup_expired;

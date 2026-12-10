@@ -14,7 +14,10 @@ use crate::runtime::test_support;
 async fn audit_component_registers_lifecycle_phases_after_the_mail_outbox() {
     let state = test_support::setup_state().await;
     let mut registry = RuntimeComponentRegistry::new();
-    registry.register_bundle(audit_runtime_component(&state));
+    registry.register_bundle(audit_runtime_component(
+        &state,
+        &[aster_forge_mail::MAIL_OUTBOX_COMPONENT],
+    ));
 
     let descriptor = registry
         .descriptor(AUDIT_COMPONENT)

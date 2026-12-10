@@ -218,10 +218,8 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use aster_forge_tasks::{ClaimedTaskExecutionStore, TaskLease};
-    use aster_yggdrasil_migration::Migrator;
     use chrono::{Duration, Utc};
     use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 

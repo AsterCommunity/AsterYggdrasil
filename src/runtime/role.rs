@@ -154,7 +154,7 @@ mod tests {
             "worker without consumers is misconfigured"
         );
         assert!(!candidate.live());
-        candidate.consumers.push(TaskRuntimeStatus::default());
+        candidate.consumers.push(TaskRuntimeStatus::unstarted());
         assert!(
             !candidate.ready(),
             "unstarted consumer must block readiness"
@@ -166,7 +166,7 @@ mod tests {
     fn draining_or_claim_failed_consumer_is_not_ready() {
         // A default status has never started, so a consumer that exists but has
         // not begun claiming keeps both probes reporting not-ready.
-        let candidate = health(ServeRole::Worker, vec![TaskRuntimeStatus::default()]);
+        let candidate = health(ServeRole::Worker, vec![TaskRuntimeStatus::unstarted()]);
         assert!(!candidate.ready());
         assert!(!candidate.live());
     }
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn cancelled_shutdown_overrides_broken_consumers_for_liveness() {
-        let candidate = health(ServeRole::Worker, vec![TaskRuntimeStatus::default()]);
+        let candidate = health(ServeRole::Worker, vec![TaskRuntimeStatus::unstarted()]);
         candidate.shutdown.cancel();
         assert!(candidate.live());
         assert!(!candidate.ready());
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn missing_scheduled_group_blocks_consuming_roles_independently() {
-        let mut candidate = health(ServeRole::Worker, vec![TaskRuntimeStatus::default()]);
+        let mut candidate = health(ServeRole::Worker, vec![TaskRuntimeStatus::unstarted()]);
         candidate.scheduled.clear();
         assert!(
             !candidate.ready(),
@@ -207,7 +207,7 @@ mod tests {
         );
         assert!(!candidate.live());
 
-        candidate.scheduled.push(TaskRuntimeStatus::default());
+        candidate.scheduled.push(TaskRuntimeStatus::unstarted());
         assert!(
             !candidate.ready(),
             "an unstarted scheduled runner must still block readiness"
@@ -216,8 +216,8 @@ mod tests {
 
     #[test]
     fn queue_and_scheduled_statuses_are_judged_independently() {
-        let queue = TaskRuntimeStatus::default();
-        let scheduled = TaskRuntimeStatus::default();
+        let queue = TaskRuntimeStatus::unstarted();
+        let scheduled = TaskRuntimeStatus::unstarted();
         let mut candidate = health(ServeRole::Worker, vec![queue.clone()]);
         candidate.scheduled = vec![scheduled.clone()];
         assert!(

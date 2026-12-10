@@ -143,8 +143,6 @@ fn task_core_control_variants_map_to_exactly_one_structured_outcome() {
 
 #[test]
 fn messages_that_merely_start_with_old_prefixes_are_not_control_outcomes() {
-    use aster_forge_tasks::TaskCoreError;
-
     let impostors = [
         AsterError::internal_error("background task lease lost for task #1 with token 2"),
         AsterError::internal_error(

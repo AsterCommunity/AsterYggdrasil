@@ -15,15 +15,16 @@ use crate::runtime::SharedRuntimeState;
 pub const AUDIT_DRAIN_TIMEOUT: Duration = aster_forge_audit::DEFAULT_AUDIT_DRAIN_TIMEOUT;
 
 /// The audit runtime component of the product state: starts the writer, records the server
-/// start, and at shutdown, after the mail outbox drained (so its sent and failed entries come
-/// first), records the server shutdown and drains the writer.
-pub fn audit_runtime_component<S>(state: &S) -> AuditComponent<S>
+/// start, and at shutdown, after every component in `after` (the mail outbox where the role runs
+/// it, so its sent and failed entries come first), records the server shutdown and drains the
+/// writer.
+pub fn audit_runtime_component<S>(state: &S, after: &'static [&'static str]) -> AuditComponent<S>
 where
     S: SharedRuntimeState + Clone + Send + Sync + 'static,
 {
     AuditComponent::new(
         state.audit_writer().clone(),
-        &[aster_forge_mail::MAIL_OUTBOX_COMPONENT],
+        after,
         state.clone(),
         lifecycle_audit_entry::<S>,
     )
