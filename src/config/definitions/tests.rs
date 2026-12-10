@@ -1,0 +1,121 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use aster_forge_config::testing::assert_setting_round_trips;
+
+use super::*;
+
+#[test]
+fn every_setting_uses_an_allowed_category() {
+    CONFIG_REGISTRY
+        .validate_categories(SYSTEM_CONFIG_ALLOWED_CATEGORIES)
+        .unwrap();
+    let unique: BTreeSet<_> = SYSTEM_CONFIG_ALLOWED_CATEGORIES.iter().collect();
+    assert_eq!(unique.len(), SYSTEM_CONFIG_ALLOWED_CATEGORIES.len());
+}
+
+#[test]
+fn deprecated_keys_are_not_registered() {
+    for key in DEPRECATED_SYSTEM_CONFIG_KEYS {
+        assert!(!CONFIG_REGISTRY.contains_key(key), "{key}");
+    }
+}
+
+/// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106
+/// rows), so each stored row stays readable under its key.
+#[test]
+fn every_earlier_key_is_still_declared() {
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 106);
+    for key in [
+        "public_site_url",
+        "branding_title",
+        "branding_description",
+        "yggdrasil_server_name",
+        "auth_allow_user_registration",
+        "auth_register_activation_enabled",
+        "auth_local_email_blocklist",
+        "auth_register_activation_ttl_secs",
+        "auth_user_invitation_ttl_secs",
+        "auth_contact_change_ttl_secs",
+        "auth_password_reset_ttl_secs",
+        "auth_contact_verification_resend_cooldown_secs",
+        "auth_password_reset_request_cooldown_secs",
+        "mail_smtp_host",
+        "mail_smtp_port",
+        "mail_security",
+        "mail_from_address",
+        "mail_from_name",
+        "mail_outbox_dispatch_interval_secs",
+        "yggdrasil_signature_private_key",
+        "yggdrasil_signature_public_key",
+    ] {
+        assert!(CONFIG_REGISTRY.contains_key(key), "{key}");
+    }
+}
+
+/// Every built-in default parses (the seed builds each one) and is stored as before the
+/// typed keys, so a seeded instance and an upgraded one hold the same rows.
+#[test]
+fn the_seeded_defaults_keep_their_stored_form() {
+    let seeds = CONFIG_REGISTRY.default_seed_records().unwrap();
+    let by_key: BTreeMap<_, _> = seeds
+        .iter()
+        .map(|seed| (seed.key.as_str(), seed.value.as_str()))
+        .collect();
+    assert_eq!(seeds.len(), CONFIG_REGISTRY.definitions().len());
+    for (key, stored) in [
+        (PUBLIC_SITE_URL.key(), "[]"),
+        (BRANDING_TITLE.key(), "AsterYggdrasil"),
+        (BRANDING_FAVICON_URL.key(), "/favicon.svg"),
+        (AUTH_COOKIE_SECURE.key(), "true"),
+        (AUTH_REGISTER_ACTIVATION_ENABLED.key(), "false"),
+        (AUTH_ACCESS_TOKEN_TTL_SECS.key(), "900"),
+        (AUTH_USER_INVITATION_TTL_SECS.key(), "604800"),
+        (AUTH_CAPTCHA_PRESET.key(), "balanced"),
+        (AUTH_LOCAL_EMAIL_ALLOWLIST.key(), "[]"),
+        (CORS_ALLOWED_ORIGINS.key(), ""),
+        (MAIL_SMTP_PORT.key(), "587"),
+        (MAIL_FROM_NAME.key(), "AsterYggdrasil"),
+        (
+            YGGDRASIL_SKIN_DOMAINS.key(),
+            r#"[".minecraft.net",".mojang.com"]"#,
+        ),
+        (YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), ""),
+        (TEXTURE_PREVIEW_ENGINE.key(), "skin-3d"),
+        (TEXTURE_PREVIEW_BACKGROUND.key(), "transparent"),
+        (TEXTURE_PREVIEW_3D_SCALE.key(), "11.5"),
+        (TEXTURE_PREVIEW_3D_FRONT_YAW.key(), "-45"),
+        (TEXTURE_PREVIEW_3D_CENTER_Y.key(), "0.56"),
+        (YGGDRASIL_MAX_TEXTURE_PIXELS.key(), "16777216"),
+    ] {
+        assert_eq!(by_key[key], stored, "{key}");
+    }
+}
+
+#[test]
+fn secrets_are_sensitive() {
+    for key in [
+        MAIL_SMTP_PASSWORD.key(),
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
+    ] {
+        assert!(CONFIG_REGISTRY.get(key).unwrap().is_sensitive(), "{key}");
+    }
+}
+
+/// The product's own setting types store what they read back.
+#[test]
+fn the_product_setting_types_round_trip() {
+    assert_setting_round_trips(&CORS_ALLOWED_ORIGINS, &["", "*", "https://a.example.com"]);
+    assert_setting_round_trips(&AUTH_CAPTCHA_PRESET, &["readable", "hardened"]);
+    assert_setting_round_trips(&AUDIT_LOG_RECORDED_ACTIONS, &[r#"["config_update"]"#]);
+    assert_setting_round_trips(&YGGDRASIL_SKIN_DOMAINS, &[r#"["example.com"]"#]);
+    assert_setting_round_trips(
+        &YGGDRASIL_PUBLIC_BASE_URL,
+        &[r#"["https://skin.example.com/api/yggdrasil"]"#],
+    );
+    assert_setting_round_trips(
+        &YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+        &["", "https://cdn.example.com"],
+    );
+    assert_setting_round_trips(&TEXTURE_PREVIEW_ENGINE, &["skin-2d"]);
+    assert_setting_round_trips(&TEXTURE_PREVIEW_BACKGROUND, &["transparent", "#102030ff"]);
+}

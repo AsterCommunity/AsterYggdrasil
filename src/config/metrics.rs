@@ -37,14 +37,18 @@ pub fn create_provider(
     instance_id: &str,
 ) -> Result<aster_forge_metrics::MetricsProvider> {
     effective_config(config.clone())
-        .create_provider(aster_forge_metrics::MetricsIdentity {
-            service_name: "asteryggdrasil".into(),
-            service_version: env!("CARGO_PKG_VERSION").into(),
-            profile_namespace: "com.astercosm.yggdrasil".into(),
-            role: "server".into(),
-            node_mode: None,
-            instance_id: instance_id.to_owned(),
-        })
+        .create_provider(
+            &aster_forge_metrics::MetricsIdentity {
+                service_name: "asteryggdrasil".into(),
+                service_version: env!("CARGO_PKG_VERSION").into(),
+                profile_namespace: crate::config::PRODUCT_NAMESPACE,
+                role: "server".into(),
+                node_mode: None,
+                instance_id: instance_id.to_owned(),
+            },
+            // The OTLP exporter connects directly; no product outbound policy applies to it.
+            None,
+        )
         .map_err(|error| AsterError::config_error(error.to_string()))
 }
 

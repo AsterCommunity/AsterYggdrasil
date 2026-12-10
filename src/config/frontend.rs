@@ -66,22 +66,28 @@ pub struct FrontendConfig {
 
 impl aster_forge_config::ValidatableConfig for FrontendConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
-        let invalid = aster_forge_config::ConfigCoreError::invalid_value;
+        use aster_forge_config::{ConfigCoreError, ConfigSettingProblem};
+        let refuse = |field, problem| Err(ConfigCoreError::InvalidSetting { field, problem });
         match self.landing_mode {
             LandingMode::Dir if self.landing_dir.trim().is_empty() => {
-                return Err(invalid(
-                    "frontend.landing_dir is required when frontend.landing_mode = \"dir\"",
-                ));
+                return refuse(
+                    "frontend.landing_dir",
+                    ConfigSettingProblem::Requires {
+                        setting: "frontend.landing_mode = \"dir\"",
+                    },
+                );
             }
             LandingMode::Redirect => {
-                let url = self.landing_redirect_url.trim();
-                let parsed = url::Url::parse(url).map_err(|_| {
-                    invalid("frontend.landing_redirect_url must be an absolute http(s) URL")
-                })?;
-                if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
-                    return Err(invalid(
-                        "frontend.landing_redirect_url must be an absolute http(s) URL",
-                    ));
+                let is_http_url =
+                    url::Url::parse(self.landing_redirect_url.trim()).is_ok_and(|url| {
+                        matches!(url.scheme(), "http" | "https") && url.host().is_some()
+                    });
+                if !is_http_url {
+                    // An absolute http(s) URL is required.
+                    return refuse(
+                        "frontend.landing_redirect_url",
+                        ConfigSettingProblem::Invalid,
+                    );
                 }
             }
             _ => {}
@@ -92,14 +98,11 @@ impl aster_forge_config::ValidatableConfig for FrontendConfig {
         if !self.landing_csp.trim().is_empty()
             && !matches!(self.landing_mode, LandingMode::Dir | LandingMode::Redirect)
         {
-            return Err(invalid(
-                "frontend.landing_csp only applies when frontend.landing_mode is \"dir\" or \"redirect\"",
-            ));
+            return refuse("frontend.landing_csp", ConfigSettingProblem::Unsupported);
         }
         if self.landing_csp.chars().any(char::is_control) {
-            return Err(invalid(
-                "frontend.landing_csp must be a single-line header value",
-            ));
+            // A header value is a single line.
+            return refuse("frontend.landing_csp", ConfigSettingProblem::Invalid);
         }
         Ok(())
     }

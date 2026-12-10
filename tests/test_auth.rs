@@ -3,7 +3,7 @@
 #[macro_use]
 mod common;
 
-use actix_web::{body::MessageBody, cookie::SameSite, http::header, test};
+use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{
@@ -1294,7 +1294,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let access_cookie = resp
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == "aster_access")
         .expect("access cookie missing");
     assert_eq!(access_cookie.path(), Some("/"));
@@ -1303,7 +1303,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let refresh_cookie = resp
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == "aster_refresh")
         .expect("refresh cookie missing");
     assert_eq!(refresh_cookie.path(), Some("/api/v1/auth"));
@@ -1312,7 +1312,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let csrf_cookie = resp
         .response()
-        .cookies()
+        .cookies_0_18()
         .find(|cookie| cookie.name() == "aster_csrf")
         .expect("csrf cookie missing");
     assert_eq!(csrf_cookie.path(), Some("/"));
