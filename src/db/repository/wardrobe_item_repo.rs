@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use crate::db::repository::minecraft_texture_repo::TextureAsset;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
@@ -81,7 +82,7 @@ pub enum CollectOutcome {
 /// affected-row count: MySQL connections report a matched-but-unchanged
 /// `ON DUPLICATE KEY UPDATE` row as affected. It is exact while the caller
 /// holds the asset row lock; correctness never depends on it.
-pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
+pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
     texture: &TextureAsset,
     display_name: Option<&str>,
@@ -109,6 +110,8 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)?
+        .into_option()
+        .map(Locked::into_row)
     {
         return Ok(CollectOutcome::Collected {
             entry,
@@ -121,7 +124,8 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)?
-        .map(CollectOutcome::Duplicate)
+        .into_option()
+        .map(|entry| CollectOutcome::Duplicate(entry.into_row()))
         .ok_or_else(|| {
             AsterError::record_not_found(format!(
                 "wardrobe entry conflicting with texture #{} disappeared",

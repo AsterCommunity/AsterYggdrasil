@@ -2,7 +2,8 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::CursorSlice;
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
 use aster_yggdrasil_model::entities::user_ban_event::{self, Entity as UserBanEvent};
 use aster_yggdrasil_model::types::{
@@ -127,13 +128,14 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<us
 }
 
 /// Reads the current ban row under an exclusive lock for mutation decisions.
-pub async fn find_by_id_locked<C: ConnectionTrait>(
+pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     id: i64,
 ) -> Result<Option<user_ban::Model>> {
     UserBan::find_by_id(id)
         .one_for_update(db)
         .await
+        .map(|row| row.into_option().map(Locked::into_row))
         .map_err(AsterError::from)
 }
 
@@ -211,7 +213,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Applies the set fields of the update to a ban row, stamping `updated_at`.
