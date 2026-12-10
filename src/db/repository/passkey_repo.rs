@@ -53,7 +53,7 @@ pub async fn list_for_user_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Loads a passkey by id; `None` once it was removed.
@@ -210,4 +210,19 @@ pub async fn delete_for_user(db: &DatabaseConnection, id: i64, user_id: i64) -> 
         .await
         .map_err(AsterError::from)?;
     Ok(result.rows_affected == 1)
+}
+
+/// Deletes every passkey of `user_id`, in the account's transaction (after Forge's lock of the
+/// account): a reset of an unproven account removes what signs in without a password. Returns
+/// how many were deleted.
+pub async fn delete_all_for_user_in<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    user_id: i64,
+) -> Result<u64> {
+    let result = Passkey::delete_many()
+        .filter(passkey::Column::UserId.eq(user_id))
+        .exec(txn)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected)
 }

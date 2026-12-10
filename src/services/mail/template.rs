@@ -517,7 +517,7 @@ pub fn render(
 ) -> Result<RenderedMail> {
     let placeholders = match MailTemplatePayload::from_stored(template_code, payload)? {
         MailTemplatePayload::RegisterActivation(payload) => {
-            let verification_url = verification_link(runtime_config, &payload.token);
+            let verification_url = app_link(runtime_config, "/activate", &payload.token);
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -532,7 +532,7 @@ pub fn render(
             )
         }
         MailTemplatePayload::ContactChangeConfirmation(payload) => {
-            let verification_url = verification_link(runtime_config, &payload.token);
+            let verification_url = app_link(runtime_config, "/confirm-email", &payload.token);
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -547,7 +547,7 @@ pub fn render(
             )
         }
         MailTemplatePayload::PasswordReset(payload) => {
-            let reset_url = password_reset_link(runtime_config, &payload.token);
+            let reset_url = app_link(runtime_config, "/reset-password", &payload.token);
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -700,23 +700,13 @@ fn deserialize_payload<T: DeserializeOwned>(
     )
 }
 
-fn verification_link(runtime_config: &RuntimeConfig, token: &str) -> String {
+/// The app page a mailed link opens, with the link's secret: `/activate` (activation, with the
+/// password), `/reset-password` and `/confirm-email` (an email change). The page posts the secret
+/// to the matching `/api/v1/auth/...` route.
+fn app_link(runtime_config: &RuntimeConfig, page: &str, token: &str) -> String {
     site_url::public_app_url_or_path(
         runtime_config,
-        &format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(token)
-        ),
-    )
-}
-
-fn password_reset_link(runtime_config: &RuntimeConfig, token: &str) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &crate::config::frontend::app_path(&format!(
-            "/reset-password?token={}",
-            urlencoding::encode(token)
-        )),
+        &crate::config::frontend::app_path(&format!("{page}?token={}", urlencoding::encode(token))),
     )
 }
 
@@ -796,7 +786,11 @@ mod tests {
         )
         .unwrap();
 
-        assert!(rendered.text_body.contains("token=token-123"));
+        assert!(
+            rendered.text_body.contains("/app/activate?token=token-123"),
+            "{}",
+            rendered.text_body
+        );
         assert!(rendered.html_body.starts_with("<!doctype html>"));
         assert!(rendered.html_body.contains("A&amp;B"));
         assert!(rendered.html_body.contains("Drive &amp; Files"));

@@ -148,7 +148,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
         CredentialOutcome::Accepted(verified) => verified,
         CredentialOutcome::Rejected(rejection) => {
             tracing::debug!(
-                reason = rejection.reason.as_str(),
+                reason = rejection.reason().as_str(),
                 "password sign-in refused"
             );
             return Err(AsterError::auth_invalid_credentials("invalid credentials"));

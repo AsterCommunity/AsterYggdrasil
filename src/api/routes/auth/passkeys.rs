@@ -131,9 +131,7 @@ pub async fn finish_passkey_registration(
     req: HttpRequest,
     body: web::Json<PasskeyRegisterFinishReq>,
 ) -> Result<HttpResponse> {
-    let signed_in = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
     let user_id = signed_in.user().id();
     tracing::debug!(user_id = user_id, flow_id = %body.flow_id, has_name = body.name.is_some(), "auth passkey registration finish request received");
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
