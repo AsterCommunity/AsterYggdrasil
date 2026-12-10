@@ -37,14 +37,18 @@ pub fn create_provider(
     instance_id: &str,
 ) -> Result<aster_forge_metrics::MetricsProvider> {
     effective_config(config.clone())
-        .create_provider(aster_forge_metrics::MetricsIdentity {
-            service_name: "asteryggdrasil".into(),
-            service_version: env!("CARGO_PKG_VERSION").into(),
-            profile_namespace: "com.astercosm.yggdrasil".into(),
-            role: "server".into(),
-            node_mode: None,
-            instance_id: instance_id.to_owned(),
-        })
+        .create_provider(
+            &aster_forge_metrics::MetricsIdentity {
+                service_name: "asteryggdrasil".into(),
+                service_version: env!("CARGO_PKG_VERSION").into(),
+                profile_namespace: crate::config::PRODUCT_NAMESPACE,
+                role: "server".into(),
+                node_mode: None,
+                instance_id: instance_id.to_owned(),
+            },
+            // The OTLP exporter connects directly; no product outbound policy applies to it.
+            None,
+        )
         .map_err(|error| AsterError::config_error(error.to_string()))
 }
 
@@ -229,7 +233,11 @@ mod tests {
                 false,
                 true,
                 "scrape",
-                &aster_forge_crypto::hash_password("secret").unwrap(),
+                &aster_forge_crypto::hash_password(
+                    "secret",
+                    &aster_forge_crypto::PasswordHashPolicy::default(),
+                )
+                .unwrap(),
             );
             let error = config.validate().unwrap_err();
             assert!(error.to_string().contains("basic_auth requires"), "{error}");
@@ -239,7 +247,11 @@ mod tests {
         /// differently) and no control characters.
         #[test]
         fn basic_auth_rejects_invalid_usernames() {
-            let valid_hash = aster_forge_crypto::hash_password("secret").unwrap();
+            let valid_hash = aster_forge_crypto::hash_password(
+                "secret",
+                &aster_forge_crypto::PasswordHashPolicy::default(),
+            )
+            .unwrap();
             for username in ["", " ", "scrape\n", "us:er", "bad\nuser"] {
                 let config = config_with_auth(true, true, username, &valid_hash);
                 let error = config.validate().unwrap_err();
@@ -271,7 +283,11 @@ mod tests {
 
         #[test]
         fn basic_auth_accepts_a_valid_verifier_and_redacts_debug() {
-            let hash = aster_forge_crypto::hash_password("secret").unwrap();
+            let hash = aster_forge_crypto::hash_password(
+                "secret",
+                &aster_forge_crypto::PasswordHashPolicy::default(),
+            )
+            .unwrap();
             let config = config_with_auth(true, true, "scrape", &hash);
             config.validate().unwrap();
             let debug = format!("{config:?}");

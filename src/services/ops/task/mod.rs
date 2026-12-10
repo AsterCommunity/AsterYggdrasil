@@ -54,7 +54,6 @@ use spec::BackgroundTaskSpec;
 use steps::{parse_task_steps_json, serialize_task_steps};
 use types::{TaskCreatorSummary, TaskInfo, TaskResult};
 
-pub(super) const DEFAULT_TASK_RETENTION_HOURS: i64 = 24;
 pub(super) const TASK_HEARTBEAT_INTERVAL_SECS: u64 = 10;
 pub(super) const TASK_PROCESSING_STALE_SECS: i64 = 60;
 pub(super) const TASK_DISPLAY_NAME_MAX_LEN: usize = 512;
@@ -324,26 +323,11 @@ pub(super) fn task_lease_expires_at(
 }
 
 fn load_task_retention_hours(state: &impl RuntimeConfigRuntimeState) -> i64 {
-    let Some(raw) = state
-        .runtime_config()
-        .get(operations::TASK_RETENTION_HOURS_KEY)
-    else {
-        return DEFAULT_TASK_RETENTION_HOURS;
-    };
-    match raw.parse::<i64>() {
-        Ok(hours) if hours > 0 => hours,
-        _ => {
-            tracing::warn!(
-                "invalid task_retention_hours value '{}', using default",
-                raw
-            );
-            DEFAULT_TASK_RETENTION_HOURS
-        }
-    }
+    state.runtime_config().operations().task_retention_hours
 }
 
 pub(super) fn truncate_display_name(value: &str) -> String {
-    aster_forge_utils::text::truncate_utf8_to_max_bytes(value, TASK_DISPLAY_NAME_MAX_LEN)
+    value[..value.floor_char_boundary(TASK_DISPLAY_NAME_MAX_LEN)].to_owned()
 }
 
 pub(super) fn truncate_status_text(value: &str) -> String {

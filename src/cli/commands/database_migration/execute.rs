@@ -58,6 +58,32 @@ pub async fn execute_database_migration(
     validate_backends(source_backend, target_backend)?;
     super::schema::validate_server_version(&target_db).await?;
     crate::cli::common::database::reject_connected_same_database(&source_db, &target_db).await?;
+    let source_pending = pending_migrations(&source_db).await?;
+    if !source_pending.is_empty() {
+        return Err(AsterError::validation_error(format!(
+            "source database has pending migrations: {}",
+            source_pending.join(", ")
+        )));
+    }
+    let source_plans = load_source_plans(&source_db).await?;
+    let source_rows_total = total_source_rows(&source_plans);
+    let target_pending_before = pending_migrations(&target_db).await?;
+    if matches!(mode, MigrationMode::Apply) {
+        // The schema is prepared before the target lock is taken: Forge's
+        // migration lock opens its own session from the connection's pool
+        // options, which the lock session's single-session guard refuses.
+        // The target is checked first, so a non-empty target is refused
+        // before anything changes it. Forge's migration lock serializes this
+        // run with any other migration run on the target; the target lock
+        // below then serializes the copy. Servers must be stopped.
+        let migration_key =
+            super::checkpoint::resolved_migration_key(args, &source_db, &target_db).await?;
+        super::checkpoint::preflight_target(&target_db, &source_plans, &migration_key).await?;
+        progress.stage("structure_prepare", "preparing target schema");
+        aster_yggdrasil_migration::Migrator::run(&target_db, crate::runtime::clock::system_clock())
+            .await
+            .map_err(|error| crate::db::runtime::migration_error(&error))?;
+    }
     let target_lock = if matches!(mode, MigrationMode::Apply) {
         let lock_options = super::lock::TargetLockOptions::from_database(&target_db);
         if target_backend != sea_orm::DbBackend::Sqlite {
@@ -86,17 +112,6 @@ pub async fn execute_database_migration(
         crate::cli::common::database::reject_connected_same_database(&source_db, target_db).await?;
         let migration_key =
             super::checkpoint::resolved_migration_key(args, &source_db, target_db).await?;
-        let source_pending = pending_migrations(&source_db).await?;
-        if !source_pending.is_empty() {
-            return Err(AsterError::validation_error(format!(
-                "source database has pending migrations: {}",
-                source_pending.join(", ")
-            )));
-        }
-
-        let source_plans = load_source_plans(&source_db).await?;
-        let source_rows_total = total_source_rows(&source_plans);
-        let target_pending_before = pending_migrations(target_db).await?;
 
         progress.stage(
             "preflight",

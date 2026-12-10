@@ -41,7 +41,7 @@ fn refresh_token_from_request(
     req: &HttpRequest,
     body: Option<&web::Json<RefreshReq>>,
 ) -> Result<String> {
-    req.cookie(REFRESH_COOKIE)
+    req.cookie_0_18(REFRESH_COOKIE)
         .map(|cookie| cookie.value().to_string())
         .or_else(|| body.map(|body| body.refresh_token.clone()))
         .filter(|token| !token.trim().is_empty())
@@ -52,7 +52,7 @@ fn logout_token_from_request(
     req: &HttpRequest,
     body: Option<&web::Json<LogoutReq>>,
 ) -> Option<String> {
-    req.cookie(REFRESH_COOKIE)
+    req.cookie_0_18(REFRESH_COOKIE)
         .map(|cookie| cookie.value().to_string())
         .or_else(|| body.map(|body| body.refresh_token.clone()))
         .filter(|token| !token.trim().is_empty())
@@ -174,13 +174,13 @@ pub async fn refresh(
 ) -> Result<HttpResponse> {
     tracing::debug!(
         has_json_body = body.is_some(),
-        has_refresh_cookie = req.cookie(REFRESH_COOKIE).is_some(),
+        has_refresh_cookie = req.cookie_0_18(REFRESH_COOKIE).is_some(),
         "auth refresh request received"
     );
     if let Some(body) = body.as_ref() {
         validate_request(&**body)?;
     }
-    if req.cookie(REFRESH_COOKIE).is_some() {
+    if req.cookie_0_18(REFRESH_COOKIE).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
     let refresh_token = refresh_token_from_request(&req, body.as_ref())?;
@@ -209,13 +209,13 @@ pub async fn logout(
     tracing::debug!(
         has_json_body = body.is_some(),
         has_access_cookie = access_cookie_token(&req).is_some(),
-        has_refresh_cookie = req.cookie(REFRESH_COOKIE).is_some(),
+        has_refresh_cookie = req.cookie_0_18(REFRESH_COOKIE).is_some(),
         "auth logout request received"
     );
     if let Some(body) = body.as_ref() {
         validate_request(&**body)?;
     }
-    if access_cookie_token(&req).is_some() || req.cookie(REFRESH_COOKIE).is_some() {
+    if access_cookie_token(&req).is_some() || req.cookie_0_18(REFRESH_COOKIE).is_some() {
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
 
@@ -224,13 +224,12 @@ pub async fn logout(
     } else {
         false
     };
-    let secure =
-        RuntimeAuthPolicy::from_runtime_config(state.get_ref().runtime_config()).cookie_secure;
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
     tracing::debug!(revoked, "auth logout request completed");
     Ok(HttpResponse::Ok()
-        .cookie(clear_access_cookie(secure))
-        .cookie(clear_refresh_cookie(secure))
-        .cookie(clear_csrf_cookie(secure))
+        .cookie_0_18(clear_access_cookie(secure))
+        .cookie_0_18(clear_refresh_cookie(secure))
+        .cookie_0_18(clear_csrf_cookie(secure))
         .json(ApiResponse::ok(LogoutResp { revoked })))
 }
 
@@ -296,7 +295,7 @@ pub async fn sessions(
         "auth sessions list request received"
     );
     let refresh_token = req
-        .cookie(REFRESH_COOKIE)
+        .cookie_0_18(REFRESH_COOKIE)
         .map(|cookie| cookie.value().to_string());
     let sessions = local::list_sessions_cursor(
         state.get_ref(),
@@ -341,7 +340,7 @@ pub async fn delete_other_sessions(
     );
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let refresh_token = req
-        .cookie(REFRESH_COOKIE)
+        .cookie_0_18(REFRESH_COOKIE)
         .map(|cookie| cookie.value().to_string())
         .filter(|token| !token.trim().is_empty())
         .ok_or_else(|| AsterError::auth_token_invalid("missing current refresh session"))?;
@@ -386,7 +385,7 @@ pub async fn delete_session(
     );
     ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let refresh_token = req
-        .cookie(REFRESH_COOKIE)
+        .cookie_0_18(REFRESH_COOKIE)
         .map(|cookie| cookie.value().to_string());
     let revoked_current = local::revoke_session(
         state.get_ref(),
@@ -397,14 +396,13 @@ pub async fn delete_session(
     )
     .await?;
 
-    let secure =
-        RuntimeAuthPolicy::from_runtime_config(state.get_ref().runtime_config()).cookie_secure;
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
     let mut response = HttpResponse::Ok();
     if revoked_current {
         response
-            .cookie(clear_access_cookie(secure))
-            .cookie(clear_refresh_cookie(secure))
-            .cookie(clear_csrf_cookie(secure));
+            .cookie_0_18(clear_access_cookie(secure))
+            .cookie_0_18(clear_refresh_cookie(secure))
+            .cookie_0_18(clear_csrf_cookie(secure));
     }
     tracing::debug!(
         user_id = user.id,

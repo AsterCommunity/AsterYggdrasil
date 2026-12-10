@@ -563,23 +563,23 @@ fn render_template(html: &str, state: &AppState) -> String {
     html.replace("%ASTERYGGDRASIL_VERSION%", env!("CARGO_PKG_VERSION"))
         .replace(
             "%ASTERYGGDRASIL_TITLE%",
-            &escape_html(branding::title_or_default(runtime_config)),
+            &escape_html(runtime_config.branding().title.clone()),
         )
         .replace(
             "%ASTERYGGDRASIL_DESCRIPTION%",
-            &escape_html(branding::description_or_default(runtime_config)),
+            &escape_html(runtime_config.branding().description.clone()),
         )
         .replace(
             "%ASTERYGGDRASIL_FAVICON_URL%",
-            &escape_html(branding::favicon_url_or_default(runtime_config)),
+            &escape_html(runtime_config.branding().favicon_url.clone()),
         )
         .replace(
             "%ASTERYGGDRASIL_WORDMARK_DARK_URL%",
-            &escape_html(branding::wordmark_dark_url_or_default(runtime_config)),
+            &escape_html(runtime_config.branding().wordmark_dark_url.clone()),
         )
         .replace(
             "%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%",
-            &escape_html(branding::wordmark_light_url_or_default(runtime_config)),
+            &escape_html(runtime_config.branding().wordmark_light_url.clone()),
         )
         .replace("%ASTERYGGDRASIL_CSP%", &escape_html(FRONTEND_CSP_META))
 }
@@ -589,7 +589,7 @@ fn render_template(html: &str, state: &AppState) -> String {
 /// 200 response.
 fn redirect_bridge_page(target: &str, state: &AppState) -> String {
     let target = escape_html(target);
-    let title = escape_html(branding::title_or_default(state.runtime_config()));
+    let title = escape_html(state.runtime_config().branding().title.clone());
     format!(
         "<!doctype html>\n<html><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"refresh\" content=\"0; url={target}\">\

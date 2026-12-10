@@ -69,17 +69,17 @@ impl TaskConsumer for FallbackTaskConsumer {
 
     fn poll_interval(&self) -> Duration {
         Duration::from_secs(
-            crate::config::operations::background_task_dispatch_interval_secs(
-                &self.state.runtime_config,
-            ),
+            (self.state.runtime_config,)
+                .operations()
+                .background_task_dispatch_interval_secs,
         )
     }
 
     fn idle_max_interval(&self) -> Duration {
         Duration::from_secs(
-            crate::config::operations::background_task_dispatch_idle_max_interval_secs(
-                &self.state.runtime_config,
-            ),
+            (self.state.runtime_config,)
+                .operations()
+                .background_task_dispatch_idle_max_interval_secs,
         )
     }
 

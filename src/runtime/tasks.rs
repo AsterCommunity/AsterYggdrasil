@@ -619,9 +619,11 @@ fn build_background_tasks_base(
 }
 
 fn maintenance_cleanup_interval(state: &impl SharedRuntimeState) -> Duration {
-    Duration::from_secs(operations::maintenance_cleanup_interval_secs(
-        state.runtime_config(),
-    ))
+    Duration::from_secs(
+        (state.runtime_config(),)
+            .operations()
+            .maintenance_cleanup_interval_secs,
+    )
 }
 
 fn maintenance_cleanup_interval_for_web_state(state: &web::Data<AppState>) -> Duration {
@@ -629,9 +631,11 @@ fn maintenance_cleanup_interval_for_web_state(state: &web::Data<AppState>) -> Du
 }
 
 fn mail_outbox_dispatch_interval(state: &impl SharedRuntimeState) -> Duration {
-    Duration::from_secs(operations::mail_outbox_dispatch_interval_secs(
-        state.runtime_config(),
-    ))
+    Duration::from_secs(
+        (state.runtime_config(),)
+            .operations()
+            .mail_outbox_dispatch_interval_secs,
+    )
 }
 
 fn mail_outbox_dispatch_interval_for_web_state(state: &web::Data<AppState>) -> Duration {

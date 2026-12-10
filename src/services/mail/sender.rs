@@ -13,7 +13,9 @@ use aster_forge_mail::{MailDeliveryError, MailRecipient, MailSender, RenderedMai
 /// SMTP sender that re-reads mail settings from the runtime config on every
 /// use, so config changes apply without rebuilding the sender.
 pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>) -> Arc<dyn MailSender> {
-    aster_forge_mail::smtp_sender(move || mail::runtime_mail_settings(&runtime_config))
+    aster_forge_mail::smtp_sender(move || {
+        MailRuntimeSettings::clone(&runtime_config.mail_settings())
+    })
 }
 
 /// Sends an already-rendered message through the runtime's mail sender.
@@ -34,7 +36,7 @@ pub async fn send_rendered_with(
     to: MailRecipient,
     rendered: RenderedMail,
 ) -> Result<()> {
-    let settings = mail::runtime_mail_settings(runtime_config);
+    let settings = MailRuntimeSettings::clone(&runtime_config.mail_settings());
     aster_forge_mail::send_rendered_with(mail_sender, &settings, to, rendered)
         .await
         .map_err(map_mail_delivery_error)

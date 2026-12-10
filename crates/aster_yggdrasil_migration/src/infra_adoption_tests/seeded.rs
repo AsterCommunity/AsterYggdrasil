@@ -1,0 +1,185 @@
+use std::collections::BTreeMap;
+
+use sea_orm_migration::SchemaManager;
+use sea_orm_migration::sea_orm::{
+    ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, Statement,
+};
+
+use crate::Migrator;
+use crate::test_support::system_clock;
+
+/// The variable holding the restored copy's URL.
+const URL_VARIABLE: &str = "YGG_SEEDED_DATABASE_URL";
+
+async fn connect() -> DatabaseConnection {
+    let url = std::env::var(URL_VARIABLE)
+        .unwrap_or_else(|_| panic!("{URL_VARIABLE} names the restored copy; see the script"));
+    let mut options = ConnectOptions::new(url);
+    // SQLite migrations need a single-connection writer; one connection suits every backend.
+    options.max_connections(1);
+    Database::connect(options).await.unwrap()
+}
+
+/// `column` as text on every backend, so stored values compare exactly across the import.
+fn text(backend: DatabaseBackend, column: &str) -> String {
+    if backend == DatabaseBackend::MySql {
+        format!("CAST({column} AS CHAR)")
+    } else {
+        format!("CAST({column} AS TEXT)")
+    }
+}
+
+/// Every row of `sql` as a list of optional texts, in the query's order.
+async fn rows(db: &DatabaseConnection, sql: &str, columns: usize) -> Vec<Vec<Option<String>>> {
+    db.query_all_raw(Statement::from_string(db.get_database_backend(), sql))
+        .await
+        .unwrap_or_else(|error| panic!("{sql}: {error}"))
+        .into_iter()
+        .map(|row| {
+            (0..columns)
+                .map(|index| row.try_get_by_index::<Option<String>>(index).unwrap())
+                .collect()
+        })
+        .collect()
+}
+
+/// The audit rows as `(id, user, action, entity type, entity id, entity name, details, created)`.
+async fn audit(db: &DatabaseConnection, table: &str) -> Vec<Vec<Option<String>>> {
+    let backend = db.get_database_backend();
+    let columns = [
+        "id",
+        "user_id",
+        "action",
+        "entity_type",
+        "entity_id",
+        "entity_name",
+        "details",
+        "created_at",
+    ];
+    let select = columns
+        .iter()
+        .map(|column| text(backend, column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    rows(
+        db,
+        &format!("SELECT {select} FROM {table} ORDER BY id"),
+        columns.len(),
+    )
+    .await
+}
+
+/// The configuration as `key -> value`.
+async fn config(db: &DatabaseConnection, table: &str) -> BTreeMap<String, String> {
+    let quoted = if db.get_database_backend() == DatabaseBackend::MySql {
+        "`key`"
+    } else {
+        "\"key\""
+    };
+    rows(db, &format!("SELECT {quoted}, value FROM {table}"), 2)
+        .await
+        .into_iter()
+        .map(|row| (row[0].clone().unwrap(), row[1].clone().unwrap()))
+        .collect()
+}
+
+/// The outbox rows as `(id, template, status, attempts, next attempt, payload)`.
+async fn outbox(db: &DatabaseConnection, table: &str) -> Vec<Vec<Option<String>>> {
+    let backend = db.get_database_backend();
+    let select = [
+        "id",
+        "template_code",
+        "status",
+        "attempt_count",
+        "next_attempt_at",
+        "payload_json",
+    ]
+    .iter()
+    .map(|column| text(backend, column))
+    .collect::<Vec<_>>()
+    .join(", ");
+    rows(db, &format!("SELECT {select} FROM {table} ORDER BY id"), 6).await
+}
+
+async fn has_table(db: &DatabaseConnection, table: &str) -> bool {
+    SchemaManager::new(db).has_table(table).await.unwrap()
+}
+
+/// MANIFEST §11–14 hold after the upgrade on the restored copy.
+#[tokio::test]
+#[ignore = "needs a restored pre-adoption database: scripts/check-seeded-adoption.sh"]
+async fn seeded_database_imports_the_infrastructure_tables() {
+    let db = connect().await;
+    let audit_before = audit(&db, "audit_logs").await;
+    let config_before = config(&db, "system_config").await;
+    let outbox_before = outbox(&db, "mail_outbox").await;
+    assert_eq!(audit_before.len(), 140, "MANIFEST §12");
+    assert_eq!(config_before.len(), 106, "MANIFEST §13");
+    assert_eq!(outbox_before.len(), 14, "MANIFEST §11");
+
+    Migrator::run(&db, system_clock()).await.unwrap();
+
+    for legacy in [
+        "audit_logs",
+        "system_config",
+        "mail_outbox",
+        "runtime_leases",
+        "scheduled_tasks",
+    ] {
+        assert!(!has_table(&db, legacy).await, "{legacy} is dropped");
+    }
+
+    // §12: every audit row, with its action, actor, entity and timestamp.
+    assert_eq!(audit(&db, "aster_forge_audit_logs").await, audit_before);
+
+    // §13: every key keeps its value, the changed ones included.
+    let config_after = config(&db, "aster_forge_system_config").await;
+    assert_eq!(config_after, config_before);
+    for (key, value) in [
+        ("branding_title", "Seed Craft Test Site"),
+        ("auth_allow_user_registration", "true"),
+        ("auth_register_activation_enabled", "false"),
+        ("auth_local_email_blocklist", "[\"blocked.example.org\"]"),
+        ("mail_outbox_dispatch_interval_secs", "2"),
+    ] {
+        assert_eq!(
+            config_after.get(key).map(String::as_str),
+            Some(value),
+            "{key}"
+        );
+    }
+
+    // §11: the processing row (12) and the unsent invitations (11, 13) are dropped; every other
+    // row keeps its status, attempts, schedule and payload.
+    let kept: Vec<_> = outbox_before
+        .into_iter()
+        .filter(|row| !matches!(row[0].as_deref(), Some("11" | "12" | "13")))
+        .collect();
+    assert_eq!(kept.len(), 11);
+    assert_eq!(outbox(&db, "aster_forge_mail_outbox").await, kept);
+
+    // §14: the expired lease is gone; the schedule moved to the reverse-DNS namespace.
+    let backend = db.get_database_backend();
+    let leases = rows(
+        &db,
+        &format!(
+            "SELECT {} FROM aster_forge_runtime_leases",
+            text(backend, "COUNT(*)")
+        ),
+        1,
+    )
+    .await;
+    assert_eq!(leases, vec![vec![Some("0".to_owned())]]);
+    let scheduled = rows(&db, "SELECT namespace FROM aster_forge_scheduled_tasks", 1).await;
+    assert_eq!(scheduled.len(), 10);
+    assert!(
+        scheduled
+            .iter()
+            .all(|row| row[0].as_deref() == Some("com.astercosm.yggdrasil")),
+        "{scheduled:?}"
+    );
+
+    // A restart finds nothing left to import.
+    Migrator::run(&db, system_clock()).await.unwrap();
+    db.close().await.unwrap();
+}

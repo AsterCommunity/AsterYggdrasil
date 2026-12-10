@@ -1,326 +1,246 @@
-//! Mail runtime configuration helpers.
+//! Mail runtime settings: the SMTP settings and the editable templates.
 
-use crate::config::RuntimeConfig;
-use crate::errors::{AsterError, Result};
-use aster_forge_mail::MailTemplateCode;
+use aster_forge_config::system::{ConfigKey, ConfigReadError, SyncConfigSnapshot};
 use aster_forge_mail::{
-    MailRuntimeSettings,
-    normalize_mail_address_config_value as forge_normalize_mail_address_config_value,
-    normalize_mail_name_config_value as forge_normalize_mail_name_config_value,
-    normalize_mail_security_config_value as forge_normalize_mail_security_config_value,
-    normalize_mail_template_body_config_value as forge_normalize_mail_template_body_config_value,
-    normalize_mail_template_subject_config_value as forge_normalize_mail_template_subject_config_value,
-    normalize_smtp_host_config_value as forge_normalize_smtp_host_config_value,
-    normalize_smtp_port_config_value as forge_normalize_smtp_port_config_value, parse_smtp_port,
+    MailRuntimeSettings, MailTemplateBody, MailTemplateCode, MailTemplateSubject,
 };
 
-pub use crate::config::definitions::{
-    MAIL_FROM_ADDRESS_KEY, MAIL_FROM_NAME_KEY, MAIL_SECURITY_KEY, MAIL_SMTP_HOST_KEY,
-    MAIL_SMTP_PASSWORD_KEY, MAIL_SMTP_PORT_KEY, MAIL_SMTP_USERNAME_KEY,
-    MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML_KEY,
-    MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT_KEY,
-    MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML_KEY, MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT_KEY,
-    MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML_KEY,
-    MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT_KEY,
-    MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML_KEY, MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT_KEY,
-    MAIL_TEMPLATE_PASSWORD_RESET_HTML_KEY, MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML_KEY,
-    MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT_KEY, MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT_KEY,
-    MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML_KEY, MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT_KEY,
-    MAIL_TEMPLATE_USER_INVITATION_HTML_KEY, MAIL_TEMPLATE_USER_INVITATION_SUBJECT_KEY,
+use crate::config::definitions::{
+    MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_SECURITY, MAIL_SMTP_HOST, MAIL_SMTP_PASSWORD,
+    MAIL_SMTP_PORT, MAIL_SMTP_USERNAME, MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML,
+    MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT, MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML,
+    MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT,
+    MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML,
+    MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT, MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML,
+    MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT, MAIL_TEMPLATE_PASSWORD_RESET_HTML,
+    MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML, MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT,
+    MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT, MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML,
+    MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT, MAIL_TEMPLATE_USER_INVITATION_HTML,
+    MAIL_TEMPLATE_USER_INVITATION_SUBJECT, Product, built_in,
 };
 
-/// Assembles the effective SMTP settings (host, port, credentials, sender,
-/// and STARTTLS switch) from the runtime config store, applying Forge defaults
-/// for missing or invalid values so mail always has a usable configuration.
-pub fn runtime_mail_settings(runtime_config: &RuntimeConfig) -> MailRuntimeSettings {
-    let smtp_port = runtime_config
-        .get(MAIL_SMTP_PORT_KEY)
-        .and_then(|raw| parse_smtp_port(&raw))
-        .unwrap_or(aster_forge_mail::DEFAULT_MAIL_SMTP_PORT);
-    let encryption_enabled =
-        runtime_config.get_bool_or(MAIL_SECURITY_KEY, aster_forge_mail::DEFAULT_MAIL_SECURITY);
+/// The sender name stored when nothing else is configured.
+pub const DEFAULT_MAIL_FROM_NAME: &str = "AsterYggdrasil";
 
-    MailRuntimeSettings {
-        smtp_host: runtime_config.get(MAIL_SMTP_HOST_KEY).unwrap_or_default(),
-        smtp_port,
-        smtp_username: runtime_config
-            .get(MAIL_SMTP_USERNAME_KEY)
-            .unwrap_or_default(),
-        smtp_password: runtime_config
-            .get(MAIL_SMTP_PASSWORD_KEY)
-            .unwrap_or_default(),
-        from_address: runtime_config
-            .get(MAIL_FROM_ADDRESS_KEY)
-            .unwrap_or_default(),
-        from_name: runtime_config.get(MAIL_FROM_NAME_KEY).unwrap_or_default(),
-        encryption_enabled,
+/// One of the mails AsterYggdrasil sends: its outbox code, its editable subject and body
+/// settings, and their bundled defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MailTemplate {
+    /// The account activation link after registration.
+    RegisterActivation,
+    /// The confirmation link for a new email address.
+    ContactChangeConfirmation,
+    /// The password reset link.
+    PasswordReset,
+    /// The notice that the password was reset.
+    PasswordResetNotice,
+    /// The notice to the old address that the email address changed.
+    ContactChangeNotice,
+    /// The confirmation link for an external sign-in's email address.
+    ExternalAuthEmailVerification,
+    /// The email sign-in code.
+    LoginEmailCode,
+    /// The invitation to create an account.
+    UserInvitation,
+}
+
+impl MailTemplate {
+    /// Every template, in this order.
+    pub const ALL: [Self; 8] = [
+        Self::RegisterActivation,
+        Self::ContactChangeConfirmation,
+        Self::PasswordReset,
+        Self::PasswordResetNotice,
+        Self::ContactChangeNotice,
+        Self::ExternalAuthEmailVerification,
+        Self::LoginEmailCode,
+        Self::UserInvitation,
+    ];
+
+    /// The code an outbox row stores for this template.
+    #[must_use]
+    pub const fn code(self) -> MailTemplateCode {
+        MailTemplateCode::new(match self {
+            Self::RegisterActivation => "register_activation",
+            Self::ContactChangeConfirmation => "contact_change_confirmation",
+            Self::PasswordReset => "password_reset",
+            Self::PasswordResetNotice => "password_reset_notice",
+            Self::ContactChangeNotice => "contact_change_notice",
+            Self::ExternalAuthEmailVerification => "external_auth_email_verification",
+            Self::LoginEmailCode => "login_email_code",
+            Self::UserInvitation => "user_invitation",
+        })
+    }
+
+    /// The template an outbox row's code names, if it is one of AsterYggdrasil's.
+    #[must_use]
+    pub fn from_code(code: &MailTemplateCode) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|template| template.code() == *code)
+    }
+
+    /// The setting holding the subject.
+    #[must_use]
+    pub const fn subject_key(self) -> &'static ConfigKey<MailTemplateSubject, Product> {
+        match self {
+            Self::RegisterActivation => &MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT,
+            Self::ContactChangeConfirmation => &MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT,
+            Self::PasswordReset => &MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT,
+            Self::PasswordResetNotice => &MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT,
+            Self::ContactChangeNotice => &MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT,
+            Self::ExternalAuthEmailVerification => {
+                &MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT
+            }
+            Self::LoginEmailCode => &MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT,
+            Self::UserInvitation => &MAIL_TEMPLATE_USER_INVITATION_SUBJECT,
+        }
+    }
+
+    /// The setting holding the HTML body.
+    #[must_use]
+    pub const fn body_key(self) -> &'static ConfigKey<MailTemplateBody, Product> {
+        match self {
+            Self::RegisterActivation => &MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML,
+            Self::ContactChangeConfirmation => &MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML,
+            Self::PasswordReset => &MAIL_TEMPLATE_PASSWORD_RESET_HTML,
+            Self::PasswordResetNotice => &MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML,
+            Self::ContactChangeNotice => &MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML,
+            Self::ExternalAuthEmailVerification => {
+                &MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML
+            }
+            Self::LoginEmailCode => &MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML,
+            Self::UserInvitation => &MAIL_TEMPLATE_USER_INVITATION_HTML,
+        }
+    }
+
+    /// The bundled subject, from `mail_templates/`.
+    #[must_use]
+    pub fn default_subject(self) -> MailTemplateSubject {
+        built_in(self.bundled_subject())
+    }
+
+    /// The bundled HTML body, from `mail_templates/`.
+    #[must_use]
+    pub fn default_body(self) -> MailTemplateBody {
+        built_in(self.bundled_body())
+    }
+
+    const fn index(self) -> usize {
+        match self {
+            Self::RegisterActivation => 0,
+            Self::ContactChangeConfirmation => 1,
+            Self::PasswordReset => 2,
+            Self::PasswordResetNotice => 3,
+            Self::ContactChangeNotice => 4,
+            Self::ExternalAuthEmailVerification => 5,
+            Self::LoginEmailCode => 6,
+            Self::UserInvitation => 7,
+        }
+    }
+
+    fn bundled_subject(self) -> &'static str {
+        match self {
+            Self::RegisterActivation => {
+                include_str!("mail_templates/register_activation.subject.txt")
+            }
+            Self::ContactChangeConfirmation => {
+                include_str!("mail_templates/contact_change_confirmation.subject.txt")
+            }
+            Self::PasswordReset => include_str!("mail_templates/password_reset.subject.txt"),
+            Self::PasswordResetNotice => {
+                include_str!("mail_templates/password_reset_notice.subject.txt")
+            }
+            Self::ContactChangeNotice => {
+                include_str!("mail_templates/contact_change_notice.subject.txt")
+            }
+            Self::ExternalAuthEmailVerification => {
+                include_str!("mail_templates/external_auth_email_verification.subject.txt")
+            }
+            Self::LoginEmailCode => include_str!("mail_templates/login_email_code.subject.txt"),
+            Self::UserInvitation => include_str!("mail_templates/user_invitation.subject.txt"),
+        }
+        .trim_end_matches(['\r', '\n'])
+    }
+
+    fn bundled_body(self) -> &'static str {
+        match self {
+            Self::RegisterActivation => include_str!("mail_templates/register_activation.html"),
+            Self::ContactChangeConfirmation => {
+                include_str!("mail_templates/contact_change_confirmation.html")
+            }
+            Self::PasswordReset => include_str!("mail_templates/password_reset.html"),
+            Self::PasswordResetNotice => include_str!("mail_templates/password_reset_notice.html"),
+            Self::ContactChangeNotice => include_str!("mail_templates/contact_change_notice.html"),
+            Self::ExternalAuthEmailVerification => {
+                include_str!("mail_templates/external_auth_email_verification.html")
+            }
+            Self::LoginEmailCode => include_str!("mail_templates/login_email_code.html"),
+            Self::UserInvitation => include_str!("mail_templates/user_invitation.html"),
+        }
+        .trim_end_matches(['\r', '\n'])
     }
 }
 
-/// Returns the runtime config key holding the subject line for `code`.
-pub fn template_subject_key(code: MailTemplateCode) -> &'static str {
-    match code {
-        MailTemplateCode::RegisterActivation => MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT_KEY,
-        MailTemplateCode::ContactChangeConfirmation => {
-            MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT_KEY
-        }
-        MailTemplateCode::PasswordReset => MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT_KEY,
-        MailTemplateCode::PasswordResetNotice => MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT_KEY,
-        MailTemplateCode::ContactChangeNotice => MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT_KEY,
-        MailTemplateCode::ExternalAuthEmailVerification => {
-            MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT_KEY
-        }
-        MailTemplateCode::LoginEmailCode => MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT_KEY,
-        MailTemplateCode::UserInvitation => MAIL_TEMPLATE_USER_INVITATION_SUBJECT_KEY,
+/// The SMTP settings the stored values give.
+///
+/// # Errors
+/// Returns the [`ConfigReadError`] of a stored value that does not parse.
+pub fn build_mail_settings(
+    values: &SyncConfigSnapshot<Product>,
+) -> Result<MailRuntimeSettings, ConfigReadError> {
+    Ok(MailRuntimeSettings {
+        smtp_host: MAIL_SMTP_HOST.read(values)?.into_string(),
+        smtp_port: MAIL_SMTP_PORT.read(values)?,
+        smtp_username: MAIL_SMTP_USERNAME.read(values)?,
+        smtp_password: MAIL_SMTP_PASSWORD.read(values)?,
+        from_address: MAIL_FROM_ADDRESS.read(values)?.into_string(),
+        from_name: MAIL_FROM_NAME.read(values)?.into_string(),
+        encryption_enabled: MAIL_SECURITY.read(values)?.get(),
+    })
+}
+
+/// Every template's subject and body as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailTemplates {
+    /// `(subject, body)` by [`MailTemplate::index`].
+    entries: Vec<(MailTemplateSubject, MailTemplateBody)>,
+}
+
+impl MailTemplates {
+    /// The templates the stored values give.
+    ///
+    /// # Errors
+    /// Returns the [`ConfigReadError`] of a stored value that does not parse.
+    pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
+        let entries = MailTemplate::ALL
+            .into_iter()
+            .map(|template| {
+                Ok((
+                    template.subject_key().read(values)?,
+                    template.body_key().read(values)?,
+                ))
+            })
+            .collect::<Result<_, ConfigReadError>>()?;
+        Ok(Self { entries })
     }
-}
 
-/// Returns the runtime config key holding the HTML body for `code`.
-pub fn template_html_key(code: MailTemplateCode) -> &'static str {
-    match code {
-        MailTemplateCode::RegisterActivation => MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML_KEY,
-        MailTemplateCode::ContactChangeConfirmation => {
-            MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML_KEY
-        }
-        MailTemplateCode::PasswordReset => MAIL_TEMPLATE_PASSWORD_RESET_HTML_KEY,
-        MailTemplateCode::PasswordResetNotice => MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML_KEY,
-        MailTemplateCode::ContactChangeNotice => MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML_KEY,
-        MailTemplateCode::ExternalAuthEmailVerification => {
-            MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML_KEY
-        }
-        MailTemplateCode::LoginEmailCode => MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML_KEY,
-        MailTemplateCode::UserInvitation => MAIL_TEMPLATE_USER_INVITATION_HTML_KEY,
+    /// The subject of `template`.
+    #[must_use]
+    pub fn subject(&self, template: MailTemplate) -> &str {
+        self.entries
+            .get(template.index())
+            .map_or("", |(subject, _)| subject.as_str())
     }
-}
 
-/// Returns the bundled default subject line for `code`, compiled in from the
-/// `mail_templates/` directory.
-pub fn default_template_subject(code: MailTemplateCode) -> &'static str {
-    match code {
-        MailTemplateCode::RegisterActivation => {
-            include_str!("mail_templates/register_activation.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::ContactChangeConfirmation => {
-            include_str!("mail_templates/contact_change_confirmation.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::PasswordReset => {
-            include_str!("mail_templates/password_reset.subject.txt").trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::PasswordResetNotice => {
-            include_str!("mail_templates/password_reset_notice.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::ContactChangeNotice => {
-            include_str!("mail_templates/contact_change_notice.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::ExternalAuthEmailVerification => {
-            include_str!("mail_templates/external_auth_email_verification.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::LoginEmailCode => {
-            include_str!("mail_templates/login_email_code.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::UserInvitation => {
-            include_str!("mail_templates/user_invitation.subject.txt")
-                .trim_end_matches(['\r', '\n'])
-        }
+    /// The HTML body of `template`.
+    #[must_use]
+    pub fn body(&self, template: MailTemplate) -> &str {
+        self.entries
+            .get(template.index())
+            .map_or("", |(_, body)| body.as_str())
     }
-}
-
-/// Returns the bundled default HTML body for `code`, compiled in from the
-/// `mail_templates/` directory.
-pub fn default_template_html(code: MailTemplateCode) -> &'static str {
-    match code {
-        MailTemplateCode::RegisterActivation => {
-            include_str!("mail_templates/register_activation.html").trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::ContactChangeConfirmation => {
-            include_str!("mail_templates/contact_change_confirmation.html")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::PasswordReset => {
-            include_str!("mail_templates/password_reset.html").trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::PasswordResetNotice => {
-            include_str!("mail_templates/password_reset_notice.html").trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::ContactChangeNotice => {
-            include_str!("mail_templates/contact_change_notice.html").trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::ExternalAuthEmailVerification => {
-            include_str!("mail_templates/external_auth_email_verification.html")
-                .trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::LoginEmailCode => {
-            include_str!("mail_templates/login_email_code.html").trim_end_matches(['\r', '\n'])
-        }
-        MailTemplateCode::UserInvitation => {
-            include_str!("mail_templates/user_invitation.html").trim_end_matches(['\r', '\n'])
-        }
-    }
-}
-
-/// Returns the configured subject for `code`, falling back to the bundled
-/// default when the runtime value is missing or blank.
-pub fn template_subject(runtime_config: &RuntimeConfig, code: MailTemplateCode) -> String {
-    runtime_config
-        .get(template_subject_key(code))
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| default_template_subject(code).to_string())
-}
-
-/// Returns the configured HTML body for `code`, falling back to the bundled
-/// default when the runtime value is missing or blank.
-pub fn template_html(runtime_config: &RuntimeConfig, code: MailTemplateCode) -> String {
-    runtime_config
-        .get(template_html_key(code))
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| default_template_html(code).to_string())
-}
-
-/// Validates a stored SMTP host value (hostname or IP, no scheme or port).
-pub fn normalize_smtp_host_config_value(value: &str) -> Result<String> {
-    forge_normalize_smtp_host_config_value(value).map_err(map_mail_config_error)
-}
-
-/// Validates a stored SMTP port value as a number in the valid port range.
-pub fn normalize_smtp_port_config_value(value: &str) -> Result<String> {
-    forge_normalize_smtp_port_config_value(value).map_err(map_mail_config_error)
-}
-
-/// Validates a stored sender address value as a syntactically valid email.
-pub fn normalize_mail_address_config_value(value: &str) -> Result<String> {
-    forge_normalize_mail_address_config_value(value).map_err(map_mail_config_error)
-}
-
-/// Validates a stored sender display-name value (no control characters or
-/// line breaks).
-pub fn normalize_mail_name_config_value(value: &str) -> Result<String> {
-    forge_normalize_mail_name_config_value(value).map_err(map_mail_config_error)
-}
-
-/// Validates a stored `mail_security` value as a boolean switch that controls
-/// whether SMTP transport encryption is enabled.
-pub fn normalize_mail_security_config_value(value: &str) -> Result<String> {
-    forge_normalize_mail_security_config_value(value).map_err(map_mail_config_error)
-}
-
-/// Validates a stored template subject value: single line, no newlines, so it
-/// cannot inject extra SMTP headers.
-pub fn normalize_mail_template_subject_config_value(key: &str, value: &str) -> Result<String> {
-    forge_normalize_mail_template_subject_config_value(key, value).map_err(map_mail_config_error)
-}
-
-/// Validates a stored template HTML body value and normalizes CRLF line
-/// endings to plain LF.
-pub fn normalize_mail_template_body_config_value(key: &str, value: &str) -> Result<String> {
-    forge_normalize_mail_template_body_config_value(key, value).map_err(map_mail_config_error)
-}
-
-fn map_mail_config_error(error: aster_forge_mail::MailConfigError) -> AsterError {
-    AsterError::validation_error(error.to_string())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        MAIL_SECURITY_KEY, MAIL_SMTP_PORT_KEY, default_template_subject,
-        normalize_mail_security_config_value, normalize_mail_template_body_config_value,
-        normalize_mail_template_subject_config_value, runtime_mail_settings, template_html,
-        template_subject,
-    };
-    use crate::config::RuntimeConfig;
-    use crate::config::definitions::CONFIG_CATEGORY_MAIL_CONFIG;
-    use aster_forge_db::system_config;
-    use aster_forge_mail::MailTemplateCode;
-    use chrono::Utc;
-
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
-            id: 1,
-            key: key.to_string(),
-            value: value.to_string(),
-            value_type: aster_forge_config::ConfigValueType::String,
-            requires_restart: false,
-            is_sensitive: false,
-            source: aster_forge_config::ConfigSource::System,
-            visibility: aster_forge_config::ConfigVisibility::Private,
-            namespace: String::new(),
-            category: CONFIG_CATEGORY_MAIL_CONFIG.to_string(),
-            description: "test".to_string(),
-            updated_at: Utc::now(),
-            updated_by: None,
-        }
-    }
-
-    #[test]
-    fn runtime_mail_settings_use_secure_defaults_when_config_missing() {
-        let runtime_config = RuntimeConfig::new();
-        let settings = runtime_mail_settings(&runtime_config);
-
-        assert_eq!(settings.smtp_port, aster_forge_mail::DEFAULT_MAIL_SMTP_PORT);
-        assert_eq!(
-            settings.encryption_enabled,
-            aster_forge_mail::DEFAULT_MAIL_SECURITY
-        );
-    }
-
-    #[test]
-    fn runtime_mail_settings_read_boolean_security_values() {
-        let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(config_model(MAIL_SMTP_PORT_KEY, "465"));
-        runtime_config.apply(config_model(MAIL_SECURITY_KEY, "false"));
-
-        let settings = runtime_mail_settings(&runtime_config);
-
-        assert_eq!(settings.smtp_port, 465);
-        assert!(!settings.encryption_enabled);
-    }
-
-    #[test]
-    fn normalize_mail_security_config_value_normalizes_boolean_values() {
-        assert_eq!(
-            normalize_mail_security_config_value(" true ").unwrap(),
-            "true"
-        );
-        assert_eq!(
-            normalize_mail_security_config_value("OFF").unwrap(),
-            "false"
-        );
-    }
-
-    #[test]
-    fn template_defaults_are_used_when_runtime_config_missing() {
-        let runtime_config = RuntimeConfig::new();
-
-        assert_eq!(
-            template_subject(&runtime_config, MailTemplateCode::RegisterActivation),
-            default_template_subject(MailTemplateCode::RegisterActivation)
-        );
-        assert!(
-            template_html(&runtime_config, MailTemplateCode::RegisterActivation)
-                .starts_with("<!doctype html>")
-        );
-        assert!(
-            template_html(&runtime_config, MailTemplateCode::RegisterActivation)
-                .contains("{{verification_url}}")
-        );
-    }
-
-    #[test]
-    fn normalize_mail_template_subject_rejects_newlines() {
-        assert!(normalize_mail_template_subject_config_value("subject", "hello\nworld").is_err());
-    }
-
-    #[test]
-    fn normalize_mail_template_body_normalizes_crlf() {
-        assert_eq!(
-            normalize_mail_template_body_config_value("body", "line1\r\nline2").unwrap(),
-            "line1\nline2"
-        );
-    }
-}
+mod tests;

@@ -236,7 +236,7 @@ async fn create_external_auth_user_and_identity(
     claims: &ExternalAuthUserClaims,
     now: chrono::DateTime<Utc>,
 ) -> Result<ResolvedExternalAuthUser> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let auth_policy = state.runtime_config().auth();
     if !auth_policy.allow_user_registration {
         return Err(auth_forbidden_with_code(
             ApiErrorCode::AuthRegistrationDisabled,
@@ -324,7 +324,7 @@ async fn create_external_auth_user_and_identity_in_connection<C: sea_orm::Connec
     claims: &ExternalAuthUserClaims,
     now: chrono::DateTime<Utc>,
 ) -> Result<user::Model> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let auth_policy = state.runtime_config().auth();
     if !auth_policy.allow_user_registration {
         return Err(auth_forbidden_with_code(
             ApiErrorCode::AuthRegistrationDisabled,
@@ -544,7 +544,7 @@ pub(super) async fn resolve_external_auth_user(
     }
 
     if provider.auto_provision_enabled {
-        let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+        let auth_policy = state.runtime_config().auth();
         let Some(email) = claims.email.as_deref().filter(|email| !email.is_empty()) else {
             tracing::debug!(
                 provider_id = provider.id,

@@ -19,13 +19,11 @@ pub const PRODUCT_NAMESPACE: aster_forge_utils::reverse_dns::ReverseDns =
 pub mod audit;
 /// Startup-time authentication budgets and derived runtime auth settings.
 pub mod auth_runtime;
-/// Avatar (Gravatar) base URL runtime configuration binding.
-pub mod avatar;
 /// Branding and site appearance runtime configuration helpers.
 pub mod branding;
 /// CORS origin policy runtime configuration helpers.
 pub mod cors;
-/// Central registry of runtime config keys, defaults, and schema entries.
+/// The runtime system settings: one typed key per setting in one registry.
 pub mod definitions;
 /// Deployment profile handling for the static config file.
 pub mod deployment;
@@ -33,25 +31,25 @@ pub mod deployment;
 pub mod frontend;
 /// Static config file discovery, loading, and default generation.
 pub mod loader;
-/// Local SMTP delivery policy for outbound mail.
+/// The email allowlist and blocklist for local accounts.
 pub mod local_email_policy;
 /// SMTP and mail-sending runtime configuration helpers.
 pub mod mail;
 /// Prometheus metrics runtime configuration helpers.
 pub mod metrics;
-/// Operations/maintenance mode runtime configuration helpers.
+/// Background work settings: task dispatch, retries, retention and maintenance.
 pub mod operations;
-/// Static boot configuration handle shared by the whole process.
-pub mod runtime;
-/// Global runtime config store and JWT issuer/audience constants.
+/// The runtime configuration: the settings cache and the values derived from it.
 mod runtime_config;
 /// Typed schema of the static TOML configuration file.
 mod schema;
+/// The refusal of a value of one of the product's own setting types.
+pub mod setting_error;
 /// Site URL derivation and normalization helpers.
 pub mod site_url;
-/// Typed access to the `system_config` table model.
-pub mod system_config;
-/// Texture storage library root directory configuration.
+#[cfg(test)]
+mod test_support;
+/// Public texture library settings.
 pub mod texture_library;
 /// Server-side texture rendering/preview configuration helpers.
 pub mod texture_preview;
@@ -61,11 +59,10 @@ pub mod worker;
 pub mod yggdrasil;
 
 pub use deployment::{DeploymentConfig, DeploymentProfile};
-pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
+pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig, RuntimeValues};
 pub use schema::{
     AuthConfig, Config, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME,
-    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, RateLimitTier,
-    ServerConfig,
+    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig, ServerConfig,
 };
 pub use worker::WorkerConfig;
 

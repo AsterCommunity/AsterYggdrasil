@@ -13,7 +13,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
+use aster_yggdrasil::config::RateLimitConfig;
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
 use serde_json::{Value, json};
 
@@ -26,37 +26,39 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
     let mut config = (*base.config).clone();
     config.rate_limit = RateLimitConfig {
         enabled,
-        auth: RateLimitTier {
-            seconds_per_request: NonZeroU64::new(60).unwrap(),
-            burst_size: NonZeroU32::new(1).unwrap(),
-        },
+        auth: aster_forge_cache::GcraLimitConfig::new(
+            NonZeroU64::new(60).unwrap(),
+            NonZeroU32::new(1).unwrap(),
+        )
+        .unwrap(),
         ..Default::default()
     };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
+    config.network_trust.trusted_proxies =
+        aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
+    let cache = common::test_cache(&aster_forge_cache::CacheConfig {
         backend: "memory".to_string(),
         default_ttl: 60,
         ..Default::default()
     })
     .await;
     let state = AppState::from_parts(AppStateParts {
+        rate_limiter: common::rate_limiter(&cache).await,
         db_handles: base.db_handles,
         config: std::sync::Arc::new(config),
         runtime_config: base.runtime_config,
         cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })
     .expect("rate limit test AppState should build");
     let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
         state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
         r#"["http://localhost"]"#,
         None,
         None,
@@ -494,7 +496,7 @@ async fn web_login_ip_limit_runs_before_the_captcha() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state.clone());
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
         "true",
     ));
     let login = LOGIN;

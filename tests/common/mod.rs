@@ -513,6 +513,7 @@ pub async fn setup_with_isolated_storage() -> (AppState, aster_forge_utils::raii
     let config = std::sync::Arc::new(config);
 
     let state = AppState::from_parts(AppStateParts {
+        rate_limiter: rate_limiter(&base.cache).await,
         db_handles: base.db_handles,
         config: config.clone(),
         runtime_config: base.runtime_config,
@@ -522,7 +523,9 @@ pub async fn setup_with_isolated_storage() -> (AppState, aster_forge_utils::raii
         )
         .expect("isolated object storage should initialize"),
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: base.metrics,
         audit_writer: base.audit_writer,
     })
@@ -538,16 +541,19 @@ pub async fn setup_with_memory_cache() -> AppState {
         default_ttl: 60,
         ..Default::default()
     };
-    let cache = aster_forge_cache::create_cache(&cache_config).await;
+    let cache = test_cache(&cache_config).await;
 
     AppState::from_parts(AppStateParts {
+        rate_limiter: rate_limiter(&cache).await,
         db_handles: base.db_handles,
         config: base.config.clone(),
         runtime_config: base.runtime_config,
         cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })
@@ -795,7 +801,7 @@ async fn build_state_for_writer(
         .await
         .expect("auth runtimes should install");
 
-    let cache = aster_forge_cache::create_cache(&config.cache).await;
+    let cache = test_cache(&config.cache).await;
     let texture_storage =
         aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
             .expect("texture storage should initialize");
@@ -807,13 +813,16 @@ async fn build_state_for_writer(
     .await
     .expect("test db handles should initialize");
     let state = AppState::from_parts(AppStateParts {
+        rate_limiter: rate_limiter(&cache).await,
         db_handles,
         config,
         runtime_config,
         cache,
         texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(writer)),
     })
@@ -980,11 +989,11 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_con
         id: 0,
         key: key.to_string(),
         value: value.to_string(),
-        value_type: aster_forge_config::ConfigValueType::String,
+        value_type: aster_forge_config::system::ConfigValueType::String,
         requires_restart: false,
         is_sensitive: false,
-        source: aster_forge_config::ConfigSource::System,
-        visibility: aster_forge_config::ConfigVisibility::Private,
+        source: aster_forge_config::system::ConfigSource::System,
+        visibility: aster_forge_config::system::ConfigVisibility::Private,
         namespace: String::new(),
         category: aster_yggdrasil::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
         description: "test".to_string(),
@@ -1225,4 +1234,30 @@ pub async fn run_pending_tasks_once(
         );
     }
     Ok(outcomes)
+}
+
+/// Builds `config`'s cache as startup does, failing the test when it cannot.
+pub async fn test_cache(
+    config: &aster_forge_cache::CacheConfig,
+) -> std::sync::Arc<dyn aster_forge_cache::CacheBackend> {
+    aster_forge_cache::create_cache(
+        config,
+        aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+        aster_forge_cache::CacheMetrics::disabled(),
+    )
+    .await
+    .expect("the test cache should build")
+}
+
+/// The process's GCRA limiter on `cache`, as startup builds it.
+pub async fn rate_limiter(
+    cache: &std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
+) -> aster_forge_cache::GcraLimiter {
+    aster_yggdrasil::api::middleware::rate_limit::start_rate_limiter(
+        std::sync::Arc::clone(cache),
+        &aster_yggdrasil::config::RateLimitConfig::default(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await
+    .expect("the test rate limiter should start")
 }

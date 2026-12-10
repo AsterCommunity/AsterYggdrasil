@@ -74,7 +74,7 @@ struct RenderedCaptchaChallenge {
 
 /// Current captcha policy from the runtime config (presets, toggles, limits).
 pub fn policy(state: &impl RuntimeConfigRuntimeState) -> RuntimeCaptchaPolicy {
-    RuntimeCaptchaPolicy::from_runtime_config(state.runtime_config())
+    state.runtime_config().captcha()
 }
 
 /// Renders a throwaway captcha image for admin previews of the active

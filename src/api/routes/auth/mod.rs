@@ -181,24 +181,24 @@ pub(super) fn authenticated_response_with_body<T: Serialize>(
     session: local::AuthTokenBundle,
     body: T,
 ) -> Result<HttpResponse> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let auth_policy = state.runtime_config().auth();
     let secure = auth_policy.cookie_secure;
     let csrf_token = build_csrf_token();
     let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
     let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
 
     Ok(HttpResponse::Ok()
-        .cookie(build_access_cookie(
+        .cookie_0_18(build_access_cookie(
             &session.access_token,
             access_ttl,
             secure,
         ))
-        .cookie(build_refresh_cookie(
+        .cookie_0_18(build_refresh_cookie(
             &session.refresh_token,
             refresh_ttl,
             secure,
         ))
-        .cookie(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
+        .cookie_0_18(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
         .json(ApiResponse::ok(body)))
 }
 
@@ -215,7 +215,7 @@ pub(super) fn authenticated_redirect_response(
     session: local::AuthTokenBundle,
     location: String,
 ) -> Result<HttpResponse> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
+    let auth_policy = state.runtime_config().auth();
     let secure = auth_policy.cookie_secure;
     let csrf_token = build_csrf_token();
     let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
@@ -223,17 +223,17 @@ pub(super) fn authenticated_redirect_response(
 
     Ok(HttpResponse::Found()
         .append_header((header::LOCATION, location))
-        .cookie(build_access_cookie(
+        .cookie_0_18(build_access_cookie(
             &session.access_token,
             access_ttl,
             secure,
         ))
-        .cookie(build_refresh_cookie(
+        .cookie_0_18(build_refresh_cookie(
             &session.refresh_token,
             refresh_ttl,
             secure,
         ))
-        .cookie(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
+        .cookie_0_18(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
         .finish())
 }
 

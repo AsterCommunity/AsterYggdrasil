@@ -1,10 +1,10 @@
 use crate::config::auth_runtime::CaptchaRenderPreset;
 use crate::config::definitions::{
-    ALL_CONFIGS, AUDIT_LOG_RECORDED_ACTIONS_KEY, AUTH_CAPTCHA_PRESET_KEY,
-    TEXTURE_PREVIEW_ENGINE_KEY, TEXTURE_PREVIEW_PROFILE_KEY,
+    AUDIT_LOG_RECORDED_ACTIONS, AUTH_CAPTCHA_PRESET, CONFIG_REGISTRY, TEXTURE_PREVIEW_ENGINE,
+    TEXTURE_PREVIEW_PROFILE,
 };
 use crate::config::texture_preview::{TexturePreviewEngine, TexturePreviewQualityProfile};
-use aster_forge_config::ConfigValueType;
+use aster_forge_config::system::ConfigValueType;
 use aster_yggdrasil_model::types::audit::AuditAction;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -51,18 +51,18 @@ pub struct ConfigSchemaOption {
 /// Renders the full config registry into schema descriptors for the admin
 /// config UI, attaching backend-authored enum options where they exist.
 pub fn get_schema() -> Vec<ConfigSchemaItem> {
-    ALL_CONFIGS
-        .iter()
+    CONFIG_REGISTRY
+        .definitions()
         .map(|def| ConfigSchemaItem {
-            key: def.key.to_string(),
-            label_i18n_key: def.label_i18n_key.to_string(),
-            description_i18n_key: def.description_i18n_key.to_string(),
-            value_type: def.value_type,
-            category: def.category.to_string(),
-            description: def.description.to_string(),
-            requires_restart: def.requires_restart,
-            is_sensitive: def.is_sensitive,
-            options: config_schema_options(def.key),
+            key: def.key().to_string(),
+            label_i18n_key: def.label_i18n_key().to_string(),
+            description_i18n_key: def.description_i18n_key().to_string(),
+            value_type: def.value_type(),
+            category: def.category().to_string(),
+            description: def.description().to_string(),
+            requires_restart: def.requires_restart(),
+            is_sensitive: def.is_sensitive(),
+            options: config_schema_options(def.key()),
         })
         .collect()
 }
@@ -70,7 +70,7 @@ pub fn get_schema() -> Vec<ConfigSchemaItem> {
 fn config_schema_options(key: &str) -> Vec<ConfigSchemaOption> {
     match key {
         // Keep enum-set options backend-authored so the UI cannot drift from AuditAction.
-        AUDIT_LOG_RECORDED_ACTIONS_KEY => AuditAction::ALL
+        key if key == AUDIT_LOG_RECORDED_ACTIONS.key() => AuditAction::ALL
             .iter()
             .map(|action| ConfigSchemaOption {
                 value: action.as_str().to_string(),
@@ -78,7 +78,7 @@ fn config_schema_options(key: &str) -> Vec<ConfigSchemaOption> {
                 group: action.group().to_string(),
             })
             .collect(),
-        AUTH_CAPTCHA_PRESET_KEY => CaptchaRenderPreset::ALL
+        key if key == AUTH_CAPTCHA_PRESET.key() => CaptchaRenderPreset::ALL
             .iter()
             .map(|preset| ConfigSchemaOption {
                 value: preset.as_str().to_string(),
@@ -86,7 +86,7 @@ fn config_schema_options(key: &str) -> Vec<ConfigSchemaOption> {
                 group: "captcha".to_string(),
             })
             .collect(),
-        TEXTURE_PREVIEW_ENGINE_KEY => TexturePreviewEngine::ALL
+        key if key == TEXTURE_PREVIEW_ENGINE.key() => TexturePreviewEngine::ALL
             .iter()
             .map(|engine| ConfigSchemaOption {
                 value: engine.as_str().to_string(),
@@ -97,7 +97,7 @@ fn config_schema_options(key: &str) -> Vec<ConfigSchemaOption> {
                 group: "texture_preview".to_string(),
             })
             .collect(),
-        TEXTURE_PREVIEW_PROFILE_KEY => TexturePreviewQualityProfile::ALL
+        key if key == TEXTURE_PREVIEW_PROFILE.key() => TexturePreviewQualityProfile::ALL
             .iter()
             .map(|profile| ConfigSchemaOption {
                 value: profile.as_str().to_string(),
@@ -117,7 +117,7 @@ mod tests {
     fn audit_recorded_actions_schema_options_cover_all_actions() {
         let item = get_schema()
             .into_iter()
-            .find(|item| item.key == AUDIT_LOG_RECORDED_ACTIONS_KEY)
+            .find(|item| item.key == AUDIT_LOG_RECORDED_ACTIONS.key())
             .expect("audit action scope config should be in schema");
 
         assert_eq!(item.value_type, ConfigValueType::StringEnumSet);
@@ -137,7 +137,7 @@ mod tests {
     fn captcha_preset_schema_options_cover_supported_presets() {
         let item = get_schema()
             .into_iter()
-            .find(|item| item.key == AUTH_CAPTCHA_PRESET_KEY)
+            .find(|item| item.key == AUTH_CAPTCHA_PRESET.key())
             .expect("captcha preset config should be in schema");
 
         assert_eq!(item.value_type, ConfigValueType::StringEnum);
@@ -157,7 +157,7 @@ mod tests {
     fn texture_preview_engine_schema_options_cover_supported_engines() {
         let item = get_schema()
             .into_iter()
-            .find(|item| item.key == TEXTURE_PREVIEW_ENGINE_KEY)
+            .find(|item| item.key == TEXTURE_PREVIEW_ENGINE.key())
             .expect("texture preview engine config should be in schema");
 
         assert_eq!(item.value_type, ConfigValueType::StringEnum);
@@ -180,7 +180,7 @@ mod tests {
     fn texture_preview_profile_schema_options_cover_supported_profiles() {
         let item = get_schema()
             .into_iter()
-            .find(|item| item.key == TEXTURE_PREVIEW_PROFILE_KEY)
+            .find(|item| item.key == TEXTURE_PREVIEW_PROFILE.key())
             .expect("texture preview profile config should be in schema");
 
         assert_eq!(item.value_type, ConfigValueType::StringEnum);

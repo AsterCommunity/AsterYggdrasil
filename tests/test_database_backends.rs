@@ -4,7 +4,7 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::config::definitions::BRANDING_TITLE_KEY;
+use aster_yggdrasil::config::definitions::BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{background_task_repo, system_config_repo, user_repo};
 use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::types::{
@@ -212,8 +212,8 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
         .await
         .expect("system config defaults should query");
     assert!(
-        configs.iter().any(|item| item.key == BRANDING_TITLE_KEY),
-        "{BRANDING_TITLE_KEY} default config should be seeded"
+        configs.iter().any(|item| item.key == BRANDING_TITLE.key()),
+        "{BRANDING_TITLE.key()} default config should be seeded"
     );
     assert_eq!(
         user_repo::count_all(state.writer_db())

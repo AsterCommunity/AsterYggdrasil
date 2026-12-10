@@ -37,8 +37,11 @@ where
         let claim_limit = aster_forge_tasks::claim_limit_to_u64(request.max_claim);
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
-            system_config_repo::lock_by_key(txn, operations::BACKGROUND_TASK_MAX_CONCURRENCY_KEY)
-                .await?;
+            system_config_repo::lock_by_key(
+                txn,
+                crate::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
+            )
+            .await?;
             let active = background_task_repo::count_active_processing_by_kinds(
                 txn,
                 request.now,

@@ -66,9 +66,7 @@ where
         .await?;
 
     let now = chrono::Utc::now();
-    let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().texture_library();
     let entry_status = if policy.review_required {
         MinecraftTextureLibraryRoundStatus::PendingReview
     } else {

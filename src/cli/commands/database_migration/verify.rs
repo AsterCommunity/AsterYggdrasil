@@ -11,7 +11,7 @@ use crate::cli::common::database::{quote_ident, quote_literal, scalar_i64};
 use crate::errors::{AsterError, MapAsterErr, Result};
 
 use super::model::{ConstraintCheck, CountMismatch, TablePlan, VerificationReport};
-use super::plan::COPY_TABLE_ORDER;
+use super::plan::copy_table_order;
 
 #[derive(Debug, Clone, Copy)]
 struct ExpressionUniqueCheck {
@@ -432,7 +432,7 @@ async fn load_unique_indexes<C>(
 where
     C: ConnectionTrait,
 {
-    let table_filter = COPY_TABLE_ORDER
+    let table_filter = copy_table_order()?
         .iter()
         .map(|table| quote_literal(table))
         .collect::<Vec<_>>()
@@ -755,7 +755,7 @@ async fn load_foreign_keys<C>(
 where
     C: ConnectionTrait,
 {
-    let table_filter = COPY_TABLE_ORDER
+    let table_filter = copy_table_order()?
         .iter()
         .map(|table| quote_literal(table))
         .collect::<Vec<_>>()
