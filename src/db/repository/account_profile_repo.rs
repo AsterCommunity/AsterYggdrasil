@@ -5,7 +5,7 @@
 //! the transaction that creates the account (registration, setup, an administrator's creation,
 //! an external provider's `account_created_in`), after Forge's lock, never before it.
 
-use crate::errors::{AsterError, MapAsterErr, Result};
+use crate::errors::{AsterError, Result};
 use aster_forge_db::lock::{LockedOne, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::account_profile::{self, Entity as AccountProfile};
@@ -24,7 +24,7 @@ pub async fn find_by_id<C: ConnectionTrait>(
     AccountProfile::find_by_id(id)
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_err(AsterError::from)
 }
 
 /// Batch-loads profile rows into a map keyed by account id. An empty slice runs no query.
@@ -39,7 +39,7 @@ pub async fn find_by_ids<C: ConnectionTrait>(
         .filter(account_profile::Column::Id.is_in(ids.iter().copied()))
         .all(db)
         .await
-        .map_aster_err(AsterError::database_operation)?;
+        .map_err(AsterError::from)?;
     Ok(rows.into_iter().map(|row| (row.id, row)).collect())
 }
 
@@ -52,7 +52,7 @@ pub async fn lock_by_id<T: InTransaction>(
         match AccountProfile::find_by_id(id)
             .one_for_update(txn)
             .await
-            .map_aster_err(AsterError::database_operation)?
+            .map_err(AsterError::from)?
         {
             LockedOne::Found(row) => Some(row.into_row()),
             LockedOne::Absent => None,
@@ -70,7 +70,7 @@ pub async fn lock_administrators<T: InTransaction>(txn: &T) -> Result<Vec<i64>> 
         .order_by_asc(account_profile::Column::Id)
         .all_for_update(txn)
         .await
-        .map_aster_err(AsterError::database_operation)?
+        .map_err(AsterError::from)?
         .into_iter()
         .map(|row| row.into_row().id)
         .collect())
@@ -105,7 +105,7 @@ pub async fn create<T: InTransaction>(
     }
     .insert(txn)
     .await
-    .map_aster_err(AsterError::database_operation)
+    .map_err(AsterError::from)
 }
 
 /// Persists changes on an existing profile row.
@@ -113,10 +113,7 @@ pub async fn update<C: ConnectionTrait>(
     db: &C,
     model: account_profile::ActiveModel,
 ) -> Result<account_profile::Model> {
-    model
-        .update(db)
-        .await
-        .map_aster_err(AsterError::database_operation)
+    model.update(db).await.map_err(AsterError::from)
 }
 
 /// Deletes an account's profile row: the last step of an account's removal (an account that
@@ -125,6 +122,6 @@ pub async fn delete_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
     let result = AccountProfile::delete_by_id(id)
         .exec(db)
         .await
-        .map_aster_err(AsterError::database_operation)?;
+        .map_err(AsterError::from)?;
     Ok(result.rows_affected == 1)
 }

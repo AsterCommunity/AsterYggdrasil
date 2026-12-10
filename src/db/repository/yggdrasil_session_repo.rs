@@ -1,0 +1,142 @@
+//! Repository of `yggdrasil_session_extras`: a launcher session's Yggdrasil protocol state
+//! (`clientToken`, selected profile, temporary invalidation), keyed by the `sid` of its bearer
+//! session in Forge's session table and deleted with it.
+//!
+//! The `accessToken` is Forge's bearer token (`Sessions::issue_bearer_in`, `bearer`,
+//! `rotate_bearer_in`, `revoke_bearer_in`, `revoke_bearers_in`), stored only as its hash; whether
+//! a session is live is Forge's answer, checked on every request. This table holds nothing that
+//! makes a session live: a row whose session ended is deleted by Forge's cleanup.
+
+use crate::errors::{AsterError, Result};
+use aster_forge_db::lock::{LockedOne, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
+use aster_yggdrasil_model::entities::yggdrasil_session_extra::{
+    self, Entity as YggdrasilSessionExtra,
+};
+use chrono::{DateTime, Utc};
+use sea_orm::sea_query::Expr;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
+};
+
+/// The extras of a new launcher session, written in the transaction that issued it.
+pub struct NewYggdrasilSession<'a> {
+    /// The bearer session's `sid`.
+    pub session_id: &'a str,
+    /// The launcher's `clientToken`.
+    pub client_token: &'a str,
+    /// The profile selected at `authenticate` (the only one the account has), if any.
+    pub selected_profile_id: Option<i64>,
+    /// The launcher's user agent.
+    pub user_agent: Option<&'a str>,
+    /// The launcher's client address.
+    pub ip_address: Option<&'a str>,
+}
+
+/// Inserts the extras of a launcher session Forge has just issued, under its account's lock.
+pub async fn create<T: InTransaction>(
+    txn: &T,
+    session: NewYggdrasilSession<'_>,
+) -> Result<yggdrasil_session_extra::Model> {
+    yggdrasil_session_extra::ActiveModel {
+        session_id: Set(session.session_id.to_owned()),
+        client_token: Set(session.client_token.to_owned()),
+        selected_profile_id: Set(session.selected_profile_id),
+        temporarily_invalidated_at: Set(None),
+        user_agent: Set(session.user_agent.map(str::to_owned)),
+        ip_address: Set(session.ip_address.map(str::to_owned)),
+    }
+    .insert(txn)
+    .await
+    .map_err(AsterError::from)
+}
+
+/// The extras of a live bearer session (`Sessions::bearer` found it); `None` when the session
+/// has none, which the protocol treats as an invalid token.
+pub async fn find_by_session_id<C: ConnectionTrait>(
+    db: &C,
+    session_id: &str,
+) -> Result<Option<yggdrasil_session_extra::Model>> {
+    YggdrasilSessionExtra::find_by_id(session_id.to_owned())
+        .one(db)
+        .await
+        .map_err(AsterError::from)
+}
+
+/// Locks a launcher session's extras, after its account's lock (a refresh or a join).
+pub async fn lock_by_session_id<T: InTransaction>(
+    txn: &T,
+    session_id: &str,
+) -> Result<Option<yggdrasil_session_extra::Model>> {
+    Ok(
+        match YggdrasilSessionExtra::find_by_id(session_id.to_owned())
+            .one_for_update(txn)
+            .await
+            .map_err(AsterError::from)?
+        {
+            LockedOne::Found(row) => Some(row.into_row()),
+            LockedOne::Absent => None,
+        },
+    )
+}
+
+/// A refresh's protocol state: the selected profile (kept, or chosen now) and the temporary
+/// invalidation lifted. Forge's `rotate_bearer_in` keeps the `sid`, so the row stays the
+/// session's.
+pub async fn renew<T: InTransaction>(
+    txn: &T,
+    session_id: &str,
+    selected_profile_id: Option<i64>,
+) -> Result<()> {
+    YggdrasilSessionExtra::update_many()
+        .col_expr(
+            yggdrasil_session_extra::Column::SelectedProfileId,
+            Expr::value(selected_profile_id),
+        )
+        .col_expr(
+            yggdrasil_session_extra::Column::TemporarilyInvalidatedAt,
+            Expr::value(Option::<DateTime<Utc>>::None),
+        )
+        .filter(yggdrasil_session_extra::Column::SessionId.eq(session_id))
+        .exec(txn)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(())
+}
+
+/// The `sid`s of the launcher sessions that selected `profile_id`, for their revocation
+/// (`Sessions::revoke_in`) when the profile is deleted.
+pub async fn session_ids_for_profile<C: ConnectionTrait>(
+    db: &C,
+    profile_id: i64,
+) -> Result<Vec<String>> {
+    YggdrasilSessionExtra::find()
+        .select_only()
+        .column(yggdrasil_session_extra::Column::SessionId)
+        .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id))
+        .into_tuple::<String>()
+        .all(db)
+        .await
+        .map_err(AsterError::from)
+}
+
+/// Marks every launcher session that selected `profile_id` temporarily invalid (the profile was
+/// renamed): `validate` refuses them and `refresh` renews them with the new name. Returns how
+/// many.
+pub async fn temporarily_invalidate_for_profile<C: ConnectionTrait>(
+    db: &C,
+    profile_id: i64,
+    now: DateTime<Utc>,
+) -> Result<u64> {
+    let result = YggdrasilSessionExtra::update_many()
+        .col_expr(
+            yggdrasil_session_extra::Column::TemporarilyInvalidatedAt,
+            Expr::value(Some(now)),
+        )
+        .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id))
+        .filter(yggdrasil_session_extra::Column::TemporarilyInvalidatedAt.is_null())
+        .exec(db)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected)
+}
