@@ -58,7 +58,11 @@ async fn registration_without_activation_answers_taken_names_and_addresses() {
     let (status, body) = register_status(&app, "BobBuilder", "other@example.org").await;
     assert_eq!(status, 400, "the same name again: {body}");
     assert_eq!(body["code"], "auth.username_exists");
-    assert_ne!(body["error"]["retryable"], json!(true), "a taken name is not retryable");
+    assert_ne!(
+        body["error"]["retryable"],
+        json!(true),
+        "a taken name is not retryable"
+    );
 
     let (status, body) = register_status(&app, "bobbuilder", "third@example.org").await;
     assert_eq!(status, 400, "a case-only variant is the same name: {body}");
@@ -119,9 +123,13 @@ async fn administrators_manage_each_other_but_never_the_last_one() {
     let third = create(&state, "third_admin", UserRole::Admin).await;
 
     // Any administrator may be disabled, demoted or deleted while another one stays active.
-    let disabled = update(&state, first.id, disable()).await.expect("first disabled");
+    let disabled = update(&state, first.id, disable())
+        .await
+        .expect("first disabled");
     assert_eq!(disabled.status, UserStatus::Disabled);
-    let demoted = update(&state, second.id, demote()).await.expect("second demoted");
+    let demoted = update(&state, second.id, demote())
+        .await
+        .expect("second demoted");
     assert_eq!(demoted.role, UserRole::User);
 
     // The third is the last active administrator now: all three are refused, nothing written.
@@ -133,7 +141,9 @@ async fn administrators_manage_each_other_but_never_the_last_one() {
         .await
         .unwrap_err();
     assert_eq!(refused.api_error_code().as_str(), "forbidden");
-    let kept = admin::get_user(&state, third.id).await.expect("third still there");
+    let kept = admin::get_user(&state, third.id)
+        .await
+        .expect("third still there");
     assert_eq!(kept.role, UserRole::Admin);
     assert_eq!(kept.status, UserStatus::Active);
 

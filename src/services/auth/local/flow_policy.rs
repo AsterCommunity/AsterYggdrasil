@@ -10,7 +10,6 @@ use aster_forge_auth::verification::{
     Allowance, CodeAttempts, CodeDigits, CodePolicy, CooldownPeriod, Lifetime,
 };
 use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
-use aster_forge_validation::identity::username::UsernamePolicy;
 
 use crate::config::definitions::{
     AUTH_CONTACT_CHANGE_TTL_SECS, AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
@@ -18,9 +17,7 @@ use crate::config::definitions::{
     AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
     AUTH_REGISTER_ACTIVATION_TTL_SECS, Product,
 };
-
-/// Yggdrasil's usernames: 4 to 16 ASCII letters, digits, `-` and `_`, compared lowercased.
-pub const USERNAMES: UsernamePolicy = UsernamePolicy::ASCII_4_TO_16;
+use crate::runtime::accounts::USERNAME_POLICY;
 
 /// How often the owner of a taken address hears that someone tried to register with it: one
 /// notice an hour, whatever the number of attempts.
@@ -46,7 +43,7 @@ pub fn flow_policy(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy, C
     let resend = Allowance::one_per(AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.read(values)?);
     let reset = Allowance::one_per(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS.read(values)?);
     Ok(FlowPolicy::new(
-        USERNAMES,
+        USERNAME_POLICY,
         PasswordSignIn::Enabled,
         MailPolicy::new(
             Lifetime::new(AUTH_PASSWORD_RESET_TTL_SECS.read(values)?),

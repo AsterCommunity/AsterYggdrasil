@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
+use aster_forge_auth::credentials::PasswordHash;
 use aster_forge_auth::flows::{DEFAULT_DELIVERY_DEADLINE, RegistrationMail};
 use aster_forge_db::retry::RetryConfig;
 use aster_forge_db::transaction::with_transaction_retrying;
@@ -22,7 +23,6 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use super::flow_policy::USERNAMES;
 use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
 use crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION;
@@ -31,6 +31,7 @@ use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::runtime::accounts::USERNAME_POLICY;
 use crate::services::ops::audit::{self, AuditRequestInfo};
 use actix_web::HttpRequest;
 
@@ -79,7 +80,7 @@ struct Registrant<'a> {
 
 impl<'a> Registrant<'a> {
     fn parse(username: &str, email: &str, password: &'a str) -> Result<Self> {
-        let username = USERNAMES.parse(username.trim()).map_err(|_| {
+        let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
             AsterError::validation_error(
                 "username must be 4-16 letters, numbers, underscores or hyphens",
             )
@@ -133,14 +134,14 @@ fn registration_retry() -> RetryConfig {
 async fn register_in<S>(
     state: &S,
     registrant: &Registrant<'_>,
-    password_hash: &aster_forge_auth::credentials::PasswordHash,
+    password_hash: &PasswordHash,
     registration: Registration,
 ) -> Result<Option<(Registered, UserRole)>>
 where
     S: SharedRuntimeState,
 {
-    let accounts = state.accounts();
-    let flows = state.account_flows();
+    let kernel = state.accounts();
+    let (accounts, flows) = (kernel.accounts(), kernel.flows());
     with_transaction_retrying(
         &AuthConnection::new(state.writer_db()),
         &registration_retry(),
@@ -214,7 +215,11 @@ pub async fn has_any_user<S>(state: &S) -> Result<bool>
 where
     S: SharedRuntimeState,
 {
-    Ok(state.accounts().any_ever_in(state.reader_db()).await?)
+    Ok(state
+        .accounts()
+        .accounts()
+        .any_ever_in(state.reader_db())
+        .await?)
 }
 
 /// One-time bootstrap: creates the first account as an administrator, optionally seeds the
@@ -246,7 +251,7 @@ where
     };
     let registrant = Registrant::parse(username, email, password)?;
     // Argon2 runs before the transaction: the sentinel lock is never held across a hash.
-    let password_hash = super::hash_password(state, password).await?;
+    let password_hash = hash_new_account_password(state, password).await?;
     let Some((registered, _)) =
         register_in(state, &registrant, &password_hash, Registration::Setup).await?
     else {
@@ -264,7 +269,7 @@ where
         .await?;
         state.runtime_config().apply(saved);
     }
-    let bundle = super::password_sign_in(state, registrant.username.as_str(), password, req).await?;
+    let bundle = sign_in_registered(state, registrant.username.as_str(), password, req).await?;
     audit::log(
         state,
         &audit::AuditContext::from_request(req, account_id),
@@ -303,7 +308,7 @@ where
         .runtime_config()
         .local_email_policy()
         .check(registrant.email.as_str())?;
-    let password_hash = super::hash_password(state, password).await?;
+    let password_hash = hash_new_account_password(state, password).await?;
     let registration = Registration::SelfService {
         activation: policy.register_activation_enabled,
     };
@@ -311,7 +316,7 @@ where
         .await?
         .ok_or_else(|| AsterError::internal_error("self-service registration has no refusal"))?;
     let info = AuditRequestInfo::from_request(req);
-    let flows = state.account_flows();
+    let flows = state.accounts().flows();
     match registered {
         Registered::Created {
             account_id,
@@ -327,8 +332,7 @@ where
         } => {
             audit_registration(state, &info, account_id, registrant.username.as_str()).await;
             let bundle =
-                super::password_sign_in(state, registrant.username.as_str(), password, req)
-                    .await?;
+                sign_in_registered(state, registrant.username.as_str(), password, req).await?;
             Ok(RegisterOutcome::SignedIn(bundle))
         }
         Registered::AddressTakenHidden(mail) => {
@@ -343,6 +347,41 @@ where
             AsterErrorCode::AuthEmailExists,
             "email already in use",
         )),
+    }
+}
+
+/// Hashes the password of an account a registration or an administrator creates, on the
+/// kernel's one password hash pool.
+pub(crate) async fn hash_new_account_password<S>(state: &S, password: &str) -> Result<PasswordHash>
+where
+    S: SharedRuntimeState,
+{
+    state
+        .accounts()
+        .password_hasher()
+        .hash_password(password)
+        .await
+        .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))
+}
+
+/// Signs a just-created account in with the password it registered with, through the one
+/// password sign-in (Forge has no first factor for a creation).
+async fn sign_in_registered<S>(
+    state: &S,
+    username: &str,
+    password: &str,
+    req: &HttpRequest,
+) -> Result<AuthTokenBundle>
+where
+    S: SharedRuntimeState,
+{
+    match super::sign_in::sign_in_with_password(state, username, password, req).await? {
+        super::sign_in::PasswordSignIn::SignedIn(bundle) => Ok(bundle),
+        super::sign_in::PasswordSignIn::Backoff {
+            retry_after_seconds,
+        } => Err(AsterError::rate_limited(format!(
+            "too many attempts; retry in {retry_after_seconds} seconds"
+        ))),
     }
 }
 
@@ -378,4 +417,3 @@ where
     )
     .await;
 }
-

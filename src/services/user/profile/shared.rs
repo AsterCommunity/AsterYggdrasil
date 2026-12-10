@@ -12,4 +12,3 @@ pub(super) fn stored_avatar_prefix(profile: Option<&account_profile::Model>) -> 
         .map(str::trim)
         .filter(|prefix| !prefix.is_empty())
 }
-

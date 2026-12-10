@@ -27,7 +27,9 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::db::repository::{account_profile_repo, minecraft_profile_repo, user_operator_scope_repo};
+use crate::db::repository::{
+    account_profile_repo, minecraft_profile_repo, user_operator_scope_repo,
+};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::user::profile::{self, AvatarAudience, UserProfileInfo};
@@ -264,7 +266,7 @@ where
         value: AccountSortValue::CreatedAt(created_at),
         id: AccountId::new(id),
     });
-    let accounts = state.accounts();
+    let accounts = state.accounts().accounts();
     let db = state.reader_db();
     let total = accounts.count_in(db, &filter, scope()).await?;
     let page = accounts
@@ -318,6 +320,7 @@ where
     S: SharedRuntimeState,
 {
     state
+        .accounts()
         .accounts()
         .find_in(state.reader_db(), AccountId::new(id))
         .await?
@@ -400,4 +403,3 @@ fn admin_info(
         updated_at: profile.map_or(account.created_at(), |profile| profile.updated_at),
     }
 }
-

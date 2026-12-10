@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use std::num::NonZeroU32;
 
 use aster_forge_auth::flows::{Activation, Removed, RequestRefused};
+use aster_forge_auth::sign_in::FirstFactor;
 
 use super::session::AuthTokenBundle;
 use crate::errors::{AsterError, Result};
@@ -34,7 +35,8 @@ where
     S: SharedRuntimeState,
 {
     state
-        .account_flows()
+        .accounts()
+        .flows()
         .request_activation(identifier.trim(), info)
         .map_err(request_refused)
 }
@@ -53,13 +55,18 @@ where
 {
     let info = AuditRequestInfo::from_request(req);
     match state
-        .account_flows()
+        .accounts()
+        .flows()
         .confirm_activation(token.trim(), password, source, &info)
         .await?
     {
-        Activation::Activated(first_factor) => Ok(ActivationOutcome::SignedIn(
-            super::finish_sign_in(state, first_factor, req).await?,
-        )),
+        Activation::Activated(first_factor) => {
+            Ok(match sign_in_after(state, &first_factor, req).await? {
+                Some(bundle) => ActivationOutcome::SignedIn(bundle),
+                // The account's sessions ended between the activation and the sign-in.
+                None => ActivationOutcome::LinkNotValid,
+            })
+        }
         Activation::LinkNotValid => Ok(ActivationOutcome::LinkNotValid),
         Activation::WrongPassword => Err(AsterError::auth_invalid_credentials(
             "invalid username or password",
@@ -81,13 +88,31 @@ pub async fn remove_unactivated_accounts<S>(state: &S, limit: NonZeroU32) -> Res
 where
     S: SharedRuntimeState,
 {
-    let removed = state.account_flows().delete_unactivated(limit).await?;
+    let removed = state.accounts().flows().delete_unactivated(limit).await?;
     tracing::debug!(
         holds = removed.holds,
         accounts = removed.accounts,
         "removed unactivated registrations"
     );
     Ok(removed)
+}
+
+/// Signs the account of a first factor the flows gave (an activation, a reset) in: `None` when
+/// it may no longer sign in (its sessions ended, it was disabled, in between).
+pub(super) async fn sign_in_after<S>(
+    state: &S,
+    first_factor: &FirstFactor,
+    req: &HttpRequest,
+) -> Result<Option<AuthTokenBundle>>
+where
+    S: SharedRuntimeState,
+{
+    super::sign_in::issue_panel_session(
+        state,
+        first_factor,
+        &super::sign_in::RequestClient::of(state, req),
+    )
+    .await
 }
 
 /// A request the flows refused before queueing it.

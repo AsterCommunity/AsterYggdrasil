@@ -12,6 +12,7 @@ use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::runtime::accounts::token_lifetimes;
 use crate::services::ops::audit::AuditRequestInfo;
 use actix_web::HttpRequest;
 
@@ -30,6 +31,7 @@ where
 {
     super::validate_password(new)?;
     let info = AuditRequestInfo::from_request(req);
+    let lifetimes = token_lifetimes(state.runtime_config())?;
     let request = PasswordChangeRequest {
         proof,
         current,
@@ -37,16 +39,14 @@ where
         source,
     };
     match state
-        .account_flows()
-        .change_password(
-            state.sessions(),
-            request,
-            super::token_lifetimes(state)?,
-            &info,
-        )
+        .accounts()
+        .flows()
+        .change_password(state.accounts().sessions(), request, lifetimes, &info)
         .await?
     {
-        PasswordChange::Changed(issued) => super::issued_bundle(state, issued).await,
+        PasswordChange::Changed(issued) => {
+            super::sign_in::bundle(state, issued.into_tokens(), lifetimes).await
+        }
         PasswordChange::WrongPassword => Err(AsterError::auth_invalid_credentials(
             "current password is incorrect",
         )),

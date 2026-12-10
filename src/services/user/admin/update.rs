@@ -24,6 +24,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{account_profile_repo, user_operator_scope_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::runtime::accounts::USERNAME_POLICY;
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::user::admin_guard::{self, GuardedAction};
@@ -69,7 +70,7 @@ impl ParsedChanges {
             .username
             .as_deref()
             .map(|value| {
-                local::USERNAMES.parse(value.trim()).map_err(|_| {
+                USERNAME_POLICY.parse(value.trim()).map_err(|_| {
                     AsterError::validation_error(
                         "username must be 4-16 letters, numbers, underscores or hyphens",
                     )
@@ -90,6 +91,7 @@ impl ParsedChanges {
                 local::validate_password(password)?;
                 Some(
                     state
+                        .accounts()
                         .credentials()
                         .hash_new_password(password)
                         .await
@@ -157,10 +159,15 @@ fn refusal(outcome: AdminOutcome) -> Option<AsterError> {
             AsterErrorCode::AuthPendingActivation,
             "activate the account before renaming it",
         )),
-        AdminOutcome::Refused => Some(AsterError::auth_forbidden(
-            "the last active administrator cannot be disabled, demoted or deleted",
-        )),
+        AdminOutcome::Refused => Some(last_administrator()),
     }
+}
+
+/// Yggdrasil's one refusal of an administrative change: the last active administrator.
+pub(super) fn last_administrator() -> AsterError {
+    AsterError::auth_forbidden(
+        "the last active administrator cannot be disabled, demoted or deleted",
+    )
 }
 
 pub(super) fn sign_in_again() -> AsterError {
@@ -186,14 +193,17 @@ where
 {
     let parsed = ParsedChanges::parse(state, &input).await?;
     let changes = parsed.changes();
-    let accounts = state.accounts();
-    let flows = state.account_flows();
+    let kernel = state.accounts();
+    let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let registry = state.permission_registry();
     let target = AccountId::new(id);
     let answer = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<Answer> {
-            let held = match accounts.lock_for_admin(auth, &actor, target, Recency::Any).await? {
+            let held = match accounts
+                .lock_for_admin(auth, &actor, target, Recency::Any)
+                .await?
+            {
                 AdminLock::Held(held) => held,
                 AdminLock::SignInAgain => return Err(sign_in_again()),
                 AdminLock::NotFound => {
@@ -214,13 +224,12 @@ where
                     input.role,
                     input.operator_scopes.clone(),
                 )?;
-                if profile.role == UserRole::Admin && role != UserRole::Admin {
-                    let standing = admin_guard::standing_in(&txn, accounts, target).await?;
-                    if let Err(refused) =
-                        admin_guard::judge(standing, GuardedAction::Demote).into_result()
-                    {
-                        return Ok(Answer::Refused(refused));
-                    }
+                if profile.role == UserRole::Admin
+                    && role != UserRole::Admin
+                    && !admin_guard::allows_in(&txn, accounts, target, GuardedAction::Demote)
+                        .await?
+                {
+                    return Ok(Answer::Refused(last_administrator()));
                 }
                 Some((role, scopes))
             } else {
@@ -267,8 +276,8 @@ pub async fn revoke_user_sessions<S>(
 where
     S: SharedRuntimeState,
 {
-    let accounts = state.accounts();
-    let flows = state.account_flows();
+    let kernel = state.accounts();
+    let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let answer = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<Option<AsterError>> {

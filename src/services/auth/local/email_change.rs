@@ -67,9 +67,9 @@ fn requested(answer: EmailChangeRequest) -> Result<EmailChangeRequested> {
                 retry_after.as_secs().max(1)
             ),
         )),
-        EmailChangeRequest::NothingPending => Err(AsterError::record_not_found(
-            "no email change is pending",
-        )),
+        EmailChangeRequest::NothingPending => {
+            Err(AsterError::record_not_found("no email change is pending"))
+        }
         EmailChangeRequest::SignInAgain => Err(sign_in_again()),
     }
 }
@@ -87,7 +87,8 @@ where
 {
     requested(
         state
-            .account_flows()
+            .accounts()
+            .flows()
             .request_email_change(proof, new.trim(), info)
             .await?,
     )
@@ -104,7 +105,8 @@ where
 {
     requested(
         state
-            .account_flows()
+            .accounts()
+            .flows()
             .resend_email_change(proof, info)
             .await?,
     )
@@ -120,7 +122,8 @@ where
     S: SharedRuntimeState,
 {
     match state
-        .account_flows()
+        .accounts()
+        .flows()
         .cancel_email_change(proof, info)
         .await?
     {
@@ -141,7 +144,8 @@ where
     S: SharedRuntimeState,
 {
     match state
-        .account_flows()
+        .accounts()
+        .flows()
         .confirm_email_change(token.trim(), proof, info)
         .await?
     {

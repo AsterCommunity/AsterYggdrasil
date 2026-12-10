@@ -16,7 +16,7 @@ use aster_forge_auth::flows::{AccountDeletion, NameAfterDeletion};
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
 use aster_forge_db::transaction::{with_transaction, with_transaction_effects};
 
-use super::update::sign_in_again;
+use super::update::{last_administrator, sign_in_again};
 use super::{DeleteAdminUserOutput, get_user};
 use crate::db::repository::{account_profile_repo, minecraft_profile_repo};
 use crate::errors::{AsterError, Result};
@@ -37,8 +37,8 @@ where
     S: SharedRuntimeState,
 {
     let user = get_user(state, id).await?;
-    let accounts = state.accounts();
-    let flows = state.account_flows();
+    let kernel = state.accounts();
+    let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let refused = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<bool> {
@@ -65,9 +65,7 @@ where
     )
     .await?;
     if refused {
-        return Err(AsterError::auth_forbidden(
-            "the last active administrator cannot be disabled, demoted or deleted",
-        ));
+        return Err(last_administrator());
     }
     state.wake_background_task_dispatcher();
     tracing::debug!(user_id = id, "admin user deleted; purge queued");
@@ -93,7 +91,7 @@ pub async fn purge_deleted_user<S>(state: &S, id: i64) -> Result<Option<PurgedUs
 where
     S: SharedRuntimeState,
 {
-    let accounts = state.accounts();
+    let accounts = state.accounts().accounts();
     let outcome = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
         CommitEffects::new(state),

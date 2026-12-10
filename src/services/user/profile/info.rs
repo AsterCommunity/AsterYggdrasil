@@ -115,4 +115,3 @@ pub fn build_profile_info(
         avatar: build_avatar_info(account_id, email, profile, audience, gravatar_base_url),
     }
 }
-

@@ -33,6 +33,8 @@ pub enum PasswordResetPreview {
 pub enum PasswordResetOutcome {
     /// The password is set and the account signed in, restricted to reviewing its access.
     SignedIn(AuthTokenBundle),
+    /// The password is set, but the account may not sign in right now.
+    SignInLater,
     /// The link is unknown, used, expired or superseded, or the account no longer takes it.
     LinkNotValid,
 }
@@ -49,7 +51,8 @@ where
     S: SharedRuntimeState,
 {
     state
-        .account_flows()
+        .accounts()
+        .flows()
         .request_password_reset(email.trim(), info)
         .map_err(request_refused)
 }
@@ -61,7 +64,8 @@ where
 {
     Ok(
         match state
-            .account_flows()
+            .accounts()
+            .flows()
             .preview_password_reset(token.trim())
             .await?
         {
@@ -87,13 +91,18 @@ where
     super::validate_password(new_password)?;
     let info = AuditRequestInfo::from_request(req);
     match state
-        .account_flows()
+        .accounts()
+        .flows()
         .confirm_password_reset(token.trim(), new_password, &info)
         .await?
     {
-        PasswordReset::Reset(done) => Ok(PasswordResetOutcome::SignedIn(
-            super::finish_sign_in(state, done.first_factor(), req).await?,
-        )),
+        PasswordReset::Reset(done) => Ok(
+            match super::activation::sign_in_after(state, &done.first_factor(), req).await? {
+                Some(bundle) => PasswordResetOutcome::SignedIn(bundle),
+                // The password is set; the account may not sign in now (disabled meanwhile).
+                None => PasswordResetOutcome::SignInLater,
+            },
+        ),
         PasswordReset::LinkNotValid => Ok(PasswordResetOutcome::LinkNotValid),
         // `validate_password` bounds the length below the verifier's limit.
         PasswordReset::PasswordTooLong => Err(AsterError::validation_error_code(

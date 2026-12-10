@@ -30,9 +30,14 @@ fn a_role_alone_keeps_an_operators_scopes_and_clears_everyone_elses() {
     .unwrap();
     assert_eq!(kept, (UserRole::Operator, vec![scope.clone()]));
 
-    let promoted =
-        updated_role_and_scopes(&registry, UserRole::User, Vec::new(), Some(UserRole::Operator), None)
-            .unwrap();
+    let promoted = updated_role_and_scopes(
+        &registry,
+        UserRole::User,
+        Vec::new(),
+        Some(UserRole::Operator),
+        None,
+    )
+    .unwrap();
     assert_eq!(promoted, (UserRole::Operator, Vec::new()));
 
     let demoted = updated_role_and_scopes(

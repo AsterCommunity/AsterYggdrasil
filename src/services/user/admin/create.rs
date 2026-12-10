@@ -19,6 +19,7 @@ use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_operator_scope_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
+use crate::runtime::accounts::USERNAME_POLICY;
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
 
@@ -86,8 +87,10 @@ where
         .as_deref()
         .or(explicit_password)
         .ok_or_else(|| AsterError::internal_error("temporary password generation failed"))?;
-    let username = local::USERNAMES.parse(username.trim()).map_err(|_| {
-        AsterError::validation_error("username must be 4-16 letters, numbers, underscores or hyphens")
+    let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
+        AsterError::validation_error(
+            "username must be 4-16 letters, numbers, underscores or hyphens",
+        )
     })?;
     let email = NormalizedEmail::parse(email.trim())
         .map_err(|_| AsterError::validation_error("email address is invalid"))?;
@@ -96,8 +99,8 @@ where
         role_and_scopes(state.permission_registry(), role, operator_scopes)?;
     let must_change_password =
         generated_password.is_some() || must_change_password.unwrap_or(false);
-    let password_hash = local::hash_password(state, password).await?;
-    let accounts = state.accounts();
+    let password_hash = local::hash_new_account_password(state, password).await?;
+    let accounts = state.accounts().accounts();
     let account_id = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<i64> {
