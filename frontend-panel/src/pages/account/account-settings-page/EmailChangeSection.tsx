@@ -17,20 +17,21 @@ import type { AuthUserInfo } from "@/types/api";
 export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 	const { t } = useTranslation();
 	const refreshUser = useAuthStore((state) => state.refreshUser);
-	const [newEmail, setNewEmail] = useState(user.pending_email ?? "");
+	const [newEmail, setNewEmail] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 	const [resending, setResending] = useState(false);
-	const pendingEmail = user.pending_email?.trim() || null;
+	const [cancelling, setCancelling] = useState(false);
+	// The server does not tell which address a pending change goes to; this is
+	// the one requested from this page, if any.
+	const [sentTo, setSentTo] = useState<string | null>(null);
 	const normalizedCurrent = user.email.trim().toLowerCase();
-	const normalizedPending = pendingEmail?.toLowerCase() ?? null;
 	const normalizedNext = newEmail.trim().toLowerCase();
 	const validation = emailSchema.safeParse(newEmail);
 	const canSubmit =
 		validation.success &&
 		normalizedNext.length > 0 &&
-		normalizedNext !== normalizedCurrent &&
-		normalizedNext !== normalizedPending;
+		normalizedNext !== normalizedCurrent;
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -43,8 +44,15 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 		setError(null);
 		setSubmitting(true);
 		try {
-			await authService.requestEmailChange({ new_email: result.data });
-			await refreshUser();
+			const answer = await authService.requestEmailChange({
+				new_email: result.data,
+			});
+			if (answer === "same_address") {
+				toast.info(t("personalSettings.emailChangeSameAddress"));
+				return;
+			}
+			setSentTo(result.data);
+			setNewEmail("");
 			toast.success(t("personalSettings.emailChangeRequested"));
 		} catch (nextError) {
 			handleApiError(nextError);
@@ -62,6 +70,20 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 			handleApiError(nextError);
 		} finally {
 			setResending(false);
+		}
+	}
+
+	async function cancel() {
+		setCancelling(true);
+		try {
+			await authService.cancelEmailChange();
+			setSentTo(null);
+			await refreshUser();
+			toast.success(t("personalSettings.emailChangeCancelled"));
+		} catch (nextError) {
+			handleApiError(nextError);
+		} finally {
+			setCancelling(false);
 		}
 	}
 
@@ -83,24 +105,10 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 				</Badge>
 			</div>
 			<div className="grid gap-4 px-4 py-4">
-				<div className="grid gap-3 @min-[44rem]/settings:grid-cols-2">
-					<DetailRow
-						label={t("personalSettings.currentEmail")}
-						value={<span className="block min-w-0 truncate">{user.email}</span>}
-					/>
-					<DetailRow
-						label={t("personalSettings.pendingEmail")}
-						value={
-							pendingEmail ? (
-								<span className="block min-w-0 truncate">{pendingEmail}</span>
-							) : (
-								<span className="text-muted-foreground">
-									{t("personalSettings.emptyValue")}
-								</span>
-							)
-						}
-					/>
-				</div>
+				<DetailRow
+					label={t("personalSettings.currentEmail")}
+					value={<span className="block min-w-0 truncate">{user.email}</span>}
+				/>
 				<form className="grid gap-3" onSubmit={submit}>
 					<div className="grid gap-2">
 						<label
@@ -149,18 +157,31 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 						) : null}
 					</div>
 				</form>
-				{pendingEmail ? (
-					<div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/18 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-muted/10">
-						<div className="text-sm leading-6 text-muted-foreground">
-							{t("personalSettings.emailChangePendingHint", {
-								email: pendingEmail,
-							})}
-						</div>
+				<div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/18 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-muted/10">
+					<div className="text-sm leading-6 text-muted-foreground">
+						{sentTo
+							? t("personalSettings.emailChangePendingHint", { email: sentTo })
+							: t("personalSettings.emailChangeEarlierHint")}
+					</div>
+					<div className="flex shrink-0 gap-2">
 						<RefreshButton loading={resending} onClick={() => void resend()}>
 							{t("personalSettings.emailChangeResend")}
 						</RefreshButton>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={cancelling}
+							onClick={() => void cancel()}
+						>
+							<Icon
+								name={cancelling ? "Spinner" : "X"}
+								className={cn("mr-2 size-4", cancelling && "animate-spin")}
+							/>
+							{t("personalSettings.emailChangeCancel")}
+						</Button>
 					</div>
-				) : null}
+				</div>
 			</div>
 		</div>
 	);

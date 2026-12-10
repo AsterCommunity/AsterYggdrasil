@@ -1,4 +1,4 @@
-import { type FormEvent, useReducer } from "react";
+import { type FormEvent, useEffect, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -25,7 +25,8 @@ import { authService } from "@/services/authService";
 import { ApiError, formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
-type ResetStatus = "form" | "invalid" | "expired";
+/** `checking`: the link is being previewed; `invalid`: it cannot reset any more. */
+type ResetStatus = "checking" | "form" | "invalid";
 
 type ResetPasswordState = {
 	confirmPassword: string;
@@ -34,6 +35,8 @@ type ResetPasswordState = {
 	emailError: string | null;
 	password: string;
 	passwordError: string | null;
+	/** The reset also removes passkeys, linked sign-ins and launcher sessions. */
+	removesCredentials: boolean;
 	showPassword: boolean;
 	status: ResetStatus;
 	submitting: boolean;
@@ -56,7 +59,8 @@ type ResetPasswordAction =
 	  }
 	| { type: "togglePassword" }
 	| { type: "submitting"; value: boolean }
-	| { type: "status"; value: ResetStatus };
+	| { type: "status"; value: ResetStatus }
+	| { type: "previewed"; removesCredentials: boolean };
 
 const initialState: ResetPasswordState = {
 	confirmPassword: "",
@@ -65,6 +69,7 @@ const initialState: ResetPasswordState = {
 	emailError: null,
 	password: "",
 	passwordError: null,
+	removesCredentials: false,
 	showPassword: false,
 	status: "form",
 	submitting: false,
@@ -122,6 +127,12 @@ function reducer(
 			return { ...state, submitting: action.value };
 		case "status":
 			return { ...state, status: action.value };
+		case "previewed":
+			return {
+				...state,
+				removesCredentials: action.removesCredentials,
+				status: "form",
+			};
 	}
 }
 
@@ -131,7 +142,10 @@ export default function ResetPasswordPage() {
 	const navigate = useNavigate();
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const token = readToken(search);
-	const [state, dispatch] = useReducer(reducer, initialState);
+	const [state, dispatch] = useReducer(reducer, {
+		...initialState,
+		status: token.length > 0 ? "checking" : "form",
+	});
 	const {
 		confirmPassword,
 		confirmPasswordError,
@@ -139,6 +153,7 @@ export default function ResetPasswordPage() {
 		emailError,
 		password,
 		passwordError,
+		removesCredentials,
 		showPassword,
 		status,
 		submitting,
@@ -149,6 +164,33 @@ export default function ResetPasswordPage() {
 	usePageTitle(
 		isConfirmMode ? t("login.resetPasswordTitle") : t("login.forgotPassword"),
 	);
+
+	useEffect(() => {
+		if (!token) return;
+		let cancelled = false;
+		authService
+			.previewPasswordReset(token)
+			.then((preview) => {
+				if (cancelled) return;
+				if (preview === "link_not_valid") {
+					dispatch({ type: "status", value: "invalid" });
+					return;
+				}
+				dispatch({
+					type: "previewed",
+					removesCredentials: preview === "removes_credentials",
+				});
+			})
+			.catch(() => {
+				// The confirmation checks the link again and answers for itself.
+				if (!cancelled) {
+					dispatch({ type: "previewed", removesCredentials: false });
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [token]);
 
 	async function submitRequest(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -211,15 +253,9 @@ export default function ResetPasswordPage() {
 				replace: true,
 			});
 		} catch (error) {
-			if (error instanceof ApiError) {
-				if (error.code === "auth.contact_verification_invalid") {
-					dispatch({ type: "status", value: "invalid" });
-					return;
-				}
-				if (error.code === "auth.contact_verification_expired") {
-					dispatch({ type: "status", value: "expired" });
-					return;
-				}
+			if (error instanceof ApiError && error.code === "auth.link_not_valid") {
+				dispatch({ type: "status", value: "invalid" });
+				return;
 			}
 			toast.error(formatUnknownError(error));
 		} finally {
@@ -230,16 +266,12 @@ export default function ResetPasswordPage() {
 	const title = isConfirmMode
 		? status === "invalid"
 			? t("login.resetPasswordInvalidTitle")
-			: status === "expired"
-				? t("login.resetPasswordExpiredTitle")
-				: t("login.resetPasswordTitle")
+			: t("login.resetPasswordTitle")
 		: t("login.forgotPassword");
 	const description = isConfirmMode
 		? status === "invalid"
 			? t("login.resetPasswordInvalidDescription")
-			: status === "expired"
-				? t("login.resetPasswordExpiredDescription")
-				: t("login.resetPasswordDescription")
+			: t("login.resetPasswordDescription")
 		: t("login.passwordResetRequestDescription");
 
 	return (
@@ -252,7 +284,14 @@ export default function ResetPasswordPage() {
 		>
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard title={title} description={description}>
-					{isConfirmMode && status !== "form" ? (
+					{isConfirmMode && status === "checking" ? (
+						<div className="mt-7 flex justify-center">
+							<Icon
+								name="Spinner"
+								className="size-5 animate-spin text-muted-foreground"
+							/>
+						</div>
+					) : isConfirmMode && status === "invalid" ? (
 						<div className="mt-7 grid gap-3">
 							<Button
 								type="button"
@@ -274,6 +313,14 @@ export default function ResetPasswordPage() {
 						</div>
 					) : isConfirmMode ? (
 						<form className="mt-7 grid gap-4" onSubmit={submitConfirm}>
+							{removesCredentials ? (
+								<p
+									role="note"
+									className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-100"
+								>
+									{t("login.resetPasswordRemovesCredentials")}
+								</p>
+							) : null}
 							<AuthPasswordField
 								id="reset-password"
 								label={t("login.password")}

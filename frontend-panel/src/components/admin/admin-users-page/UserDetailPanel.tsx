@@ -165,7 +165,7 @@ function userDetailDraftKey(user: AdminUserInfo) {
 		(user.operator_scopes ?? []).join(","),
 		user.role,
 		user.status,
-		user.active_session_count,
+		user.email_standing,
 		user.profile_count,
 		user.session_version,
 		user.must_change_password,
@@ -433,7 +433,6 @@ export function UserDetailPanel({
 								}
 							/>
 							<UserDetailSecuritySection
-								activeSessionCount={user.active_session_count}
 								confirmPassword={confirmPassword}
 								confirmPasswordError={confirmPasswordError}
 								mustChangePassword={user.must_change_password}

@@ -1,5 +1,6 @@
 import { withQuery } from "@/lib/query";
 import type {
+	ActivateAccountRequest,
 	AuthSessionInfo,
 	AuthSessionPage,
 	AuthSessionQuery,
@@ -8,6 +9,8 @@ import type {
 	CaptchaChallengeResponse,
 	ChangePasswordRequest,
 	CheckResp,
+	EmailChangeConfirmed,
+	EmailChangeRequested,
 	ExternalAuthEmailVerificationStartRequest,
 	ExternalAuthEmailVerificationStartResponse,
 	ExternalAuthFinishLoginResponse,
@@ -25,6 +28,7 @@ import type {
 	PasskeyRegisterStartRequest,
 	PasskeyRegisterStartResponse,
 	PasswordResetConfirmRequest,
+	PasswordResetPreview,
 	PasswordResetRequest,
 	PatchPasskeyRequest,
 	PublicCaptchaPolicyResponse,
@@ -271,11 +275,22 @@ export const authService = {
 			"/auth/register/resend",
 			{ identifier },
 		),
+	activateAccount: async (data: ActivateAccountRequest) => {
+		invalidateAuthServiceCaches();
+		return api.post<AuthTokenResponse, ActivateAccountRequest>(
+			"/auth/register/activate",
+			data,
+		);
+	},
 	requestPasswordReset: (data: PasswordResetRequest) =>
 		api.post<
 			OperationData<"request_password_reset">,
 			OperationRequestBody<"request_password_reset">
 		>("/auth/password/reset/request", data),
+	previewPasswordReset: (token: string) =>
+		api.get<PasswordResetPreview>(
+			withQuery("/auth/password/reset/preview", { token }),
+		),
 	confirmPasswordReset: (data: PasswordResetConfirmRequest) =>
 		api.post<
 			OperationData<"confirm_password_reset">,
@@ -318,16 +333,23 @@ export const authService = {
 		return api.post<void>("/auth/logout");
 	},
 	me,
-	requestEmailChange: async (data: RequestEmailChangeRequest) => {
-		const user = await api.post<
-			AuthUserInfo,
+	requestEmailChange: (data: RequestEmailChangeRequest) =>
+		api.post<
+			EmailChangeRequested,
 			OperationRequestBody<"request_email_change">
-		>("/auth/email/change", data);
-		primeMeCache(user);
-		return cloneUser(user);
-	},
+		>("/auth/email/change", data),
 	resendEmailChange: () =>
-		api.post<OperationData<"resend_email_change">>("/auth/email/change/resend"),
+		api.post<EmailChangeRequested>("/auth/email/change/resend"),
+	cancelEmailChange: () =>
+		api.delete<OperationData<"cancel_email_change">>("/auth/email/change"),
+	confirmEmailChange: async (token: string) => {
+		const answer = await api.post<
+			EmailChangeConfirmed,
+			OperationRequestBody<"confirm_email_change">
+		>("/auth/email/change/confirm", { token });
+		invalidateMeCache();
+		return answer;
+	},
 	updateProfile: async (data: UpdateProfileRequest) => {
 		const profile = await api.patch<UserProfileInfo, UpdateProfileRequest>(
 			"/auth/profile",

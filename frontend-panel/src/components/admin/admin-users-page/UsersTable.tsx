@@ -118,11 +118,7 @@ export function UsersTableRow({
 					<div>
 						{t("admin.users.profileCount", { count: user.profile_count })}
 					</div>
-					<div className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
-						{t("admin.users.activeSessionCount", {
-							count: user.active_session_count,
-						})}
-					</div>
+					<EmailStandingBadge standing={user.email_standing} />
 				</div>
 			</TableCell>
 			<TableCell>
@@ -152,7 +148,7 @@ export function UsersTableRow({
 								type="button"
 								variant="ghost"
 								size="icon"
-								disabled={revoking || user.active_session_count === 0}
+								disabled={revoking}
 								onClick={() => onRevokeSessions(user)}
 								aria-label={t("admin.users.revokeSessions")}
 							>
@@ -221,6 +217,30 @@ export function RoleBadge({ userRole }: { userRole: AdminUserInfo["role"] }) {
 				: userRole === "operator"
 					? t("admin.users.role.operator")
 					: t("admin.users.role.user")}
+		</Badge>
+	);
+}
+
+/** Who stands behind the account's address; only `proven` means its owner confirmed it. */
+export function EmailStandingBadge({
+	standing,
+}: {
+	standing: AdminUserInfo["email_standing"];
+}) {
+	const { t } = useTranslation();
+	return (
+		<Badge
+			variant="outline"
+			className={cn(
+				"rounded-md",
+				standing === "proven"
+					? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
+					: standing === "awaiting_activation"
+						? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200"
+						: "border-muted-foreground/30 bg-muted/40 text-muted-foreground",
+			)}
+		>
+			{t(`admin.users.emailStanding.${standing}`)}
 		</Badge>
 	);
 }

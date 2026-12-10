@@ -15,6 +15,9 @@ import { APP_BASE_PATH, accountPaths, publicPaths } from "@/router/routePaths";
 import { authElement, publicElement } from "@/router/routeSuspense";
 
 const InitPage = lazyWithPreload(() => import("@/pages/InitPage"));
+const EmailChangeConfirmPage = lazyWithPreload(
+	() => import("@/pages/EmailChangeConfirmPage"),
+);
 const ForcePasswordChangePage = lazyWithPreload(
 	() => import("@/pages/ForcePasswordChangePage"),
 );
@@ -43,6 +46,10 @@ export const appRoutes: RouteObject[] = [
 					{
 						path: accountPaths.forcePasswordChange,
 						element: authElement(<ForcePasswordChangePage />),
+					},
+					{
+						path: accountPaths.emailChangeConfirm,
+						element: authElement(<EmailChangeConfirmPage />),
 					},
 					...accountRoutes,
 					...adminRoutes,

@@ -9,6 +9,9 @@ const RegisterPage = lazyWithPreload(
 	() => import("@/pages/auth/register-page/RegisterPage"),
 );
 const InvitePage = lazyWithPreload(() => import("@/pages/InvitePage"));
+const ActivateAccountPage = lazyWithPreload(
+	() => import("@/pages/ActivateAccountPage"),
+);
 const ResetPasswordPage = lazyWithPreload(
 	() => import("@/pages/ResetPasswordPage"),
 );
@@ -23,6 +26,11 @@ export const authRoutes = [
 		path: publicPaths.register,
 		element: <GuestOnlyGate />,
 		children: [{ index: true, element: authElement(<RegisterPage />) }],
+	},
+	{
+		path: publicPaths.activate,
+		element: <GuestOnlyGate />,
+		children: [{ index: true, element: authElement(<ActivateAccountPage />) }],
 	},
 	{
 		path: publicPaths.invite,

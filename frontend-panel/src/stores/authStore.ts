@@ -37,7 +37,6 @@ type CachedAuthUser = Pick<
 	| "id"
 	| "must_change_password"
 	| "operator_scopes"
-	| "pending_email"
 	| "profile"
 	| "role"
 	| "status"
@@ -84,6 +83,8 @@ type AuthState = {
 		password: string,
 		captcha?: CaptchaSubmission,
 	) => Promise<void>;
+	/** Activates a self-registered account with its mailed link and signs it in. */
+	activateAccount: (token: string, password: string) => Promise<void>;
 	changePassword: (
 		currentPassword: string,
 		newPassword: string,
@@ -148,8 +149,6 @@ function sanitizeCachedUser(value: unknown): CachedAuthUser | null {
 			typeof source.must_change_password === "boolean"
 				? source.must_change_password
 				: false,
-		pending_email:
-			typeof source.pending_email === "string" ? source.pending_email : null,
 		operator_scopes: Array.isArray(source.operator_scopes)
 			? (source.operator_scopes
 					.map((value) =>
@@ -331,7 +330,6 @@ function syncAdminUser(
 			...currentUser,
 			email: adminUser.email,
 			email_verified: Boolean(adminUser.email_verified_at),
-			pending_email: adminUser.pending_email,
 			profile: adminUser.profile,
 			must_change_password: adminUser.must_change_password,
 			operator_scopes: adminUser.operator_scopes,
@@ -527,6 +525,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		}
 		await syncUserAfterTokenResponse(set, response);
 		return response;
+	},
+	async activateAccount(token, password) {
+		const response = await authService.activateAccount({ token, password });
+		await syncUserAfterTokenResponse(set, response);
 	},
 	async login(identifier, password, captcha) {
 		const response = await authService.login({

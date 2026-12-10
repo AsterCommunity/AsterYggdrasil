@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { UserDetailField } from "./UserDetailField";
 
 export function UserDetailSecuritySection({
-	activeSessionCount,
 	confirmPassword,
 	confirmPasswordError,
 	mustChangePassword,
@@ -23,7 +22,6 @@ export function UserDetailSecuritySection({
 	onPasswordReset,
 	onSessionRevoke,
 }: {
-	activeSessionCount: number;
 	confirmPassword: string;
 	confirmPasswordError?: string;
 	mustChangePassword: boolean;
@@ -141,7 +139,7 @@ export function UserDetailSecuritySection({
 					<Button
 						type="button"
 						variant="destructive"
-						disabled={revokingSessions || activeSessionCount === 0}
+						disabled={revokingSessions}
 						onClick={onSessionRevoke}
 					>
 						<Icon

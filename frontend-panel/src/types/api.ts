@@ -105,6 +105,14 @@ export type AuditPresentationMessage =
 export type AuthTokenResponse = components["schemas"]["AuthTokenResponse"];
 export type ChangePasswordRequest = components["schemas"]["ChangePasswordReq"];
 export type RegisterResponse = components["schemas"]["RegisterResponse"];
+export type ActivateAccountRequest = OperationRequestBody<"activate_account">;
+export type PasswordResetPreview =
+	components["schemas"]["PasswordResetPreview"];
+export type EmailChangeRequested =
+	components["schemas"]["EmailChangeRequested"];
+export type EmailChangeConfirmed =
+	components["schemas"]["EmailChangeConfirmed"];
+export type AdminEmailStanding = components["schemas"]["AdminEmailStanding"];
 export type AuthUserInfo = components["schemas"]["AuthUserInfo"];
 export type AdminUserInfo = components["schemas"]["AdminUserInfo"];
 export type AdminUserListQuery = OperationQuery<"admin_list_users">;

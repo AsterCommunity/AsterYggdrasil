@@ -31,7 +31,6 @@ const forcedUser: AuthUserInfo = {
 	email_verified: true,
 	id: 7,
 	must_change_password: true,
-	pending_email: null,
 	profile: {
 		avatar: { source: "none", url_1024: null, url_512: null, version: 0 },
 		display_name: "Alex",

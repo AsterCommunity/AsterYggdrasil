@@ -330,7 +330,6 @@ describe("PublicTextureDetailPage", () => {
 			email_verified: true,
 			must_change_password: false,
 			operator_scopes: [],
-			pending_email: null,
 			profile: {
 				display_name: null,
 				avatar: {

@@ -9,6 +9,7 @@ export const publicPaths = {
 	home: "/",
 	login: "/app/login",
 	register: "/app/register",
+	activate: "/app/activate",
 	resetPassword: "/app/reset-password",
 	textureLibrary: "/app/textures",
 	textureLibraryDetail: "/app/textures/:textureId",
@@ -25,6 +26,7 @@ export function publicTexturePath(textureId: number | string) {
 export const accountPaths = {
 	home: "/app/account",
 	forcePasswordChange: "/app/force-password-change",
+	emailChangeConfirm: "/app/email-change/confirm",
 	profiles: "/app/account/profiles",
 	wardrobe: "/app/account/wardrobe",
 	audit: "/app/account/audit",

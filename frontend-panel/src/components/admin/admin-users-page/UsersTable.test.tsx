@@ -12,7 +12,6 @@ function user(overrides: Partial<AdminUserInfo> = {}): AdminUserInfo {
 	return createAdminUser({
 		id: 2,
 		profile_count: 1,
-		active_session_count: 2,
 		profile: {
 			display_name: "Display Cat",
 			avatar: {
@@ -116,11 +115,10 @@ describe("UsersTableRow", () => {
 		expect(onDelete).toHaveBeenCalledTimes(1);
 	});
 
-	it("disables revoke when no sessions exist and lets the first account be deleted", () => {
+	it("keeps revoke available and lets the first account be deleted", () => {
 		renderRow(
 			user({
 				id: 1,
-				active_session_count: 0,
 				username: "root",
 				email: "root@example.com",
 			}),
@@ -128,8 +126,19 @@ describe("UsersTableRow", () => {
 
 		expect(
 			screen.getByRole("button", { name: "Revoke sessions" }),
-		).toBeDisabled();
+		).toBeEnabled();
 		expect(screen.getByRole("button", { name: "Delete user" })).toBeEnabled();
+	});
+
+	it.each([
+		["proven", "Email confirmed"],
+		["assumed", "Email assumed"],
+		["unchecked", "Email unchecked"],
+		["awaiting_activation", "Awaiting activation"],
+	] as const)("shows the %s email standing", (standing, label) => {
+		renderRow(user({ email_standing: standing }));
+
+		expect(screen.getByText(label)).toBeInTheDocument();
 	});
 
 	it("shows deleting and revoking spinner states", () => {

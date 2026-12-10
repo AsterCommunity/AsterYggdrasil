@@ -85,13 +85,12 @@ const baseProfile = {
 };
 
 const ownerUser = {
-	active_session_count: 1,
+	email_standing: "proven",
 	created_at: "2026-06-14T00:00:00Z",
 	email: "owner@example.com",
 	email_verified_at: null,
 	id: 1,
 	must_change_password: false,
-	pending_email: null,
 	profile: {
 		avatar: {
 			source: "custom",
