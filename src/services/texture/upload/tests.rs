@@ -12,10 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 async fn state_with_root(root: &Path) -> crate::runtime::AppState {
-    let db = crate::runtime::test_support::connect_in_memory().await;
-    crate::services::ops::config::ensure_defaults(&db)
-        .await
-        .expect("upload test defaults should seed");
+    let database = crate::runtime::test_support::connect_in_memory().await;
     let config = Arc::new(crate::config::Config {
         texture_storage: aster_yggdrasil_texture_storage::TextureStorageConfig {
             backend: "local".to_string(),
@@ -24,7 +21,7 @@ async fn state_with_root(root: &Path) -> crate::runtime::AppState {
         },
         ..Default::default()
     });
-    crate::runtime::test_support::setup_state_with_config(db, config).await
+    crate::runtime::test_support::setup_state_with_config(database, config).await
 }
 
 async fn write_source(root: &Path, bytes: &[u8]) -> PathBuf {

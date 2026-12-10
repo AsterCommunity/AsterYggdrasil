@@ -699,6 +699,57 @@ impl From<aster_forge_config::system::SystemConfigStoreError> for AsterError {
     }
 }
 
+/// A clock reading the database cannot store (a leap second, outside the storable years): the
+/// process clock is wrong, so internal.
+impl From<aster_forge_utils::time::TimestampProblem> for AsterError {
+    fn from(value: aster_forge_utils::time::TimestampProblem) -> Self {
+        Self::internal_error(format!("the clock reading is refused: {value}"))
+    }
+}
+
+/// An idempotency or dedupe key the product built breaks the key rules: a product bug, so
+/// internal.
+impl From<aster_forge_utils::idempotency_key::IdempotencyKeyError> for AsterError {
+    fn from(value: aster_forge_utils::idempotency_key::IdempotencyKeyError) -> Self {
+        Self::internal_error(format!("an idempotency key is refused: {value}"))
+    }
+}
+
+/// A stored setting its typed key refuses: the key and the parse error, never the value.
+impl From<aster_forge_config::system::ConfigReadError> for AsterError {
+    fn from(value: aster_forge_config::system::ConfigReadError) -> Self {
+        Self::config_error(format!(
+            "{value}: {}",
+            std::error::Error::source(&value).map_or_else(String::new, ToString::to_string)
+        ))
+    }
+}
+
+/// Audit store errors by variant: a database failure keeps Forge's classification; a refused
+/// entry, a taken idempotency key, a clock or stamp failure is the product's bug, so internal.
+impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
+    fn from(value: aster_forge_audit::AuditLogStoreError) -> Self {
+        use aster_forge_audit::AuditLogStoreError as E;
+        match value {
+            E::Database(error) => Self::from(error),
+            E::InvalidEntry { .. } | E::IdempotencyConflict | E::Clock(_) | E::AfterInsert(_) => {
+                Self::internal_error(value.to_string())
+            }
+        }
+    }
+}
+
+/// Audit queries: a cursor from another order is the caller's mistake.
+impl From<aster_forge_audit::AuditLogQueryError> for AsterError {
+    fn from(value: aster_forge_audit::AuditLogQueryError) -> Self {
+        use aster_forge_audit::AuditLogQueryError as E;
+        match value {
+            E::Database(error) => Self::from(error),
+            E::CursorOrderMismatch { .. } => Self::validation_error(value.to_string()),
+        }
+    }
+}
+
 impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskCoreError) -> Self {
         let interruption = match &value {

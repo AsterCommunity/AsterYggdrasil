@@ -13,7 +13,13 @@ use std::sync::atomic::AtomicBool;
 
 use actix_web::web;
 
+use aster_forge_mail::MailOutboxComponent;
+use aster_forge_runtime::{Registration, RuntimeComponentBundle, RuntimeComponentRegistry};
+use aster_forge_tasks::{BackgroundTaskComponent, TaskRuntimeStatus};
+
+use crate::runtime::AppState;
 use crate::runtime::role::{RoleHealth, ServeRole};
+use crate::services::mail::outbox::OutboxMailHandler;
 
 /// Assembles and runs the Forge runtime from prepared product state.
 pub async fn run(state: crate::runtime::AppState, role: ServeRole) -> io::Result<()> {
@@ -37,25 +43,8 @@ pub async fn run(state: crate::runtime::AppState, role: ServeRole) -> io::Result
     let metrics_data: web::Data<dyn aster_forge_metrics::MetricsRecorder> =
         web::Data::from(state.get_ref().metrics.clone());
     let app_state = state.get_ref();
+    let components = RoleComponents::new(&state, role).map_err(io::Error::other)?;
 
-    // Queue consumer statuses drive the per-instance consumer component and
-    // the HTTP probes; the scheduled group reports through its own status.
-    let consumer_statuses = if role.consumes_tasks() {
-        crate::services::ops::task::consumer_statuses()
-    } else {
-        Vec::new()
-    };
-    let scheduled_status = aster_forge_tasks::TaskRuntimeStatus::default();
-    // Only consuming roles mount the leased scheduled group; an api process
-    // must report an empty list so probes do not wait on a runner that never
-    // starts.
-    let scheduled_consumers = if role.consumes_tasks() {
-        vec![scheduled_status.clone()]
-    } else {
-        Vec::new()
-    };
-    let initialized = Arc::new(AtomicBool::new(false));
-    let role_initialization = initialized.clone();
     let runtime = aster_forge_runtime::AsterRuntime::builder()
         .component(crate::api::http::http_component(
             crate::api::http::HttpRuntimeConfig {
@@ -68,39 +57,101 @@ pub async fn run(state: crate::runtime::AppState, role: ServeRole) -> io::Result
             metrics_data,
             RoleHealth {
                 role,
-                consumers: consumer_statuses.clone(),
-                scheduled: scheduled_consumers,
+                consumers: components.consumer_statuses.clone(),
+                scheduled: components.scheduled_statuses.clone(),
                 shutdown: Default::default(),
-                initialized,
+                initialized: components.initialized.clone(),
             },
         ))?
-        .component(crate::runtime::tasks::maintenance_component(state.clone()));
-    let runtime = if role.consumes_tasks() {
-        runtime
-            .component(crate::runtime::tasks::task_consumers_component(
-                state.clone(),
-                consumer_statuses,
-            ))
-            .component(crate::runtime::tasks::scheduled_tasks_component(
-                state.clone(),
-                scheduled_status,
-            ))
-    } else {
-        runtime
-    };
-    let runtime = runtime
-        .component(crate::services::mail::outbox_runtime::mail_runtime_component(app_state, role))
-        .component(crate::services::ops::audit::runtime::audit_runtime_component(app_state))
-        .component(crate::db::runtime::database_component(
-            app_state.db_handles.clone(),
-            role.consumes_tasks(),
-        ))
-        .component(role_component(role_initialization));
+        .component(components);
 
     runtime
         .run()
         .await
         .map_err(|error| io::Error::other(error.to_string()))?
+}
+
+/// The components a role runs besides its HTTP service, registered in this order: maintenance,
+/// the task consumers and the leased scheduled group (task-consuming roles), the mail outbox
+/// (task-consuming roles), audit, the database, and the role marker.
+struct RoleComponents {
+    maintenance: BackgroundTaskComponent,
+    consumers: Option<BackgroundTaskComponent>,
+    scheduled: Option<BackgroundTaskComponent>,
+    mail: Option<MailOutboxComponent<OutboxMailHandler>>,
+    audit: aster_forge_audit::AuditComponent<AppState>,
+    database: aster_forge_runtime::DatabaseRuntimeComponent,
+    /// The queue consumers' and the mail outbox runner's statuses, for the role's health.
+    consumer_statuses: Vec<TaskRuntimeStatus>,
+    /// The leased scheduled group's status, for the role's health.
+    scheduled_statuses: Vec<TaskRuntimeStatus>,
+    /// Flipped by the role marker once every component started.
+    initialized: Arc<AtomicBool>,
+}
+
+impl RoleComponents {
+    /// The components of `role` over `state`.
+    ///
+    /// # Errors
+    /// Returns the task error when the task consumer's lease policy is refused.
+    fn new(state: &web::Data<AppState>, role: ServeRole) -> crate::errors::Result<Self> {
+        let app_state = state.get_ref();
+        let consumers = role
+            .consumes_tasks()
+            .then(|| crate::runtime::tasks::task_consumers_component(state.clone()))
+            .transpose()?;
+        let (scheduled, scheduled_status) = role
+            .consumes_tasks()
+            .then(|| crate::runtime::tasks::scheduled_tasks_component(state.clone()))
+            .unzip();
+        let mail = crate::services::mail::outbox_runtime::mail_runtime_component(app_state, role);
+        let mut consumer_statuses = consumers
+            .as_ref()
+            .map(BackgroundTaskComponent::consumer_statuses)
+            .unwrap_or_default();
+        consumer_statuses.extend(mail.as_ref().map(MailOutboxComponent::status));
+        let audit_after: &'static [&'static str] = if mail.is_some() {
+            &[aster_forge_mail::MAIL_OUTBOX_COMPONENT]
+        } else {
+            &[]
+        };
+        Ok(Self {
+            maintenance: crate::runtime::tasks::maintenance_component(state.clone()),
+            consumers,
+            scheduled,
+            mail,
+            audit: crate::services::ops::audit::runtime::audit_runtime_component(
+                app_state,
+                audit_after,
+            ),
+            database: crate::db::runtime::database_component(
+                app_state.db_handles.clone(),
+                role.consumes_tasks(),
+            ),
+            consumer_statuses,
+            scheduled_statuses: scheduled_status.into_iter().collect(),
+            initialized: Arc::new(AtomicBool::new(false)),
+        })
+    }
+}
+
+impl RuntimeComponentBundle for RoleComponents {
+    fn register(self, registry: &mut RuntimeComponentRegistry, _: Registration) {
+        registry.register_bundle(self.maintenance);
+        if let Some(consumers) = self.consumers {
+            registry.register_bundle(consumers);
+        }
+        if let Some(scheduled) = self.scheduled {
+            registry.register_bundle(scheduled);
+        }
+        if let Some(mail) = self.mail {
+            registry.register_bundle(mail);
+        }
+        registry
+            .register_bundle(self.audit)
+            .register_bundle(self.database);
+        register_role_marker(registry, self.initialized);
+    }
 }
 
 fn http_worker_count(configured_workers: usize, serves_api: bool) -> usize {
@@ -116,29 +167,21 @@ fn http_worker_count(configured_workers: usize, serves_api: bool) -> usize {
 /// Startup marker that flips [`RoleHealth`] to ready once every component has
 /// started. Naming follows the AsterDrive `process_role` component so dashboards
 /// can treat both products uniformly.
-fn role_component(
-    initialized: Arc<AtomicBool>,
-) -> aster_forge_runtime::RuntimeComponentBundleRegistration<
-    impl aster_forge_runtime::RuntimeComponentBundle,
-> {
-    aster_forge_runtime::runtime_component(
-        move |registry: &mut aster_forge_runtime::RuntimeComponentRegistry| {
-            let initialization = initialized.clone();
-            registry.component_startup(
-                "process_role",
-                aster_forge_runtime::RuntimeComponentKind::Core,
-                "role_initialized",
-                aster_forge_runtime::StartupPhaseFailurePolicy::Required,
-                move || {
-                    let initialization = initialization.clone();
-                    async move {
-                        initialization.store(true, std::sync::atomic::Ordering::Release);
-                        Ok(())
-                    }
-                },
-            );
-        },
-    )
+fn register_role_marker(registry: &mut RuntimeComponentRegistry, initialized: Arc<AtomicBool>) {
+    registry
+        .component("process_role")
+        .kind(aster_forge_runtime::RuntimeComponentKind::Core)
+        .startup(
+            "role_initialized",
+            aster_forge_runtime::StartupPhaseFailurePolicy::Required,
+            move || {
+                let initialized = initialized.clone();
+                async move {
+                    initialized.store(true, std::sync::atomic::Ordering::Release);
+                    Ok(())
+                }
+            },
+        );
 }
 
 #[cfg(test)]
@@ -146,7 +189,6 @@ mod tests {
     use super::http_worker_count;
     use crate::runtime::AppState;
     use crate::runtime::role::ServeRole;
-    use aster_forge_runtime::RuntimeComponentBundle;
 
     #[test]
     fn worker_count_uses_cpu_count_when_configured_zero() {
@@ -177,9 +219,8 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT,
                 crate::components::SCHEDULED_TASKS_COMPONENT,
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT,
-                aster_forge_audit::AUDIT_MANAGER_COMPONENT,
-                aster_forge_audit::AUDIT_LOGS_COMPONENT,
-                aster_forge_db::DATABASE_COMPONENT,
+                aster_forge_audit::AUDIT_COMPONENT,
+                aster_forge_runtime::DATABASE_COMPONENT,
                 "process_role",
             ],
         );
@@ -190,7 +231,7 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT.to_string(),
                 crate::components::SCHEDULED_TASKS_COMPONENT.to_string(),
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT.to_string(),
-                aster_forge_audit::AUDIT_MANAGER_COMPONENT.to_string(),
+                aster_forge_audit::AUDIT_COMPONENT.to_string(),
             ],
         );
     }
@@ -205,6 +246,7 @@ mod tests {
         for component in [
             crate::components::TASK_CONSUMERS_COMPONENT,
             crate::components::SCHEDULED_TASKS_COMPONENT,
+            aster_forge_mail::MAIL_OUTBOX_COMPONENT,
         ] {
             assert!(
                 !names.contains(&component),
@@ -215,8 +257,7 @@ mod tests {
             &registry,
             vec![
                 aster_forge_tasks::BACKGROUND_TASKS_COMPONENT.to_string(),
-                aster_forge_mail::MAIL_OUTBOX_COMPONENT.to_string(),
-                aster_forge_audit::AUDIT_MANAGER_COMPONENT.to_string(),
+                aster_forge_audit::AUDIT_COMPONENT.to_string(),
             ],
         );
     }
@@ -244,17 +285,16 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT.to_string(),
                 crate::components::SCHEDULED_TASKS_COMPONENT.to_string(),
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT.to_string(),
-                aster_forge_audit::AUDIT_MANAGER_COMPONENT.to_string(),
+                aster_forge_audit::AUDIT_COMPONENT.to_string(),
             ],
         );
     }
 
     #[tokio::test]
     async fn maintenance_component_registers_shutdown_phase_without_task_definitions() {
-        let registry = aster_forge_runtime::RuntimeComponentRegistry::configured(|registry| {
-            aster_forge_tasks::background_task_component(aster_forge_tasks::BackgroundTasks::new())
-                .register(registry);
-        });
+        let state = actix_web::web::Data::new(crate::runtime::test_support::setup_state().await);
+        let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
+        registry.register_bundle(crate::runtime::tasks::maintenance_component(state));
 
         let descriptor = registry
             .descriptor(aster_forge_tasks::BACKGROUND_TASKS_COMPONENT)
@@ -273,43 +313,11 @@ mod tests {
 
     async fn role_registry(role: ServeRole) -> aster_forge_runtime::RuntimeComponentRegistry {
         let state: AppState = crate::runtime::test_support::setup_state().await;
-        let db_handles = state.db_handles.clone();
-        // The FromShutdown component shapes only mount on the runtime builder;
-        // these bundle equivalents carry the same component names and filters,
-        // which is what the shutdown dependency graph is derived from.
-        aster_forge_runtime::RuntimeComponentRegistry::configured(|registry| {
-            aster_forge_tasks::background_task_component(aster_forge_tasks::BackgroundTasks::new())
-                .register(registry);
-            if role.consumes_tasks() {
-                // Mirrors production wiring: queue consumers mount without
-                // definitions; the scheduled group carries them.
-                aster_forge_runtime::runtime_component(
-                    aster_forge_tasks::BackgroundTaskRuntimeComponent::new(
-                        aster_forge_tasks::BackgroundTasks::new(),
-                    )
-                    .named(crate::components::TASK_CONSUMERS_COMPONENT),
-                )
-                .register(registry);
-                aster_forge_runtime::runtime_component(
-                    aster_forge_tasks::BackgroundTaskRuntimeDefinitionsComponent::new(
-                        aster_forge_tasks::BackgroundTasks::new(),
-                        crate::services::ops::task::registered_system_runtime_tasks(),
-                    )
-                    .named(crate::components::SCHEDULED_TASKS_COMPONENT),
-                )
-                .register(registry);
-            }
-            crate::services::mail::outbox_runtime::mail_runtime_component(&state, role)
-                .register(registry);
-            crate::services::ops::audit::runtime::audit_runtime_component(&state)
-                .register(registry);
-            crate::db::runtime::database_component(db_handles, role.consumes_tasks())
-                .register(registry);
-            super::role_component(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
-                false,
-            )))
-            .register(registry);
-        })
+        let components = super::RoleComponents::new(&actix_web::web::Data::new(state), role)
+            .expect("the role's components should build");
+        let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
+        registry.register_bundle(components);
+        registry
     }
 
     fn component_names(
@@ -335,7 +343,7 @@ mod tests {
     ) {
         assert_eq!(
             registry
-                .descriptor(aster_forge_db::DATABASE_COMPONENT)
+                .descriptor(aster_forge_runtime::DATABASE_COMPONENT)
                 .expect("database component should be registered")
                 .dependencies,
             expected

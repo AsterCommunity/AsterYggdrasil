@@ -70,17 +70,10 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
 
     pub(in crate::services::ops::task) fn dedupe_key(
         mut self,
-        dedupe_key: aster_forge_tasks::TaskDedupeKey,
+        dedupe_key: aster_forge_utils::idempotency_key::IdempotencyKey,
     ) -> Self {
-        self.dedupe_key = Some(dedupe_key.into_string());
+        self.dedupe_key = Some(dedupe_key.as_str().to_owned());
         self
-    }
-
-    pub(in crate::services::ops::task) fn dedupe_key_str(
-        self,
-        dedupe_key: impl Into<String>,
-    ) -> Result<Self> {
-        Ok(self.dedupe_key(aster_forge_tasks::TaskDedupeKey::new(dedupe_key)?))
     }
 
     pub(in crate::services::ops::task) fn next_run_at(
@@ -153,7 +146,7 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
 
     fn steps_json(&self) -> Result<Option<StoredTaskSteps>> {
         if self.include_steps {
-            serialize_task_steps(&registry::initial_task_steps(S::KIND)).map(Some)
+            serialize_task_steps(&registry::initial_task_steps(S::KIND, self.created_at)).map(Some)
         } else {
             Ok(None)
         }

@@ -481,8 +481,8 @@ mod task_and_lookup_tests {
         let mut config = crate::config::Config::default();
         config.texture_storage.local_root = root.join("storage").to_string_lossy().into_owned();
         config.server.temp_dir = root.join("tmp").to_string_lossy().into_owned();
-        let db = test_support::connect_in_memory().await;
-        test_support::setup_state_with_config(db, std::sync::Arc::new(config)).await
+        let database = test_support::connect_in_memory().await;
+        test_support::setup_state_with_config(database, std::sync::Arc::new(config)).await
     }
 
     fn steve_payload(model: MinecraftTextureModel) -> TexturePreviewGenerateTaskPayload {
@@ -713,8 +713,8 @@ mod variant_identity_tests {
         let mut config = crate::config::Config::default();
         config.texture_storage.local_root = root.join("storage").to_string_lossy().into_owned();
         config.server.temp_dir = root.join("tmp").to_string_lossy().into_owned();
-        let db = test_support::connect_in_memory().await;
-        test_support::setup_state_with_config(db, std::sync::Arc::new(config)).await
+        let database = test_support::connect_in_memory().await;
+        test_support::setup_state_with_config(database, std::sync::Arc::new(config)).await
     }
 
     fn expected_file_name(
@@ -787,7 +787,7 @@ mod variant_identity_tests {
 #[cfg(test)]
 mod execution_paths_tests {
     use super::*;
-    use crate::runtime::{AppState, AppStateParts, test_support};
+    use crate::runtime::{AppState, test_support};
     use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
     use aster_forge_tasks::TaskRetryClass;
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
@@ -804,8 +804,8 @@ mod execution_paths_tests {
         let mut config = crate::config::Config::default();
         config.texture_storage.local_root = root.join("storage").to_string_lossy().into_owned();
         config.server.temp_dir = root.join("tmp").to_string_lossy().into_owned();
-        let db = test_support::connect_in_memory().await;
-        test_support::setup_state_with_config(db, std::sync::Arc::new(config)).await
+        let database = test_support::connect_in_memory().await;
+        test_support::setup_state_with_config(database, std::sync::Arc::new(config)).await
     }
 
     struct FailingUploadStorage;
@@ -890,18 +890,8 @@ mod execution_paths_tests {
     #[tokio::test]
     async fn storage_upload_failure_is_retryable_internal_error() {
         let state = isolated_state().await;
-        let rebuilt = AppState::from_parts(AppStateParts {
-            db_handles: state.db_handles.clone(),
-            config: state.config().clone(),
-            runtime_config: state.runtime_config().clone(),
-            cache: state.cache().clone(),
-            texture_storage: std::sync::Arc::new(FailingUploadStorage),
-            mail_sender: state.mail_sender().clone(),
-            config_sync: state.config_sync().clone(),
-            metrics: state.metrics().clone(),
-            audit_writer: state.audit_writer().clone(),
-        })
-        .expect("failing-upload AppState should build");
+        let mut rebuilt = state.clone();
+        rebuilt.texture_storage = std::sync::Arc::new(FailingUploadStorage);
 
         let outcome = generate_preview_object(&rebuilt, &preview_payload()).await;
         let error = outcome.expect_err("upload failure must surface as an error");

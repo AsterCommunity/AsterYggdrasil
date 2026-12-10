@@ -4,14 +4,15 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::config::{RuntimeConfig, branding, mail, site_url};
+use crate::config::mail::MailTemplate;
+use crate::config::{RuntimeConfig, branding, site_url};
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_mail::StoredMailPayload;
 use aster_forge_mail::{
-    MailTemplateCatalog, MailTemplateCatalogBuilder, MailTemplateDefinition,
-    MailTemplateRegistryError, RenderedMail, TemplateVariableGroup, TemplateVariableSpec,
-    escape_html,
+    MailTemplateCatalog, MailTemplateCatalogBuilder, MailTemplateCatalogError,
+    MailTemplateDefinition, RenderedMail, TemplateVariableGroup, TemplateVariableSpec,
 };
-use aster_forge_mail::{MailTemplateCode, StoredMailPayload};
+use aster_forge_utils::html::escape_html;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Variables for the `register_activation` template, stored as JSON on the
@@ -268,20 +269,18 @@ impl MailTemplatePayload {
         })
     }
 
-    /// Template code this payload renders under.
-    pub fn template_code(&self) -> MailTemplateCode {
+    /// The template this payload renders under.
+    pub const fn template(&self) -> MailTemplate {
         match self {
-            Self::RegisterActivation(_) => MailTemplateCode::RegisterActivation,
-            Self::ContactChangeConfirmation(_) => MailTemplateCode::ContactChangeConfirmation,
-            Self::PasswordReset(_) => MailTemplateCode::PasswordReset,
-            Self::PasswordResetNotice(_) => MailTemplateCode::PasswordResetNotice,
-            Self::ContactChangeNotice(_) => MailTemplateCode::ContactChangeNotice,
-            Self::ExternalAuthEmailVerification(_) => {
-                MailTemplateCode::ExternalAuthEmailVerification
-            }
-            Self::LoginEmailCode(_) => MailTemplateCode::LoginEmailCode,
-            Self::UserInvitation(_) => MailTemplateCode::UserInvitation,
-            Self::EmailAddressInUse(_) => MailTemplateCode::EmailAddressInUse,
+            Self::RegisterActivation(_) => MailTemplate::RegisterActivation,
+            Self::ContactChangeConfirmation(_) => MailTemplate::ContactChangeConfirmation,
+            Self::PasswordReset(_) => MailTemplate::PasswordReset,
+            Self::PasswordResetNotice(_) => MailTemplate::PasswordResetNotice,
+            Self::ContactChangeNotice(_) => MailTemplate::ContactChangeNotice,
+            Self::ExternalAuthEmailVerification(_) => MailTemplate::ExternalAuthEmailVerification,
+            Self::LoginEmailCode(_) => MailTemplate::LoginEmailCode,
+            Self::UserInvitation(_) => MailTemplate::UserInvitation,
+            Self::EmailAddressInUse(_) => MailTemplate::EmailAddressInUse,
         }
     }
 
@@ -305,45 +304,41 @@ impl MailTemplatePayload {
     }
 
     /// Decodes a stored outbox payload back into the typed variant selected
-    /// by `template_code`; fails when the stored JSON does not match.
-    pub fn from_stored(
-        template_code: MailTemplateCode,
-        payload: &StoredMailPayload,
-    ) -> Result<Self> {
-        match template_code {
-            MailTemplateCode::RegisterActivation => Ok(Self::RegisterActivation(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
-            MailTemplateCode::ContactChangeConfirmation => Ok(Self::ContactChangeConfirmation(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
-            MailTemplateCode::PasswordReset => Ok(Self::PasswordReset(deserialize_payload(
-                template_code,
+    /// by `template`; fails when the stored JSON does not match.
+    pub fn from_stored(template: MailTemplate, payload: &StoredMailPayload) -> Result<Self> {
+        match template {
+            MailTemplate::RegisterActivation => Ok(Self::RegisterActivation(deserialize_payload(
+                template,
                 payload.as_ref(),
             )?)),
-            MailTemplateCode::PasswordResetNotice => Ok(Self::PasswordResetNotice(
-                deserialize_payload(template_code, payload.as_ref())?,
+            MailTemplate::ContactChangeConfirmation => Ok(Self::ContactChangeConfirmation(
+                deserialize_payload(template, payload.as_ref())?,
             )),
-            MailTemplateCode::ContactChangeNotice => Ok(Self::ContactChangeNotice(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
-            MailTemplateCode::ExternalAuthEmailVerification => {
-                Ok(Self::ExternalAuthEmailVerification(deserialize_payload(
-                    template_code,
-                    payload.as_ref(),
-                )?))
-            }
-            MailTemplateCode::LoginEmailCode => Ok(Self::LoginEmailCode(deserialize_payload(
-                template_code,
+            MailTemplate::PasswordReset => Ok(Self::PasswordReset(deserialize_payload(
+                template,
                 payload.as_ref(),
             )?)),
-            MailTemplateCode::UserInvitation => Ok(Self::UserInvitation(deserialize_payload(
-                template_code,
+            MailTemplate::PasswordResetNotice => Ok(Self::PasswordResetNotice(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::ContactChangeNotice => Ok(Self::ContactChangeNotice(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::ExternalAuthEmailVerification => Ok(Self::ExternalAuthEmailVerification(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::LoginEmailCode => Ok(Self::LoginEmailCode(deserialize_payload(
+                template,
                 payload.as_ref(),
             )?)),
-            MailTemplateCode::EmailAddressInUse => Ok(Self::EmailAddressInUse(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
+            MailTemplate::UserInvitation => Ok(Self::UserInvitation(deserialize_payload(
+                template,
+                payload.as_ref(),
+            )?)),
+            MailTemplate::EmailAddressInUse => Ok(Self::EmailAddressInUse(deserialize_payload(
+                template,
+                payload.as_ref(),
+            )?)),
         }
     }
 }
@@ -453,55 +448,55 @@ const USER_INVITATION_VARIABLES: &[TemplateVariableSpec] = &[
 
 const MAIL_TEMPLATE_DEFINITIONS: &[MailTemplateDefinition] = &[
     MailTemplateDefinition::new(
-        "register_activation",
+        MailTemplate::RegisterActivation.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_register_activation",
         REGISTER_ACTIVATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "contact_change_confirmation",
+        MailTemplate::ContactChangeConfirmation.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_contact_change_confirmation",
         CONTACT_CHANGE_CONFIRMATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "password_reset",
+        MailTemplate::PasswordReset.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_password_reset",
         PASSWORD_RESET_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "password_reset_notice",
+        MailTemplate::PasswordResetNotice.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_password_reset_notice",
         PASSWORD_RESET_NOTICE_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "contact_change_notice",
+        MailTemplate::ContactChangeNotice.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_contact_change_notice",
         CONTACT_CHANGE_NOTICE_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "external_auth_email_verification",
+        MailTemplate::ExternalAuthEmailVerification.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_external_auth_email_verification",
         EXTERNAL_AUTH_EMAIL_VERIFICATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "login_email_code",
+        MailTemplate::LoginEmailCode.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_login_email_code",
         LOGIN_EMAIL_CODE_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "user_invitation",
+        MailTemplate::UserInvitation.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_user_invitation",
         USER_INVITATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "email_address_in_use",
+        MailTemplate::EmailAddressInUse.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_email_address_in_use",
         EMAIL_ADDRESS_IN_USE_VARIABLES,
@@ -515,7 +510,7 @@ pub fn register_mail_templates(builder: &mut MailTemplateCatalogBuilder) {
 }
 
 fn mail_template_catalog() -> Result<&'static MailTemplateCatalog> {
-    static CATALOG: OnceLock<std::result::Result<MailTemplateCatalog, MailTemplateRegistryError>> =
+    static CATALOG: OnceLock<std::result::Result<MailTemplateCatalog, MailTemplateCatalogError>> =
         OnceLock::new();
     CATALOG
         .get_or_init(|| MailTemplateCatalog::from_registrars(&[register_mail_templates]))
@@ -542,10 +537,10 @@ pub fn list_template_variable_groups() -> Result<Vec<TemplateVariableGroup>> {
 /// from the payload token. HTML values are escaped; text values are not.
 pub fn render(
     runtime_config: &RuntimeConfig,
-    template_code: MailTemplateCode,
+    template: MailTemplate,
     payload: &StoredMailPayload,
 ) -> Result<RenderedMail> {
-    let placeholders = match MailTemplatePayload::from_stored(template_code, payload)? {
+    let placeholders = match MailTemplatePayload::from_stored(template, payload)? {
         MailTemplatePayload::RegisterActivation(payload) => {
             let verification_url = app_link(runtime_config, "/activate", &payload.token);
             placeholder_set(
@@ -674,9 +669,10 @@ pub fn render(
         ),
     };
 
+    let templates = runtime_config.mail_templates();
     Ok(aster_forge_mail::render_template(
-        &mail::template_subject(runtime_config, template_code),
-        &mail::template_html(runtime_config, template_code),
+        templates.subject(template),
+        templates.body(template),
         &placeholders,
     ))
 }
@@ -725,11 +721,11 @@ fn normalize_mail_template_lang(value: &str) -> String {
 }
 
 fn deserialize_payload<T: DeserializeOwned>(
-    template_code: MailTemplateCode,
+    template: MailTemplate,
     payload_json: &str,
 ) -> Result<T> {
     serde_json::from_str(payload_json).map_aster_err_ctx(
-        &format!("failed to decode {} mail payload", template_code.as_str()),
+        &format!("failed to decode {} mail payload", template.code()),
         AsterError::internal_error,
     )
 }
@@ -764,225 +760,4 @@ fn placeholder_set(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        MailTemplateCode, MailTemplatePayload, list_template_variable_groups, render,
-        validate_template_registry,
-    };
-    use crate::config::RuntimeConfig;
-    use crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE;
-    use aster_forge_db::system_config;
-    use chrono::Utc;
-
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
-            id: 1,
-            key: key.to_string(),
-            value: value.to_string(),
-            value_type: aster_forge_config::system::ConfigValueType::Multiline,
-            requires_restart: false,
-            is_sensitive: false,
-            source: aster_forge_config::system::ConfigSource::System,
-            visibility: aster_forge_config::system::ConfigVisibility::Private,
-            namespace: String::new(),
-            category: CONFIG_CATEGORY_MAIL_TEMPLATE.to_string(),
-            description: "test".to_string(),
-            updated_at: Utc::now(),
-            updated_by: None,
-        }
-    }
-
-    #[test]
-    fn render_password_reset_links_into_the_app() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::password_reset("steve", "token-123", "Skins");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(&runtime_config, MailTemplateCode::PasswordReset, &stored).unwrap();
-
-        assert!(
-            rendered
-                .text_body
-                .contains("/app/reset-password?token=token-123"),
-            "{}",
-            rendered.text_body
-        );
-    }
-
-    #[test]
-    fn render_email_address_in_use_names_no_account() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::email_address_in_use("Skins & Capes");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(
-            &runtime_config,
-            MailTemplateCode::EmailAddressInUse,
-            &stored,
-        )
-        .unwrap();
-
-        assert!(rendered.subject.contains("Skins & Capes"));
-        assert!(rendered.html_body.contains("Skins &amp; Capes"));
-        assert!(!rendered.html_body.contains("{{"), "{}", rendered.html_body);
-    }
-
-    #[test]
-    fn render_register_activation_builds_link_and_escapes_html() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::register_activation("A&B", "token-123", "Drive & Files");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(
-            &runtime_config,
-            MailTemplateCode::RegisterActivation,
-            &stored,
-        )
-        .unwrap();
-
-        assert!(
-            rendered.text_body.contains("/app/activate?token=token-123"),
-            "{}",
-            rendered.text_body
-        );
-        assert!(rendered.html_body.starts_with("<!doctype html>"));
-        assert!(rendered.html_body.contains("A&amp;B"));
-        assert!(rendered.html_body.contains("Drive &amp; Files"));
-        assert!(rendered.subject.contains("Drive & Files"));
-    }
-
-    #[test]
-    fn render_external_auth_email_verification_builds_link_and_escapes_html() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::external_auth_email_verification(
-            "oidc+user@example.com",
-            "token-123",
-            "Acme <SSO>",
-            "Drive & Files",
-            "30 minutes",
-        );
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(
-            &runtime_config,
-            MailTemplateCode::ExternalAuthEmailVerification,
-            &stored,
-        )
-        .unwrap();
-
-        assert!(
-            rendered
-                .text_body
-                .contains("/api/v1/auth/external-auth/email-verification/confirm?token=token-123",)
-        );
-        assert!(rendered.html_body.contains("oidc+user@example.com"));
-        assert!(rendered.html_body.contains("Acme &lt;SSO&gt;"));
-        assert!(rendered.html_body.contains("Drive &amp; Files"));
-        assert!(rendered.html_body.contains("30 minutes"));
-        assert!(rendered.subject.contains("Drive & Files"));
-        assert!(rendered.text_body.contains("Acme <SSO>"));
-    }
-
-    #[test]
-    fn external_auth_email_verification_variables_exclude_username() {
-        validate_template_registry().unwrap();
-        let groups = list_template_variable_groups().unwrap();
-        let group = groups
-            .iter()
-            .find(|group| group.template_code == "external_auth_email_verification")
-            .expect("external auth email verification variable group should exist");
-        let tokens = group
-            .variables
-            .iter()
-            .map(|variable| variable.token.as_str())
-            .collect::<Vec<_>>();
-
-        assert_eq!(
-            tokens,
-            vec![
-                "{{email}}",
-                "{{verification_url}}",
-                "{{provider_name}}",
-                "{{site_name}}",
-                "{{expires_in}}",
-            ]
-        );
-        assert!(!tokens.contains(&"{{username}}"));
-    }
-
-    #[test]
-    fn render_login_email_code_sets_default_html_lang() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::login_email_code(
-            "Alice",
-            "12345678",
-            "Drive & Files",
-            "5 minutes",
-        );
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(&runtime_config, MailTemplateCode::LoginEmailCode, &stored).unwrap();
-
-        assert!(rendered.html_body.contains("<html lang=\"en\">"));
-        assert!(rendered.html_body.contains("12345678"));
-    }
-
-    #[test]
-    fn all_mail_template_variable_groups_include_site_name() {
-        for group in list_template_variable_groups().unwrap() {
-            assert!(
-                group
-                    .variables
-                    .iter()
-                    .any(|variable| variable.token == "{{site_name}}"),
-                "{} should expose site_name",
-                group.template_code
-            );
-        }
-    }
-
-    #[test]
-    fn stored_mail_payload_round_trips_with_template_code() {
-        let payload = MailTemplatePayload::contact_change_notice(
-            "Alice",
-            "old@example.com",
-            "new@example.com",
-            "AsterYggdrasil",
-        );
-        let stored = payload.to_stored().unwrap();
-
-        let decoded =
-            MailTemplatePayload::from_stored(MailTemplateCode::ContactChangeNotice, &stored)
-                .unwrap();
-
-        assert_eq!(decoded, payload);
-    }
-
-    #[test]
-    fn html_to_text_generates_multiline_fallback() {
-        let html = "<p>Hello &amp; welcome</p><p><a href=\"https://example.com\">https://example.com</a></p>";
-
-        assert_eq!(
-            aster_forge_mail::html_to_text(html),
-            "Hello & welcome\nhttps://example.com"
-        );
-    }
-
-    #[test]
-    fn html_to_text_ignores_head_content() {
-        let html = "<!doctype html><html><head><title>Ignore me</title><style>.note { color: red; }</style></head><body><p>Hello</p></body></html>";
-
-        assert_eq!(aster_forge_mail::html_to_text(html), "Hello");
-    }
-
-    #[test]
-    fn render_keeps_existing_full_html_documents() {
-        let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(config_model(
-            crate::config::definitions::MAIL_TEMPLATE_PASSWORD_RESET_HTML.key(),
-            "<!doctype html><html><body><p>Hello {{username}}</p></body></html>",
-        ));
-
-        let payload = MailTemplatePayload::password_reset("Alice", "token-123", "AsterYggdrasil");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(&runtime_config, MailTemplateCode::PasswordReset, &stored).unwrap();
-
-        assert_eq!(rendered.html_body.matches("<html").count(), 1);
-        assert!(rendered.html_body.contains("<p>Hello Alice</p>"));
-    }
-}
+mod tests;

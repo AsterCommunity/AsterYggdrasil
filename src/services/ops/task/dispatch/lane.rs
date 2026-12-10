@@ -1,4 +1,3 @@
-use crate::config::operations;
 use crate::runtime::RuntimeConfigRuntimeState;
 use aster_yggdrasil_model::types::task::BackgroundTaskKind;
 
@@ -7,6 +6,14 @@ use super::super::registry;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TaskLane {
     Fallback,
+}
+
+impl aster_forge_tasks::DispatchLane for TaskLane {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Fallback => "fallback",
+        }
+    }
 }
 
 pub(super) type TaskLaneConfig = aster_forge_tasks::TaskLaneConfig<BackgroundTaskKind, TaskLane>;

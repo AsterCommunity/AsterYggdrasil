@@ -1,24 +1,21 @@
-use crate::config::operations;
 use crate::db::repository::background_task_repo;
 use crate::errors::Result;
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::AppState;
 use aster_forge_db::transaction;
 use aster_forge_tasks::TaskLease;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::BackgroundTaskKind;
 
-use super::TASK_PROCESSING_STALE_SECS;
+use super::super::TASK_LEASE_TTL;
 use super::lane::{TaskLane, TaskLaneConfig, task_lane};
 
-struct BackgroundTaskClaimStore<'a, State> {
-    state: &'a State,
+struct BackgroundTaskClaimStore<'a> {
+    state: &'a AppState,
 }
 
 #[async_trait::async_trait]
-impl<State> aster_forge_tasks::TaskClaimStore<background_task::Model, BackgroundTaskKind, TaskLane>
-    for BackgroundTaskClaimStore<'_, State>
-where
-    State: DatabaseRuntimeState + RuntimeConfigRuntimeState + Sync,
+impl aster_forge_tasks::TaskClaimStore<background_task::Model, BackgroundTaskKind, TaskLane>
+    for BackgroundTaskClaimStore<'_>
 {
     type Error = crate::errors::AsterError;
 
@@ -28,7 +25,8 @@ where
     /// processing-token CAS all run inside one transaction: the shared quota
     /// row is locked first, the currently active task count is rechecked
     /// against `lane_config.limit`, and only then are due rows claimed with
-    /// fenced token updates.
+    /// fenced token updates. The claim's time is one clock reading taken after the quota row
+    /// lock (#169): due rows, reclaimable rows and the new leases' expiry all derive from it.
     async fn claim(
         &self,
         request: aster_forge_tasks::TaskClaimRequest<BackgroundTaskKind, TaskLane>,
@@ -37,7 +35,7 @@ where
         let claim_limit = aster_forge_tasks::claim_limit_to_u64(request.max_claim);
 
         transaction::with_transaction(self.state.writer_db(), async |txn| {
-            let _concurrency_setting = self
+            let quota = self
                 .state
                 .system_config()
                 .lock_key_in(
@@ -45,12 +43,12 @@ where
                     crate::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
                 )
                 .await?;
-            let active = background_task_repo::count_active_processing_by_kinds(
-                txn,
-                request.now,
-                lane_config.kinds,
-            )
-            .await?;
+            let now = self.state.clock().now(&quota)?;
+            let stale_before = request.lease_ttl.stale_before(now);
+            let lease_expires_at = request.lease_ttl.expires_at(now);
+            let active =
+                background_task_repo::count_active_processing_by_kinds(txn, now, lane_config.kinds)
+                    .await?;
             let available = aster_forge_tasks::available_lane_capacity(lane_config.limit, active);
             if available == 0 {
                 tracing::debug!(
@@ -64,8 +62,8 @@ where
 
             let due = background_task_repo::list_claimable_by_kinds(
                 txn,
-                request.now,
-                request.stale_before,
+                now,
+                stale_before,
                 lane_config.kinds,
                 claim_limit,
             )
@@ -82,10 +80,10 @@ where
                     txn,
                     candidate.task_id,
                     candidate.expected_processing_token,
-                    request.now,
-                    request.stale_before,
+                    now,
+                    stale_before,
                     candidate.next_processing_token,
-                    request.lease_expires_at,
+                    lease_expires_at,
                 )
                 .await?;
                 if !did_claim {
@@ -107,7 +105,7 @@ where
 }
 
 pub(super) async fn claim_due_for_lane(
-    state: &(impl DatabaseRuntimeState + Sync),
+    state: &AppState,
     lane_config: TaskLaneConfig,
     max_claim: usize,
 ) -> Result<Vec<(background_task::Model, TaskLease)>> {
@@ -115,7 +113,7 @@ pub(super) async fn claim_due_for_lane(
         &BackgroundTaskClaimStore { state },
         lane_config,
         max_claim,
-        TASK_PROCESSING_STALE_SECS,
+        TASK_LEASE_TTL,
         task_lane,
     )
     .await

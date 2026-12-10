@@ -5,11 +5,15 @@ use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::AccountKernel;
+use crate::services::mail::outbox::{
+    MailOutbox, OutboxMailHandler, OutboxMailHandlerParts, mail_outbox,
+};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_db::DbHandles;
-use aster_forge_mail::MailSender;
+use aster_forge_db::clock::Clock;
+use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
@@ -49,6 +53,18 @@ pub struct AppState {
     pub audit_store: aster_forge_audit::AuditLogStore,
     /// Forge's system config store, connected to the writer.
     pub system_config: SystemConfigStore,
+    /// Forge's mail outbox store: business transactions queue mail through it.
+    pub mail_outbox_store: MailOutboxStore,
+    /// The process clock the Forge stores read; product code dating rows after its locks reads
+    /// it too.
+    pub clock: Clock,
+    /// Forge's runtime lease store: the leased scheduled maintenance group's lease.
+    pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
+    /// Forge's scheduled task store: the maintenance tasks' due runs.
+    pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
+    /// The mail outbox dispatcher; its wakeup is notified after a transaction that queued mail
+    /// commits.
+    pub mail_outbox: MailOutbox,
     /// Monotonic instant the process state was assembled, used for uptime.
     pub started_at: Instant,
     /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
@@ -94,6 +110,14 @@ pub struct AppStateParts {
     pub audit_store: aster_forge_audit::AuditLogStore,
     /// Forge's system config store, connected to the writer: every settings read and write.
     pub system_config: SystemConfigStore,
+    /// Forge's mail outbox store, connected with the process's runtime id.
+    pub mail_outbox_store: MailOutboxStore,
+    /// The process clock the Forge stores were connected with.
+    pub clock: Clock,
+    /// Forge's runtime lease store.
+    pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
+    /// Forge's scheduled task store.
+    pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
@@ -120,6 +144,16 @@ impl AppState {
         );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
+        let mail_outbox = mail_outbox(
+            parts.mail_outbox_store.clone(),
+            OutboxMailHandler::new(OutboxMailHandlerParts {
+                runtime_config: Arc::clone(&parts.runtime_config),
+                system_config: parts.system_config.clone(),
+                mail_sender: Arc::clone(&parts.mail_sender),
+                audit_writer: Arc::clone(&parts.audit_writer),
+                audit_store: parts.audit_store.clone(),
+            }),
+        );
 
         Ok(Self {
             db_handles: parts.db_handles,
@@ -134,6 +168,11 @@ impl AppState {
             accounts: parts.accounts,
             audit_store: parts.audit_store,
             system_config: parts.system_config,
+            mail_outbox_store: parts.mail_outbox_store,
+            mail_outbox,
+            clock: parts.clock,
+            runtime_lease_store: parts.runtime_lease_store,
+            scheduled_task_store: parts.scheduled_task_store,
             started_at: Self::new_started_at(),
             yggdrasil_rate_limiter,
             ip_rate_limits,
@@ -235,6 +274,37 @@ impl AppState {
     /// Buffered asynchronous audit log writer.
     pub fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter> {
         &self.audit_writer
+    }
+
+    /// The process clock: read after a transaction's locks (`clock.now(&locked)`).
+    pub fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    /// Forge's runtime lease store.
+    pub fn runtime_lease_store(&self) -> &aster_forge_runtime::RuntimeLeaseDbStore {
+        &self.runtime_lease_store
+    }
+
+    /// Forge's scheduled task store.
+    pub fn scheduled_task_store(&self) -> &aster_forge_tasks::ScheduledTaskDbStore {
+        &self.scheduled_task_store
+    }
+
+    /// Forge's mail outbox store: queue mail with `create_in` in the business transaction.
+    pub fn mail_outbox_store(&self) -> &MailOutboxStore {
+        &self.mail_outbox_store
+    }
+
+    /// The mail outbox dispatcher, registered as a runtime component by task-consuming roles.
+    pub fn mail_outbox(&self) -> &MailOutbox {
+        &self.mail_outbox
+    }
+
+    /// The dispatcher's wakeup: notify it after a transaction that queued mail commits. The
+    /// account flows take a clone of this handle.
+    pub fn mail_outbox_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
+        self.mail_outbox.wakeup()
     }
 
     /// Time elapsed since the process state was assembled.
