@@ -10,6 +10,7 @@ use aster_forge_audit::{AuditLogStore, AuditWriter};
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore, SystemConfigStoreConfig};
 use aster_forge_db::DatabaseConfig;
 use aster_forge_db::schema::{ForgeReady, ForgeStore};
+use aster_forge_mail::MailOutboxStore;
 use aster_forge_mail::testing::MemoryMailSender;
 use aster_forge_utils::id::RuntimeId;
 
@@ -67,8 +68,19 @@ pub async fn setup_state() -> AppState {
 /// a migrated database and an explicit config: defaults seeded through the system
 /// config store, the runtime config loaded from its rows.
 pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>) -> AppState {
+    setup_state_with_mailbox(database, config, MemoryMailSender::default()).await
+}
+
+/// [`setup_state_with_config`] whose mail goes to `mailbox`, for tests that read what was sent.
+pub async fn setup_state_with_mailbox(
+    database: TestDatabase,
+    config: Arc<Config>,
+    mailbox: MemoryMailSender,
+) -> AppState {
     let TestDatabase { db, ready } = database;
     let system_config = system_config_store(&ready);
+    let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
+        .expect("the test mail outbox store should connect");
     let db_handles = aster_forge_db::DbHandles::single(db);
     let audit_store = AuditLogStore::connect(&ready, db_handles.clone())
         .expect("the test audit store should connect");
@@ -106,12 +118,13 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
         cache,
         texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
             .expect("test object storage should initialize"),
-        mail_sender: MemoryMailSender::default().sender(),
+        mail_sender: mailbox.sender(),
         config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: Arc::new(AuditWriter::new(audit_store.clone())),
         audit_store,
         system_config,
+        mail_outbox_store,
         rate_limiter,
     })
     .expect("test AppState should build");

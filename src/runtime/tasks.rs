@@ -165,12 +165,6 @@ async fn run_scheduled_runtime_group(
     config
         .run(shutdown_token, |runtime| {
             runtime.scheduled(
-                SystemRuntimeTaskKind::MailOutboxDispatch,
-                mail_outbox_dispatch_interval_for_web_state,
-                None,
-                run_mail_outbox_dispatch,
-            );
-            runtime.scheduled(
                 SystemRuntimeTaskKind::SystemHealthCheck,
                 maintenance_cleanup_interval_for_web_state,
                 None,
@@ -270,34 +264,6 @@ async fn record_scheduled_task_outcome(
     .await
     {
         tracing::warn!("failed to record runtime task '{task_name}': {error}");
-    }
-}
-
-async fn run_mail_outbox_dispatch(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
-    match crate::services::mail::outbox::dispatch_due(state.get_ref()).await {
-        Ok(stats)
-            if stats.claimed > 0 || stats.sent > 0 || stats.retried > 0 || stats.failed > 0 =>
-        {
-            tracing::info!(
-                claimed = stats.claimed,
-                sent = stats.sent,
-                retried = stats.retried,
-                failed = stats.failed,
-                "processed mail outbox batch"
-            );
-            RuntimeTaskRunOutcome::succeeded(Some(format!(
-                "claimed {}, sent {}, retried {}, failed {}",
-                stats.claimed, stats.sent, stats.retried, stats.failed
-            )))
-        }
-        Ok(_) => RuntimeTaskRunOutcome::quiet(),
-        Err(error) => {
-            tracing::warn!("mail outbox dispatch failed: {error}");
-            RuntimeTaskRunOutcome::failed(
-                Some("Mail outbox dispatch failed".to_string()),
-                error.to_string(),
-            )
-        }
     }
 }
 
@@ -628,18 +594,6 @@ fn maintenance_cleanup_interval(state: &impl SharedRuntimeState) -> Duration {
 
 fn maintenance_cleanup_interval_for_web_state(state: &web::Data<AppState>) -> Duration {
     maintenance_cleanup_interval(state.get_ref())
-}
-
-fn mail_outbox_dispatch_interval(state: &impl SharedRuntimeState) -> Duration {
-    Duration::from_secs(
-        (state.runtime_config(),)
-            .operations()
-            .mail_outbox_dispatch_interval_secs,
-    )
-}
-
-fn mail_outbox_dispatch_interval_for_web_state(state: &web::Data<AppState>) -> Duration {
-    mail_outbox_dispatch_interval(state.get_ref())
 }
 
 #[cfg(test)]

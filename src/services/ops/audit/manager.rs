@@ -1,5 +1,5 @@
 use super::context::AuditContext;
-use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState};
+use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_audit::AuditLogCreate;
 use aster_forge_utils::idempotency_key::{IdempotencyKey, IdempotencyKeyError};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
@@ -72,7 +72,7 @@ pub async fn log<S>(
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
 ) where
-    S: SharedRuntimeState,
+    S: AuditRuntimeState + RuntimeConfigRuntimeState,
 {
     if !should_record(state, action) {
         return;
@@ -101,7 +101,7 @@ pub async fn log_with_details<S, F>(
     entity_name: Option<&str>,
     details: F,
 ) where
-    S: SharedRuntimeState,
+    S: AuditRuntimeState + RuntimeConfigRuntimeState,
     F: FnOnce() -> Option<serde_json::Value>,
 {
     if !should_record(state, action) {

@@ -1,4 +1,4 @@
-use crate::runtime::SharedRuntimeState;
+use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState};
 use crate::services::ops::audit::{self, AuditContext};
 
 const MAIL_ENTITY_NAME: &str = "mail";
@@ -31,18 +31,24 @@ pub struct MailAuditInput<'a> {
 }
 
 /// Records a mail-send audit entry through the best-effort audit writer.
-pub async fn log_send(state: &impl SharedRuntimeState, input: MailAuditInput<'_>) {
+pub async fn log_send(
+    state: &(impl AuditRuntimeState + RuntimeConfigRuntimeState),
+    input: MailAuditInput<'_>,
+) {
     log_mail(state, audit::AuditAction::MailSend, input).await;
 }
 
 /// Records a mail-delivery-failure audit entry through the best-effort audit
 /// writer; `input.error` carries the cause.
-pub async fn log_delivery_failed(state: &impl SharedRuntimeState, input: MailAuditInput<'_>) {
+pub async fn log_delivery_failed(
+    state: &(impl AuditRuntimeState + RuntimeConfigRuntimeState),
+    input: MailAuditInput<'_>,
+) {
     log_mail(state, audit::AuditAction::MailDeliveryFailed, input).await;
 }
 
 async fn log_mail(
-    state: &impl SharedRuntimeState,
+    state: &(impl AuditRuntimeState + RuntimeConfigRuntimeState),
     action: audit::AuditAction,
     input: MailAuditInput<'_>,
 ) {
