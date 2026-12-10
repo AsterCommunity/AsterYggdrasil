@@ -21,7 +21,7 @@ use super::yggdrasil_error_response;
 pub async fn player_certificates(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
     const PATH: &str = "/player/certificates";
     tracing::debug!("received minecraft services player certificates request");
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     if !policy.enable_profile_key {
         tracing::debug!(
             "minecraft services player certificates rejected because profile key is disabled"
@@ -143,7 +143,10 @@ pub async fn blocked_servers() -> HttpResponse {
 }
 
 fn anti_features_enabled(state: &AppState) -> bool {
-    RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config()).enable_mojang_anti_features
+    state
+        .runtime_config()
+        .yggdrasil()
+        .enable_mojang_anti_features
 }
 
 fn bearer_token_or_unauthorized(req: &HttpRequest, context: &str) -> Option<String> {

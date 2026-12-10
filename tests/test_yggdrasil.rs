@@ -6,17 +6,16 @@ mod common;
 use actix_web::{App, HttpResponse, HttpServer, Responder, http::header, test, web};
 use aster_forge_crypto::sha256_hex;
 use aster_yggdrasil::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
-use aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION_KEY;
-use aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY;
-use aster_yggdrasil::config::texture_library::{
-    TEXTURE_LIBRARY_ENABLED_KEY, TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
+use aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION;
+use aster_yggdrasil::config::definitions::PUBLIC_SITE_URL;
+use aster_yggdrasil::config::definitions::{
+    TEXTURE_LIBRARY_ENABLED, TEXTURE_LIBRARY_REVIEW_REQUIRED,
 };
-use aster_yggdrasil::config::yggdrasil::{
-    YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN_KEY, YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES_KEY,
-    YGGDRASIL_ENABLE_PROFILE_KEY_KEY, YGGDRASIL_MAX_TEXTURE_PIXELS_KEY,
-    YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY, YGGDRASIL_PUBLIC_BASE_URL_KEY,
-    YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY,
-    YGGDRASIL_TOKEN_TTL_DAYS_KEY,
+use aster_yggdrasil::config::definitions::{
+    YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN, YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES,
+    YGGDRASIL_ENABLE_PROFILE_KEY, YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES,
+    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+    YGGDRASIL_TOKEN_TTL_DAYS,
 };
 use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
 use aster_yggdrasil::db::repository::texture_blob_repo;
@@ -227,7 +226,7 @@ async fn start_mock_session_forward_server(
 async fn configure_yggdrasil_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        PUBLIC_SITE_URL_KEY,
+        PUBLIC_SITE_URL.key(),
         r#"["http://localhost"]"#,
         None,
         None,
@@ -734,7 +733,7 @@ async fn yggdrasil_refresh_rolls_back_old_token_revoke_when_replacement_issue_fa
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_TOKEN_TTL_DAYS_KEY,
+        YGGDRASIL_TOKEN_TTL_DAYS.key(),
         "9223372036854775808",
         None,
         None,
@@ -832,7 +831,7 @@ async fn yggdrasil_refresh_with_single_active_token_limit_keeps_replacement_vali
     let _profile_id = create_profile!(app, &access, "RefreshLimit");
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS_KEY,
+        aster_yggdrasil::config::definitions::YGGDRASIL_MAX_ACTIVE_TOKENS.key(),
         "1",
         None,
         None,
@@ -935,7 +934,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN_KEY,
+        YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN.key(),
         "false",
         None,
         None,
@@ -988,8 +987,8 @@ async fn yggdrasil_metadata_capability_flags_follow_runtime_config() {
     );
 
     for key in [
-        YGGDRASIL_ENABLE_PROFILE_KEY_KEY,
-        YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES_KEY,
+        YGGDRASIL_ENABLE_PROFILE_KEY.key(),
+        YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES.key(),
     ] {
         let saved =
             system_config_repo::upsert_with_options(state.writer_db(), key, "false", None, None)
@@ -1052,7 +1051,7 @@ async fn yggdrasil_metadata_links_respect_registration_policy() {
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        AUTH_ALLOW_USER_REGISTRATION_KEY,
+        AUTH_ALLOW_USER_REGISTRATION.key(),
         "false",
         None,
         None,
@@ -2465,7 +2464,7 @@ async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
             .expect("test signature key should generate");
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
         &private_key,
         None,
         None,
@@ -2685,7 +2684,7 @@ async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url()
     let state = setup_yggdrasil().await;
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY,
+        YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key(),
         "https://cdn.example.test/env/production/textures",
         None,
         None,
@@ -2780,7 +2779,7 @@ async fn yggdrasil_startup_generates_persistent_signature_key_once() {
     let state = setup_yggdrasil().await;
 
     let stored =
-        system_config_repo::find_by_key(state.writer_db(), YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+        system_config_repo::find_by_key(state.writer_db(), YGGDRASIL_SIGNATURE_PRIVATE_KEY.key())
             .await
             .expect("signature key config query should succeed")
             .expect("signature key config should exist");
@@ -2789,7 +2788,7 @@ async fn yggdrasil_startup_generates_persistent_signature_key_once() {
     assert_eq!(
         state
             .runtime_config()
-            .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
+            .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY.key())
             .as_deref(),
         Some(stored.value.as_str())
     );
@@ -2803,7 +2802,7 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
             .expect("test signature key should generate");
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
         &private_key,
         None,
         None,
@@ -2813,7 +2812,7 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
     state.runtime_config().apply(saved);
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_PUBLIC_BASE_URL_KEY,
+        YGGDRASIL_PUBLIC_BASE_URL.key(),
         r#"["https://skin.example.test/yggdrasil","https://fallback.example.test"]"#,
         None,
         None,
@@ -2883,7 +2882,7 @@ async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
             .expect("test signature key should generate");
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
         &private_key,
         None,
         None,
@@ -2935,7 +2934,7 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
     let state = setup_yggdrasil().await;
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
         "not a pem",
         None,
         None,
@@ -2979,7 +2978,7 @@ async fn yggdrasil_profile_textures_invalid_public_base_urls_fall_back_to_public
     let state = setup_yggdrasil().await;
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_PUBLIC_BASE_URL_KEY,
+        YGGDRASIL_PUBLIC_BASE_URL.key(),
         r#"["ftp://invalid.example.test","not-a-url",""]"#,
         None,
         None,
@@ -3133,7 +3132,7 @@ async fn yggdrasil_texture_upload_rejects_streams_over_runtime_size_limit() {
         aster_forge_utils::numbers::usize_to_u64(png.len(), "test png size").unwrap() - 1;
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY,
+        YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES.key(),
         &max_upload_bytes.to_string(),
         None,
         None,
@@ -3170,7 +3169,7 @@ async fn yggdrasil_texture_upload_rejects_png_header_over_runtime_pixel_limit() 
     let login = ygg_login!(&app, "admin@example.com", "pixel-limit-client");
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_MAX_TEXTURE_PIXELS_KEY,
+        YGGDRASIL_MAX_TEXTURE_PIXELS.key(),
         &(64 * 64 - 1).to_string(),
         None,
         None,
@@ -3771,7 +3770,7 @@ async fn yggdrasil_texture_upload_obeys_runtime_upload_switches() {
     let state = setup_yggdrasil().await;
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_SKIN_UPLOAD_KEY,
+        aster_yggdrasil::config::definitions::YGGDRASIL_ALLOW_SKIN_UPLOAD.key(),
         "false",
         None,
         None,
@@ -7076,7 +7075,7 @@ async fn yggdrasil_tokens_are_hashed_and_pruned_by_runtime_limit() {
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS_KEY,
+        aster_yggdrasil::config::definitions::YGGDRASIL_MAX_ACTIVE_TOKENS.key(),
         "2",
         None,
         None,
@@ -7486,7 +7485,7 @@ async fn wardrobe_upload_rejects_streams_over_runtime_size_limit() {
         aster_forge_utils::numbers::usize_to_u64(png.len(), "test png size").unwrap() - 1;
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES_KEY,
+        YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES.key(),
         &max_upload_bytes.to_string(),
         None,
         None,
@@ -8215,7 +8214,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
+        TEXTURE_LIBRARY_REVIEW_REQUIRED.key(),
         "false",
         None,
         None,
@@ -8243,7 +8242,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        TEXTURE_LIBRARY_ENABLED_KEY,
+        TEXTURE_LIBRARY_ENABLED.key(),
         "false",
         None,
         None,
@@ -8502,7 +8501,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let saved = system_config_repo::upsert_with_options(
         state.writer_db(),
-        TEXTURE_LIBRARY_REVIEW_REQUIRED_KEY,
+        TEXTURE_LIBRARY_REVIEW_REQUIRED.key(),
         "false",
         None,
         None,

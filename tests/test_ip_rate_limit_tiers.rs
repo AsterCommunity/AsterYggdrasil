@@ -53,7 +53,9 @@ async fn setup_with_tiers(enabled: bool, trusted_proxies: &[&str]) -> AppState {
         cache: base.cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })

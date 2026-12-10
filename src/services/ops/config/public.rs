@@ -101,13 +101,13 @@ pub struct PublicFrontendConfig {
 /// defaults for unset values.
 pub fn get_public_branding(state: &impl RuntimeConfigRuntimeState) -> PublicBranding {
     let runtime_config = state.runtime_config();
-    let auth_policy = auth_runtime::RuntimeAuthPolicy::from_runtime_config(runtime_config);
+    let auth_policy = runtime_config.auth();
     PublicBranding {
-        title: branding::title_or_default(runtime_config),
-        description: branding::description_or_default(runtime_config),
-        favicon_url: branding::favicon_url_or_default(runtime_config),
-        wordmark_dark_url: branding::wordmark_dark_url_or_default(runtime_config),
-        wordmark_light_url: branding::wordmark_light_url_or_default(runtime_config),
+        title: runtime_config.branding().title.clone(),
+        description: runtime_config.branding().description.clone(),
+        favicon_url: runtime_config.branding().favicon_url.clone(),
+        wordmark_dark_url: runtime_config.branding().wordmark_dark_url.clone(),
+        wordmark_light_url: runtime_config.branding().wordmark_light_url.clone(),
         site_urls: site_url::public_site_urls(runtime_config),
         allow_user_registration: auth_policy.allow_user_registration,
         passkey_login_enabled: auth_policy.passkey_login_enabled,
@@ -116,7 +116,7 @@ pub fn get_public_branding(state: &impl RuntimeConfigRuntimeState) -> PublicBran
 
 /// Projects the runtime config into the per-flow captcha requirements.
 pub fn get_public_captcha_config(state: &impl RuntimeConfigRuntimeState) -> PublicCaptchaConfig {
-    let policy = auth_runtime::RuntimeCaptchaPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().captcha();
     PublicCaptchaConfig {
         enabled: policy.enabled,
         login_required: policy.login_required(),
@@ -131,7 +131,7 @@ pub fn get_public_captcha_config(state: &impl RuntimeConfigRuntimeState) -> Publ
 pub fn get_public_yggdrasil_config(
     state: &impl RuntimeConfigRuntimeState,
 ) -> PublicYggdrasilConfig {
-    let policy = yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     PublicYggdrasilConfig {
         server_name: policy.server_name,
         skin_domains: policy.skin_domains,
@@ -148,8 +148,7 @@ pub fn get_public_yggdrasil_config(
 pub fn get_public_texture_library_config(
     state: &impl RuntimeConfigRuntimeState,
 ) -> PublicTextureLibraryConfig {
-    let policy =
-        texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().texture_library();
     PublicTextureLibraryConfig {
         enabled: policy.enabled,
         review_required: policy.review_required,

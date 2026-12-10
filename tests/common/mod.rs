@@ -522,7 +522,9 @@ pub async fn setup_with_isolated_storage() -> (AppState, aster_forge_utils::raii
         )
         .expect("isolated object storage should initialize"),
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: base.metrics,
         audit_writer: base.audit_writer,
     })
@@ -547,7 +549,9 @@ pub async fn setup_with_memory_cache() -> AppState {
         cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })
@@ -813,7 +817,9 @@ async fn build_state_for_writer(
         cache,
         texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(writer)),
     })
@@ -980,11 +986,11 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_con
         id: 0,
         key: key.to_string(),
         value: value.to_string(),
-        value_type: aster_forge_config::ConfigValueType::String,
+        value_type: aster_forge_config::system::ConfigValueType::String,
         requires_restart: false,
         is_sensitive: false,
-        source: aster_forge_config::ConfigSource::System,
-        visibility: aster_forge_config::ConfigVisibility::Private,
+        source: aster_forge_config::system::ConfigSource::System,
+        visibility: aster_forge_config::system::ConfigVisibility::Private,
         namespace: String::new(),
         category: aster_yggdrasil::config::definitions::CONFIG_CATEGORY_SITE_PUBLIC.to_string(),
         description: "test".to_string(),

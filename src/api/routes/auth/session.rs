@@ -224,8 +224,7 @@ pub async fn logout(
     } else {
         false
     };
-    let secure =
-        RuntimeAuthPolicy::from_runtime_config(state.get_ref().runtime_config()).cookie_secure;
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
     tracing::debug!(revoked, "auth logout request completed");
     Ok(HttpResponse::Ok()
         .cookie(clear_access_cookie(secure))
@@ -397,8 +396,7 @@ pub async fn delete_session(
     )
     .await?;
 
-    let secure =
-        RuntimeAuthPolicy::from_runtime_config(state.get_ref().runtime_config()).cookie_secure;
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
     let mut response = HttpResponse::Ok();
     if revoked_current {
         response

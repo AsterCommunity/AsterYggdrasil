@@ -43,14 +43,16 @@ async fn setup_with_backoff() -> AppState {
         cache,
         texture_storage: base.texture_storage,
         mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
+        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
+            "aster_yggdrasil",
+        ),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer: base.audit_writer.clone(),
     })
     .expect("backoff test AppState should build");
     let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
         state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
         r#"["http://localhost"]"#,
         None,
         None,
@@ -216,7 +218,7 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
         "true",
     ));
     for _ in 0..5 {
@@ -225,7 +227,7 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
         assert_eq!(code, AsterErrorCode::AuthCaptchaRequired.as_str());
     }
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
         "false",
     ));
     let (status, ..) = web_login(&app, "admin", "password1234").await;
