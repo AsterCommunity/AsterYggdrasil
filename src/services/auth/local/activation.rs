@@ -2,7 +2,6 @@
 //! asked for again, the activation itself (the mailed link and the account's password, which
 //! signs the account in), and the removal of accounts whose registration window ended.
 
-use std::net::IpAddr;
 use std::num::NonZeroU32;
 
 use aster_forge_auth::flows::{Activation, Removed, RequestRefused};
@@ -47,13 +46,14 @@ pub async fn confirm_activation<S>(
     state: &S,
     token: &str,
     password: &str,
-    source: IpAddr,
     req: &HttpRequest,
 ) -> Result<ActivationOutcome>
 where
     S: SharedRuntimeState,
 {
     let info = AuditRequestInfo::from_request(req);
+    // The sign-in backoff counts a wrong password against the same source as a sign-in.
+    let source = super::sign_in::RequestClient::of(state, req).source();
     match state
         .accounts()
         .flows()

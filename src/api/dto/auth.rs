@@ -122,15 +122,38 @@ pub struct AcceptUserInvitationReq {
     pub captcha_answer: Option<String>,
 }
 
-/// Query parameters for the email/contact verification confirm link.
+/// Request body for activating a self-registered account: the mailed link's token and the
+/// account's password, which signs it in.
+#[derive(Debug, Deserialize, Validate)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct ActivateAccountReq {
+    /// One-time activation token from the activation email.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub token: String,
+    /// The password the account registered with.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub password: String,
+}
+
+/// Query of the password reset preview: the mailed link's token.
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(
     all(debug_assertions, feature = "openapi"),
     derive(IntoParams, ToSchema)
 )]
-pub struct ContactVerificationConfirmQuery {
-    /// One-time verification token from the confirmation email.
-    pub token: Option<String>,
+pub struct PasswordResetPreviewQuery {
+    /// One-time reset token from the reset email.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub token: String,
+}
+
+/// Request body for confirming an email change in a signed-in session.
+#[derive(Debug, Deserialize, Validate)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct ConfirmEmailChangeReq {
+    /// One-time token from the confirmation email sent to the new address.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub token: String,
 }
 
 /// Request body for password login with username or email.

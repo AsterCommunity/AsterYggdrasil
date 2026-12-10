@@ -34,8 +34,8 @@ use self::cookies::{build_access_cookie, build_csrf_cookie, build_refresh_cookie
 ///
 /// The per-IP `auth` tier wraps every endpoint that takes a credential or a
 /// single-use auth-flow token, or that sends account mail: setup, login,
-/// registration and its resend, contact verification, invitations, password
-/// reset and change, email change and its resend, and passkey login. They
+/// registration, its resend and activation, invitations, password reset and
+/// change, email change (request, resend, cancel, confirm), and passkey login. They
 /// share one bucket per client IP. The remaining routes are kept off that strict
 /// tier: `refresh` (a server-issued random refresh token the SPA presents
 /// whenever its access token expires, often from several tabs at once),
@@ -73,14 +73,15 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                     .route(web::post().to(public::resend_register_activation)),
             )
             .service(
-                web::resource("/contact-verification/confirm")
+                web::resource("/register/activate")
                     .wrap(rate_limits.auth())
-                    .route(web::get().to(public::confirm_contact_verification)),
+                    .route(web::post().to(public::activate_account)),
             )
             .service(
                 web::scope("/password/reset")
                     .wrap(rate_limits.auth())
                     .route("/request", web::post().to(public::request_password_reset))
+                    .route("/preview", web::get().to(public::preview_password_reset))
                     .route("/confirm", web::post().to(public::confirm_password_reset)),
             )
             .service(
@@ -122,7 +123,9 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                 web::scope("/email/change")
                     .wrap(rate_limits.auth())
                     .route("", web::post().to(profile::request_email_change))
-                    .route("/resend", web::post().to(profile::resend_email_change)),
+                    .route("", web::delete().to(profile::cancel_email_change))
+                    .route("/resend", web::post().to(profile::resend_email_change))
+                    .route("/confirm", web::post().to(profile::confirm_email_change)),
             )
             .service(
                 web::scope("/profile")

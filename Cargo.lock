@@ -44,7 +44,6 @@ dependencies = [
  "actix-codec",
  "actix-service",
  "actix-utils",
- "base64 0.23.1",
  "bitflags 2.13.2",
  "brotli",
  "brotli-decompressor",
@@ -55,18 +54,14 @@ dependencies = [
  "flate2",
  "foldhash",
  "futures-core",
- "h2 0.3.27",
  "http 0.2.12",
  "httparse",
  "httpdate",
  "itoa",
  "language-tags",
- "local-channel",
  "mime",
  "percent-encoding",
  "pin-project-lite",
- "rand 0.10.4",
- "sha1 0.11.0",
  "smallvec",
  "tokio",
  "tokio-util",
@@ -186,9 +181,9 @@ dependencies = [
 
 [[package]]
 name = "actix-web"
-version = "4.20.0"
+version = "4.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "618475ea8d22e5ad6e8aefaf9f56253b6ad856a7522716bea0b48bbb772341ff"
+checksum = "fd70880333bc952a278093e6e47be1742c7a52603ae62d2895ff8d3ade306b39"
 dependencies = [
  "actix-codec",
  "actix-http",
@@ -732,19 +727,15 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_alloc"
-version = "0.1.0-alpha.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a284856e7b0a4ff9217d15709269544961d82cfd8b266d25c7e698cb3d994db0"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_logging",
  "tikv-jemalloc-ctl",
- "tracing",
 ]
 
 [[package]]
 name = "aster_forge_api"
-version = "0.1.0-alpha.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ff16cec50b8eca2cd6898f36ca0c27e4633fb237ddc50488ddbcd63dce0cf13"
+version = "0.1.0-beta.1"
 dependencies = [
  "chrono",
  "serde",
@@ -754,9 +745,7 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_api_docs_macros"
-version = "0.1.0-alpha.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ce3725b959e7c33d68e769d9e373fb2d2e306371b4c2f314c650e0cc0ba2881"
+version = "0.1.0-beta.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -765,141 +754,169 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_audit"
-version = "0.1.0-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa67a2bf86764e7308e663d05178cb7771343a4cb4dae6d328dc2f88572dbaba"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_api",
+ "aster_forge_crypto",
  "aster_forge_db",
- "aster_forge_mail",
+ "aster_forge_db_migration",
+ "aster_forge_logging",
  "aster_forge_runtime",
+ "aster_forge_utils",
+ "chrono",
  "rustix",
  "sea-orm",
+ "sea-orm-migration",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
  "uuid",
 ]
 
 [[package]]
 name = "aster_forge_auth"
-version = "0.1.0-alpha.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf48b11942fedc1154ae9087c6acb5e45e21faf758c0d15623ca29215c56dae7"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_api",
+ "aster_forge_audit",
+ "aster_forge_cache",
  "aster_forge_crypto",
- "async-trait",
- "jsonwebtoken",
+ "aster_forge_db",
+ "aster_forge_db_migration",
+ "aster_forge_external_auth",
+ "aster_forge_logging",
+ "aster_forge_mail",
+ "aster_forge_tasks",
+ "aster_forge_utils",
+ "aster_forge_validation",
+ "base64 0.23.1",
+ "chrono",
+ "data-encoding",
+ "rand 0.10.4",
+ "sea-orm",
+ "sea-orm-migration",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "tokio-util",
+ "unicode-properties",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
 name = "aster_forge_cache"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fee20cc02ce3a70c75f32cc581abdae0ff980c912b3b04bf33e2cb64695b7bf"
+version = "0.1.0-beta.1"
 dependencies = [
  "aster_forge_config",
+ "aster_forge_logging",
+ "aster_forge_redis",
  "aster_forge_runtime",
  "aster_forge_utils",
  "async-trait",
+ "chrono",
  "moka",
+ "rand 0.10.4",
  "redis",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
 ]
 
 [[package]]
 name = "aster_forge_config"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b58189b0bff9b94544995603036c90ca18b8af24f5cb9c11600088cb38534ea"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_api",
  "aster_forge_config_macros",
+ "aster_forge_crypto",
+ "aster_forge_db",
+ "aster_forge_db_migration",
  "aster_forge_events",
+ "aster_forge_logging",
+ "aster_forge_redis",
  "aster_forge_utils",
+ "aster_forge_validation",
  "async-trait",
- "futures",
+ "chrono",
  "redis",
+ "rustix",
  "sea-orm",
+ "sea-orm-migration",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tracing",
+ "toml_edit",
  "utoipa",
 ]
 
 [[package]]
 name = "aster_forge_config_macros"
-version = "0.1.0-alpha.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "930688fb8f9f666ad3127fbc33e30b671c1a481e2b336a3b3ce4b62efd3f2681"
+version = "0.1.0-beta.1"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
 name = "aster_forge_crypto"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61d8fb78be6e2894e2bf2f5d9ed346e962ca2f7bfc7ef24ee3d316b14e9a0531"
+version = "0.1.0-beta.1"
 dependencies = [
  "argon2 0.6.0",
+ "base64 0.23.1",
+ "hkdf",
+ "hmac 0.13.0",
+ "rand 0.10.4",
+ "sha1 0.11.0",
  "sha2 0.11.1",
+ "subtle",
  "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
 name = "aster_forge_db"
-version = "0.1.0-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70f5305365b0bd640981ce99eb4126fa98f778ccb8fc965be39f2ff0657451c2"
+version = "0.1.0-beta.1"
 dependencies = [
  "aster_forge_api",
- "aster_forge_config",
- "aster_forge_mail",
- "aster_forge_metrics",
- "aster_forge_runtime",
- "aster_forge_tasks",
+ "aster_forge_logging",
+ "aster_forge_tls",
  "aster_forge_utils",
  "async-trait",
  "chrono",
  "sea-orm",
  "serde",
+ "sqlx",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
+ "url",
  "uuid",
 ]
 
 [[package]]
 name = "aster_forge_db_migration"
-version = "0.1.0-alpha.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f93a2a5a3f488f7ef48ce64245ad509ae8eb34a483865f8213fb252984de9183"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_db",
+ "aster_forge_logging",
+ "aster_forge_utils",
  "sea-orm-migration",
+ "thiserror 2.0.21",
  "tokio",
- "tracing",
 ]
 
 [[package]]
 name = "aster_forge_events"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42db15a1b9c4a712bc92a11f06ceb11f01c0e7fc65de06f05e3142e498108615"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_logging",
+ "aster_forge_redis",
  "aster_forge_utils",
  "async-trait",
  "futures",
@@ -907,17 +924,16 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
 name = "aster_forge_external_auth"
-version = "0.1.0-alpha.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c93d28f3b7389bf1992c7e651e84261898745dbffbcd77e6d57d006c477cf6be"
+version = "0.1.0-beta.1"
 dependencies = [
  "aster_forge_crypto",
  "aster_forge_http",
+ "aster_forge_logging",
+ "aster_forge_tls",
  "aster_forge_utils",
  "aster_forge_validation",
  "async-trait",
@@ -928,19 +944,16 @@ dependencies = [
  "sea-orm",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "thiserror 2.0.21",
- "tracing",
  "url",
  "utoipa",
 ]
 
 [[package]]
 name = "aster_forge_http"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a90ba9a8c5c3bb2de804e893ca93ad8693ace327319d2133f55524f8e142d1b"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_tls",
  "http 1.5.0",
  "reqwest",
  "serde",
@@ -949,46 +962,59 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_logging"
-version = "0.1.0-alpha.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2fbbb93eaa2570f4d7726f7fcf343a6111c7c267c85c3b17e3880808249c8071"
+version = "0.1.0-beta.1"
 dependencies = [
- "aster_forge_config",
+ "log",
+ "pin-project-lite",
  "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
  "tracing-appender",
+ "tracing-log",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "aster_forge_mail"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "083039b6d086daffa663ced26cfbf1fc2b86bafb76f5e3fe1ac713169d028ca6"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_config",
+ "aster_forge_crypto",
+ "aster_forge_db",
+ "aster_forge_db_migration",
+ "aster_forge_logging",
  "aster_forge_runtime",
  "aster_forge_tasks",
+ "aster_forge_tls",
  "aster_forge_utils",
  "aster_forge_validation",
  "async-trait",
+ "chrono",
  "lettre",
  "sea-orm",
+ "sea-orm-migration",
  "serde",
+ "thiserror 2.0.21",
  "tokio",
- "tracing",
+ "tokio-util",
  "utoipa",
 ]
 
 [[package]]
 name = "aster_forge_metrics"
-version = "0.1.0-alpha.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43222f500554fd0fe45493e0add97af684ba663f474608faefe5ee6cab5beb47"
+version = "0.1.0-beta.1"
 dependencies = [
  "aster_forge_alloc",
+ "aster_forge_cache",
  "aster_forge_config",
  "aster_forge_crypto",
+ "aster_forge_db",
  "aster_forge_http",
+ "aster_forge_logging",
  "aster_forge_runtime",
+ "aster_forge_tls",
+ "aster_forge_utils",
  "hashbrown 0.17.1",
  "opentelemetry",
  "opentelemetry-prometheus",
@@ -1003,35 +1029,31 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
 name = "aster_forge_middleware"
-version = "0.1.0-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "856dee6df9774d4936bae36298c5726417381ef4c74d5ccd68af640f928edf21"
+version = "0.1.0-beta.1"
 dependencies = [
  "actix-web",
+ "aster_forge_auth",
+ "aster_forge_cache",
+ "aster_forge_crypto",
+ "aster_forge_logging",
  "aster_forge_metrics",
  "aster_forge_utils",
  "base64 0.23.1",
  "futures",
  "governor",
  "http 1.5.0",
- "ipnet",
  "rand 0.10.4",
- "subtle",
  "thiserror 2.0.21",
- "tracing",
  "uuid",
 ]
 
 [[package]]
 name = "aster_forge_observability"
-version = "0.1.0-alpha.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddb525ee6a8afb469f2580f603cd784c294839d1e5e5b68ac801e72c643bcefc"
+version = "0.1.0-beta.1"
 dependencies = [
  "actix-web",
  "aster_forge_metrics",
@@ -1039,37 +1061,46 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_panic"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "001e1a2c38d0de537e2ddd6bc9be831736125a86b8bb2f050824cd9a5369fd21"
+version = "0.1.0-beta.1"
 dependencies = [
  "rustix",
  "time",
 ]
 
 [[package]]
-name = "aster_forge_runtime"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "507b4c80daf2e2f9be3efb919124a10711f03f9ad35a450c21a5bd4b698bedc1"
+name = "aster_forge_redis"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_tls",
+ "aster_forge_utils",
+ "redis",
+ "rustls",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "aster_forge_runtime"
+version = "0.1.0-beta.1"
+dependencies = [
+ "aster_forge_db",
+ "aster_forge_db_migration",
+ "aster_forge_logging",
  "aster_forge_utils",
  "async-trait",
  "chrono",
  "futures",
+ "sea-orm",
+ "sea-orm-migration",
  "serde",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tracing",
  "utoipa",
 ]
 
 [[package]]
 name = "aster_forge_storage_core"
-version = "0.1.0-alpha.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4305d48d461bebb470131467c2d3c00f84bb8c67cc020c26c2929bca57d4695a"
+version = "0.1.0-beta.1"
 dependencies = [
  "http 1.5.0",
  "thiserror 2.0.21",
@@ -1077,32 +1108,32 @@ dependencies = [
 
 [[package]]
 name = "aster_forge_tasks"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2318bba7a1d2c43590b68ea4706ce6b0efef045b52f0d5c90b3f2954e351b939"
+version = "0.1.0-beta.1"
 dependencies = [
  "aster_forge_config",
+ "aster_forge_db",
+ "aster_forge_db_migration",
+ "aster_forge_logging",
  "aster_forge_runtime",
  "aster_forge_utils",
  "async-trait",
  "chrono",
  "futures",
  "rand 0.10.4",
+ "sea-orm",
+ "sea-orm-migration",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tracing",
  "utoipa",
  "uuid",
 ]
 
 [[package]]
 name = "aster_forge_test"
-version = "0.1.0-alpha.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6849d53de2b3d04c04dd8dee7682f9ad578e781b704bad9899c56ea3039b900"
+version = "0.1.0-beta.1"
 dependencies = [
  "aster_forge_utils",
  "fs2",
@@ -1110,18 +1141,25 @@ dependencies = [
  "sea-orm",
  "serde",
  "serde_json",
+ "sqlx",
  "testcontainers",
  "tokio",
- "tracing",
- "tracing-subscriber",
+]
+
+[[package]]
+name = "aster_forge_tls"
+version = "0.1.0-beta.1"
+dependencies = [
+ "rustls",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "aster_forge_utils"
-version = "0.1.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d78d22eee6bfca4333bfd858c045f09d819182e4dc7cc8bb1c2e72e532b8d1e2"
+version = "0.1.0-beta.1"
 dependencies = [
+ "aster_forge_logging",
+ "chrono",
  "headers",
  "http 1.5.0",
  "httpdate",
@@ -1129,22 +1167,25 @@ dependencies = [
  "md-5",
  "rand 0.10.4",
  "rustix",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
  "url",
  "uuid",
 ]
 
 [[package]]
 name = "aster_forge_validation"
-version = "0.1.0-alpha.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad4ce7663c79749331b01759c6e0492c6f0ce62a68fb52cdba4b1746815cf7cc"
+version = "0.1.0-beta.1"
 dependencies = [
+ "icu_normalizer",
+ "icu_normalizer_data",
+ "idna",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
- "unicode-normalization",
+ "unicode-properties",
 ]
 
 [[package]]
@@ -1217,6 +1258,7 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.1",
  "testcontainers",
+ "thiserror 2.0.21",
  "tikv-jemallocator",
  "tokio",
  "tokio-util",
@@ -1238,11 +1280,21 @@ dependencies = [
 name = "aster_yggdrasil_migration"
 version = "0.1.0-beta.2"
 dependencies = [
+ "aster_forge_audit",
+ "aster_forge_auth",
+ "aster_forge_config",
  "aster_forge_db",
  "aster_forge_db_migration",
+ "aster_forge_mail",
+ "aster_forge_runtime",
+ "aster_forge_tasks",
+ "aster_forge_test",
+ "aster_forge_utils",
+ "aster_forge_validation",
  "async-trait",
  "sea-orm-migration",
  "serde_json",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -1251,7 +1303,7 @@ name = "aster_yggdrasil_model"
 version = "0.1.0-beta.2"
 dependencies = [
  "aster_forge_api",
- "aster_forge_db",
+ "aster_forge_audit",
  "aster_forge_external_auth",
  "aster_forge_mail",
  "aster_forge_tasks",
@@ -1638,7 +1690,7 @@ dependencies = [
  "aws-smithy-async",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
- "h2 0.4.20",
+ "h2",
  "http 1.5.0",
  "hyper",
  "hyper-rustls",
@@ -2415,9 +2467,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.16.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e859cd57d0710d9e06c381b550c06e76992472a8c6d527aecd2fc673dcc231fb"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "percent-encoding",
  "time",
@@ -3134,9 +3186,9 @@ dependencies = [
 
 [[package]]
 name = "email-encoding"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
+checksum = "3a39e1f97267413d1585683852a5abb1dd99046e53ad175512f193565a1edc2b"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -3688,25 +3740,6 @@ dependencies = [
 
 [[package]]
 name = "h2"
-version = "0.3.27"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0beca50380b1fc32983fc1cb4587bfa4bb9e78fc259aad4a0032d2080309222d"
-dependencies = [
- "bytes",
- "fnv",
- "futures-core",
- "futures-sink",
- "futures-util",
- "http 0.2.12",
- "indexmap 2.14.2",
- "slab",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "h2"
 version = "0.4.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d29020232d6aa3fb1daca64c1127cf662cf97f254ae16c18c05b8ab635fc118"
@@ -3941,7 +3974,7 @@ dependencies = [
  "bytes",
  "futures-channel",
  "futures-core",
- "h2 0.4.20",
+ "h2",
  "http 1.5.0",
  "http-body",
  "httparse",
@@ -4304,9 +4337,9 @@ dependencies = [
 
 [[package]]
 name = "ipnet"
-version = "2.12.2"
+version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
+checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -4571,9 +4604,9 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lettre"
-version = "0.11.24"
+version = "0.11.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f294f3d7cdb313e578acef7d7727d4e8d897e0fcd0d6d58c19959cec95073f19"
+checksum = "35263186e88019728d6587ceb8f70b0ce8fd1b9eb53de5b0707fbf9aecff237e"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4712,17 +4745,6 @@ name = "litrs"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
-
-[[package]]
-name = "local-channel"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c689de2ea71f5bcc468eaddb30650a9b5d143739fc42569e571691551ac83dc"
-dependencies = [
- "futures-core",
- "futures-sink",
- "local-waker",
-]
 
 [[package]]
 name = "local-waker"
@@ -6320,9 +6342,9 @@ dependencies = [
 
 [[package]]
 name = "redis"
-version = "1.8.2"
+version = "1.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bef8fa589dd53a8a379a7856de1365d0a1be50c6b8aebb5c01c1ec441a2c509"
+checksum = "ece4ecb6aedca8e106b6c9adde031be35d31e0e8573cc90c4370e4709a2e715f"
 dependencies = [
  "arc-swap",
  "arcstr",
@@ -6433,7 +6455,7 @@ dependencies = [
  "futures-channel",
  "futures-core",
  "futures-util",
- "h2 0.4.20",
+ "h2",
  "http 1.5.0",
  "http-body",
  "http-body-util",
@@ -6656,7 +6678,6 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
- "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -7566,6 +7587,8 @@ dependencies = [
  "generic-array",
  "log",
  "percent-encoding",
+ "rand 0.10.4",
+ "rsa 0.10.0-rc.19",
  "rust_decimal",
  "serde",
  "sha1 0.11.0",
@@ -7942,20 +7965,19 @@ dependencies = [
 
 [[package]]
 name = "tikv-jemalloc-ctl"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a184c43b8ab2f41df2733b55556e3f5f632f4aeaa205b1bb018f574b7f5f142"
+checksum = "f5b50d3cfa5fa92c25ad5eb648d3a05163042e2289c7119b866e729aa3926bc4"
 dependencies = [
  "libc",
- "paste",
  "tikv-jemalloc-sys",
 ]
 
 [[package]]
 name = "tikv-jemalloc-sys"
-version = "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8"
+version = "0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a2825c78386b4ae0314074867860ba9577875de945f05992c38815cbec327f0"
+checksum = "0252802f9e9ec5523cf1d5c0c961757c30782f53f96f5828c874690ec93f1a05"
 dependencies = [
  "cc",
  "libc",
@@ -7963,9 +7985,9 @@ dependencies = [
 
 [[package]]
 name = "tikv-jemallocator"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "249f09e49ab1609436f34c776e84231bead18d6a955f119f939bdc1d847561bd"
+checksum = "380809168633d1a59f03cb1f0a11bffc0223cfb5ae827cb8f0e8379a62238bb0"
 dependencies = [
  "libc",
  "tikv-jemalloc-sys",
@@ -8147,9 +8169,9 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
-version = "0.25.20+spec-1.1.0"
+version = "0.25.21+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e76360e201d6dbd6583e17795ba71a88f47365a9139c8450a7979c32303b8e73"
+checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
 dependencies = [
  "indexmap 2.14.2",
  "toml_datetime",
@@ -8160,9 +8182,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.6+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6769c452d71ba30696c6b37770c439a9cc9110f47f7d5cdbeda79840ef5ea31"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
@@ -8183,7 +8205,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "h2 0.4.20",
+ "h2",
  "http 1.5.0",
  "http-body",
  "http-body-util",
@@ -8343,7 +8365,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sharded-slab",
- "smallvec",
  "thread_local",
  "tracing",
  "tracing-core",
@@ -9424,3 +9445,39 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
+
+[[patch.unused]]
+name = "aster_forge_cloud_files_core"
+version = "0.1.0-alpha.4"
+
+[[patch.unused]]
+name = "aster_forge_cloud_files_linux"
+version = "0.1.0-alpha.4"
+
+[[patch.unused]]
+name = "aster_forge_cloud_files_macos_bridge"
+version = "0.1.0-alpha.4"
+
+[[patch.unused]]
+name = "aster_forge_cloud_files_windows"
+version = "0.1.0-alpha.4"
+
+[[patch.unused]]
+name = "aster_forge_file_classification"
+version = "0.1.0-beta.1"
+
+[[patch.unused]]
+name = "aster_forge_macros"
+version = "0.1.0-beta.1"
+
+[[patch.unused]]
+name = "aster_forge_process"
+version = "0.1.0-beta.1"
+
+[[patch.unused]]
+name = "aster_forge_webdav"
+version = "0.1.0-beta.1"
+
+[[patch.unused]]
+name = "aster_forge_xml"
+version = "0.1.0-beta.1"
