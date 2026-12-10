@@ -9,7 +9,8 @@ use crate::config::definitions::{
     MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_SECURITY, MAIL_SMTP_HOST, MAIL_SMTP_PASSWORD,
     MAIL_SMTP_PORT, MAIL_SMTP_USERNAME, MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML,
     MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT, MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML,
-    MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT,
+    MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT, MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_HTML,
+    MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_SUBJECT,
     MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML,
     MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT, MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML,
     MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT, MAIL_TEMPLATE_PASSWORD_RESET_HTML,
@@ -42,11 +43,14 @@ pub enum MailTemplate {
     LoginEmailCode,
     /// The invitation to create an account.
     UserInvitation,
+    /// The notice to the owner of an address someone tried to change their account's address
+    /// to; it names neither account.
+    EmailAddressInUse,
 }
 
 impl MailTemplate {
     /// Every template, in this order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::RegisterActivation,
         Self::ContactChangeConfirmation,
         Self::PasswordReset,
@@ -55,6 +59,7 @@ impl MailTemplate {
         Self::ExternalAuthEmailVerification,
         Self::LoginEmailCode,
         Self::UserInvitation,
+        Self::EmailAddressInUse,
     ];
 
     /// The code an outbox row stores for this template.
@@ -69,6 +74,7 @@ impl MailTemplate {
             Self::ExternalAuthEmailVerification => "external_auth_email_verification",
             Self::LoginEmailCode => "login_email_code",
             Self::UserInvitation => "user_invitation",
+            Self::EmailAddressInUse => "email_address_in_use",
         })
     }
 
@@ -94,6 +100,7 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => &MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT,
             Self::UserInvitation => &MAIL_TEMPLATE_USER_INVITATION_SUBJECT,
+            Self::EmailAddressInUse => &MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_SUBJECT,
         }
     }
 
@@ -111,6 +118,7 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => &MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML,
             Self::UserInvitation => &MAIL_TEMPLATE_USER_INVITATION_HTML,
+            Self::EmailAddressInUse => &MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_HTML,
         }
     }
 
@@ -136,6 +144,7 @@ impl MailTemplate {
             Self::ExternalAuthEmailVerification => 5,
             Self::LoginEmailCode => 6,
             Self::UserInvitation => 7,
+            Self::EmailAddressInUse => 8,
         }
     }
 
@@ -159,6 +168,9 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => include_str!("mail_templates/login_email_code.subject.txt"),
             Self::UserInvitation => include_str!("mail_templates/user_invitation.subject.txt"),
+            Self::EmailAddressInUse => {
+                include_str!("mail_templates/email_address_in_use.subject.txt")
+            }
         }
         .trim_end_matches(['\r', '\n'])
     }
@@ -177,6 +189,7 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => include_str!("mail_templates/login_email_code.html"),
             Self::UserInvitation => include_str!("mail_templates/user_invitation.html"),
+            Self::EmailAddressInUse => include_str!("mail_templates/email_address_in_use.html"),
         }
         .trim_end_matches(['\r', '\n'])
     }

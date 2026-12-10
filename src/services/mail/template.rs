@@ -134,6 +134,15 @@ pub struct UserInvitationPayload {
     pub expires_in: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Variables for the `email_address_in_use` template, sent to the owner of an address someone
+/// tried to change their account's address to. It names neither account.
+pub struct EmailAddressInUsePayload {
+    /// Branding title; falls back to the default title when absent.
+    #[serde(default = "default_site_name")]
+    pub site_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Typed payload for every product mail template; serialized into the outbox
 /// row and decoded again at dispatch time.
@@ -154,6 +163,8 @@ pub enum MailTemplatePayload {
     LoginEmailCode(LoginEmailCodePayload),
     /// Invitation to join the site.
     UserInvitation(UserInvitationPayload),
+    /// Notice that an address is already in use (no account named).
+    EmailAddressInUse(EmailAddressInUsePayload),
 }
 
 impl MailTemplatePayload {
@@ -250,6 +261,13 @@ impl MailTemplatePayload {
         })
     }
 
+    /// Builds the address-in-use notice payload for the outbox.
+    pub fn email_address_in_use(site_name: &str) -> Self {
+        Self::EmailAddressInUse(EmailAddressInUsePayload {
+            site_name: site_name.to_string(),
+        })
+    }
+
     /// Template code this payload renders under.
     pub fn template_code(&self) -> MailTemplateCode {
         match self {
@@ -263,6 +281,7 @@ impl MailTemplatePayload {
             }
             Self::LoginEmailCode(_) => MailTemplateCode::LoginEmailCode,
             Self::UserInvitation(_) => MailTemplateCode::UserInvitation,
+            Self::EmailAddressInUse(_) => MailTemplateCode::EmailAddressInUse,
         }
     }
 
@@ -281,6 +300,7 @@ impl MailTemplatePayload {
             }
             Self::LoginEmailCode(payload) => serialize_payload(payload).map(StoredMailPayload),
             Self::UserInvitation(payload) => serialize_payload(payload).map(StoredMailPayload),
+            Self::EmailAddressInUse(payload) => serialize_payload(payload).map(StoredMailPayload),
         }
     }
 
@@ -321,6 +341,9 @@ impl MailTemplatePayload {
                 template_code,
                 payload.as_ref(),
             )?)),
+            MailTemplateCode::EmailAddressInUse => Ok(Self::EmailAddressInUse(
+                deserialize_payload(template_code, payload.as_ref())?,
+            )),
         }
     }
 }
@@ -420,6 +443,7 @@ const LOGIN_EMAIL_CODE_VARIABLES: &[TemplateVariableSpec] = &[
     EXPIRES_IN_VARIABLE,
     LANG_VARIABLE,
 ];
+const EMAIL_ADDRESS_IN_USE_VARIABLES: &[TemplateVariableSpec] = &[SITE_NAME_VARIABLE];
 const USER_INVITATION_VARIABLES: &[TemplateVariableSpec] = &[
     EMAIL_VARIABLE,
     INVITATION_URL_VARIABLE,
@@ -475,6 +499,12 @@ const MAIL_TEMPLATE_DEFINITIONS: &[MailTemplateDefinition] = &[
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_user_invitation",
         USER_INVITATION_VARIABLES,
+    ),
+    MailTemplateDefinition::new(
+        "email_address_in_use",
+        crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
+        "settings_mail_template_group_email_address_in_use",
+        EMAIL_ADDRESS_IN_USE_VARIABLES,
     ),
 ];
 
@@ -561,6 +591,10 @@ pub fn render(
                 ],
             )
         }
+        MailTemplatePayload::EmailAddressInUse(payload) => placeholder_set(
+            vec![("site_name", payload.site_name.clone())],
+            vec![("site_name", escape_html(&payload.site_name))],
+        ),
         MailTemplatePayload::PasswordResetNotice(payload) => placeholder_set(
             vec![
                 ("username", payload.username.clone()),
@@ -772,6 +806,23 @@ mod tests {
             "{}",
             rendered.text_body
         );
+    }
+
+    #[test]
+    fn render_email_address_in_use_names_no_account() {
+        let runtime_config = RuntimeConfig::new();
+        let payload = MailTemplatePayload::email_address_in_use("Skins & Capes");
+        let stored = payload.to_stored().unwrap();
+        let rendered = render(
+            &runtime_config,
+            MailTemplateCode::EmailAddressInUse,
+            &stored,
+        )
+        .unwrap();
+
+        assert!(rendered.subject.contains("Skins & Capes"));
+        assert!(rendered.html_body.contains("Skins &amp; Capes"));
+        assert!(!rendered.html_body.contains("{{"), "{}", rendered.html_body);
     }
 
     #[test]

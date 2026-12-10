@@ -397,6 +397,16 @@ aster_forge_config::define_config_registry! {
         .i18n("settings_item_mail_template_user_invitation_html_label", "settings_item_mail_template_user_invitation_html_desc")
         .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
         .described("HTML template for user invitation emails");
+    /// Subject template for the notice that an address is already in use.
+    pub const MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_SUBJECT: MailTemplateSubject = ("mail_template_email_address_in_use_subject", || MailTemplate::EmailAddressInUse.default_subject())
+        .i18n("settings_item_mail_template_email_address_in_use_subject_label", "settings_item_mail_template_email_address_in_use_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for the notice that an address is already in use");
+    /// HTML template for the notice that an address is already in use.
+    pub const MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_HTML: MailTemplateBody = ("mail_template_email_address_in_use_html", || MailTemplate::EmailAddressInUse.default_body())
+        .i18n("settings_item_mail_template_email_address_in_use_html_label", "settings_item_mail_template_email_address_in_use_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for the notice that an address is already in use");
     /// Server name exposed in authlib-injector metadata.
     pub const YGGDRASIL_SERVER_NAME: String = ("yggdrasil_server_name", || DEFAULT_YGGDRASIL_SERVER_NAME.to_owned())
         .i18n("settings_item_yggdrasil_server_name_label", "settings_item_yggdrasil_server_name_desc")
