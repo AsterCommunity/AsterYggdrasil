@@ -624,7 +624,10 @@ temp_dir = ".tmp"
         assert_eq!(cfg.server.temp_dir, rooted(&dir, DEFAULT_TEMP_DIR));
         assert_eq!(cfg.texture_storage.backend, "local");
         assert_eq!(cfg.texture_storage.local_root, rooted(&dir, "data/storage"));
-        assert!(cfg.network_trust.trusted_proxies.is_empty());
+        assert_eq!(
+            cfg.network_trust.trusted_proxies,
+            aster_forge_utils::net::TrustedProxies::default()
+        );
         assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
         assert!(generated.contains("# AsterYggdrasil configuration file"));
         assert!(generated.contains("[server]"));
@@ -862,7 +865,7 @@ temp_dir = "../../outside/.tmp"
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("outside data base_dir"));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -878,7 +881,7 @@ url = "sqlite://../../outside/asteryggdrasil.db?mode=rwc"
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("outside data base_dir"));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -898,7 +901,7 @@ burst_size = 5
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("invalid value: integer `0`"));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -1004,7 +1007,7 @@ burst_size = 0
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("invalid value: integer `0`"));
 
         let _ = std::fs::remove_dir_all(dir);

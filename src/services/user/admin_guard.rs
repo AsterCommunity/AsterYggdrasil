@@ -1,6 +1,6 @@
 //! Yggdrasil's rule on administrators, the product's word in Forge's account hooks
-//! (`may_administer_in`, `may_delete_in`) and in its own role change: the protected administrator
-//! is never disabled, demoted or deleted, and neither is the last active administrator.
+//! (`may_administer_in`, `may_delete_in`): the last active administrator is never disabled,
+//! demoted or deleted. No account is special otherwise: administrators manage each other.
 //!
 //! One decision ([`judge`]) over one standing ([`AdministratorStanding`]), read under the locks
 //! ([`standing_in`]): Forge's administrator lock holds the actor and the target, then every
@@ -9,19 +9,11 @@
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{AccountStatus, AccountStore};
+use aster_forge_auth::flows::AdminChange;
 use aster_forge_db::transaction::InTransaction;
 
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
-
-/// The protected administrator: the account first-run setup created (`POST /auth/setup` gives
-/// the first account id 1, and the account import keeps ids). Its role and status never change
-/// and it is never deleted, so an instance always keeps the administrator who installed it.
-// TODO(protected-administrator): placeholder pending the maintainer's decision between dropping
-// the protected administrator (last-administrator rule only), a protected flag on
-// `account_profiles`, or keeping id 1. This constant and `AdministratorStanding::Protected` are
-// the only places that decide it; every other caller goes through `judge`.
-pub(crate) const PROTECTED_ADMINISTRATOR: AccountId = AccountId::new(1);
 
 /// An administrative action that can take an administrator away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +29,6 @@ pub(crate) enum GuardedAction {
 /// The target of a [`GuardedAction`], as read under the locks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AdministratorStanding {
-    /// The [`PROTECTED_ADMINISTRATOR`].
-    Protected,
     /// An active administrator, with the number of other active administrators.
     Active {
         /// Active administrators other than the target.
@@ -53,8 +43,6 @@ pub(crate) enum AdministratorStanding {
 pub(crate) enum GuardVerdict {
     /// The action may go ahead.
     Allowed,
-    /// The target is the protected administrator.
-    ProtectedAdministrator,
     /// The target is the last active administrator.
     LastAdministrator,
 }
@@ -64,10 +52,6 @@ impl GuardVerdict {
     pub(crate) fn into_result(self) -> Result<()> {
         match self {
             Self::Allowed => Ok(()),
-            Self::ProtectedAdministrator => Err(AsterError::auth_forbidden(
-                "the protected administrator's role and status cannot change, and it cannot be \
-                 deleted",
-            )),
             Self::LastAdministrator => Err(AsterError::auth_forbidden(
                 "the last active administrator cannot be disabled, demoted or deleted",
             )),
@@ -79,12 +63,33 @@ impl GuardVerdict {
 /// one takes an active administrator away.
 pub(crate) const fn judge(standing: AdministratorStanding, _action: GuardedAction) -> GuardVerdict {
     match standing {
-        AdministratorStanding::Protected => GuardVerdict::ProtectedAdministrator,
         AdministratorStanding::Active { others: 0 } => GuardVerdict::LastAdministrator,
         AdministratorStanding::Active { .. } | AdministratorStanding::Unguarded => {
             GuardVerdict::Allowed
         }
     }
+}
+
+/// The guarded action an administrator's change through Forge's administration is, if any: only
+/// disabling takes an administrator away (a demotion is Yggdrasil's own role change, and a
+/// deletion has its own hook).
+pub(crate) const fn guarded_change(change: &AdminChange<'_>) -> Option<GuardedAction> {
+    match change {
+        AdminChange::Status(AccountStatus::Disabled) => Some(GuardedAction::Disable),
+        _ => None,
+    }
+}
+
+/// Whether `action` may be done to `target` now, decided under the locks: the answer of the
+/// account hooks (`may_administer_in`, `may_delete_in`) and of the role change.
+pub(crate) async fn allows_in<T: InTransaction>(
+    txn: &T,
+    accounts: &AccountStore,
+    target: AccountId,
+    action: GuardedAction,
+) -> Result<bool> {
+    let standing = standing_in(txn, accounts, target).await?;
+    Ok(judge(standing, action) == GuardVerdict::Allowed)
 }
 
 /// Reads `target`'s standing in `txn`, after Forge's lock of the target (and the actor): locks
@@ -94,9 +99,6 @@ pub(crate) async fn standing_in<T: InTransaction>(
     accounts: &AccountStore,
     target: AccountId,
 ) -> Result<AdministratorStanding> {
-    if target == PROTECTED_ADMINISTRATOR {
-        return Ok(AdministratorStanding::Protected);
-    }
     let administrators = account_profile_repo::lock_administrators(txn).await?;
     if !administrators.contains(&target.get()) {
         return Ok(AdministratorStanding::Unguarded);

@@ -1,5 +1,6 @@
 //! Runtime state and lifecycle modules.
 
+pub mod accounts;
 pub mod assembly;
 pub(crate) mod audit_recovery;
 pub mod bootstrap;
@@ -18,8 +19,8 @@ pub(crate) mod test_support;
 
 pub use state::{AppState, AppStateParts};
 pub use state_traits::{
-    AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState, ConfigSyncRuntimeState,
-    DatabaseRuntimeState, MailRuntimeState, MetricsRuntimeState, PermissionRegistryRuntimeState,
-    RuntimeConfigRuntimeState, SharedRuntimeState, TaskRuntimeState, TextureStorageRuntimeState,
-    YggdrasilSessionForwardRuntimeState,
+    AccountRuntimeState, AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState,
+    ConfigSyncRuntimeState, DatabaseRuntimeState, MailRuntimeState, MetricsRuntimeState,
+    PermissionRegistryRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
+    TaskRuntimeState, TextureStorageRuntimeState, YggdrasilSessionForwardRuntimeState,
 };

@@ -17,7 +17,7 @@ fn normalize_display_name(value: &str) -> Result<Option<String>> {
         return Ok(None);
     }
 
-    if aster_forge_utils::text::char_count(trimmed) > 64 {
+    if trimmed.chars().count() > 64 {
         return Err(AsterError::validation_error(
             "display name must be 64 characters or fewer",
         ));

@@ -116,7 +116,7 @@ describe("UsersTableRow", () => {
 		expect(onDelete).toHaveBeenCalledTimes(1);
 	});
 
-	it("disables revoke when no sessions exist and blocks deleting initial admin", () => {
+	it("disables revoke when no sessions exist and lets the first account be deleted", () => {
 		renderRow(
 			user({
 				id: 1,
@@ -129,7 +129,7 @@ describe("UsersTableRow", () => {
 		expect(
 			screen.getByRole("button", { name: "Revoke sessions" }),
 		).toBeDisabled();
-		expect(screen.getByRole("button", { name: "Delete user" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Delete user" })).toBeEnabled();
 	});
 
 	it("shows deleting and revoking spinner states", () => {

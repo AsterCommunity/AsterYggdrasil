@@ -90,7 +90,6 @@
 			"delete": "删除用户",
 			"deleteTitle": "删除 {{name}}？",
 			"deleteDescription": "这会永久删除账号、上传头像、Minecraft 角色档案、材质、衣柜项目、会话、通行密钥和已绑定的外部身份。",
-			"initialAdminDeleteBlocked": "初始管理员不能删除。",
 			"revokeSessions": "注销会话",
 			"revokeSessionsTitle": "注销 {{name}} 的全部会话？",
 			"revokeSessionsDescription": "用户需要重新登录；账号、角色档案和材质绑定不会被删除。",

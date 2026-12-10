@@ -35,7 +35,6 @@ pub fn database_migration_lock_options() -> MigrationLockOptions {
 
 /// The Forge domains this product uses, one migration set each. Dropping one whose entries
 /// already ran is refused at startup as an unknown history.
-#[must_use]
 pub fn forge_migrations() -> ForgeMigrations {
     ForgeMigrations::new()
         .extend(aster_forge_runtime::migrations())

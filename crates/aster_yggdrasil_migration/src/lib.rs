@@ -17,6 +17,8 @@ pub use sea_orm_migration::prelude::*;
 #[cfg(test)]
 mod account_adoption_tests;
 mod coordination;
+#[cfg(test)]
+mod infra_adoption_tests;
 mod legacy_users;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
@@ -41,6 +43,12 @@ mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
+mod m20261209_000001_byte_exact_identifiers;
+mod m20261210_000001_import_system_config;
+mod m20261210_000002_discard_runtime_leases;
+mod m20261210_000003_import_scheduled_tasks;
+mod m20261210_000004_import_mail_outbox;
+mod m20261210_000005_import_audit_logs;
 mod m20261211_000001_lowercase_usernames;
 mod m20261211_000002_import_accounts;
 mod m20261211_000003_discard_short_lived_auth_state;
@@ -85,6 +93,12 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
+            Box::new(m20261209_000001_byte_exact_identifiers::Migration),
+            Box::new(m20261210_000001_import_system_config::Migration),
+            Box::new(m20261210_000002_discard_runtime_leases::Migration),
+            Box::new(m20261210_000003_import_scheduled_tasks::Migration),
+            Box::new(m20261210_000004_import_mail_outbox::Migration),
+            Box::new(m20261210_000005_import_audit_logs::Migration),
             Box::new(m20261211_000001_lowercase_usernames::Migration),
             Box::new(m20261211_000002_import_accounts::Migration),
             Box::new(m20261211_000003_discard_short_lived_auth_state::Migration),

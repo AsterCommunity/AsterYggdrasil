@@ -41,8 +41,17 @@ pub(super) const COPY_TABLE_ORDER: &[&str] = &[
     "audit_logs",
     "mail_outbox",
     "background_tasks",
-    aster_forge_db::RUNTIME_LEASES_TABLE,
-    aster_forge_db::SCHEDULED_TASKS_TABLE,
+    "runtime_leases",
+    "scheduled_tasks",
+    // Forge-owned tables, created by the Forge migrations the target runs
+    // (`aster_yggdrasil_migration::forge_migrations`). A source table missing
+    // from this list is refused as unsupported, so a Forge release that adds
+    // one cannot be copied silently without it.
+    "aster_forge_runtime_leases",
+    "aster_forge_scheduled_tasks",
+    "aster_forge_system_config",
+    "aster_forge_mail_outbox",
+    "aster_forge_audit_logs",
 ];
 
 pub(super) const MIGRATION_TABLE: &str = "seaql_migrations";
@@ -111,9 +120,14 @@ fn validate_source_tables(existing_tables: &[String]) -> Result<()> {
     let known = COPY_TABLE_ORDER
         .iter()
         .copied()
-        // Schema backfill markers are initialized by the target Migrator, not
-        // product data to copy over an already initialized target marker.
-        .chain([MIGRATION_TABLE, CHECKPOINT_TABLE, "m20261129_stage"])
+        // Migration histories and schema backfill markers are written by the
+        // target's own migration run, not product data to copy over them.
+        .chain([
+            MIGRATION_TABLE,
+            aster_forge_db_migration::FORGE_MIGRATION_TABLE,
+            CHECKPOINT_TABLE,
+            "m20261129_stage",
+        ])
         .collect::<BTreeSet<_>>();
     let unknown = existing_tables
         .iter()

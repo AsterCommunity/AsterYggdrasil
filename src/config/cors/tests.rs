@@ -1,0 +1,115 @@
+use std::collections::HashMap;
+
+use aster_forge_middleware::cors::CorsAllowedOrigins;
+
+use super::{CorsOrigins, build_cors_policy};
+use crate::config::definitions::{
+    CONFIG_REGISTRY, CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED, CORS_MAX_AGE_SECS,
+};
+use crate::config::test_support::snapshot;
+
+#[test]
+fn origins_are_normalized_sorted_and_deduplicated() {
+    let origins: CorsOrigins =
+        " https://B.example.com , https://a.example.com,https://a.example.com "
+            .parse()
+            .unwrap();
+    assert_eq!(
+        origins.to_string(),
+        "https://a.example.com,https://b.example.com"
+    );
+    assert_eq!("".parse::<CorsOrigins>().unwrap(), CorsOrigins::default());
+    assert_eq!(
+        " * ".parse::<CorsOrigins>().unwrap().allowed(),
+        &CorsAllowedOrigins::Any
+    );
+}
+
+#[test]
+fn wildcards_mixed_with_origins_and_non_http_origins_are_refused() {
+    assert!("*,https://a.example.com".parse::<CorsOrigins>().is_err());
+    assert!("ftp://a.example.com".parse::<CorsOrigins>().is_err());
+    assert!("https://a.example.com/path".parse::<CorsOrigins>().is_err());
+}
+
+#[test]
+fn disabled_cors_admits_no_origin() {
+    let policy = build_cors_policy(&snapshot(&[(CORS_ALLOWED_ORIGINS.key(), "*")])).unwrap();
+    assert!(!policy.enabled);
+    assert_eq!(policy.allowed_origins, CorsAllowedOrigins::None);
+}
+
+#[test]
+fn enabled_cors_reads_every_setting() {
+    let policy = build_cors_policy(&snapshot(&[
+        (CORS_ENABLED.key(), "true"),
+        (CORS_ALLOWED_ORIGINS.key(), "https://a.example.com"),
+        (CORS_ALLOW_CREDENTIALS.key(), "true"),
+        (CORS_MAX_AGE_SECS.key(), "0"),
+    ]))
+    .unwrap();
+    assert!(policy.enabled && policy.allow_credentials);
+    assert_eq!(
+        policy.allowed_origins,
+        CorsAllowedOrigins::List(vec!["https://a.example.com".to_owned()])
+    );
+    assert_eq!(policy.max_age_secs, 0);
+}
+
+/// A stored wildcard with credentials admits no origin instead of leaking credentials.
+#[test]
+fn a_stored_wildcard_with_credentials_admits_no_origin() {
+    let policy = build_cors_policy(&snapshot(&[
+        (CORS_ENABLED.key(), "true"),
+        (CORS_ALLOWED_ORIGINS.key(), "*"),
+        (CORS_ALLOW_CREDENTIALS.key(), "true"),
+    ]))
+    .unwrap();
+    assert_eq!(policy.allowed_origins, CorsAllowedOrigins::None);
+    assert!(!policy.allow_credentials);
+}
+
+/// The old boolean spelling the strict CORS switches never accepted is still refused.
+#[test]
+fn the_cors_switches_take_only_true_and_false() {
+    let error = build_cors_policy(&snapshot(&[(CORS_ENABLED.key(), "yes")])).unwrap_err();
+    assert_eq!(error.key(), CORS_ENABLED.key());
+}
+
+/// Each side of the wildcard-with-credentials combination is refused on write, given the other
+/// side as stored.
+#[test]
+fn the_write_checks_refuse_credentials_with_a_wildcard() {
+    let credentials_on = CONFIG_REGISTRY.lookup(HashMap::from([(
+        CORS_ALLOW_CREDENTIALS.key().to_owned(),
+        "true".to_owned(),
+    )]));
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(&credentials_on, CORS_ALLOWED_ORIGINS.key(), "*")
+            .is_err()
+    );
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(
+                &credentials_on,
+                CORS_ALLOWED_ORIGINS.key(),
+                "https://a.example.com"
+            )
+            .is_ok()
+    );
+    let wildcard = CONFIG_REGISTRY.lookup(HashMap::from([(
+        CORS_ALLOWED_ORIGINS.key().to_owned(),
+        "*".to_owned(),
+    )]));
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(&wildcard, CORS_ALLOW_CREDENTIALS.key(), "true")
+            .is_err()
+    );
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(&wildcard, CORS_ALLOW_CREDENTIALS.key(), "false")
+            .is_ok()
+    );
+}

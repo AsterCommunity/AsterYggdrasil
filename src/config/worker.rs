@@ -34,9 +34,10 @@ impl aster_forge_config::ValidatableConfig for WorkerConfig {
             .checked_add(self.cancellation_timeout_secs)
             .is_none_or(|sum| sum > 86_400)
         {
-            return Err(aster_forge_config::ConfigCoreError::invalid_value(
-                "worker shutdown budget must not exceed 24 hours",
-            ));
+            return Err(aster_forge_config::ConfigCoreError::InvalidSetting {
+                field: "worker.drain_timeout_secs + worker.cancellation_timeout_secs",
+                problem: aster_forge_config::ConfigSettingProblem::Invalid,
+            });
         }
         Ok(())
     }
