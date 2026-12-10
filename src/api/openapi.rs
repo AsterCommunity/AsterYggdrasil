@@ -378,7 +378,6 @@ use utoipa::{Modify, OpenApi};
             aster_yggdrasil_model::entities::auth_session::Model,
             aster_yggdrasil_model::entities::background_task::Model,
             aster_yggdrasil_model::entities::external_auth_provider::Model,
-            aster_yggdrasil_model::entities::mail_outbox::Model,
             aster_yggdrasil_model::entities::minecraft_profile::Model,
             aster_yggdrasil_model::entities::minecraft_profile_texture::Model,
             aster_yggdrasil_model::entities::minecraft_texture::Model,
