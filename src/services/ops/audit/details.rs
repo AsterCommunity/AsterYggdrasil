@@ -153,8 +153,6 @@ pub struct UserAuditDetails<'a> {
     pub temporary_password_generated: Option<bool>,
     /// Minecraft profiles bound to the account at audit time.
     pub profile_count: u64,
-    /// Live auth sessions of the account at audit time.
-    pub active_session_count: u64,
 }
 
 /// Audit payload for a bulk revocation of a user's auth sessions.
@@ -537,7 +535,6 @@ mod tests {
                 must_change_password: true,
                 temporary_password_generated: Some(false),
                 profile_count: 2,
-                active_session_count: 3,
             })
             .unwrap(),
             serde_json::json!({
@@ -548,7 +545,6 @@ mod tests {
                 "must_change_password": true,
                 "temporary_password_generated": false,
                 "profile_count": 2,
-                "active_session_count": 3,
             })
         );
 
