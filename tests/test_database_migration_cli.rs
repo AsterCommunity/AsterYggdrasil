@@ -36,12 +36,7 @@ const TABLES: &[&str] = &[
     "minecraft_texture_tag_bindings",
     "minecraft_texture_reports",
     "yggdrasil_session_forward_servers",
-    "system_config",
-    "audit_logs",
-    "mail_outbox",
     "background_tasks",
-    "runtime_leases",
-    "scheduled_tasks",
 ];
 
 /// The newest product migration; deleting its ledger row models a target
@@ -526,7 +521,7 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
     for sql in [
         "PRAGMA foreign_keys=OFF",
         "UPDATE minecraft_profile_textures SET texture_id=99999",
-        "DELETE FROM audit_logs",
+        "DELETE FROM aster_forge_audit_logs",
     ] {
         db.execute_unprepared(sql).await.unwrap();
     }
@@ -630,12 +625,12 @@ async fn preflight_rejects_same_endpoint_missing_tables_and_unknown_history() {
     let same = run_migration(&source, &source.replace("mode=rwc", "mode=ro"), &[]).await;
     assert!(!same.status.success());
     assert!(String::from_utf8_lossy(&same.stderr).contains("different database endpoints"));
-    db.execute_unprepared("DROP TABLE runtime_leases")
+    db.execute_unprepared("DROP TABLE background_tasks")
         .await
         .unwrap();
     let missing = run_migration(&source, &target, &[]).await;
     assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("runtime_leases"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("background_tasks"));
     let (_history_guard, history_source) = temp_sqlite_url("migration-unknown-history");
     let history_db = seed_database(&history_source, 1).await;
     history_db.execute_unprepared("UPDATE seaql_migrations SET version='unknown' WHERE version=(SELECT MIN(version) FROM seaql_migrations)").await.unwrap();
@@ -1235,13 +1230,13 @@ async fn sqlite_encoded_paths_empty_query_and_missing_primary_key_preflight() {
         false
     );
     let db = Database::connect(&source).await.unwrap();
-    db.execute_unprepared("ALTER TABLE runtime_leases RENAME TO old_leases")
+    db.execute_unprepared("ALTER TABLE background_tasks RENAME TO old_background_tasks")
         .await
         .unwrap();
-    db.execute_unprepared("CREATE TABLE runtime_leases AS SELECT * FROM old_leases")
+    db.execute_unprepared("CREATE TABLE background_tasks AS SELECT * FROM old_background_tasks")
         .await
         .unwrap();
-    db.execute_unprepared("DROP TABLE old_leases")
+    db.execute_unprepared("DROP TABLE old_background_tasks")
         .await
         .unwrap();
     db.close().await.unwrap();
