@@ -126,6 +126,24 @@ impl aster_forge_tasks::TaskRecord<crate::types::task::BackgroundTaskKind> for M
     }
 }
 
+impl aster_forge_tasks::LifecycleTaskRecord for Model {
+    fn lifecycle_state(&self) -> aster_forge_tasks::TaskLifecycleState {
+        use crate::types::task::BackgroundTaskStatus;
+        use aster_forge_tasks::TaskLifecycleState;
+
+        // The product has no cancellation acknowledgement, so it never
+        // produces `TaskLifecycleState::Canceling`.
+        match self.status {
+            BackgroundTaskStatus::Pending => TaskLifecycleState::Pending,
+            BackgroundTaskStatus::Processing => TaskLifecycleState::Processing,
+            BackgroundTaskStatus::Retry => TaskLifecycleState::Retry,
+            BackgroundTaskStatus::Succeeded => TaskLifecycleState::Succeeded,
+            BackgroundTaskStatus::Failed => TaskLifecycleState::Failed,
+            BackgroundTaskStatus::Canceled => TaskLifecycleState::Canceled,
+        }
+    }
+}
+
 impl aster_forge_tasks::ClaimableTaskRecord<crate::types::task::BackgroundTaskKind> for Model {
     fn processing_token(&self) -> i64 {
         self.processing_token
