@@ -373,20 +373,26 @@ pub async fn accept_user_invitation(
         body.captcha_answer.as_deref(),
     )
     .await?;
-    let user =
+    let (user_id, username) =
         user::invitation::accept_invitation(state.get_ref(), &path, &body.username, &body.password)
             .await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
     audit::log(
         state.get_ref(),
-        &audit_ctx,
+        &audit::AuditContext::from_request(&req, user_id),
         audit::AuditAction::UserRegister,
         audit::AuditEntityType::User,
-        Some(user.id),
-        Some(&user.username),
+        Some(user_id),
+        Some(&username),
         None,
     )
     .await;
-    let user_info = local::auth_user_info(state.get_ref(), user).await?;
+    let user = crate::services::user::account::AccountUser::find(
+        state.writer_db(),
+        state.accounts().accounts(),
+        aster_forge_auth::AccountId::new(user_id),
+    )
+    .await?
+    .ok_or_else(|| crate::errors::AsterError::record_not_found(format!("user #{user_id}")))?;
+    let user_info = local::auth_user_info(state.get_ref(), &user).await?;
     Ok(HttpResponse::Created().json(ApiResponse::ok(user_info)))
 }

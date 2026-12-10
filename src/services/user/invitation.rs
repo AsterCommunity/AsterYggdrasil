@@ -8,18 +8,23 @@ use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::config::{auth_runtime, branding, local_email_policy::LocalEmailPolicy, site_url};
-use crate::db::repository::{user_invitation_repo, user_repo};
+use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
+use crate::db::repository::user_invitation_repo;
 use crate::errors::{AsterError, Result};
+use crate::runtime::SharedRuntimeState;
+use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use crate::services::{
-    auth::local::shared::{CreateUserWithRoleInput, create_user_with_role},
-    mail::template::MailTemplatePayload,
-};
+use crate::services::{auth::local, mail::template::MailTemplatePayload};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_auth::AuthConnection;
+use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_crypto as hash;
+use aster_forge_db::transaction::with_transaction;
 use aster_forge_utils::numbers::u64_to_i64;
-use aster_yggdrasil_model::entities::{user, user_invitation};
-use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole, UserStatus};
+use aster_forge_validation::email::NormalizedEmail;
+use aster_forge_validation::identity::login::LoginIdentifier;
+use aster_yggdrasil_model::entities::user_invitation;
+use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
@@ -79,7 +84,7 @@ pub async fn create_invitation<S>(
     invited_by: i64,
 ) -> Result<AdminUserInvitationInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: SharedRuntimeState,
 {
     let email = aster_forge_validation::email::normalize_email(email)?;
     LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&email)?;
@@ -98,7 +103,7 @@ where
 
     let invitation =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            ensure_email_available(txn, &email).await?;
+            ensure_email_available(state, txn, &email).await?;
             for existing in user_invitation_repo::find_pending_by_email(txn, &email).await? {
                 user_invitation_repo::mark_revoked_if_pending(txn, existing.id).await?;
             }
@@ -209,52 +214,82 @@ where
     })
 }
 
-/// Consumes a valid pending invitation to create the invited account: the
-/// token must resolve to a pending, unexpired invitation whose email still
-/// passes policy and is not registered; the created user starts active with
-/// the email pre-verified, and the invitation is marked accepted in the same
-/// transaction.
+/// Consumes a valid pending invitation to create the invited account: the token must resolve to
+/// a pending, unexpired invitation whose address still passes policy. Forge's
+/// `AccountStore::create` claims the name and the address in the same transaction that marks the
+/// invitation accepted. The account starts active with the address assumed (the administrator
+/// who invited it vouched for it). Returns the new account's id and username.
 pub async fn accept_invitation<S>(
     state: &S,
     token: &str,
     username: &str,
     password: &str,
-) -> Result<user::Model>
+) -> Result<(i64, String)>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: SharedRuntimeState,
 {
     let token_hash = invitation_token_hash(token)?;
-    aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let Some(invitation) = user_invitation_repo::find_by_token_hash(txn, &token_hash).await?
-        else {
-            return Err(invitation_invalid_error());
-        };
-        let invitation = refresh_expired_status(txn, invitation).await?;
-        ensure_invitation_pending(&invitation)?;
-        ensure_invitation_not_expired(txn, &invitation).await?;
-        LocalEmailPolicy::from_runtime_config(state.runtime_config()).check(&invitation.email)?;
-        ensure_email_available(txn, &invitation.email).await?;
-
-        let user = create_user_with_role(
-            txn,
-            state,
-            CreateUserWithRoleInput {
-                username,
-                password_hash: None,
-                email: &invitation.email,
-                password,
-                role: UserRole::User,
-                status: UserStatus::Active,
-                must_change_password: false,
-                email_verified_at: Some(Utc::now()),
-            },
+    let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
+        AsterError::validation_error(
+            "username must be 4-16 letters, numbers, underscores or hyphens",
         )
-        .await?;
-        if !user_invitation_repo::mark_accepted_if_pending(txn, invitation.id, user.id).await? {
-            return Err(current_invitation_status_error(txn, invitation.id).await);
-        }
-        Ok(user)
-    })
+    })?;
+    local::validate_password(password)?;
+    let password_hash = local::hash_new_account_password(state, password).await?;
+    let accounts = state.accounts().accounts();
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<(i64, String)> {
+            let txn = auth.transaction();
+            let Some(invitation) =
+                user_invitation_repo::find_by_token_hash(&txn, &token_hash).await?
+            else {
+                return Err(invitation_invalid_error());
+            };
+            let invitation = refresh_expired_status(&txn, invitation).await?;
+            ensure_invitation_pending(&invitation)?;
+            ensure_invitation_not_expired(&txn, &invitation).await?;
+            state
+                .runtime_config()
+                .local_email_policy()
+                .check(&invitation.email)?;
+            let email = NormalizedEmail::parse(&invitation.email)
+                .map_err(|_| AsterError::validation_error("email address is invalid"))?;
+            let new = NewAccount {
+                username: &username,
+                email: &email,
+                password: &password_hash,
+                standing: NewStanding::Assumed,
+                must_change_password: false,
+            };
+            let created = match accounts.create(auth, new).await? {
+                Created::Held(created) => created,
+                Created::UsernameTaken => {
+                    return Err(AsterError::validation_error_code(
+                        AsterErrorCode::AuthUsernameExists,
+                        "username already exists",
+                    ));
+                }
+                Created::EmailTaken(_) => return Err(email_exists()),
+            };
+            let id = created.account().id().get();
+            let txn = created.auth().transaction();
+            account_profile_repo::create(
+                &txn,
+                NewAccountProfile {
+                    id,
+                    role: UserRole::User,
+                    display_name: None,
+                    now: created.locked_at(),
+                },
+            )
+            .await?;
+            if !user_invitation_repo::mark_accepted_if_pending(&txn, invitation.id, id).await? {
+                return Err(current_invitation_status_error(&txn, invitation.id).await);
+            }
+            Ok((id, created.account().username().to_owned()))
+        },
+    )
     .await
 }
 
@@ -314,14 +349,25 @@ fn ensure_invitation_pending(invitation: &user_invitation::Model) -> Result<()> 
     }
 }
 
-async fn ensure_email_available<C: ConnectionTrait>(db: &C, email: &str) -> Result<()> {
-    if user_repo::find_by_email(db, email).await?.is_some() {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already exists",
-        ));
-    }
-    Ok(())
+fn email_exists() -> AsterError {
+    AsterError::validation_error_code(AsterErrorCode::AuthEmailExists, "email already exists")
+}
+
+/// Refuses an invitation to an address a live account has.
+async fn ensure_email_available<S, C>(state: &S, db: &C, email: &str) -> Result<()>
+where
+    S: SharedRuntimeState,
+    C: ConnectionTrait,
+{
+    let email = NormalizedEmail::parse(email)
+        .map_err(|_| AsterError::validation_error("email address is invalid"))?;
+    let taken = state
+        .accounts()
+        .accounts()
+        .find_login_in(db, &LoginIdentifier::Email(email))
+        .await?
+        .is_some();
+    if taken { Err(email_exists()) } else { Ok(()) }
 }
 
 fn invitation_token_hash(token: &str) -> Result<String> {

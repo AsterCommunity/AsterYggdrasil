@@ -28,7 +28,6 @@ use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
 use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, PUBLIC_SITE_URL};
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
-use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::USERNAME_POLICY;
@@ -149,7 +148,12 @@ where
             Box::pin(async move {
                 let auth = attempt.txn;
                 let txn = auth.transaction();
-                system_config_repo::lock_by_key(&txn, AUTH_ALLOW_USER_REGISTRATION.key()).await?;
+                // The registration sentinel: two registrations on an empty instance serialize
+                // here, so only one becomes the administrator.
+                state
+                    .system_config()
+                    .lock_key_in(&txn, AUTH_ALLOW_USER_REGISTRATION.key())
+                    .await?;
                 let first = !accounts.any_ever_in(&txn).await?;
                 let (role, standing) = match registration {
                     Registration::Setup if !first => return Ok(None),
