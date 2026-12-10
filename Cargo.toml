@@ -239,7 +239,7 @@ aster_yggdrasil_protocol = { workspace = true }
 aster_yggdrasil_outbound = { workspace = true }
 aster_yggdrasil_texture_storage = { workspace = true }
 moka = { workspace = true, features = ["sync"] }
-aster_forge_middleware = { workspace = true, features = ["metrics"] }
+aster_forge_middleware = { workspace = true, features = ["metrics", "metrics-auth"] }
 aster_forge_observability = { workspace = true, optional = true }
 aster_forge_alloc = { workspace = true }
 aster_forge_api = { workspace = true }
@@ -313,6 +313,7 @@ chrono = { workspace = true, default-features = false, features = ["clock"] }
 sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_db = { workspace = true, features = ["test-support"] }
+aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_logging = { workspace = true, features = ["test-support"] }
 aster_forge_mail = { workspace = true, features = ["test-support"] }
 aster_forge_runtime = { workspace = true, features = ["test-support"] }

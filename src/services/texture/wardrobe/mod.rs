@@ -23,7 +23,7 @@ use crate::services::texture::validation::{
 };
 use crate::services::user;
 use aster_forge_api::{CursorPage, NullablePatch};
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -89,7 +89,7 @@ where
     // visibility switch to `Private` also removes the library entry inside
     // `update_wardrobe_metadata_for_user`, so a partial failure must not
     // leave a public texture without its moderation history.
-    let updated = with_effects(
+    let updated = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async move |txn, effects| -> Result<Option<minecraft_texture_repo::TextureAsset>> {

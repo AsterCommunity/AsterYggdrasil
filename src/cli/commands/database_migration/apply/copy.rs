@@ -78,7 +78,7 @@ pub(super) async fn copy_tables_with_resume(
                 )));
             }
 
-            let txn = aster_forge_db::transaction::begin(target)
+            let txn = aster_forge_db::transaction::begin_write(target)
                 .await
                 .map_aster_err(migration_database_error)?;
             if target.get_database_backend() == DbBackend::MySql {
@@ -774,7 +774,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let txn = aster_forge_db::transaction::begin(&db).await.unwrap();
+        let txn = aster_forge_db::transaction::begin_write(&db).await.unwrap();
         txn.execute_unprepared("SET SESSION max_error_count=0")
             .await
             .unwrap();
@@ -833,7 +833,7 @@ mod tests {
             sequence_reset: false,
         };
         let mut rows: Vec<_> = (0_i64..40_000).map(|id| vec![Value::from(id)]).collect();
-        let transaction = aster_forge_db::transaction::begin(&db).await.unwrap();
+        let transaction = aster_forge_db::transaction::begin_write(&db).await.unwrap();
         insert_batch(&transaction, &plan, &rows, &BTreeMap::new())
             .await
             .unwrap();
@@ -848,7 +848,7 @@ mod tests {
         );
         db.execute_unprepared("DELETE FROM fixture").await.unwrap();
         rows[39_999] = rows[0].clone();
-        let transaction = aster_forge_db::transaction::begin(&db).await.unwrap();
+        let transaction = aster_forge_db::transaction::begin_write(&db).await.unwrap();
         assert!(
             insert_batch(&transaction, &plan, &rows, &BTreeMap::new())
                 .await

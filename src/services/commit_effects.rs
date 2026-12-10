@@ -1,7 +1,7 @@
 //! Yggdrasil's side effects of a write transaction.
 //!
 //! The transaction boundary itself is Forge's
-//! [`aster_forge_db::transaction::with_effects`]: the mutations run in **one**
+//! [`aster_forge_db::transaction::with_transaction_effects`]: the mutations run in **one**
 //! writer transaction, the [`CommitEffects`] collector lives outside the
 //! transaction closure, and [`TransactionEffects::finish`] runs with the
 //! [`TransactionOutcome`] the boundary observed. Code that participates in a

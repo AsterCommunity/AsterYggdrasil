@@ -426,17 +426,14 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_signature_key_generates_when_missing_and_keeps_existing_value() {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&aster_forge_db::DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .unwrap();
         crate::services::ops::config::ensure_defaults(&db)
@@ -473,17 +470,14 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_signature_key_replaces_blank_default_value() {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&aster_forge_db::DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .unwrap();
         crate::services::ops::config::ensure_defaults(&db)
@@ -518,17 +512,14 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_signature_key_repairs_missing_public_key_for_existing_private_key() {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&aster_forge_db::DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .unwrap();
         crate::services::ops::config::ensure_defaults(&db)

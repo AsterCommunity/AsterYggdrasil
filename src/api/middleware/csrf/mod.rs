@@ -9,9 +9,9 @@
 
 use std::sync::OnceLock;
 
-use actix_web::{HttpRequest, dev::ServiceRequest};
-use aster_forge_middleware::actix::csrf::{
-    CsrfError, CsrfErrorKind, CsrfTokenNames, RequestSourceMode,
+use actix_web::HttpRequest;
+use aster_forge_middleware::csrf::{
+    CsrfError, CsrfErrorKind, CsrfTokenNames, OwnOrigin, RequestSourceMode, RequestSourcePolicy,
 };
 
 use crate::config::{
@@ -86,89 +86,52 @@ fn map_csrf_error(error: CsrfError) -> AsterError {
     }
 }
 
-/// Validates the CSRF double-submit cookie/header pair on a plain request,
-/// mapping Forge CSRF failures to `AsterError` with stable API error codes.
+/// Validates the CSRF double-submit cookie/header pair, mapping Forge CSRF
+/// failures to `AsterError` with stable API error codes. Middleware passes
+/// `ServiceRequest::request()`.
 pub fn ensure_double_submit_token(req: &HttpRequest) -> Result<()> {
-    aster_forge_middleware::actix::csrf::ensure_double_submit_token_with_names(req, token_names())
+    aster_forge_middleware::csrf::actix::ensure_double_submit_token(req, token_names())
         .map_err(map_csrf_error)
 }
 
-/// Service-request variant of [`ensure_double_submit_token`] for middleware
-/// call chains.
-pub fn ensure_service_double_submit_token(req: &ServiceRequest) -> Result<()> {
-    aster_forge_middleware::actix::csrf::ensure_service_double_submit_token_with_names(
-        req,
-        token_names(),
-    )
-    .map_err(map_csrf_error)
-}
-
 /// Validates the request source (`Origin`/`Referer`/`Sec-Fetch-Site`) against
-/// the runtime public site URLs, mapping Forge CSRF failures to `AsterError`.
+/// the request's own host and the runtime public site URLs, mapping Forge CSRF
+/// failures to `AsterError`. Forwarded headers are never read. Middleware
+/// passes `ServiceRequest::request()`.
 pub fn ensure_request_source_allowed(
     req: &HttpRequest,
     runtime_config: &RuntimeConfig,
     mode: RequestSourceMode,
 ) -> Result<()> {
-    aster_forge_middleware::actix::csrf::ensure_request_source_allowed(
-        req,
-        &site_url::public_site_urls(runtime_config),
-        mode,
-    )
-    .map_err(map_csrf_error)
+    ensure_request_source_allowed_for(req, site_url::public_site_urls(runtime_config), mode)
 }
 
-/// Service-request variant of [`ensure_request_source_allowed`] for middleware
-/// call chains.
-pub fn ensure_service_request_source_allowed(
-    req: &ServiceRequest,
-    runtime_config: &RuntimeConfig,
+/// [`ensure_request_source_allowed`] over the given public site origins.
+fn ensure_request_source_allowed_for(
+    req: &HttpRequest,
+    public_site_origins: Vec<String>,
     mode: RequestSourceMode,
 ) -> Result<()> {
-    aster_forge_middleware::actix::csrf::ensure_service_request_source_allowed(
-        req,
-        &site_url::public_site_urls(runtime_config),
+    let policy = RequestSourcePolicy {
+        own_origin: OwnOrigin::RequestHost,
+        public_site_origins,
         mode,
-    )
-    .map_err(map_csrf_error)
+    };
+    aster_forge_middleware::csrf::actix::ensure_request_source_allowed(req, &policy)
+        .map_err(map_csrf_error)
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-
-    use actix_web::cookie::Cookie;
-
     use crate::api::error_code::AsterErrorCode;
-    use crate::config::{RuntimeConfig, site_url};
     use crate::errors::AsterError;
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
-    use aster_forge_middleware::actix::csrf::{RequestSourceMode, build_csrf_token};
+    use aster_forge_middleware::csrf::{RequestSourceMode, build_csrf_token};
 
-    use super::{ensure_double_submit_token, ensure_request_source_allowed, token_names};
+    use super::{ensure_double_submit_token, ensure_request_source_allowed_for, token_names};
     fn error_code(error: &AsterError) -> Option<AsterErrorCode> {
         match error {
             AsterError::Public { code, .. } => Some(*code),
             _ => None,
-        }
-    }
-
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
-            id: 1,
-            key: key.to_string(),
-            value: value.to_string(),
-            value_type: ConfigValueType::String,
-            requires_restart: false,
-            is_sensitive: false,
-            source: ConfigSource::System,
-            visibility: ConfigVisibility::Private,
-            namespace: String::new(),
-            category: String::new(),
-            description: "test".to_string(),
-            updated_at: Utc::now(),
-            updated_by: None,
         }
     }
 
@@ -196,29 +159,33 @@ mod tests {
 
         let mismatch = actix_web::test::TestRequest::patch()
             .uri("/api/v1/auth/profile")
-            .cookie(Cookie::new(token_names().cookie_name(), "token-a"))
+            .insert_header(("Cookie", format!("{}=token-a", token_names().cookie_name())))
             .insert_header((token_names().header_name(), "token-b"))
             .to_http_request();
         let err = ensure_double_submit_token(&mismatch).unwrap_err();
         assert_eq!(error_code(&err), Some(AsterErrorCode::AuthCsrfInvalid));
     }
 
+    /// A public site origin other than the request's own host is trusted, an
+    /// unlisted one is refused.
     #[test]
-    fn request_source_validation_uses_runtime_public_site_origins() {
-        let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(config_model(
-            site_url::PUBLIC_SITE_URL_KEY,
-            r#"["https://panel.example.com"]"#,
-        ));
-
+    fn request_source_validation_uses_the_public_site_origins() {
+        let origins = vec!["https://panel.example.com".to_string()];
         let req = actix_web::test::TestRequest::post()
             .insert_header(("Host", "api.example.com"))
             .insert_header(("Origin", "https://panel.example.com"))
             .to_http_request();
-
         assert!(
-            ensure_request_source_allowed(&req, &runtime_config, RequestSourceMode::Required)
+            ensure_request_source_allowed_for(&req, origins.clone(), RequestSourceMode::Required)
                 .is_ok()
         );
+
+        let foreign = actix_web::test::TestRequest::post()
+            .insert_header(("Host", "api.example.com"))
+            .insert_header(("Origin", "https://evil.example.com"))
+            .to_http_request();
+        let err = ensure_request_source_allowed_for(&foreign, origins, RequestSourceMode::Required)
+            .unwrap_err();
+        assert_eq!(err.api_error_code(), AsterErrorCode::Forbidden);
     }
 }

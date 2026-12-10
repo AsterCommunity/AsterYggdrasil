@@ -20,3 +20,13 @@ pub async fn open(config: &DatabaseConfig, metrics: &SharedMetricsRecorder) -> R
     }
     opener.open().await.map_err(AsterError::from)
 }
+
+/// The writer connection of `config` alone, without metrics, for unit tests
+/// that drive repositories directly.
+#[cfg(test)]
+pub(crate) async fn open_test_writer(
+    config: &DatabaseConfig,
+) -> Result<sea_orm::DatabaseConnection> {
+    let writer = open(config, &aster_forge_metrics::NoopMetrics::arc()).await?;
+    Ok(writer.writer().clone())
+}

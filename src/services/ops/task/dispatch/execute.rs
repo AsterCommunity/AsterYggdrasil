@@ -211,17 +211,14 @@ mod tests {
         task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
     };
     async fn test_state() -> AppState {
-        let db = crate::db::connect_with_metrics(
-            &crate::config::DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&aster_forge_db::DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .expect("test database should connect");
-        Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("test database migration should run");
         crate::services::ops::config::ensure_defaults(&db)

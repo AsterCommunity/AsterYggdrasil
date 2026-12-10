@@ -18,8 +18,18 @@ fn migration_index(name: &str) -> usize {
         .unwrap()
 }
 
-fn steps_before(name: &str) -> u32 {
-    u32::try_from(migration_index(name)).unwrap()
+/// Runs Forge's migrations and the product's up to, not including, `name`,
+/// through the production path (Forge's stepper).
+async fn migrate_before(db: &sea_orm::DatabaseConnection, name: &'static str) {
+    aster_forge_db_migration::testing::run_product_migrations_until::<Migrator>(
+        db,
+        aster_yggdrasil_migration::forge_migrations(),
+        &aster_yggdrasil_migration::database_migration_lock_options(),
+        aster_forge_db_migration::testing::ProductMigrationStop::Before(name),
+        aster_yggdrasil::runtime::clock::system_clock(),
+    )
+    .await
+    .unwrap();
 }
 
 async fn scalar(db: &DatabaseConnection, sql: &str) -> i64 {
@@ -77,9 +87,7 @@ async fn exercise_upgrade(url: &str) {
         .max_connections(if url.starts_with("sqlite:") { 1 } else { 4 })
         .min_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    Migrator::up(&db, Some(steps_before(TEXTURE_MIGRATION)))
-        .await
-        .unwrap();
+    migrate_before(&db, TEXTURE_MIGRATION).await;
     db.execute_unprepared(
         "INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,must_change_password,session_version,created_at,updated_at) VALUES
          (1,'migration-owner','owner','owner@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00'),
@@ -108,7 +116,9 @@ async fn exercise_upgrade(url: &str) {
          VALUES (1,2,'other','pending','2026-11-03 00:00:00','2026-11-03 00:00:00')",
     ).await.unwrap();
 
-    Migrator::up(&db, None).await.unwrap();
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
+        .await
+        .unwrap();
     assert_eq!(
         scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
         3
@@ -211,7 +221,9 @@ async fn exercise_upgrade(url: &str) {
     );
     assert!(Migrator::down(&db, Some(1)).await.is_err());
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
-    Migrator::up(&db, None).await.unwrap();
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
+        .await
+        .unwrap();
     assert_wardrobe_fingerprints(&db).await;
     if db.get_database_backend() == DbBackend::Sqlite {
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
@@ -286,7 +298,11 @@ async fn exercise_migration_lock_contention(url: &str) {
         .unwrap();
 
     let mut waiting = tokio::spawn(async move {
-        let result = Migrator::up(&waiter, None).await;
+        let result = aster_yggdrasil_migration::Migrator::run(
+            &waiter,
+            aster_yggdrasil::runtime::clock::system_clock(),
+        )
+        .await;
         (waiter, result)
     });
     let blocked = timeout(Duration::from_millis(200), &mut waiting)
@@ -310,26 +326,43 @@ async fn exercise_migration_lock_contention(url: &str) {
         Migrator::migrations().len()
     );
     // A subsequent upgrade must acquire the lock again and see no pending work.
-    Migrator::up(&database, None).await.unwrap();
+    aster_yggdrasil_migration::Migrator::run(
+        &database,
+        aster_yggdrasil::runtime::clock::system_clock(),
+    )
+    .await
+    .unwrap();
     database
         .execute_unprepared(
             "INSERT INTO seaql_migrations (version, applied_at) VALUES ('unknown', 1)",
         )
         .await
         .unwrap();
-    let error = timeout(Duration::from_secs(30), Migrator::up(&database, None))
-        .await
-        .unwrap()
-        .unwrap_err();
+    let error = timeout(
+        Duration::from_secs(30),
+        aster_yggdrasil_migration::Migrator::run(
+            &database,
+            aster_yggdrasil::runtime::clock::system_clock(),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
     assert!(error.to_string().contains("unknown"));
     database
         .execute_unprepared("DELETE FROM seaql_migrations WHERE version='unknown'")
         .await
         .unwrap();
-    timeout(Duration::from_secs(30), Migrator::up(&database, None))
-        .await
-        .unwrap()
-        .unwrap();
+    timeout(
+        Duration::from_secs(30),
+        aster_yggdrasil_migration::Migrator::run(
+            &database,
+            aster_yggdrasil::runtime::clock::system_clock(),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     database.close().await.unwrap();
 }
 
@@ -352,7 +385,9 @@ async fn mysql_product_migrator_waits_on_existing_runtime_lock() {
 #[tokio::test]
 async fn empty_texture_upgrade_is_restartable() {
     let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-    Migrator::up(&db, None).await.unwrap();
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
+        .await
+        .unwrap();
     let migrations = Migrator::migrations();
     // Every product migration must be safe to re-run on its own completed
     // state (MySQL commits DDL statement by statement, so a resumed run can
@@ -375,7 +410,12 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
     let mut options = sea_orm::ConnectOptions::new(format!("sqlite://{path}?mode=rwc"));
     options.max_connections(2);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    let error = Migrator::up(&db, None).await.unwrap_err();
+    let error = aster_yggdrasil_migration::Migrator::run(
+        &db,
+        aster_yggdrasil::runtime::clock::system_clock(),
+    )
+    .await
+    .unwrap_err();
     assert!(error.to_string().contains("single-connection writer pool"));
     assert!(
         !SchemaManager::new(&db)
@@ -392,9 +432,7 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     let mut options = sea_orm::ConnectOptions::new("sqlite::memory:");
     options.max_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
-    Migrator::up(&db, Some(steps_before(TEXTURE_MIGRATION)))
-        .await
-        .unwrap();
+    migrate_before(&db, TEXTURE_MIGRATION).await;
     db.execute_unprepared("PRAGMA foreign_keys=OFF")
         .await
         .unwrap();
@@ -407,7 +445,14 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     db.execute_unprepared("PRAGMA foreign_keys=ON")
         .await
         .unwrap();
-    assert!(Migrator::up(&db, None).await.is_err());
+    assert!(
+        aster_yggdrasil_migration::Migrator::run(
+            &db,
+            aster_yggdrasil::runtime::clock::system_clock()
+        )
+        .await
+        .is_err()
+    );
     assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
     assert!(
         SchemaManager::new(&db)
@@ -427,6 +472,8 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     db.execute_unprepared("PRAGMA foreign_keys=OFF")
         .await
         .unwrap();
-    Migrator::up(&db, None).await.unwrap();
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
+        .await
+        .unwrap();
     assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 0);
 }

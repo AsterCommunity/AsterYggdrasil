@@ -150,11 +150,12 @@ pub(crate) fn compile_time() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{HealthStatus, core_health_component};
-    use crate::config::{Config, DatabaseConfig};
+    use crate::config::Config;
     use crate::runtime::{
         AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
+    use aster_forge_db::DatabaseConfig;
     use aster_forge_runtime::RuntimeComponentBundle;
     use sea_orm::DatabaseConnection;
     use std::sync::Arc;
@@ -196,14 +197,11 @@ mod tests {
 
     #[tokio::test]
     async fn core_health_component_registers_database_and_cache_components() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
         let config = Arc::new(Config::default());
@@ -233,14 +231,11 @@ mod tests {
 
     #[tokio::test]
     async fn single_readiness_accepts_degraded_memory_fallback() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
         let mut config = Config::default();
@@ -260,14 +255,11 @@ mod tests {
 
     #[tokio::test]
     async fn cluster_readiness_rejects_degraded_memory_fallback() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
         let mut config = Config::default();

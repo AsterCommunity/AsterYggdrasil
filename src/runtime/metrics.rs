@@ -52,10 +52,13 @@ mod tests {
     #[cfg(feature = "metrics")]
     fn scrape_auth_data(
         config: &aster_forge_metrics::MetricsBasicAuthConfig,
-    ) -> web::Data<crate::api::middleware::metrics_auth::MetricsAuth> {
-        web::Data::new(crate::api::middleware::metrics_auth::MetricsAuth::new(
-            config.clone(),
-        ))
+    ) -> web::Data<aster_forge_middleware::metrics_auth::actix::MetricsBasicAuth> {
+        web::Data::new(
+            aster_forge_middleware::metrics_auth::actix::MetricsBasicAuth::new(
+                config.clone(),
+                crate::api::routes::health::METRICS_REALM,
+            ),
+        )
     }
 
     fn test_frontend() -> actix_web::web::Data<crate::api::routes::frontend::FrontendSite> {

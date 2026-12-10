@@ -14,7 +14,7 @@ use crate::services::commit_effects::CommitEffects;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 use crate::services::{auth::local, texture, yggdrasil::session_flow};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_db::transaction::with_effects;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_forge_validation::email::normalize_email;
 use aster_yggdrasil_model::entities::{user, user_profile};
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
@@ -580,7 +580,7 @@ where
 
     tracing::debug!(user_id, "deleting admin user");
     let user = get_user(state, user_id).await?;
-    let teardown = with_effects(
+    let teardown = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
@@ -727,15 +727,15 @@ mod tests {
         let suffix = uuid::Uuid::new_v4();
         let root = std::env::temp_dir().join(format!("asteryggdrasil-admin-users-{suffix}"));
         let texture_root = root.join("storage");
-        let db_cfg = crate::config::DatabaseConfig {
+        let db_cfg = aster_forge_db::DatabaseConfig {
             url: "sqlite::memory:".into(),
             pool_size: 1,
             retry_count: 0,
         };
-        let db = crate::db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+        let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .expect("admin user test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("admin user test migrations should run");
         crate::services::ops::config::ensure_defaults(&db)

@@ -289,12 +289,12 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
             .await
             .expect("sqlite lock smoke database should connect");
 
-    let txn = transaction::begin(&db)
+    let txn = transaction::begin_write(&db)
         .await
         .expect("first sqlite transaction should start");
     let second_begin = timeout(
         std::time::Duration::from_millis(100),
-        transaction::begin(&db),
+        transaction::begin_write(&db),
     )
     .await;
     assert!(
@@ -306,10 +306,13 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
         .await
         .expect("first sqlite transaction should commit");
 
-    let second_txn = timeout(std::time::Duration::from_secs(1), transaction::begin(&db))
-        .await
-        .expect("second transaction should start after the first commit")
-        .expect("second sqlite transaction should start");
+    let second_txn = timeout(
+        std::time::Duration::from_secs(1),
+        transaction::begin_write(&db),
+    )
+    .await
+    .expect("second transaction should start after the first commit")
+    .expect("second sqlite transaction should start");
     transaction::commit(second_txn)
         .await
         .expect("second sqlite transaction should commit");
@@ -338,7 +341,7 @@ async fn test_mysql_smoke_foundation_contracts() {
 /// Number of migrations applied up to and including `user_bans`; legacy
 /// scope rows are seeded against this schema state before the namespaced
 /// identifier migration runs.
-const MIGRATIONS_THROUGH_USER_BANS: u32 = 15;
+const MIGRATION_THROUGH_USER_BANS: &str = "m20260620_000002_user_bans";
 
 async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: DbBackend) {
     let db = match backend {
@@ -357,13 +360,23 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
             .expect("migration rewrite database should connect"),
     };
 
-    aster_yggdrasil_migration::Migrator::up(&db, Some(MIGRATIONS_THROUGH_USER_BANS))
-        .await
-        .expect("partial migrations through user_bans should apply");
+    aster_forge_db_migration::testing::run_product_migrations_until::<
+        aster_yggdrasil_migration::Migrator,
+    >(
+        &db,
+        aster_yggdrasil_migration::forge_migrations(),
+        &aster_yggdrasil_migration::database_migration_lock_options(),
+        aster_forge_db_migration::testing::ProductMigrationStop::Through(
+            MIGRATION_THROUGH_USER_BANS,
+        ),
+        aster_yggdrasil::runtime::clock::system_clock(),
+    )
+    .await
+    .expect("partial migrations through user_bans should apply");
 
     seed_legacy_permission_rows(&db, backend).await;
 
-    aster_yggdrasil_migration::Migrator::up(&db, None)
+    aster_yggdrasil_migration::Migrator::run(&db, aster_yggdrasil::runtime::clock::system_clock())
         .await
         .expect("remaining migrations should apply");
 

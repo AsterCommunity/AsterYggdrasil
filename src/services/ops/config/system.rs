@@ -454,7 +454,7 @@ mod tests {
     use crate::config::definitions::{
         ALL_CONFIGS, AUTH_COOKIE_SECURE_KEY, BRANDING_TITLE_KEY, PUBLIC_SITE_URL_KEY,
     };
-    use crate::config::{Config, DatabaseConfig, RuntimeConfig};
+    use crate::config::{Config, RuntimeConfig};
     use crate::db;
     use crate::db::repository::system_config_repo;
     use crate::runtime::AppState;
@@ -463,6 +463,7 @@ mod tests {
     use crate::services::ops::config::system::SystemConfigMutationState;
     use aster_forge_cache::CacheConfig;
     use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
+    use aster_forge_db::DatabaseConfig;
     use aster_forge_db::DbHandles;
     async fn build_test_state() -> AppState {
         let db_cfg = DatabaseConfig {
@@ -470,10 +471,10 @@ mod tests {
             pool_size: 1,
             retry_count: 0,
         };
-        let db = db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+        let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .expect("config service test database should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .expect("config service test migrations should succeed");
         ensure_defaults(&db)
@@ -670,10 +671,10 @@ mod tests {
             pool_size: 1,
             retry_count: 0,
         };
-        let db = db::connect_with_metrics(&db_cfg, aster_forge_metrics::NoopMetrics::arc())
+        let db = crate::db::connection::open_test_writer(&db_cfg)
             .await
             .unwrap();
-        aster_yggdrasil_migration::Migrator::up(&db, None)
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
             .await
             .unwrap();
 

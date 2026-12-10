@@ -298,11 +298,11 @@ mod tests {
         UpsertMinecraftProfileTexture, delete_binding_if_current, find_by_profile_and_type,
         list_all, list_by_profile, list_by_texture_id, rebind_if_current, upsert_for_profile,
     };
-    use crate::config::DatabaseConfig;
     use crate::db::repository::{
         minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo, user_repo,
     };
     use crate::errors::AsterError;
+    use aster_forge_db::DatabaseConfig;
     use aster_yggdrasil_model::types::{
         user::UserRole,
         yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
@@ -315,17 +315,14 @@ mod tests {
 
     impl Fixture {
         async fn new() -> Self {
-            let db = crate::db::connect_with_metrics(
-                &DatabaseConfig {
-                    url: "sqlite::memory:".into(),
-                    pool_size: 1,
-                    retry_count: 0,
-                },
-                aster_forge_metrics::NoopMetrics::arc(),
-            )
+            let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+                url: "sqlite::memory:".into(),
+                pool_size: 1,
+                retry_count: 0,
+            })
             .await
             .expect("profile texture repo test DB should connect");
-            aster_yggdrasil_migration::Migrator::up(&db, None)
+            aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
                 .await
                 .expect("profile texture repo test migrations should succeed");
             let user_id = user_repo::create(

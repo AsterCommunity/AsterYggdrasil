@@ -13,7 +13,7 @@ use crate::errors::AsterError;
 use crate::runtime::AppState;
 use crate::services::auth::local;
 use crate::services::auth::request::access_cookie_token;
-use aster_forge_middleware::actix::csrf::{RequestSourceMode, is_unsafe_method};
+use aster_forge_middleware::csrf::{RequestSourceMode, is_unsafe_method};
 
 /// Authentication middleware that resolves the JWT access cookie into an
 /// authenticated user for the wrapped routes.
@@ -66,12 +66,12 @@ where
                 .app_data::<web::Data<AppState>>()
                 .ok_or_else(|| AsterError::internal_error("AppState not found"))?;
             if access_cookie_token(req.request()).is_some() && is_unsafe_method(req.method()) {
-                csrf::ensure_service_request_source_allowed(
-                    &req,
+                csrf::ensure_request_source_allowed(
+                    req.request(),
                     state.get_ref().runtime_config(),
                     RequestSourceMode::OptionalWhenPresent,
                 )?;
-                csrf::ensure_service_double_submit_token(&req)?;
+                csrf::ensure_double_submit_token(req.request())?;
             }
             let user = local::current_user(state.get_ref(), req.request()).await?;
             let user = local::auth_request_user_info(state.get_ref(), user).await?;
