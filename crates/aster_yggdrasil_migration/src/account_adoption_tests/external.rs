@@ -416,3 +416,32 @@ async fn seeded_external_auth_survives_with_its_secrets_sealed() {
     // §7: the expired login flow is dropped, never completable.
     assert!(!has_table(&db, "external_auth_login_flows").await);
 }
+
+/// The external sign-in operator scope is gone: the operator holding it keeps every other scope.
+#[tokio::test]
+async fn the_external_auth_operator_scope_is_removed_and_the_others_kept() {
+    let database = external_database("ygg_adoption_external_scope").await;
+    let db = &database.db;
+    db.execute_raw(Statement::from_string(
+        db.get_database_backend(),
+        "INSERT INTO user_operator_scopes (user_id, scope, created_at) VALUES \
+         (6, 'com.astercosm.yggdrasil.permission.admin.external_auth', '2026-12-01 00:00:00')",
+    ))
+    .await
+    .unwrap();
+
+    migrate(db).await.unwrap();
+
+    let scopes: Vec<String> = db
+        .query_all_raw(Statement::from_string(
+            db.get_database_backend(),
+            "SELECT scope FROM user_operator_scopes WHERE user_id = 6 ORDER BY scope",
+        ))
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.try_get_by_index(0).unwrap())
+        .collect();
+    assert_eq!(scopes, ["com.astercosm.yggdrasil.permission.admin.audit"]);
+    database.cleanup().await;
+}

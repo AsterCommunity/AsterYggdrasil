@@ -9,6 +9,7 @@ mod links;
 mod login;
 mod normalize;
 mod password_link;
+mod provider_config;
 mod providers;
 mod resolution;
 mod verification;
@@ -19,14 +20,15 @@ use serde::{Deserialize, Serialize};
 use aster_forge_api::NullablePatch;
 use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::{
-    external_auth::ExternalAuthProtocol, external_auth::ExternalAuthProviderKind,
-    external_auth::ExternalAuthProviderOptions,
+    external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProtocol,
+    external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
 };
 
 pub use links::{cleanup_expired_flows, delete_link, list_links, list_links_paginated};
 pub use login::{finish_callback, start_login};
 pub use normalize::callback_redirect_uri;
 pub use password_link::link_with_password;
+pub use provider_config::{driver_config, provider_policy};
 pub use providers::{
     create_provider, delete_provider, get_admin_provider, list_admin_providers,
     list_provider_kinds, list_public_providers, list_public_providers_by_kind,
@@ -91,8 +93,8 @@ pub struct ExternalAuthProviderKindInfo {
     pub supports_discovery: bool,
     /// Whether the driver uses PKCE for the authorization code flow.
     pub supports_pkce: bool,
-    /// Whether the provider exposes an email-verified claim that can be
-    /// honored by `require_email_verified`.
+    /// Whether the provider exposes an email-verified claim, which lets a
+    /// verified address vouch for an account (Forge's judgement).
     pub supports_email_verified_claim: bool,
 }
 
@@ -281,13 +283,8 @@ pub struct AdminExternalAuthProviderInfo {
     pub scopes: String,
     /// Whether logins through this provider are accepted.
     pub enabled: bool,
-    /// Whether unknown identities create a new local user automatically.
-    pub auto_provision_enabled: bool,
-    /// Whether a verified provider email may auto-link to an existing local
-    /// account with the same email.
-    pub auto_link_verified_email_enabled: bool,
-    /// Whether logins are rejected unless the provider asserts a verified email.
-    pub require_email_verified: bool,
+    /// When a first sign-in through this provider creates an account.
+    pub account_creation: ExternalAuthAccountCreation,
     /// Claim name override for the subject; `None` uses the driver default.
     pub subject_claim: Option<String>,
     /// Claim name override for the preferred username.
@@ -304,6 +301,12 @@ pub struct AdminExternalAuthProviderInfo {
     pub avatar_url_claim: Option<String>,
     /// Restrict logins to these email domains; empty means all domains allowed.
     pub allowed_domains: Vec<String>,
+    /// Email domains this provider is authoritative for: a verified address there (or any
+    /// address from the trusted tenant) counts as proven.
+    pub authoritative_domains: Vec<String>,
+    /// The Microsoft Entra tenant ID trusted for the authoritative domains; only for a
+    /// Microsoft provider configured with that single tenant.
+    pub trusted_tenant: Option<String>,
     /// When the provider was created.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: chrono::DateTime<Utc>,
@@ -341,12 +344,8 @@ pub struct CreateExternalAuthProviderInput {
     pub scopes: Option<String>,
     /// Whether logins are accepted; defaults to enabled.
     pub enabled: Option<bool>,
-    /// Whether unknown identities create local users automatically.
-    pub auto_provision_enabled: Option<bool>,
-    /// Whether verified provider emails may auto-link existing accounts.
-    pub auto_link_verified_email_enabled: Option<bool>,
-    /// Whether unverified-email logins are rejected; defaults per kind.
-    pub require_email_verified: Option<bool>,
+    /// When a first sign-in creates an account; defaults to after a mail confirmation.
+    pub account_creation: Option<ExternalAuthAccountCreation>,
     /// Claim name override for the subject.
     pub subject_claim: Option<String>,
     /// Claim name override for the preferred username.
@@ -363,6 +362,10 @@ pub struct CreateExternalAuthProviderInput {
     pub avatar_url_claim: Option<String>,
     /// Restrict logins to these email domains; empty/absent allows all.
     pub allowed_domains: Option<Vec<String>>,
+    /// Email domains the provider is authoritative for; empty/absent for none.
+    pub authoritative_domains: Option<Vec<String>>,
+    /// Microsoft Entra tenant ID trusted for the authoritative domains (Microsoft only).
+    pub trusted_tenant: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -441,12 +444,8 @@ pub struct UpdateExternalAuthProviderInput {
     pub scopes: Option<String>,
     /// Whether logins are accepted; unchanged when absent.
     pub enabled: Option<bool>,
-    /// Whether unknown identities auto-create local users.
-    pub auto_provision_enabled: Option<bool>,
-    /// Whether verified emails auto-link existing accounts.
-    pub auto_link_verified_email_enabled: Option<bool>,
-    /// Whether unverified-email logins are rejected.
-    pub require_email_verified: Option<bool>,
+    /// When a first sign-in creates an account; unchanged when absent.
+    pub account_creation: Option<ExternalAuthAccountCreation>,
     /// Subject claim override; `null` restores the driver default.
     #[serde(
         default,
@@ -527,6 +526,26 @@ pub struct UpdateExternalAuthProviderInput {
         schema(value_type = Option<Vec<String>>)
     )]
     pub allowed_domains: Option<NullablePatch<Vec<String>>>,
+    /// Authoritative domains; `null` clears them.
+    #[serde(
+        default,
+        deserialize_with = "aster_forge_api::deserialize_nullable_patch_option"
+    )]
+    #[cfg_attr(
+        all(debug_assertions, feature = "openapi"),
+        schema(value_type = Option<Vec<String>>)
+    )]
+    pub authoritative_domains: Option<NullablePatch<Vec<String>>>,
+    /// Trusted Microsoft Entra tenant ID; `null` clears it.
+    #[serde(
+        default,
+        deserialize_with = "aster_forge_api::deserialize_nullable_patch_option"
+    )]
+    #[cfg_attr(
+        all(debug_assertions, feature = "openapi"),
+        schema(value_type = Option<String>)
+    )]
+    pub trusted_tenant: Option<NullablePatch<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -614,12 +633,8 @@ pub struct ExternalAuthProviderAuditDetails<'a> {
     pub issuer_url: Option<&'a str>,
     /// Whether logins were accepted after the change.
     pub enabled: bool,
-    /// Auto-provisioning flag after the change.
-    pub auto_provision_enabled: bool,
-    /// Verified-email auto-link flag after the change.
-    pub auto_link_verified_email_enabled: bool,
-    /// Verified-email requirement after the change.
-    pub require_email_verified: bool,
+    /// Account creation mode after the change.
+    pub account_creation: ExternalAuthAccountCreation,
 }
 
 /// Returned when a callback cannot complete without the user proving a local

@@ -1,31 +1,35 @@
+use aster_forge_db::transaction::with_transaction;
 use chrono::Utc;
-use sea_orm::{ActiveValue::Set, IntoActiveModel};
+use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, IntoActiveModel, TryIntoModel as _};
 
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::utils::OUTBOUND_HTTP_USER_AGENT;
 use aster_forge_api::{CursorPage, NullablePatch, StringIdCursor};
-use aster_forge_external_auth::providers::microsoft::{
+use aster_forge_external_auth::provider::microsoft::{
     normalize_microsoft_tenant_input, normalize_microsoft_tenant_or_issuer_url,
 };
-use aster_forge_external_auth::{
+use aster_forge_external_auth::provider::{
     ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, default_registry,
 };
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::{
-    external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
+    external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
+    external_auth::ExternalAuthProviderOptions,
     external_auth::MicrosoftExternalAuthProviderOptions,
     external_auth::serialize_external_auth_provider_options,
 };
 
 use super::REDACTED_SECRET;
+use super::normalize::{SecretChange, secret_change};
 use super::normalize::{
     normalize_allowed_domains, normalize_icon_url_input, normalize_issuer_url_input,
     normalize_manual_endpoint_input, normalize_optional_claim, normalize_required,
     normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
-    normalize_secret_update, parse_allowed_domains,
+    parse_allowed_domains,
 };
+use super::provider_config::{client_secret_keys, driver_config, trusted_tenant};
 use super::{
     AdminExternalAuthProviderInfo, CreateExternalAuthProviderInput, ExternalAuthProviderKindInfo,
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
@@ -96,19 +100,13 @@ fn provider_to_admin(
         userinfo_url,
         client_id: model.client_id,
         client_secret: model
-            .client_secret
+            .sealed_client_secret
             .as_ref()
-            .filter(|secret| !secret.is_empty())
             .map(|_| REDACTED_SECRET.to_string()),
-        client_secret_configured: model
-            .client_secret
-            .as_ref()
-            .is_some_and(|secret| !secret.is_empty()),
+        client_secret_configured: model.sealed_client_secret.is_some(),
         scopes: model.scopes,
         enabled: model.enabled,
-        auto_provision_enabled: model.auto_provision_enabled,
-        auto_link_verified_email_enabled: model.auto_link_verified_email_enabled,
-        require_email_verified: model.require_email_verified,
+        account_creation: model.account_creation,
         subject_claim: model.subject_claim,
         username_claim: model.username_claim,
         display_name_claim: model.display_name_claim,
@@ -117,6 +115,8 @@ fn provider_to_admin(
         groups_claim: model.groups_claim,
         avatar_url_claim: model.avatar_url_claim,
         allowed_domains,
+        authoritative_domains: parse_allowed_domains(model.authoritative_domains.as_deref())?,
+        trusted_tenant: model.trusted_tenant,
         created_at: model.created_at,
         updated_at: model.updated_at,
     })
@@ -173,37 +173,6 @@ fn admin_manual_endpoint(
         | ExternalAuthProviderKind::Google
         | ExternalAuthProviderKind::Microsoft
         | ExternalAuthProviderKind::Qq => None,
-    }
-}
-
-pub(super) fn external_auth_provider_config(
-    provider: &external_auth_provider::Model,
-) -> ExternalAuthProviderConfig {
-    ExternalAuthProviderConfig {
-        id: provider.id,
-        key: provider.key.clone(),
-        provider_kind: provider.provider_kind.into(),
-        protocol: provider.protocol.into(),
-        options: aster_yggdrasil_model::types::external_auth::parse_external_auth_provider_options(
-            provider.options.as_ref(),
-        )
-        .into(),
-        issuer_url: provider.issuer_url.clone(),
-        authorization_url: provider.authorization_url.clone(),
-        token_url: provider.token_url.clone(),
-        userinfo_url: provider.userinfo_url.clone(),
-        client_id: provider.client_id.clone(),
-        client_secret: provider.client_secret.clone(),
-        scopes: provider.scopes.clone(),
-        subject_claim: provider.subject_claim.clone(),
-        username_claim: provider.username_claim.clone(),
-        display_name_claim: provider.display_name_claim.clone(),
-        email_claim: provider.email_claim.clone(),
-        email_verified_claim: provider.email_verified_claim.clone(),
-        groups_claim: provider.groups_claim.clone(),
-        avatar_url_claim: provider.avatar_url_claim.clone(),
-        outbound_http_user_agent: Some(OUTBOUND_HTTP_USER_AGENT.to_owned()),
-        outbound_http_client: None,
     }
 }
 
@@ -268,7 +237,7 @@ fn external_auth_provider_config_from_test_params(
 }
 
 fn map_driver_test_result(
-    result: aster_forge_external_auth::ExternalAuthProviderTestResult,
+    result: aster_forge_external_auth::provider::ExternalAuthProviderTestResult,
 ) -> ExternalAuthProviderTestResult {
     ExternalAuthProviderTestResult {
         provider: result.provider,
@@ -393,13 +362,6 @@ fn serialize_options(
     serialize_external_auth_provider_options(options).map_err(|error| {
         AsterError::internal_error(format!("serialize external auth provider options: {error}"))
     })
-}
-
-fn default_require_email_verified(provider_kind: ExternalAuthProviderKind) -> bool {
-    !matches!(
-        provider_kind,
-        ExternalAuthProviderKind::Microsoft | ExternalAuthProviderKind::Qq
-    )
 }
 
 /// Lists all enabled providers for the public login page. Providers whose
@@ -611,16 +573,12 @@ pub async fn create_provider(
         token_url: Set(token_url),
         userinfo_url: Set(userinfo_url),
         client_id: Set(client_id),
-        client_secret: Set(normalize_secret_create(input.client_secret)),
+        sealed_client_secret: Set(None),
         scopes: Set(scopes),
         enabled: Set(input.enabled.unwrap_or(true)),
-        auto_provision_enabled: Set(input.auto_provision_enabled.unwrap_or(false)),
-        auto_link_verified_email_enabled: Set(input
-            .auto_link_verified_email_enabled
-            .unwrap_or(false)),
-        require_email_verified: Set(input
-            .require_email_verified
-            .unwrap_or_else(|| default_require_email_verified(provider_kind))),
+        account_creation: Set(input
+            .account_creation
+            .unwrap_or(ExternalAuthAccountCreation::AfterMailConfirmation)),
         subject_claim: Set(normalize_optional_claim(
             input.subject_claim,
             "subject_claim",
@@ -647,12 +605,45 @@ pub async fn create_provider(
             "avatar_url_claim",
         )?),
         allowed_domains: Set(allowed_domains),
+        authoritative_domains: Set(normalize_allowed_domains(input.authoritative_domains)?),
+        trusted_tenant: Set(None),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
     };
-    let provider = external_auth_provider_repo::create(state.writer_db(), model).await?;
+    let client_secret = normalize_secret_create(input.client_secret);
+    let keys = client_secret_keys(state.config());
+    let provider = with_transaction(state.writer_db(), async |txn| {
+        let provider = external_auth_provider_repo::create(txn, model).await?;
+        // The envelope is bound to the provider's id, so it is written once the row has one.
+        let mut sealed = provider.clone().into_active_model();
+        if let Some(secret) = client_secret {
+            sealed.sealed_client_secret = Set(Some(seal(&keys, provider.id, &secret)?));
+        }
+        if let Some(tenant) = input.trusted_tenant.as_deref() {
+            sealed.trusted_tenant =
+                Set(Some(trusted_tenant(&provider, tenant)?.as_str().to_owned()));
+        }
+        if sealed.is_changed() {
+            return external_auth_provider_repo::update(txn, sealed).await;
+        }
+        Ok(provider)
+    })
+    .await?;
     provider_to_admin(provider)
+}
+
+/// `secret` sealed for the provider `provider_id`.
+fn seal(
+    keys: &aster_yggdrasil_migration::provider_secrets::ClientSecretKeys,
+    provider_id: i64,
+    secret: &str,
+) -> Result<String> {
+    keys.seal(provider_id, secret).map_err(|error| {
+        AsterError::internal_error(format!(
+            "sealing the client secret of external sign-in provider #{provider_id} failed: {error}"
+        ))
+    })
 }
 
 /// Applies a partial update to a provider. Absent fields keep their stored
@@ -721,11 +712,16 @@ pub async fn update_provider(
     if let Some(client_id) = input.client_id {
         active.client_id = Set(normalize_required(&client_id, "client_id", 512)?);
     }
-    if let Some(client_secret) = input.client_secret {
-        active.client_secret = Set(normalize_secret_update(
-            client_secret,
-            existing.client_secret.clone(),
-        ));
+    match input
+        .client_secret
+        .map_or(SecretChange::Keep, secret_change)
+    {
+        SecretChange::Keep => {}
+        SecretChange::Clear => active.sealed_client_secret = Set(None),
+        SecretChange::Replace(secret) => {
+            let keys = client_secret_keys(state.config());
+            active.sealed_client_secret = Set(Some(seal(&keys, existing.id, &secret)?));
+        }
     }
     if let Some(scopes) = input.scopes {
         active.scopes = Set(normalize_scopes(Some(&scopes), existing.protocol)?);
@@ -733,14 +729,8 @@ pub async fn update_provider(
     if let Some(enabled) = input.enabled {
         active.enabled = Set(enabled);
     }
-    if let Some(value) = input.auto_provision_enabled {
-        active.auto_provision_enabled = Set(value);
-    }
-    if let Some(value) = input.auto_link_verified_email_enabled {
-        active.auto_link_verified_email_enabled = Set(value);
-    }
-    if let Some(value) = input.require_email_verified {
-        active.require_email_verified = Set(value);
+    if let Some(value) = input.account_creation {
+        active.account_creation = Set(value);
     }
     if let Some(value) = input.subject_claim.and_then(nullable_patch_to_update) {
         active.subject_claim = Set(normalize_optional_claim(value, "subject_claim")?);
@@ -768,6 +758,21 @@ pub async fn update_provider(
     }
     if let Some(value) = input.allowed_domains.and_then(nullable_patch_to_update) {
         active.allowed_domains = Set(normalize_allowed_domains(value)?);
+    }
+    if let Some(value) = input
+        .authoritative_domains
+        .and_then(nullable_patch_to_update)
+    {
+        active.authoritative_domains = Set(normalize_allowed_domains(value)?);
+    }
+    if let Some(value) = input.trusted_tenant.and_then(nullable_patch_to_update) {
+        active.trusted_tenant = Set(value);
+    }
+    // The trusted tenant must fit the provider as it is after this change (its kind and
+    // configured tenant), whichever of them changed.
+    let changed = active.clone().try_into_model().map_err(AsterError::from)?;
+    if let Some(tenant) = changed.trusted_tenant.as_deref() {
+        active.trusted_tenant = Set(Some(trusted_tenant(&changed, tenant)?.as_str().to_owned()));
     }
     active.updated_at = Set(Utc::now());
 
@@ -798,7 +803,7 @@ pub async fn test_provider(
     let result = default_registry()
         .get_driver(provider.provider_kind.into())
         .map_err(AsterError::from)?
-        .test_provider(&external_auth_provider_config(&provider))
+        .test_provider(&driver_config(state.config(), &provider)?)
         .await
         .map_err(AsterError::from)?;
     external_auth_provider_repo::touch_updated_at(state.writer_db(), id, Utc::now()).await?;
@@ -812,7 +817,7 @@ pub async fn test_provider_params(
     input: ExternalAuthProviderTestParamsInput,
 ) -> Result<ExternalAuthProviderTestResult> {
     let provider = external_auth_provider_config_from_test_params(input)?;
-    let result = aster_forge_external_auth::default_registry()
+    let result = default_registry()
         .get_driver(provider.provider_kind)
         .map_err(AsterError::from)?
         .test_provider(&provider)

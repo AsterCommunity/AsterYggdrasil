@@ -378,7 +378,7 @@ impl From<PermissionLocalizationError> for PermissionRegistryError {
 ///
 /// Kept as a `const` array so the whole table is compile-time data; the unit
 /// tests re-validate every identifier through [`PermissionId::new`].
-pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 13] = [
+pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 12] = [
     PermissionDescriptor {
         id: permission::admin::OVERVIEW,
         kind: PermissionKind::AdminArea,
@@ -419,12 +419,6 @@ pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 13] = [
         id: permission::admin::SETTINGS,
         kind: PermissionKind::AdminArea,
         label_i18n_key: "admin.users.operatorScope.settings",
-        group: "admin_panel",
-    },
-    PermissionDescriptor {
-        id: permission::admin::EXTERNAL_AUTH,
-        kind: PermissionKind::AdminArea,
-        label_i18n_key: "admin.users.operatorScope.external_auth",
         group: "admin_panel",
     },
     PermissionDescriptor {
@@ -489,11 +483,6 @@ pub const BUILTIN_PERMISSION_MESSAGES: &[PermissionLocalizationMessage<'static>]
         "admin.users.operatorScope.settings",
         "System settings",
         "系统设置"
-    ),
-    crate::permission_message!(
-        "admin.users.operatorScope.external_auth",
-        "External auth",
-        "外部登录"
     ),
     crate::permission_message!(
         "admin.users.bans.scope.yggdrasil_access",
@@ -709,9 +698,6 @@ pub mod permission {
         /// Runtime and system configuration.
         pub const SETTINGS: PermissionId =
             PermissionId::builtin("com.astercosm.yggdrasil.permission.admin.settings");
-        /// External authentication provider management.
-        pub const EXTERNAL_AUTH: PermissionId =
-            PermissionId::builtin("com.astercosm.yggdrasil.permission.admin.external_auth");
     }
 }
 
@@ -871,7 +857,7 @@ mod tests {
             Some("Texture upload and wardrobe")
         );
         assert_eq!(labels.len(), BUILTIN_DESCRIPTORS.len());
-        assert_eq!(registry.by_kind(PermissionKind::AdminArea).count(), 8);
+        assert_eq!(registry.by_kind(PermissionKind::AdminArea).count(), 7);
         assert_eq!(registry.by_kind(PermissionKind::Capability).count(), 5);
     }
 

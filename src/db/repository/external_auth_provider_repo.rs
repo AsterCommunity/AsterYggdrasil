@@ -2,8 +2,8 @@
 
 use chrono::Utc;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
 use crate::errors::{AsterError, Result};
@@ -92,7 +92,7 @@ async fn fetch_display_name_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Lists all providers of one kind, ordered by display name then id ascending.
@@ -192,7 +192,7 @@ pub async fn find_by_kind_key(
 
 /// Inserts a new external auth provider row.
 pub async fn create(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     model: external_auth_provider::ActiveModel,
 ) -> Result<external_auth_provider::Model> {
     model.insert(db).await.map_err(AsterError::from)
@@ -200,7 +200,7 @@ pub async fn create(
 
 /// Persists changes on an existing external auth provider row.
 pub async fn update(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     model: external_auth_provider::ActiveModel,
 ) -> Result<external_auth_provider::Model> {
     model.update(db).await.map_err(AsterError::from)
@@ -209,7 +209,7 @@ pub async fn update(
 /// Deletes a provider by id.
 ///
 /// Returns `Err(record_not_found)` when no provider with that id exists.
-pub async fn delete(db: &DatabaseConnection, id: i64) -> Result<()> {
+pub async fn delete(db: &impl ConnectionTrait, id: i64) -> Result<()> {
     let result = ExternalAuthProvider::delete_by_id(id)
         .exec(db)
         .await

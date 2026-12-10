@@ -1,7 +1,10 @@
 //! Generic administrator API route registration.
 
 use crate::api::middleware::rate_limit::IpRateLimits;
-use crate::api::middleware::{admin::RequireAdminOrScope, auth::JwtAuth};
+use crate::api::middleware::{
+    admin::{RequireAdmin, RequireAdminOrScope},
+    auth::JwtAuth,
+};
 use actix_web::web;
 use aster_yggdrasil_model::types::permission::permission;
 
@@ -211,8 +214,10 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     ),
             )
             .service(
+                // Administrators only: providers hold client secrets and decide account
+                // creation, so no operator scope covers them.
                 web::scope("/external-auth")
-                    .wrap(RequireAdminOrScope::new(permission::admin::EXTERNAL_AUTH))
+                    .wrap(RequireAdmin)
                     .route(
                         "/provider-kinds",
                         web::get().to(list_external_auth_provider_kinds),

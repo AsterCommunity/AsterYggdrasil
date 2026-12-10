@@ -4,7 +4,7 @@ use crate::errors::{Result, validation_error_with_code};
 use crate::runtime::SharedRuntimeState;
 use crate::services::auth::local;
 use aster_forge_api::NullablePatch;
-use aster_forge_external_auth::normalize as forge_normalize;
+use aster_forge_external_auth::provider::normalize as forge_normalize;
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::external_auth::{ExternalAuthProtocol, ExternalAuthProviderKind};
 
@@ -21,14 +21,18 @@ pub(super) fn normalize_key(value: &str) -> Result<String> {
     forge_normalize::normalize_provider_key(value).map_err(crate::errors::AsterError::from)
 }
 
-pub(super) fn normalize_required(value: &str, field: &str, max_len: usize) -> Result<String> {
+pub(super) fn normalize_required(
+    value: &str,
+    field: &'static str,
+    max_len: usize,
+) -> Result<String> {
     forge_normalize::normalize_required_field(value, field, max_len)
         .map_err(crate::errors::AsterError::from)
 }
 
 pub(super) fn normalize_optional_claim(
     value: Option<String>,
-    field: &str,
+    field: &'static str,
 ) -> Result<Option<String>> {
     forge_normalize::normalize_optional_claim(value, field).map_err(crate::errors::AsterError::from)
 }
@@ -39,23 +43,25 @@ pub(super) fn normalize_secret_create(value: Option<String>) -> Option<String> {
         .filter(|secret| !secret.is_empty() && secret != REDACTED_SECRET)
 }
 
-pub(super) fn normalize_secret_update(
-    value: NullablePatch<String>,
-    existing: Option<String>,
-) -> Option<String> {
+/// What an update does to a provider's client secret.
+pub(super) enum SecretChange {
+    /// Absent, or the redacted placeholder the admin view shows: the stored secret stays.
+    Keep,
+    /// `null` or blank: no secret.
+    Clear,
+    /// A new secret, sealed before it is stored.
+    Replace(String),
+}
+
+pub(super) fn secret_change(value: NullablePatch<String>) -> SecretChange {
     match value {
-        NullablePatch::Absent => existing,
-        NullablePatch::Null => None,
-        NullablePatch::Value(secret) => {
-            let trimmed = secret.trim();
-            if trimmed.is_empty() {
-                None
-            } else if trimmed == REDACTED_SECRET {
-                existing
-            } else {
-                Some(trimmed.to_string())
-            }
-        }
+        NullablePatch::Absent => SecretChange::Keep,
+        NullablePatch::Null => SecretChange::Clear,
+        NullablePatch::Value(secret) => match secret.trim() {
+            "" => SecretChange::Clear,
+            REDACTED_SECRET => SecretChange::Keep,
+            trimmed => SecretChange::Replace(trimmed.to_owned()),
+        },
     }
 }
 
@@ -94,7 +100,7 @@ pub(super) fn normalize_issuer_url_input(
 
 pub(super) fn normalize_manual_endpoint_input(
     value: Option<String>,
-    field: &str,
+    field: &'static str,
     required: bool,
     supported: bool,
 ) -> Result<Option<String>> {

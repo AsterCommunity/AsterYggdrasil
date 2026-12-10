@@ -55,6 +55,7 @@ mod m20261211_000003_discard_short_lived_auth_state;
 mod m20261211_000004_reshape_users;
 mod m20261211_000006_import_external_identities;
 mod m20261211_000007_external_auth_provider_policy;
+mod m20261211_000008_drop_external_auth_operator_scope;
 pub mod provider_secrets;
 #[cfg(test)]
 mod test_support;
@@ -107,6 +108,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000004_reshape_users::Migration),
             Box::new(m20261211_000006_import_external_identities::Migration),
             Box::new(m20261211_000007_external_auth_provider_policy::Migration),
+            Box::new(m20261211_000008_drop_external_auth_operator_scope::Migration),
         ]
     }
 }
