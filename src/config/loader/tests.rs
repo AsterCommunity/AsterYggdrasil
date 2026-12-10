@@ -497,29 +497,29 @@ burst_size = 9
     // (auth burst 5, write 2s), never a generic field default.
     assert_eq!(
         (
-            tiers.auth.seconds_per_request.get(),
-            tiers.auth.burst_size.get()
+            tiers.auth.seconds_per_request().get(),
+            tiers.auth.burst_size().get()
         ),
         (3, 5)
     );
     assert_eq!(
         (
-            tiers.write.seconds_per_request.get(),
-            tiers.write.burst_size.get()
+            tiers.write.seconds_per_request().get(),
+            tiers.write.burst_size().get()
         ),
         (2, 4)
     );
     assert_eq!(
         (
-            tiers.api.seconds_per_request.get(),
-            tiers.api.burst_size.get()
+            tiers.api.seconds_per_request().get(),
+            tiers.api.burst_size().get()
         ),
         (7, 9)
     );
     assert_eq!(
         (
-            tiers.public.seconds_per_request.get(),
-            tiers.public.burst_size.get()
+            tiers.public.seconds_per_request().get(),
+            tiers.public.burst_size().get()
         ),
         (1, 30)
     );
@@ -544,15 +544,15 @@ seconds_per_request = 4
     let tiers = &cfg.rate_limit;
     assert_eq!(
         (
-            tiers.public.seconds_per_request.get(),
-            tiers.public.burst_size.get()
+            tiers.public.seconds_per_request().get(),
+            tiers.public.burst_size().get()
         ),
         (1, 7)
     );
     assert_eq!(
         (
-            tiers.api.seconds_per_request.get(),
-            tiers.api.burst_size.get()
+            tiers.api.seconds_per_request().get(),
+            tiers.api.burst_size().get()
         ),
         (4, 120)
     );

@@ -37,11 +37,17 @@ fn missing_implicit_config_requires_a_database_override_and_never_creates_files(
     let cfg = location
         .load_read_only(None, env(&[("ASTER__DATABASE__URL", postgres)]))
         .unwrap();
-    assert_eq!(cfg.database.url.as_url(), Some(postgres));
+    assert_eq!(
+        cfg.database.url.as_ref().and_then(CredentialedUrl::as_url),
+        Some(postgres)
+    );
     let cfg = location
         .load_read_only(Some("sqlite::memory:"), env(&[]))
         .unwrap();
-    assert_eq!(cfg.database.url.as_url(), Some("sqlite::memory:"));
+    assert_eq!(
+        cfg.database.url.as_ref().and_then(CredentialedUrl::as_url),
+        Some("sqlite::memory:")
+    );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
 
@@ -71,7 +77,10 @@ fn database_precedence_is_flag_then_environment_then_file() {
     std::fs::write(&path, original).unwrap();
     let cfg = location.load_read_only(None, env(&[])).unwrap();
     let expected = format!("sqlite://{}?mode=rw", root.path().join("file.db").display());
-    assert_eq!(cfg.database.url.as_url(), Some(expected.as_str()));
+    assert_eq!(
+        cfg.database.url.as_ref().and_then(CredentialedUrl::as_url),
+        Some(expected.as_str())
+    );
     let cfg = location
         .load_read_only(
             None,
@@ -79,7 +88,7 @@ fn database_precedence_is_flag_then_environment_then_file() {
         )
         .unwrap();
     assert_eq!(
-        cfg.database.url.as_url(),
+        cfg.database.url.as_ref().and_then(CredentialedUrl::as_url),
         Some("mysql://localhost/from_env")
     );
     let cfg = location
@@ -89,7 +98,7 @@ fn database_precedence_is_flag_then_environment_then_file() {
         )
         .unwrap();
     assert_eq!(
-        cfg.database.url.as_url(),
+        cfg.database.url.as_ref().and_then(CredentialedUrl::as_url),
         Some("postgres://localhost/from_flag")
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
