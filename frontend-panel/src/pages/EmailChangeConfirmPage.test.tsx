@@ -39,10 +39,7 @@ function renderPage(initialEntry: string) {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
-				<Route
-					path="/app/email-change/confirm"
-					element={<EmailChangeConfirmPage />}
-				/>
+				<Route path="/app/confirm-email" element={<EmailChangeConfirmPage />} />
 				<Route path="/app/account/settings" element={<div>settings</div>} />
 			</Routes>
 		</MemoryRouter>,
@@ -60,7 +57,7 @@ describe("EmailChangeConfirmPage", () => {
 	});
 
 	it("changes nothing until the user confirms", async () => {
-		renderPage("/app/email-change/confirm?token=change-token");
+		renderPage("/app/confirm-email?token=change-token");
 
 		expect(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -69,7 +66,7 @@ describe("EmailChangeConfirmPage", () => {
 	});
 
 	it("confirms, refreshes the user and returns to settings", async () => {
-		renderPage("/app/email-change/confirm?token=change-token");
+		renderPage("/app/confirm-email?token=change-token");
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -87,7 +84,7 @@ describe("EmailChangeConfirmPage", () => {
 
 	it("asks for another address when it was taken meanwhile", async () => {
 		authServiceMock.confirmEmailChange.mockResolvedValueOnce("choose_another");
-		renderPage("/app/email-change/confirm?token=change-token");
+		renderPage("/app/confirm-email?token=change-token");
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -106,9 +103,7 @@ describe("EmailChangeConfirmPage", () => {
 		authServiceMock.confirmEmailChange.mockRejectedValueOnce(
 			new ApiError("auth.link_not_valid", "the link is not valid any more"),
 		);
-		const { unmount } = renderPage(
-			"/app/email-change/confirm?token=spent-token",
-		);
+		const { unmount } = renderPage("/app/confirm-email?token=spent-token");
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -118,7 +113,7 @@ describe("EmailChangeConfirmPage", () => {
 		).toBeInTheDocument();
 		unmount();
 
-		renderPage("/app/email-change/confirm");
+		renderPage("/app/confirm-email");
 		expect(
 			await screen.findByText(/already used, has expired, was cancelled/),
 		).toBeInTheDocument();

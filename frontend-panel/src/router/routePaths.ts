@@ -26,7 +26,7 @@ export function publicTexturePath(textureId: number | string) {
 export const accountPaths = {
 	home: "/app/account",
 	forcePasswordChange: "/app/force-password-change",
-	emailChangeConfirm: "/app/email-change/confirm",
+	emailChangeConfirm: "/app/confirm-email",
 	profiles: "/app/account/profiles",
 	wardrobe: "/app/account/wardrobe",
 	audit: "/app/account/audit",
