@@ -96,6 +96,15 @@ define_audit_wire_enum! {
     UserConfirmEmailChange => "user_confirm_email_change",
     UserRequestPasswordReset => "user_request_password_reset",
     UserConfirmPasswordReset => "user_confirm_password_reset",
+    UserActivationMailed => "user_activation_mailed",
+    UserActivationFailed => "user_activation_failed",
+    UserActivationRefused => "user_activation_refused",
+    UserAddressTakenNoticed => "user_address_taken_noticed",
+    UserPasswordResetRefused => "user_password_reset_refused",
+    UserCredentialsRemoved => "user_credentials_removed",
+    UserCancelEmailChange => "user_cancel_email_change",
+    UserEmailChangeRefused => "user_email_change_refused",
+    UserEmailCodeSent => "user_email_code_sent",
     UserUpdateProfile => "user_update_profile",
     UserPasskeyRegister => "user_passkey_register",
     UserPasskeyRename => "user_passkey_rename",
@@ -111,6 +120,7 @@ define_audit_wire_enum! {
     AdminCreateUserBan => "admin_create_user_ban",
     AdminUpdateUserBan => "admin_update_user_ban",
     AdminRevokeUserBan => "admin_revoke_user_ban",
+    AdminChangeRefused => "admin_change_refused",
     AdminDeleteConfig => "admin_delete_config",
     AdminCleanupTasks => "admin_cleanup_tasks",
     TaskRetry => "task_retry",
@@ -129,6 +139,8 @@ define_audit_wire_enum! {
     UserExternalAuthLogin => "user_external_auth_login",
     UserExternalAuthLink => "user_external_auth_link",
     UserExternalAuthUnlink => "user_external_auth_unlink",
+    UserExternalAuthCreate => "user_external_auth_create",
+    UserExternalAuthEmailProven => "user_external_auth_email_proven",
     MinecraftProfileCreate => "minecraft_profile_create",
     MinecraftProfileRename => "minecraft_profile_rename",
     MinecraftProfileDelete => "minecraft_profile_delete",
@@ -185,6 +197,15 @@ impl AuditAction {
             | Self::UserConfirmEmailChange
             | Self::UserRequestPasswordReset
             | Self::UserConfirmPasswordReset
+            | Self::UserActivationMailed
+            | Self::UserActivationFailed
+            | Self::UserActivationRefused
+            | Self::UserAddressTakenNoticed
+            | Self::UserPasswordResetRefused
+            | Self::UserCredentialsRemoved
+            | Self::UserCancelEmailChange
+            | Self::UserEmailChangeRefused
+            | Self::UserEmailCodeSent
             | Self::UserUpdateProfile
             | Self::UserPasskeyRegister
             | Self::UserPasskeyRename
@@ -214,7 +235,8 @@ impl AuditAction {
             | Self::AdminRevokeUserSessions
             | Self::AdminCreateUserBan
             | Self::AdminUpdateUserBan
-            | Self::AdminRevokeUserBan => "admin",
+            | Self::AdminRevokeUserBan
+            | Self::AdminChangeRefused => "admin",
             Self::MinecraftTextureLibraryApprove
             | Self::MinecraftTextureLibraryReject
             | Self::MinecraftTextureLibraryUnpublish
@@ -230,7 +252,9 @@ impl AuditAction {
             | Self::ExternalAuthProviderDelete
             | Self::UserExternalAuthLogin
             | Self::UserExternalAuthLink
-            | Self::UserExternalAuthUnlink => "external_auth",
+            | Self::UserExternalAuthUnlink
+            | Self::UserExternalAuthCreate
+            | Self::UserExternalAuthEmailProven => "external_auth",
         }
     }
 }

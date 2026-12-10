@@ -284,6 +284,20 @@ impl AsterError {
         }
     }
 
+    /// Whether running the whole transaction again may cure this error: a rolled-back
+    /// transaction the database chose as a deadlock or serialization victim. The predicate of
+    /// every retrying account transaction, and of the account hooks' `is_retryable`.
+    pub fn is_retryable_transaction(&self) -> bool {
+        matches!(
+            self,
+            Self::DatabaseOperationClassified {
+                kind: aster_forge_db::DatabaseErrorKind::Deadlock
+                    | aster_forge_db::DatabaseErrorKind::SerializationFailure,
+                ..
+            }
+        )
+    }
+
     /// Returns true when the transaction commit outcome could not be
     /// observed, so replaying the operation is unsafe.
     pub fn database_commit_outcome_is_unknown(&self) -> bool {

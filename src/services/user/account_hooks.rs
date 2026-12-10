@@ -1,0 +1,398 @@
+//! Yggdrasil's part of Forge's account flows ([`AccountHooks`]): its profile row, its address
+//! policy, its mails and audit entries, its rule on administrators, and the rows an account's
+//! removal or a reset must take with it.
+//!
+//! Every reading hook runs under Forge's lock of the account and locks only Yggdrasil's own rows
+//! after it (the profile row, then the administrators' rows, then passkeys); none waits on
+//! anything else. The compose hooks read the configuration snapshot of the moment.
+
+use std::sync::Arc;
+
+use aster_forge_audit::AuditLogCreate;
+use aster_forge_auth::accounts::{Account, AccountStore, DeletedAccount};
+use aster_forge_auth::flows::{
+    AccountEvent, AccountHooks, AdminAction, AdminChange, AuditedAccount, FlowAudit, FlowMail,
+    LinkMail, MailFlow,
+};
+use aster_forge_auth::stage::{Account as AccountStage, Identity};
+use aster_forge_auth::{AccountId, AuthTxn};
+use aster_forge_mail::MailOutboxCreate;
+use aster_forge_validation::email::NormalizedEmail;
+use aster_yggdrasil_model::entities::account_profile;
+use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
+use aster_yggdrasil_model::types::user::UserRole;
+use serde::Serialize;
+
+use super::admin_guard::{self, GuardedAction};
+use crate::config::RuntimeConfig;
+use crate::config::mail::MailTemplate;
+use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
+use crate::db::repository::{minecraft_profile_repo, passkey_repo};
+use crate::errors::{AsterError, Result};
+use crate::services::mail::template::MailTemplatePayload;
+use crate::services::ops::audit::AuditRequestInfo;
+
+/// Yggdrasil's account hooks: the account table (for the administrator rule) and the live
+/// configuration (address policy, branding, audit scope).
+#[derive(Clone)]
+pub struct YggdrasilAccountHooks {
+    accounts: AccountStore,
+    runtime_config: Arc<RuntimeConfig>,
+}
+
+impl YggdrasilAccountHooks {
+    /// The hooks over `accounts` and the process's live configuration.
+    #[must_use]
+    pub const fn new(accounts: AccountStore, runtime_config: Arc<RuntimeConfig>) -> Self {
+        Self {
+            accounts,
+            runtime_config,
+        }
+    }
+
+    /// Whether the local address policy (blocklist, then allowlist) lets `email` through.
+    fn address_allowed(&self, email: &str) -> bool {
+        self.runtime_config
+            .local_email_policy()
+            .check(email)
+            .is_ok()
+    }
+
+    /// The site's name for a mail, as branded now.
+    fn site_name(&self) -> String {
+        self.runtime_config.branding().title.clone()
+    }
+
+    /// The outbox row of `payload` under `template`, with Forge's key, recipient and supersede
+    /// rule (Forge sets them anyway).
+    fn outbox_row(
+        mail: &FlowMail<'_>,
+        template: MailTemplate,
+        payload: &MailTemplatePayload,
+        recipient_name: &str,
+    ) -> Result<MailOutboxCreate> {
+        Ok(MailOutboxCreate {
+            idempotency_key: mail.idempotency_key().clone(),
+            template_code: template.code(),
+            to_address: mail.recipient().to_owned(),
+            to_name: Some(recipient_name.to_owned()),
+            payload_json: payload.to_stored()?,
+            supersede: mail.supersede(),
+        })
+    }
+
+    /// The payload of a link mail: the link's secret goes into the payload, and the template
+    /// builds the page's URL from it when the mail is rendered.
+    fn link_payload(&self, mail: &LinkMail<'_>) -> Result<(MailTemplate, MailTemplatePayload)> {
+        let username = mail.account().username();
+        let secret = mail.link().expose();
+        let site = self.site_name();
+        Ok(match mail.flow() {
+            MailFlow::Activation => (
+                MailTemplate::RegisterActivation,
+                MailTemplatePayload::register_activation(username, secret, &site),
+            ),
+            MailFlow::PasswordReset => (
+                MailTemplate::PasswordReset,
+                MailTemplatePayload::password_reset(username, secret, &site),
+            ),
+            MailFlow::EmailChange => (
+                MailTemplate::ContactChangeConfirmation,
+                MailTemplatePayload::contact_change_confirmation(username, secret, &site),
+            ),
+            // Forge mails the taken-address notice as `FlowMail::AddressTaken`, never as a link.
+            MailFlow::AddressTaken => return Err(no_mail("the taken-address notice as a link")),
+        })
+    }
+}
+
+/// The error of a mail Yggdrasil never asks Forge for: Forge composes it only for a flow
+/// Yggdrasil does not run (second factors, email codes, the external sign-in) or does not admit.
+fn no_mail(what: &str) -> AsterError {
+    AsterError::internal_error(format!("Yggdrasil sends no mail for {what}"))
+}
+
+/// The audit entry's details: Forge's own name of the event, and whether a link was mailed again.
+#[derive(Serialize)]
+struct FlowAuditDetails {
+    event: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    repeat: bool,
+}
+
+/// The audit action an account event is recorded as.
+const fn audit_action(event: AccountEvent) -> AuditAction {
+    match event {
+        AccountEvent::ResetMailed => AuditAction::UserRequestPasswordReset,
+        AccountEvent::ActivationMailed => AuditAction::UserActivationMailed,
+        AccountEvent::AddressTakenNoticed => AuditAction::UserAddressTakenNoticed,
+        AccountEvent::Activated => AuditAction::UserConfirmRegistration,
+        AccountEvent::ActivationFailed => AuditAction::UserActivationFailed,
+        AccountEvent::ActivationRefused => AuditAction::UserActivationRefused,
+        AccountEvent::PasswordReset => AuditAction::UserConfirmPasswordReset,
+        AccountEvent::CredentialsRemoved => AuditAction::UserCredentialsRemoved,
+        AccountEvent::ResetRefused => AuditAction::UserPasswordResetRefused,
+        AccountEvent::PasswordChanged => AuditAction::UserChangePassword,
+        AccountEvent::EmailChangeRequested => AuditAction::UserRequestEmailChange,
+        AccountEvent::EmailChangeCancelled => AuditAction::UserCancelEmailChange,
+        AccountEvent::EmailChanged => AuditAction::UserConfirmEmailChange,
+        AccountEvent::EmailChangeRefused => AuditAction::UserEmailChangeRefused,
+        AccountEvent::EmailCodeSent => AuditAction::UserEmailCodeSent,
+        AccountEvent::CreatedThroughProvider => AuditAction::UserExternalAuthCreate,
+        AccountEvent::ProvenThroughProvider => AuditAction::UserExternalAuthEmailProven,
+        AccountEvent::IdentityLinked => AuditAction::UserExternalAuthLink,
+        AccountEvent::Administered(action) => administered_action(action),
+        AccountEvent::AdministrationRefused(_) => AuditAction::AdminChangeRefused,
+    }
+}
+
+/// The audit action of an administrator's change; the details name Forge's exact change.
+const fn administered_action(action: AdminAction) -> AuditAction {
+    match action {
+        AdminAction::Disable => AuditAction::AdminDisableUser,
+        AdminAction::Delete => AuditAction::AdminDeleteUser,
+        AdminAction::EndSessions => AuditAction::AdminRevokeUserSessions,
+        AdminAction::RequirePasswordChange
+        | AdminAction::TemporaryPassword
+        | AdminAction::Enable
+        | AdminAction::Activate
+        | AdminAction::RemoveSecondFactor
+        | AdminAction::Rename
+        | AdminAction::Email
+        | AdminAction::ReleaseName => AuditAction::AdminUpdateUser,
+    }
+}
+
+/// The audited account's name, live or deleted.
+fn audited_name(account: AuditedAccount<'_>) -> &str {
+    match account {
+        AuditedAccount::Live(account) => account.username(),
+        AuditedAccount::Deleted(account) => account.username(),
+    }
+}
+
+impl AccountHooks for YggdrasilAccountHooks {
+    type Error = AsterError;
+    type Profile = account_profile::Model;
+    type Context = AuditRequestInfo;
+
+    async fn lock_profile_in(
+        &self,
+        txn: &AuthTxn<'_, AccountStage>,
+        account: &Account,
+    ) -> Result<Option<account_profile::Model>> {
+        account_profile_repo::lock_by_id(&txn.transaction(), account.id().get()).await
+    }
+
+    async fn admits_in(
+        &self,
+        _txn: &AuthTxn<'_, AccountStage>,
+        account: &Account,
+        _profile: &account_profile::Model,
+        flow: MailFlow,
+    ) -> Result<bool> {
+        Ok(match flow {
+            // An activation link goes only to an address the local policy still takes.
+            MailFlow::Activation => self.address_allowed(account.email()),
+            // A reset and an email change are mailed as before the adoption: the new address of
+            // a change is checked by `admits_new_address_in`.
+            MailFlow::PasswordReset | MailFlow::EmailChange => true,
+            // Yggdrasil has no taken-address notice: a registration with a taken address mails
+            // nothing, as before the adoption.
+            MailFlow::AddressTaken => false,
+        })
+    }
+
+    fn flow_mail(
+        &self,
+        mail: &FlowMail<'_>,
+        _context: &AuditRequestInfo,
+    ) -> Result<MailOutboxCreate> {
+        match mail {
+            FlowMail::Link(link) => {
+                let (template, payload) = self.link_payload(link)?;
+                Self::outbox_row(mail, template, &payload, link.account().username())
+            }
+            FlowMail::PasswordChanged(notice) => {
+                let username = notice.account().username();
+                let payload =
+                    MailTemplatePayload::password_reset_notice(username, &self.site_name());
+                Self::outbox_row(mail, MailTemplate::PasswordResetNotice, &payload, username)
+            }
+            FlowMail::EmailChanged(notice) => {
+                let username = notice.account().username();
+                let payload = MailTemplatePayload::contact_change_notice(
+                    username,
+                    notice.to(),
+                    notice.account().email(),
+                    &self.site_name(),
+                );
+                Self::outbox_row(mail, MailTemplate::ContactChangeNotice, &payload, username)
+            }
+            FlowMail::AddressInUse(_) => Err(no_mail("an address in use")),
+            // Not admitted (`admits_in`).
+            FlowMail::AddressTaken(_) => Err(no_mail("a taken address")),
+            // Yggdrasil has no second factors and no email codes.
+            FlowMail::SecondFactorRemoved(_) | FlowMail::EmailCode(_) => {
+                Err(no_mail("second factors"))
+            }
+            // The external sign-in is not wired into the account flows yet.
+            FlowMail::ExternalMailStep(_) | FlowMail::SignInMethodAdded(_) => {
+                Err(no_mail("the external sign-in"))
+            }
+        }
+    }
+
+    fn flow_audit(
+        &self,
+        audit: &FlowAudit<'_>,
+        context: &AuditRequestInfo,
+    ) -> Result<Option<AuditLogCreate>> {
+        let event = audit.event();
+        let action = audit_action(event);
+        if !self.runtime_config.audit_log().should_record(action) {
+            return Ok(None);
+        }
+        let account = audit.account();
+        let details = serde_json::to_string(&FlowAuditDetails {
+            event: event.as_str(),
+            repeat: audit.is_repeat(),
+        })
+        .map_err(|error| AsterError::internal_error(format!("audit details: {error}")))?;
+        Ok(Some(AuditLogCreate {
+            idempotency_key: audit.idempotency_key().clone(),
+            // The administrator for an administrative event; the account itself otherwise.
+            user_id: audit.actor().unwrap_or_else(|| account.id()).get(),
+            action: action.as_str().to_owned(),
+            entity_type: AuditEntityType::User.as_str().to_owned(),
+            entity_id: Some(account.id().get()),
+            entity_name: Some(audited_name(account).to_owned()),
+            details: Some(details),
+            ip_address: context.ip_address.clone(),
+            user_agent: context.user_agent.clone(),
+        }))
+    }
+
+    async fn remove_unactivated_in(
+        &self,
+        txn: &AuthTxn<'_, AccountStage>,
+        account: &Account,
+    ) -> Result<bool> {
+        let txn = txn.transaction();
+        let id = account.id().get();
+        // A Minecraft profile was granted to it (by an administrator): keep the account.
+        let profiles = minecraft_profile_repo::count_by_user_ids(&txn, &[id]).await?;
+        if profiles.get(&id).copied().unwrap_or(0) > 0 {
+            return Ok(false);
+        }
+        account_profile_repo::delete_by_id(&txn, id).await?;
+        Ok(true)
+    }
+
+    async fn remove_credentials_in(
+        &self,
+        txn: &AuthTxn<'_, Identity>,
+        account: &Account,
+    ) -> Result<()> {
+        // Launcher tokens are Forge bearer sessions: the reset's session version already ended
+        // them. Passkeys sign in without a password, so they go.
+        passkey_repo::delete_all_for_user_in(&txn.transaction(), account.id().get()).await?;
+        Ok(())
+    }
+
+    async fn account_deleted_in(
+        &self,
+        _txn: &AuthTxn<'_, Identity>,
+        _account: &Account,
+    ) -> Result<()> {
+        // TODO(pr4a-purge-task): insert the purge task here (step 3 of PR4a).
+        Ok(())
+    }
+
+    async fn admits_new_address_in(
+        &self,
+        _txn: &AuthTxn<'_, AccountStage>,
+        _account: &Account,
+        address: &NormalizedEmail,
+    ) -> Result<bool> {
+        Ok(self.address_allowed(address.as_str()))
+    }
+
+    async fn account_recovered_in(
+        &self,
+        _txn: &AuthTxn<'_, Identity>,
+        _account: &Account,
+        _credentials_removed: bool,
+    ) -> Result<()> {
+        // Yggdrasil keeps no pending account change of its own: the email change is Forge's.
+        Ok(())
+    }
+
+    async fn account_created_in(
+        &self,
+        txn: &AuthTxn<'_, AccountStage>,
+        account: &Account,
+        display_name: Option<&str>,
+        _context: &AuditRequestInfo,
+    ) -> Result<()> {
+        account_profile_repo::create(
+            &txn.transaction(),
+            NewAccountProfile {
+                id: account.id().get(),
+                role: UserRole::User,
+                display_name,
+                now: account.created_at(),
+            },
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn may_delete_in(
+        &self,
+        txn: &AuthTxn<'_, AccountStage>,
+        _actor: Option<AccountId>,
+        target: &Account,
+    ) -> Result<bool> {
+        admin_guard::allows_in(
+            &txn.transaction(),
+            &self.accounts,
+            target.id(),
+            GuardedAction::Delete,
+        )
+        .await
+    }
+
+    async fn may_release_name_in(
+        &self,
+        _txn: &AuthTxn<'_, AccountStage>,
+        _actor: Option<AccountId>,
+        _target: &DeletedAccount,
+    ) -> Result<bool> {
+        // Only administrators reach the release (the route's guard); any of them may.
+        Ok(true)
+    }
+
+    async fn may_administer_in(
+        &self,
+        txn: &AuthTxn<'_, AccountStage>,
+        _actor: Option<AccountId>,
+        target: &Account,
+        change: &AdminChange<'_>,
+    ) -> Result<bool> {
+        match admin_guard::guarded_change(change) {
+            Some(action) => {
+                admin_guard::allows_in(&txn.transaction(), &self.accounts, target.id(), action)
+                    .await
+            }
+            None => Ok(true),
+        }
+    }
+
+    fn is_retryable(&self, error: &AsterError) -> bool {
+        error.is_retryable_transaction()
+    }
+}
+
+#[cfg(test)]
+mod tests;
