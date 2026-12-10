@@ -14,9 +14,9 @@ use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_auth::credentials::PasswordHash;
 use aster_forge_auth::flows::{DEFAULT_DELIVERY_DEADLINE, RegistrationMail};
-use aster_forge_config::system::ConfigValue;
+use aster_forge_config::system::{ConfigValue, SystemConfigUpsert};
 use aster_forge_db::retry::RetryConfig;
-use aster_forge_db::transaction::with_transaction_retrying;
+use aster_forge_db::transaction::{with_transaction, with_transaction_retrying};
 use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::username::Username;
 use aster_yggdrasil_model::types::user::UserRole;
@@ -26,12 +26,13 @@ use utoipa::ToSchema;
 
 use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, PUBLIC_SITE_URL};
+use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, CONFIG_REGISTRY, PUBLIC_SITE_URL};
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::errors::{AsterError, Result};
-use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::USERNAME_POLICY;
+use crate::runtime::{ConfigSyncRuntimeState, SharedRuntimeState};
 use crate::services::ops::audit::{self, AuditRequestInfo};
+use crate::services::ops::config::runtime::map_config_core_error;
 use actix_web::HttpRequest;
 
 /// The terminal state of a self-service registration.
@@ -226,9 +227,12 @@ where
         .await?)
 }
 
-/// One-time bootstrap: creates the first account as an administrator, signs it in, then saves
-/// the optional `public_site_url` and writes a system-setup audit entry.
+/// One-time bootstrap: saves the optional `public_site_url`, then creates the first account as
+/// an administrator, signs it in and writes a system-setup audit entry.
 /// Refused once any account ever existed.
+///
+/// The site URL goes first, in a transaction of its own: if the account step then fails, setup is
+/// not complete and a retry writes the URL again (overwriting it) before creating the account.
 pub async fn setup_first_admin<S>(
     state: &S,
     username: &str,
@@ -238,9 +242,15 @@ pub async fn setup_first_admin<S>(
     req: &HttpRequest,
 ) -> Result<AuthTokenBundle>
 where
-    S: SharedRuntimeState,
+    S: SharedRuntimeState + ConfigSyncRuntimeState,
 {
     let registrant = Registrant::parse(username, email, password)?;
+    if let Some(origin) = public_site_url
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        save_setup_site_url(state, origin).await?;
+    }
     // Argon2 runs before the transaction: the sentinel lock is never held across a hash.
     let password_hash = hash_new_account_password(state, password).await?;
     let Some((registered, _)) =
@@ -249,23 +259,6 @@ where
         return Err(setup_already_completed());
     };
     let account_id = registered_account(registered)?;
-    // The site URL is saved after the account committed, through the one configuration write
-    // (validation, reload, audit): a refused value leaves the instance set up without it, and the
-    // administrator sets it in the settings.
-    if let Some(origin) = public_site_url
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        crate::services::ops::config::set_with_audit_and_visibility_result(
-            state,
-            PUBLIC_SITE_URL.key(),
-            &ConfigValue::StringArray(vec![origin.to_owned()]),
-            None,
-            account_id,
-            &audit::AuditContext::from_request(req, account_id),
-        )
-        .await?;
-    }
     let bundle = sign_in_registered(state, registrant.username.as_str(), password, req).await?;
     audit::log(
         state,
@@ -278,6 +271,43 @@ where
     )
     .await;
     Ok(bundle)
+}
+
+/// Saves the site URL a setup names, before the first account exists: under the registration
+/// sentinel and only while no account ever existed, so a completed setup never rewrites it.
+/// Idempotent: a setup retried after its account step failed overwrites the saved value.
+async fn save_setup_site_url<S>(state: &S, origin: &str) -> Result<()>
+where
+    S: SharedRuntimeState + ConfigSyncRuntimeState,
+{
+    let value = CONFIG_REGISTRY.value_to_storage_for_key(
+        state.runtime_config().values().as_ref(),
+        PUBLIC_SITE_URL.key(),
+        &ConfigValue::StringArray(vec![origin.to_owned()]),
+    )?;
+    let (store, accounts) = (state.system_config(), state.accounts().accounts());
+    let saved = with_transaction(state.writer_db(), async |txn| {
+        store
+            .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION.key())
+            .await?;
+        if accounts.any_ever_in(txn).await? {
+            return Err(setup_already_completed());
+        }
+        let upsert = SystemConfigUpsert {
+            value,
+            visibility: None,
+            sensitivity: None,
+            updated_by: None,
+        };
+        Ok(store.upsert_in(txn, upsert).await?)
+    })
+    .await?;
+    state.runtime_config().values().apply(saved.clone());
+    state
+        .config_sync()
+        .publish_reload([saved.key])
+        .await
+        .map_err(map_config_core_error)
 }
 
 /// Self-service registration. The instance's first account becomes the administrator and signs
@@ -362,7 +392,9 @@ where
 }
 
 /// Signs a just-created account in with the password it registered with, through the one
-/// password sign-in (Forge has no first factor for a creation).
+/// password sign-in.
+// TODO(forge-register-first-factor): Forge adds a `FirstFactor` from a registration; sign in with
+// it then, instead of verifying the password a second time.
 async fn sign_in_registered<S>(
     state: &S,
     username: &str,
