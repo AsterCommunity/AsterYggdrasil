@@ -19,7 +19,15 @@ async fn one_start_per_migration_ends_in_the_same_state() {
     let database = legacy_database("ygg_adoption_steps").await;
     let db = &database.db;
     let before = Before::read(db).await;
-    for name in [FIRST, IMPORT, DISCARD, RESHAPE, SESSION_EXTRAS, IDENTITIES, PROVIDERS] {
+    for name in [
+        FIRST,
+        IMPORT,
+        DISCARD,
+        RESHAPE,
+        SESSION_EXTRAS,
+        IDENTITIES,
+        PROVIDERS,
+    ] {
         migrate_until(db, ProductMigrationStop::Through(name)).await;
         assert!(recorded(db, name).await, "{name} recorded");
     }
