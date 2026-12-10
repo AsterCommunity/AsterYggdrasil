@@ -15,7 +15,7 @@ use tokio::io::AsyncReadExt;
 
 use self::cache as preview_cache;
 use crate::api::error_code::AsterErrorCode;
-use crate::config::texture_preview::{RuntimeTexturePreviewPolicy, TexturePreviewSpec};
+use crate::config::texture_preview::TexturePreviewSpec;
 use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
@@ -206,7 +206,8 @@ pub async fn generate_preview_object(
         });
     }
 
-    let bytes = render_preview_png(source.bytes, payload.texture_model, policy.spec).await?;
+    let bytes =
+        render_preview_png(source.bytes, payload.texture_model, policy.spec.clone()).await?;
     let temp_path = preview_temp_path(state, &payload.texture_hash, &expected_file_name);
     write_preview_temp_file(&temp_path, &bytes).await?;
     let put_result = state

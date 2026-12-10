@@ -29,7 +29,7 @@ use crate::api::cache::{conditional_response, weak_etag_for_bytes, weak_etag_for
 use crate::config::frontend::{
     APP_BASE_PATH, FrontendConfig, LEGACY_FRONTEND_OVERRIDE_DIR, LandingMode,
 };
-use crate::config::{branding, yggdrasil::DEFAULT_YGGDRASIL_API_ROOT_ALI};
+use crate::config::yggdrasil::DEFAULT_YGGDRASIL_API_ROOT_ALI;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use actix_web::{

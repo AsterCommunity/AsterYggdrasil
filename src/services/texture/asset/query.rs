@@ -4,7 +4,6 @@ use std::collections::{BTreeSet, HashMap};
 use actix_web::web::Bytes;
 use tokio::io::AsyncReadExt;
 
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
     texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
