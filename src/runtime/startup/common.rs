@@ -1,9 +1,13 @@
 use std::sync::Arc;
 
-use crate::config::Config;
+use crate::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
+use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AppState, AppStateParts};
 use crate::texture_storage;
+use aster_forge_audit::AuditLogStore;
+use aster_forge_config::system::{SystemConfigStore, SystemConfigStoreConfig};
+use aster_forge_db::schema::ForgeStore;
 
 /// Builds the [`AppState`] shared by every serve role: prepares the runtime
 /// temp dir, re-runs config validation at the runtime entry, then wires
@@ -28,7 +32,7 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
     )?;
     let metrics = crate::runtime::metrics::create_metrics_recorder(
         &config.observability,
-        config_sync.runtime_id(),
+        &config_sync.runtime_id().to_string(),
     )?;
     let result = prepare_state(config, &metrics, config_sync).await;
     if result.is_err() {
@@ -49,19 +53,30 @@ async fn prepare_state(
     let database =
         crate::db::runtime::prepare_database(&config.database_config()?, metrics, clock.clone())
             .await?;
+    let system_config = SystemConfigStore::connect(
+        &database.ready,
+        SystemConfigStoreConfig::new(&CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS),
+    )?;
+    let audit_store = AuditLogStore::connect(&database.ready, database.handles.clone())?;
     let db_handles = database.handles;
 
     crate::services::ops::config::bootstrap_insecure_cookies(
-        db_handles.writer(),
+        &system_config,
         config.auth.bootstrap_insecure_cookies,
     )
     .await?;
-    crate::services::ops::config::ensure_defaults(db_handles.writer()).await?;
-    let runtime_config =
-        crate::config::runtime::prepare_runtime_config(db_handles.reader(), &config.auth).await?;
+    crate::services::ops::config::ensure_defaults(&system_config).await?;
+    // The signature key is written before the runtime config loads, so the cache starts with it.
+    crate::services::yggdrasil::signature::ensure_signature_key(
+        &system_config,
+        db_handles.writer(),
+    )
+    .await?;
+    let runtime_config = Arc::new(RuntimeConfig::load_at_startup(
+        system_config.list_all().await?,
+    )?);
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
-    crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
@@ -71,9 +86,7 @@ async fn prepare_state(
     .await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
-    let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
-        db_handles.writer().clone(),
-    ));
+    let audit_writer = Arc::new(aster_forge_audit::AuditWriter::new(audit_store.clone()));
     let mail_sender = crate::services::mail::sender::runtime_sender(runtime_config.clone());
     AppState::from_parts(AppStateParts {
         db_handles,
@@ -85,6 +98,8 @@ async fn prepare_state(
         config_sync,
         metrics: metrics.clone(),
         audit_writer,
+        audit_store,
+        system_config,
         rate_limiter,
     })
 }
@@ -255,11 +270,13 @@ mod observability_startup_tests {
 
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
-        config.database.url = format!(
-            "sqlite://{}/missing/aster_yggdrasil.db?mode=rwc",
-            root.path().display()
-        )
-        .into();
+        config.database.url = Some(
+            format!(
+                "sqlite://{}/missing/aster_yggdrasil.db?mode=rwc",
+                root.path().display()
+            )
+            .into(),
+        );
         config.observability.otlp_metrics.enabled = true;
         config.observability.otlp_metrics.endpoint = endpoint;
         config.observability.otlp_metrics.interval_seconds = 300;
@@ -294,16 +311,24 @@ mod tests {
 
     #[tokio::test]
     async fn single_profile_falls_back_to_memory_when_redis_is_unavailable() {
-        let cache = create_runtime_cache(&redis_config(DeploymentProfile::Single))
-            .await
-            .expect("single profile should fall back to memory cache");
+        let cache = create_runtime_cache(
+            &redis_config(DeploymentProfile::Single),
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
+        .await
+        .expect("single profile should fall back to memory cache");
 
         assert_eq!(cache.backend_name(), "memory");
     }
 
     #[tokio::test]
     async fn cluster_profile_returns_error_when_redis_is_unavailable() {
-        let error = match create_runtime_cache(&redis_config(DeploymentProfile::Cluster)).await {
+        let error = match create_runtime_cache(
+            &redis_config(DeploymentProfile::Cluster),
+            &aster_forge_metrics::NoopMetrics::arc(),
+        )
+        .await
+        {
             Ok(_) => panic!("cluster profile should require redis cache"),
             Err(error) => error,
         };

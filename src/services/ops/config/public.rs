@@ -1,4 +1,4 @@
-use crate::config::{auth_runtime, branding, site_url, texture_library, yggdrasil};
+use crate::config::site_url;
 use crate::runtime::{RuntimeConfigRuntimeState, SharedRuntimeState};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -133,9 +133,9 @@ pub fn get_public_yggdrasil_config(
 ) -> PublicYggdrasilConfig {
     let policy = state.runtime_config().yggdrasil();
     PublicYggdrasilConfig {
-        server_name: policy.server_name,
-        skin_domains: policy.skin_domains,
-        public_base_urls: policy.public_base_urls,
+        server_name: policy.server_name.clone(),
+        skin_domains: policy.skin_domains.clone(),
+        public_base_urls: policy.public_base_urls.clone(),
         allow_profile_name_login: policy.allow_profile_name_login,
         allow_skin_upload: policy.allow_skin_upload,
         allow_cape_upload: policy.allow_cape_upload,

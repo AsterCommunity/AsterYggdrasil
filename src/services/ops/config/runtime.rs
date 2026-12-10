@@ -8,87 +8,62 @@
 
 use std::sync::Arc;
 
-use aster_forge_config::{
-    ConfigReloadObservation, ConfigSyncConnectionObservation, ConfigSyncRuntime,
-};
+use aster_forge_config::ConfigCoreError;
+use aster_forge_config::system::{ConfigCheck, ConfigReloadObservation, ConfigSyncRuntime};
+use aster_forge_events::EventConnectionObservation;
 use aster_forge_metrics::SharedMetricsRecorder;
 use tokio_util::sync::CancellationToken;
 
 use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
-
-/// Product namespace used for cross-process config reload notifications.
-pub const CONFIG_RELOAD_NAMESPACE: &str = "aster_yggdrasil";
+use crate::runtime::{MetricsRuntimeState, RuntimeConfigRuntimeState};
 
 /// Runs the config reload subscription worker until shutdown.
+///
+/// Every reload, whether a notification, the reconcile after a reconnect or a difference the
+/// periodic check found, loads every stored row into the runtime config's cache from the store
+/// connected to the writer; the derived values follow the cache by themselves.
 pub async fn run_config_reload_subscription<S>(
     state: Arc<S>,
     runtime: ConfigSyncRuntime,
     shutdown: CancellationToken,
 ) -> Result<()>
 where
-    S: DatabaseRuntimeState
-        + RuntimeConfigRuntimeState
-        + MetricsRuntimeState
-        + Send
-        + Sync
-        + 'static,
+    S: RuntimeConfigRuntimeState + MetricsRuntimeState + Send + Sync + 'static,
 {
     let reload_metrics = state.metrics().clone();
     let reload_observer = move |observation: ConfigReloadObservation| {
         record_config_reload_observation(&reload_metrics, observation);
     };
     let connection_metrics = state.metrics().clone();
-    let connection_observer = move |observation: ConfigSyncConnectionObservation| {
+    let connection_observer = move |observation: EventConnectionObservation| {
         connection_metrics.record_application_event(
             "config_sync",
             observation.state.as_label(),
             "ok",
         );
     };
-    let reconcile_state = state.clone();
+    let store = state.system_config();
+    let cache = state.runtime_config().values().as_ref();
+    let load_all = || async move {
+        let changed = cache.replace(store.list_all().await.map_err(ConfigCoreError::store)?);
+        tracing::debug!(changed = changed.len(), "reloaded runtime config");
+        Ok::<(), ConfigCoreError>(())
+    };
 
     runtime
-        .run_reload_subscription_with_reconcile_and_observers(
-            shutdown,
-            move || {
-                let state = reconcile_state.clone();
-                async move {
-                    tracing::debug!(
-                        "reconciling runtime config after config sync subscription connected"
-                    );
-                    reload_runtime_config_from_writer(state.as_ref()).await
-                }
-            },
-            move |message| {
-                let state = state.clone();
-                async move {
-                    tracing::debug!(
-                        keys = ?message.keys,
-                        origin_runtime_id = %message.origin_runtime_id,
-                        "reloading runtime config after remote config sync notification"
-                    );
-                    reload_runtime_config_from_writer(state.as_ref()).await
-                }
-            },
-            Some(&reload_observer),
-            Some(&connection_observer),
-        )
+        .reload_subscription(ConfigCheck { store, cache }, load_all, |message| {
+            tracing::debug!(
+                keys = ?message.keys,
+                origin_runtime_id = %message.origin_runtime_id,
+                "reloading runtime config after a config sync notification"
+            );
+            load_all()
+        })
+        .reload_observer(&reload_observer)
+        .connection_observer(&connection_observer)
+        .run(shutdown)
         .await
         .map_err(map_config_core_error)
-}
-
-async fn reload_runtime_config_from_writer<S>(
-    state: &S,
-) -> std::result::Result<(), aster_forge_config::ConfigCoreError>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    state
-        .runtime_config()
-        .reload(state.writer_db())
-        .await
-        .map_err(|error| aster_forge_config::ConfigCoreError::store(error.to_string()))
 }
 
 fn record_config_reload_observation(
@@ -96,9 +71,9 @@ fn record_config_reload_observation(
     observation: ConfigReloadObservation,
 ) {
     metrics.record_config_reload(
-        observation.source,
+        observation.source.as_label(),
         observation.decision.as_label(),
-        observation.status,
+        observation.status.as_label(),
         observation.changed_keys,
         observation.duration_seconds,
     );
