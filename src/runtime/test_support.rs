@@ -140,6 +140,11 @@ pub fn system_config_store(ready: &ForgeReady) -> SystemConfigStore {
 
 /// Connects an in-memory SQLite database and runs all migrations.
 pub async fn connect_in_memory() -> TestDatabase {
+    connect_in_memory_with_clock(crate::runtime::clock::system_clock()).await
+}
+
+/// [`connect_in_memory`] whose Forge stores read `clock`, for tests that date rows.
+pub async fn connect_in_memory_with_clock(clock: aster_forge_db::clock::Clock) -> TestDatabase {
     let db = crate::db::connection::open_test_writer(&DatabaseConfig {
         url: "sqlite::memory:".into(),
         pool_size: 1,
@@ -152,4 +157,50 @@ pub async fn connect_in_memory() -> TestDatabase {
             .await
             .expect("test database migration should run");
     TestDatabase { db, ready }
+}
+
+/// A started audit writer that cannot confirm its records: its table is gone, so the one record
+/// it holds stays unconfirmed past a flush deadline. For shutdown-tail and recovery tests.
+pub async fn failed_audit_writer() -> AuditWriter {
+    use aster_forge_audit::AuditLogCreate;
+    use aster_forge_utils::idempotency_key::IdempotencyKey;
+    use aster_yggdrasil_model::types::audit::AuditEntityType;
+
+    let database = connect_in_memory().await;
+    let store = AuditLogStore::connect(
+        &database.ready,
+        aster_forge_db::DbHandles::single(database.db.clone()),
+    )
+    .expect("the test audit store should connect");
+    sea_orm::ConnectionTrait::execute_unprepared(&database.db, "DROP TABLE aster_forge_audit_logs")
+        .await
+        .expect("the audit table should drop");
+    let writer = AuditWriter::new(store);
+    writer
+        .start()
+        .await
+        .expect("the test audit writer should start");
+    writer
+        .record(AuditLogCreate {
+            idempotency_key: IdempotencyKey::parse("failed-writer-record")
+                .expect("the test idempotency key should parse"),
+            user_id: 0,
+            action: "server_shutdown".into(),
+            entity_type: AuditEntityType::SystemConfig.as_str().into(),
+            entity_id: None,
+            entity_name: Some("original name".into()),
+            details: Some(r#"{"safe":true}"#.into()),
+            ip_address: None,
+            user_agent: None,
+        })
+        .await
+        .expect("the writer should accept the record");
+    assert!(
+        writer
+            .flush(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
+            .await
+            .is_err(),
+        "a writer without its table must not confirm the record"
+    );
+    writer
 }

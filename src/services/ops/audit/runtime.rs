@@ -1,120 +1,65 @@
 //! Audit runtime component integration.
 //!
 //! The audit writer is product-owned (AsterDrive model): the runtime state carries an
-//! `Arc<aster_forge_audit::AuditWriter>`, this bundle starts it, records the product's
-//! lifecycle audit entries, and always drains it before the database component shuts down.
+//! `Arc<aster_forge_audit::AuditWriter>`, and Forge's [`AuditComponent`] starts it, records the
+//! product's lifecycle entries and drains it before the database component shuts down.
 
 use std::time::Duration;
 
-use aster_forge_runtime::RuntimeComponentBundleRegistration;
+use aster_forge_audit::{AuditComponent, AuditLogCreate, ServerLifecycle};
+use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 use crate::runtime::SharedRuntimeState;
 
-/// Drain timeout used by the standard audit bundle shutdown phase.
-pub const AUDIT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the writer drains at shutdown, in the component and in `finish_audit`.
+pub const AUDIT_DRAIN_TIMEOUT: Duration = aster_forge_audit::DEFAULT_AUDIT_DRAIN_TIMEOUT;
 
-/// Creates the audit runtime component from product state.
-///
-/// The bundle starts the owned writer first, records the server start event, and on
-/// shutdown records the server shutdown event before draining the writer. With the
-/// `mail-outbox-dependency` feature, mail drain finishes before the shutdown record
-/// is admitted.
-pub fn audit_runtime_component<S>(
-    state: &S,
-) -> RuntimeComponentBundleRegistration<impl aster_forge_runtime::RuntimeComponentBundle + use<S>>
+/// The audit runtime component of the product state: starts the writer, records the server
+/// start, and at shutdown, after the mail outbox drained (so its sent and failed entries come
+/// first), records the server shutdown and drains the writer.
+pub fn audit_runtime_component<S>(state: &S) -> AuditComponent<S>
 where
     S: SharedRuntimeState + Clone + Send + Sync + 'static,
 {
-    let writer = state.audit_writer().clone();
-    aster_forge_audit::audit_component_with_writer(
+    AuditComponent::new(
+        state.audit_writer().clone(),
+        &[aster_forge_mail::MAIL_OUTBOX_COMPONENT],
         state.clone(),
-        writer,
-        AUDIT_DRAIN_TIMEOUT,
-        |state| async move {
-            record_server_start(&state).await;
-            Ok(())
-        },
-        |state| async move {
-            record_server_shutdown(&state).await;
-            Ok(())
-        },
+        lifecycle_audit_entry::<S>,
     )
+    .drain_timeout(AUDIT_DRAIN_TIMEOUT)
 }
 
-/// Records the process start audit event.
-pub async fn record_server_start<S>(state: &S)
-where
-    S: SharedRuntimeState + Sync,
-{
-    super::log(
-        state,
+/// The product's entry for a server lifecycle event, or `None` when the audit scope leaves the
+/// action out.
+fn lifecycle_audit_entry<S: SharedRuntimeState>(
+    state: &S,
+    event: ServerLifecycle,
+) -> Option<AuditLogCreate> {
+    let action = match event {
+        ServerLifecycle::Start => AuditAction::ServerStart,
+        ServerLifecycle::Shutdown => AuditAction::ServerShutdown,
+    };
+    if !super::should_record(state, action) {
+        return None;
+    }
+    super::manager::audit_log_request(
         &super::AuditContext::system(),
-        aster_yggdrasil_model::types::audit::AuditAction::ServerStart,
-        aster_yggdrasil_model::types::audit::AuditEntityType::System,
+        action,
+        AuditEntityType::System,
         None,
         Some("server"),
         None,
     )
-    .await;
-}
-
-/// Records the process shutdown audit event.
-pub async fn record_server_shutdown<S>(state: &S)
-where
-    S: SharedRuntimeState + Sync,
-{
-    let backend = state.writer_db().get_database_backend();
-    super::log(
-        state,
-        &super::AuditContext::system(),
-        aster_yggdrasil_model::types::audit::AuditAction::ServerShutdown,
-        aster_yggdrasil_model::types::audit::AuditEntityType::System,
-        None,
-        Some("server"),
-        None,
-    )
-    .await;
-    tracing::info!(?backend, "server shutdown recorded");
+    .inspect_err(|error| {
+        tracing::warn!(
+            ?error,
+            action = action.as_str(),
+            "lifecycle audit key refused"
+        );
+    })
+    .ok()
 }
 
 #[cfg(test)]
-mod tests {
-    use aster_forge_runtime::RuntimeComponentBundle;
-
-    use super::audit_runtime_component;
-
-    #[tokio::test]
-    async fn audit_component_registers_writer_and_lifecycle_phases() {
-        let state = crate::runtime::test_support::setup_state().await;
-        let registry = aster_forge_runtime::RuntimeComponentRegistry::configured(|registry| {
-            audit_runtime_component(&state).register(registry);
-        });
-
-        let descriptor = registry
-            .descriptor(aster_forge_audit::AUDIT_LOGS_COMPONENT)
-            .expect("audit logs component should be registered");
-        assert_eq!(
-            descriptor.kind,
-            aster_forge_runtime::RuntimeComponentKind::Product
-        );
-        assert!(
-            descriptor
-                .shutdown
-                .iter()
-                .any(|phase| phase.phase_name == aster_forge_audit::SERVER_SHUTDOWN_AUDIT_PHASE),
-            "shutdown audit phase should be registered"
-        );
-
-        let descriptor = registry
-            .descriptor(aster_forge_audit::AUDIT_MANAGER_COMPONENT)
-            .expect("audit manager component should be registered");
-        assert!(
-            descriptor
-                .shutdown
-                .iter()
-                .any(|phase| phase.phase_name
-                    == aster_forge_audit::AUDIT_MANAGER_FLUSH_SHUTDOWN_PHASE),
-            "audit writer drain phase should be registered"
-        );
-    }
-}
+mod tests;

@@ -7,7 +7,7 @@
 
 use std::{io, path::Path};
 
-use aster_forge_audit::AuditWriter;
+use aster_forge_audit::{AuditFinishError, AuditWriter};
 
 use crate::services::ops::audit::runtime::AUDIT_DRAIN_TIMEOUT;
 
@@ -23,7 +23,14 @@ pub(super) async fn finish_audit(
     writer: &AuditWriter,
     directory: &Path,
 ) -> io::Result<()> {
-    aster_forge_audit::finish_audit(result, writer, directory, AUDIT_DRAIN_TIMEOUT).await
+    aster_forge_audit::finish_audit(result, writer, directory, AUDIT_DRAIN_TIMEOUT)
+        .await
+        .map_err(|error| match error {
+            // The service's own failure comes back as it was.
+            AuditFinishError::Service(error) => error,
+            // Preserved or lost records, with the service error as a source when there was one.
+            other => io::Error::other(other),
+        })
 }
 
 #[cfg(test)]
@@ -31,45 +38,14 @@ mod tests {
     use std::io;
 
     use super::{finish_audit, recovery_directory};
-    use crate::services::ops::audit::AuditEntityType;
-    use aster_forge_audit::AuditWriter;
-    use aster_forge_db::AuditLogCreate;
-
-    async fn failed_writer() -> AuditWriter {
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
-        writer
-            .record(AuditLogCreate {
-                user_id: 0,
-                action: "server_shutdown".into(),
-                entity_type: AuditEntityType::SystemConfig.as_str().into(),
-                entity_id: None,
-                entity_name: Some("original name".into()),
-                details: Some(r#"{"safe":true}"#.into()),
-                ip_address: None,
-                user_agent: None,
-                created_at: chrono::Utc::now(),
-            })
-            .await
-            .unwrap();
-        assert!(
-            writer
-                .flush(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
-                .await
-                .is_err()
-        );
-        writer
-    }
 
     #[tokio::test]
     async fn clean_writer_preserves_a_successful_runtime() {
         let directory = aster_forge_test::temp::TestTempDir::new("audit-recovery-clean");
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
+        let state = crate::runtime::test_support::setup_state().await;
+        let writer = state.audit_writer();
 
-        finish_audit(Ok(()), &writer, directory.path())
+        finish_audit(Ok(()), writer, directory.path())
             .await
             .expect("a clean drain should preserve success");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
@@ -78,9 +54,8 @@ mod tests {
     #[tokio::test]
     async fn clean_writer_preserves_the_original_runtime_error() {
         let directory = aster_forge_test::temp::TestTempDir::new("audit-recovery-error");
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
+        let state = crate::runtime::test_support::setup_state().await;
+        let writer = state.audit_writer();
 
         let error = finish_audit(
             Err(io::Error::other("original runtime failure")),
@@ -99,7 +74,7 @@ mod tests {
         // Forge recovery files open every path component with NOFOLLOW, so the
         // target must be fully resolved (macOS /var is a symlink).
         let directory = temp.path().canonicalize().unwrap().join("audit-recovery");
-        let writer = failed_writer().await;
+        let writer = crate::runtime::test_support::failed_audit_writer().await;
 
         let error = finish_audit(Ok(()), &writer, &directory)
             .await

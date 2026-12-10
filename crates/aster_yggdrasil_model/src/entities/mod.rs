@@ -1,6 +1,5 @@
 //! SeaORM entity exports.
 
-pub mod audit_log;
 pub mod auth_session;
 pub mod background_task;
 pub mod contact_verification_token;

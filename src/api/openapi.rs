@@ -375,7 +375,6 @@ use utoipa::{Modify, OpenApi};
             aster_forge_tasks::TaskStepInfo,
             aster_forge_tasks::TaskStepStatus,
 
-            aster_yggdrasil_model::entities::audit_log::Model,
             aster_yggdrasil_model::entities::auth_session::Model,
             aster_yggdrasil_model::entities::background_task::Model,
             aster_yggdrasil_model::entities::external_auth_provider::Model,

@@ -5,8 +5,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::db::repository::{
-    audit_log_repo, auth_session_repo, background_task_repo, minecraft_profile_repo,
-    minecraft_texture_repo, user_repo, yggdrasil_token_repo,
+    auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
+    user_repo, yggdrasil_token_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -293,6 +293,9 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
 /// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
     let today = chrono::Utc::now().date_naive();
+    let audit_store = state.audit_store();
+    let user_actions = action_wire_values(USER_ACTIVITY_ACTIONS);
+    let yggdrasil_actions = action_wire_values(YGGDRASIL_ACTIVITY_ACTIONS);
     let mut points = Vec::new();
 
     for day_offset in (0..ACTIVITY_TREND_DAYS).rev() {
@@ -305,37 +308,29 @@ async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendP
 
         points.push(AdminOverviewTrendPoint {
             date: day.format("%Y-%m-%d").to_string(),
-            active_users: audit_log_repo::count_distinct_users_created_between_with_actions(
-                state.reader_db(),
-                start,
-                end,
-                USER_ACTIVITY_ACTIONS,
-            )
-            .await?,
-            active_players: audit_log_repo::count_distinct_users_created_between_with_actions(
-                state.reader_db(),
-                start,
-                end,
-                YGGDRASIL_ACTIVITY_ACTIONS,
-            )
-            .await?,
+            active_users: audit_store
+                .count_distinct_users_created_between_with_actions(start, end, &user_actions)
+                .await?,
+            active_players: audit_store
+                .count_distinct_users_created_between_with_actions(start, end, &yggdrasil_actions)
+                .await?,
             new_textures: minecraft_texture_repo::count_created_between(
                 state.reader_db(),
                 start,
                 end,
             )
             .await?,
-            yggdrasil_api_calls: audit_log_repo::count_created_between_with_actions(
-                state.reader_db(),
-                start,
-                end,
-                YGGDRASIL_ACTIVITY_ACTIONS,
-            )
-            .await?,
+            yggdrasil_api_calls: audit_store
+                .count_created_between_with_actions(start, end, &yggdrasil_actions)
+                .await?,
         });
     }
 
     Ok(points)
+}
+
+fn action_wire_values(actions: &[AuditAction]) -> Vec<&'static str> {
+    actions.iter().map(|action| action.as_str()).collect()
 }
 
 async fn load_system_health_summary(state: &AppState) -> Result<AdminOverviewSystemHealthSummary> {
@@ -546,7 +541,7 @@ fn unknown_system_health(
 mod tests {
     use std::sync::Arc;
 
-    use aster_forge_runtime::health::{HealthComponentDetail, HealthComponentDetailValue};
+    use aster_forge_runtime::{HealthComponentDetail, HealthComponentDetailValue};
     use chrono::{Duration, Utc};
     use sea_orm::{ActiveModelTrait, Set};
 
@@ -565,6 +560,10 @@ mod tests {
     use crate::services::ops::task::{
         RuntimeTaskRunOutcome, SystemRuntimeTaskKind, record_runtime_task_run,
     };
+    use aster_forge_audit::AuditLogCreate;
+    use aster_forge_db::clock::Clock;
+    use aster_forge_utils::idempotency_key::IdempotencyKey;
+    use aster_forge_utils::time::ManualClock;
     use aster_yggdrasil_model::entities::{auth_session, background_task, minecraft_profile, user};
     use aster_yggdrasil_model::types::{
         audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
@@ -573,6 +572,20 @@ mod tests {
         yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
     };
     async fn test_state() -> AppState {
+        test_state_on(test_support::connect_in_memory().await).await
+    }
+
+    /// A state whose audit store dates rows from a manual clock, so tests store
+    /// entries at chosen times.
+    async fn audit_test_state() -> (AppState, ManualClock) {
+        let audit_clock = ManualClock::new(Utc::now());
+        let database =
+            test_support::connect_in_memory_with_clock(Clock::new(Arc::new(audit_clock.clone())))
+                .await;
+        (test_state_on(database).await, audit_clock)
+    }
+
+    async fn test_state_on(database: test_support::TestDatabase) -> AppState {
         let texture_root = std::env::temp_dir().join(format!(
             "asteryggdrasil-admin-overview-{}",
             uuid::Uuid::new_v4()
@@ -585,7 +598,7 @@ mod tests {
             },
             ..Default::default()
         });
-        test_support::setup_state_with_config(test_support::connect_in_memory().await, config).await
+        test_support::setup_state_with_config(database, config).await
     }
 
     async fn insert_user(
@@ -926,19 +939,29 @@ mod tests {
         .expect("admin overview test invalid health task should insert");
     }
 
-    async fn insert_audit_log(state: &AppState, id: i64, created_at: chrono::DateTime<Utc>) {
-        insert_audit_log_with_action(state, id, AuditAction::UserLogin, created_at).await;
+    async fn insert_audit_log(
+        state: &AppState,
+        audit_clock: &ManualClock,
+        id: i64,
+        created_at: chrono::DateTime<Utc>,
+    ) {
+        insert_audit_log_with_action(state, audit_clock, id, AuditAction::UserLogin, created_at)
+            .await;
     }
 
     async fn insert_audit_log_with_action(
         state: &AppState,
+        audit_clock: &ManualClock,
         id: i64,
         action: AuditAction,
         created_at: chrono::DateTime<Utc>,
     ) {
-        aster_forge_db::create_audit_log_row(
-            state.writer_db(),
-            aster_forge_db::AuditLogCreate {
+        insert_audit_row(
+            state,
+            audit_clock,
+            created_at,
+            AuditLogCreate {
+                idempotency_key: IdempotencyKey::parse(&format!("overview-{id}")).unwrap(),
                 user_id: 1,
                 action: action.as_str().to_string(),
                 entity_type: audit_entity_type_for_action(action).as_str().to_string(),
@@ -947,15 +970,14 @@ mod tests {
                 details: Some(serde_json::json!({ "id": id }).to_string()),
                 ip_address: Some("127.0.0.1".to_string()),
                 user_agent: Some("admin-overview-test".to_string()),
-                created_at,
             },
         )
-        .await
-        .expect("admin overview test audit log should insert");
+        .await;
     }
 
     async fn insert_yggdrasil_audit_log(
         state: &AppState,
+        audit_clock: &ManualClock,
         id: i64,
         action: AuditAction,
         user_id: i64,
@@ -984,9 +1006,12 @@ mod tests {
             .to_string()
         });
 
-        aster_forge_db::create_audit_log_row(
-            state.writer_db(),
-            aster_forge_db::AuditLogCreate {
+        insert_audit_row(
+            state,
+            audit_clock,
+            created_at,
+            AuditLogCreate {
+                idempotency_key: IdempotencyKey::parse(&format!("overview-{id}")).unwrap(),
                 user_id,
                 action: action.as_str().to_string(),
                 entity_type: audit_entity_type_for_action(action).as_str().to_string(),
@@ -995,11 +1020,28 @@ mod tests {
                 details,
                 ip_address: Some("127.0.0.1".to_string()),
                 user_agent: Some("admin-overview-test".to_string()),
-                created_at,
             },
         )
+        .await;
+    }
+
+    /// Stores one audit row dated `created_at` through the audit store.
+    async fn insert_audit_row(
+        state: &AppState,
+        audit_clock: &ManualClock,
+        created_at: chrono::DateTime<Utc>,
+        request: AuditLogCreate,
+    ) {
+        audit_clock.set(created_at);
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            state
+                .audit_store()
+                .create_in(txn, request)
+                .await
+                .map_err(crate::errors::AsterError::from)
+        })
         .await
-        .expect("admin overview test yggdrasil audit log should insert");
+        .expect("admin overview test audit log should insert");
     }
 
     fn audit_entity_type_for_action(action: AuditAction) -> AuditEntityType {
@@ -1093,7 +1135,7 @@ mod tests {
 
     #[tokio::test]
     async fn overview_returns_seven_day_activity_trend_by_utc_day() {
-        let state = test_state().await;
+        let (state, audit_clock) = audit_test_state().await;
         let today = Utc::now().date_naive();
         let today_start = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
         let two_days_ago = today_start - Duration::days(2);
@@ -1116,6 +1158,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &audit_clock,
             900,
             AuditAction::YggdrasilAuthenticate,
             old_user.id,
@@ -1125,6 +1168,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &audit_clock,
             901,
             AuditAction::YggdrasilJoinServer,
             today_user.id,
@@ -1134,6 +1178,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &audit_clock,
             904,
             AuditAction::YggdrasilRefreshToken,
             today_user.id,
@@ -1143,6 +1188,7 @@ mod tests {
         .await;
         insert_yggdrasil_audit_log(
             &state,
+            &audit_clock,
             902,
             AuditAction::YggdrasilRefreshToken,
             old_user.id,
@@ -1150,7 +1196,7 @@ mod tests {
             outside_window,
         )
         .await;
-        insert_audit_log(&state, 903, today_start).await;
+        insert_audit_log(&state, &audit_clock, 903, today_start).await;
 
         let response = overview(&state).await.unwrap();
         let dates = response
@@ -1519,10 +1565,11 @@ mod tests {
 
     #[tokio::test]
     async fn overview_limits_recent_activity_to_latest_entries() {
-        let state = test_state().await;
+        let (state, audit_clock) = audit_test_state().await;
         let base = Utc::now() - Duration::minutes(30);
         for index in 0..(RECENT_ACTIVITY_LIMIT + 3) {
-            insert_audit_log(&state, index as i64, base + Duration::seconds(index as i64)).await;
+            let index = i64::try_from(index).unwrap();
+            insert_audit_log(&state, &audit_clock, index, base + Duration::seconds(index)).await;
         }
 
         let response = overview(&state).await.unwrap();

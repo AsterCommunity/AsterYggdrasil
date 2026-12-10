@@ -31,7 +31,8 @@ pub struct AuditLogFilterQuery {
     pub after_id: Option<i64>,
 }
 
-/// Parsed service-layer filters consumed by the audit log repository.
+/// Parsed service-layer filters consumed by the audit log store.
+#[derive(Debug, Clone, Default)]
 pub struct AuditLogFilters {
     /// Only records authored by this user ID.
     pub user_id: Option<i64>,
