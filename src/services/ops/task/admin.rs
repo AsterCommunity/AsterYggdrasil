@@ -3,14 +3,15 @@ use std::collections::{HashMap, HashSet};
 use chrono::Utc;
 use sea_orm::DatabaseConnection;
 
-use crate::config::operations;
-use crate::db::repository::{background_task_repo, user_repo};
+use crate::db::repository::background_task_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState, TaskRuntimeState};
 use crate::services::ops::audit;
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_auth::AccountId;
+use aster_forge_auth::accounts::{Account, AccountStore};
 use aster_forge_utils::numbers::i64_to_i32;
-use aster_yggdrasil_model::entities::{background_task, user};
+use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatus};
 
 use super::{
@@ -33,7 +34,9 @@ pub(crate) struct AdminTaskCleanupFilters {
 }
 
 pub(crate) async fn list_tasks_paginated_for_admin(
-    state: &(impl DatabaseRuntimeState + RuntimeConfigRuntimeState),
+    state: &(
+         impl DatabaseRuntimeState + crate::runtime::AccountRuntimeState + RuntimeConfigRuntimeState
+     ),
     limit: u64,
     filters: AdminTaskListFilters,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
@@ -69,7 +72,8 @@ pub(crate) async fn list_tasks_paginated_for_admin(
         .into_iter()
         .map(|task| build_task_info(task, None))
         .collect::<Result<Vec<_>>>()?;
-    let items = hydrate_task_creators(state.reader_db(), items).await?;
+    let items =
+        hydrate_task_creators(state.reader_db(), state.accounts().accounts(), items).await?;
     tracing::debug!(
         returned = items.len(),
         total = page.total,
@@ -111,7 +115,8 @@ pub(crate) async fn retry_task_for_admin(
     let task = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
     retry_task_record(state, &task).await?;
     let task = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
-    let info = build_task_info_with_creator(state.reader_db(), task).await?;
+    let info =
+        build_task_info_with_creator(state.reader_db(), state.accounts().accounts(), task).await?;
     tracing::debug!(
         task_id,
         kind = ?info.kind,
@@ -130,7 +135,8 @@ pub(crate) async fn retry_task_for_admin_with_audit(
     let previous = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
     retry_task_record(state, &previous).await?;
     let task = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
-    let task_info = build_task_info_with_creator(state.reader_db(), task).await?;
+    let task_info =
+        build_task_info_with_creator(state.reader_db(), state.accounts().accounts(), task).await?;
     audit::log_with_details(
         state,
         audit_ctx,
@@ -210,12 +216,14 @@ async fn retry_task_record(
 
 async fn build_task_info_with_creator(
     db: &DatabaseConnection,
+    accounts: &AccountStore,
     task: background_task::Model,
 ) -> Result<TaskInfo> {
     let creator = match task.creator_user_id {
-        Some(user_id) => Some(TaskCreatorSummary::from(
-            user_repo::find_by_id(db, user_id).await?,
-        )),
+        Some(user_id) => accounts
+            .find_in(db, AccountId::new(user_id))
+            .await?
+            .map(|account| TaskCreatorSummary::from(&account)),
         None => None,
     };
     build_task_info(task, creator)
@@ -223,6 +231,7 @@ async fn build_task_info_with_creator(
 
 async fn hydrate_task_creators(
     db: &DatabaseConnection,
+    accounts: &AccountStore,
     tasks: Vec<TaskInfo>,
 ) -> Result<Vec<TaskInfo>> {
     let creator_ids = tasks
@@ -244,10 +253,16 @@ async fn hydrate_task_creators(
         creator_count = creator_ids.len(),
         "hydrating task creators"
     );
-    let creators = user_repo::find_by_ids(db, &creator_ids)
-        .await?
+    let creator_ids = creator_ids
         .into_iter()
-        .map(|user| (user.id, TaskCreatorSummary::from(user)))
+        .map(AccountId::new)
+        .collect::<Vec<_>>();
+    let creators = accounts
+        .find_many_in(db, &creator_ids)
+        .await?
+        .items
+        .iter()
+        .map(|account| (account.id().get(), TaskCreatorSummary::from(account)))
         .collect::<HashMap<_, _>>();
 
     Ok(tasks
@@ -322,12 +337,12 @@ pub(in crate::services::ops::task) fn build_task_info(
     })
 }
 
-impl From<user::Model> for TaskCreatorSummary {
-    fn from(model: user::Model) -> Self {
+impl From<&Account> for TaskCreatorSummary {
+    fn from(account: &Account) -> Self {
         Self {
-            id: model.id,
-            username: model.username,
-            email: model.email,
+            id: account.id().get(),
+            username: account.username().to_owned(),
+            email: account.email().to_owned(),
         }
     }
 }

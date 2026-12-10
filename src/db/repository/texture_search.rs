@@ -7,9 +7,12 @@
 //! `m20261201_000001_texture_search_indexes`:
 //!
 //! - SQLite: FTS5 trigram `MATCH` on a quoted phrase for queries of three or
-//!   more characters; shorter queries (and `user_profiles.display_name`, which
-//!   has no FTS table) use `LOWER(column) LIKE`, whose case folding is
+//!   more characters; shorter queries (and `account_profiles.display_name`,
+//!   which has no FTS table) use `LOWER(column) LIKE`, whose case folding is
 //!   ASCII-only.
+//!
+//! The uploader's username is matched by Forge's account search (a folded
+//! substring `LIKE` over the live accounts, on every backend).
 //! - PostgreSQL: `ILIKE '%q%'`, accelerated by the `pg_trgm` GIN indexes for
 //!   three or more characters.
 //! - MySQL: ngram `MATCH ... AGAINST` in boolean mode on a quoted phrase for
@@ -21,19 +24,20 @@
 //! patterns, quoted FTS phrases, bound parameters). These conditions only
 //! select candidates; callers apply visibility and moderation filters.
 
+use aster_forge_auth::accounts::{AccountFilter, AccountSearch};
 use aster_forge_db::search_query::{
     escape_like_query, lower_like_condition, mysql_boolean_mode_query, sqlite_fts_match_condition,
     sqlite_match_query,
 };
 use aster_yggdrasil_migration::texture_search::{
-    SQLITE_TEXTURE_TAG_NAME, SQLITE_USER_USERNAME, SQLITE_WARDROBE_DISPLAY_NAME,
+    SQLITE_TEXTURE_TAG_NAME, SQLITE_WARDROBE_DISPLAY_NAME,
 };
 use aster_yggdrasil_model::entities::{
-    minecraft_texture, minecraft_texture_tag, minecraft_texture_tag_binding, user, user_profile,
+    account_profile, minecraft_texture, minecraft_texture_tag, minecraft_texture_tag_binding,
     wardrobe_item,
 };
 use sea_orm::sea_query::{Expr, IntoColumnRef, Query, SimpleExpr, extension::postgres::PgExpr};
-use sea_orm::{ColumnTrait, Condition, DbBackend, ExprTrait};
+use sea_orm::{ColumnTrait, Condition, DbBackend};
 
 /// Relevance tier of a display-name match (highest).
 pub const DISPLAY_NAME_RANK: i64 = 3;
@@ -92,32 +96,30 @@ pub fn texture_search_exprs(backend: DbBackend, query: &str) -> TextureSearchExp
             )
             .to_owned(),
     );
-    let uploader = Expr::expr(
-        minecraft_texture::Column::UserId.in_subquery(
-            Query::select()
-                .column(user::Column::Id)
-                .from(user::Entity)
-                .and_where(column_contains(
-                    backend,
-                    user::Column::Username,
-                    Some((user::Column::Id, SQLITE_USER_USERNAME.virtual_table)),
-                    query,
-                ))
-                .to_owned(),
-        ),
-    )
-    .or(minecraft_texture::Column::UserId.in_subquery(
+    // The uploader's username is in Forge's account table: Forge's account search restricts the
+    // uploader column to the live accounts whose username contains the query.
+    let username = AccountSearch::username(query).map(|search| {
+        AccountFilter {
+            search: Some(search),
+            ..AccountFilter::default()
+        }
+        .restrict(minecraft_texture::Column::UserId)
+    });
+    let display_name_of_uploader = minecraft_texture::Column::UserId.in_subquery(
         Query::select()
-            .column(user_profile::Column::UserId)
-            .from(user_profile::Entity)
+            .column(account_profile::Column::Id)
+            .from(account_profile::Entity)
             .and_where(column_contains(
                 backend,
-                user_profile::Column::DisplayName,
-                None::<(user_profile::Column, &str)>,
+                account_profile::Column::DisplayName,
+                None::<(account_profile::Column, &str)>,
                 query,
             ))
             .to_owned(),
-    ));
+    );
+    let uploader = Condition::any()
+        .add_option(username)
+        .add(display_name_of_uploader);
 
     let rank = Expr::case(display_name.clone(), Expr::val(DISPLAY_NAME_RANK))
         .case(tag.clone(), Expr::val(TAG_RANK))
@@ -189,12 +191,13 @@ mod tests {
         for table in [
             "wardrobe_items_search_fts",
             "minecraft_texture_tags_search_fts",
-            "users_search_fts",
         ] {
             assert!(sql.contains(table), "{table} missing from {sql}");
         }
         assert!(sql.contains("MATCH"), "{sql}");
-        // user_profiles has no FTS table on SQLite.
+        // The uploader's username is Forge's account search.
+        assert!(sql.contains(aster_forge_auth::ACCOUNTS_TABLE), "{sql}");
+        // account_profiles has no FTS table on SQLite.
         assert!(sql.contains(r#"LOWER("display_name") LIKE"#), "{sql}");
 
         let short = render(DbBackend::Sqlite, "dr");
@@ -205,7 +208,8 @@ mod tests {
     #[test]
     fn postgres_uses_escaped_ilike_on_every_field() {
         let sql = render(DbBackend::Postgres, "50%_off");
-        assert_eq!(sql.matches("ILIKE").count(), 4 * 2, "{sql}");
+        // Display name, tag and uploader display name, once in the match and once in the rank.
+        assert_eq!(sql.matches("ILIKE").count(), 3 * 2, "{sql}");
         // Wildcards arrive escaped with PostgreSQL's default escape character.
         assert!(sql.contains(r"ILIKE E'%50\\%\\_off%'"), "{sql}");
     }
@@ -215,7 +219,6 @@ mod tests {
         let sql = render(DbBackend::MySql, "dragon");
         assert!(sql.contains("MATCH(`display_name`) AGAINST"), "{sql}");
         assert!(sql.contains("MATCH(`name`) AGAINST"), "{sql}");
-        assert!(sql.contains("MATCH(`username`) AGAINST"), "{sql}");
 
         let punctuated = render(DbBackend::MySql, "red-dragon");
         assert!(!punctuated.contains("MATCH("), "{punctuated}");

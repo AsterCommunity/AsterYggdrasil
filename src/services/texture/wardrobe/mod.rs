@@ -46,6 +46,7 @@ pub async fn update_wardrobe_texture_metadata<S>(
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: CacheRuntimeState
+        + crate::runtime::AccountRuntimeState
         + DatabaseRuntimeState
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState,
@@ -171,7 +172,7 @@ pub async fn replace_wardrobe_texture_tags<S>(
     tag_ids: &[i64],
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD).await?;
     if texture_id <= 0 {
@@ -226,7 +227,7 @@ pub async fn list_wardrobe_textures_cursor<S>(
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
 ) -> Result<CursorPage<MinecraftWardrobeTextureMetadata, TextureListCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let limit = limit.clamp(1, 100);
     let slice = minecraft_texture_repo::list_by_user_cursor(
@@ -305,7 +306,7 @@ pub async fn wardrobe_texture_metadata_from_writer<S>(
     texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(state.writer_db(), texture.id).await?;
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), texture, tags).await

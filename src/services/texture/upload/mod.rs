@@ -450,7 +450,7 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async move |txn, effects| -> crate::errors::Result<Option<BoundTextureCollection>> {
-            crate::db::repository::user_repo::lock_by_id(txn, owner_id).await?;
+            crate::db::repository::account_profile_repo::lock_by_id(txn, owner_id).await?;
             // The scan snapshot may be stale (model changed, asset deleted);
             // the fingerprint is derived from the locked row.
             let Some(texture) = minecraft_texture_repo::lock_by_id(txn, scanned_texture_id).await?
@@ -600,7 +600,7 @@ where
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
             async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                crate::db::repository::user_repo::lock_by_id(txn, user_id).await?;
+                crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
                     user_id,

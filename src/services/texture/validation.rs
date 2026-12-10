@@ -4,12 +4,13 @@
 use crate::db::repository::wardrobe_item_repo;
 
 use crate::db::repository::{
-    minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo, user_repo,
+    minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
 };
 use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{AccountRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_api::NullablePatch;
-use aster_yggdrasil_model::entities::{minecraft_texture_report, user};
+use aster_forge_auth::accounts::Account;
+use aster_yggdrasil_model::entities::minecraft_texture_report;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureReportStatus;
 use std::collections::BTreeSet;
 
@@ -114,7 +115,7 @@ pub(in crate::services::texture) async fn texture_report_info<S>(
     report: &minecraft_texture_report::Model,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let infos = texture_report_infos_by_reports(state, std::slice::from_ref(report)).await?;
     infos.into_iter().next().ok_or_else(|| {
@@ -130,7 +131,7 @@ pub(in crate::services::texture) async fn texture_report_infos_by_reports<S>(
     reports: &[minecraft_texture_report::Model],
 ) -> Result<Vec<TextureReportInfo>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     use std::collections::HashMap;
 
@@ -152,9 +153,16 @@ where
         }
     }
     let textures = minecraft_texture_repo::find_by_ids(state.reader_db(), &texture_ids).await?;
-    let users =
-        user_repo::find_by_ids(state.reader_db(), &user_ids.into_iter().collect::<Vec<_>>())
-            .await?;
+    let account_ids = user_ids
+        .into_iter()
+        .map(aster_forge_auth::AccountId::new)
+        .collect::<Vec<_>>();
+    let users = state
+        .accounts()
+        .accounts()
+        .find_many_in(state.reader_db(), &account_ids)
+        .await?
+        .items;
 
     let textures_by_id = textures
         .into_iter()
@@ -162,7 +170,7 @@ where
         .collect::<HashMap<_, _>>();
     let users_by_id = users
         .into_iter()
-        .map(|user| (user.id, user))
+        .map(|user| (user.id().get(), user))
         .collect::<HashMap<_, _>>();
 
     let existing_textures = reports
@@ -201,10 +209,10 @@ where
         .collect())
 }
 
-fn texture_report_user_info(user: &user::Model) -> TextureReportUserInfo {
+fn texture_report_user_info(user: &Account) -> TextureReportUserInfo {
     TextureReportUserInfo {
-        public_uuid: user.public_uuid.clone(),
-        name: user.username.clone(),
+        public_uuid: user.public_id().get().simple().to_string(),
+        name: user.username().to_owned(),
     }
 }
 

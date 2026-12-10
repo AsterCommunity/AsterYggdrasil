@@ -1,4 +1,4 @@
-use crate::config::{RuntimeConfig, auth_runtime, site_url, yggdrasil::RuntimeYggdrasilPolicy};
+use crate::config::{RuntimeConfig, site_url};
 use crate::runtime::RuntimeConfigRuntimeState;
 use crate::services::yggdrasil::signature;
 use aster_yggdrasil_protocol::{YggdrasilMeta, YggdrasilMetaLinks, YggdrasilMetaResp};
@@ -18,7 +18,7 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
     });
     YggdrasilMetaResp {
         meta: YggdrasilMeta {
-            server_name: policy.server_name,
+            server_name: policy.server_name.clone(),
             implementation_name: "AsterYggdrasil".to_string(),
             implementation_version: env!("CARGO_PKG_VERSION").to_string(),
             links: meta_links(runtime_config),
@@ -29,7 +29,7 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
             // name rule when custom profile name validation is supported.
             feature_username_check: true,
         },
-        skin_domains: policy.skin_domains,
+        skin_domains: policy.skin_domains.clone(),
         signature_publickey,
     }
 }

@@ -4,19 +4,19 @@ use std::collections::{BTreeSet, HashMap};
 use actix_web::web::Bytes;
 use tokio::io::AsyncReadExt;
 
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
-    texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
+    texture_library_round_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
+    AccountRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
+    TextureStorageRuntimeState,
 };
+use crate::services::user::account::AccountUser;
 use crate::services::user::profile::{self, AvatarAudience};
 use aster_yggdrasil_model::entities::{
-    minecraft_profile, minecraft_texture_tag, texture_library_round, user, user_profile,
-    wardrobe_item,
+    minecraft_profile, minecraft_texture_tag, texture_library_round, wardrobe_item,
 };
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryStatus;
 
@@ -226,7 +226,7 @@ pub async fn texture_metadata_for_profile<S>(
     profile: &minecraft_profile::Model,
 ) -> Result<Vec<MinecraftTextureMetadata>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     let textures =
         minecraft_profile_texture_repo::list_by_profile(state.reader_db(), profile.id).await?;
@@ -378,7 +378,7 @@ pub async fn wardrobe_texture_metadata<S>(
     texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     wardrobe_texture_metadata_with_tags(state, texture, Vec::new()).await
 }
@@ -391,7 +391,7 @@ pub async fn wardrobe_texture_metadata_with_tags<S>(
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     wardrobe_texture_metadata_with_tags_on(state, state.reader_db(), texture, tags).await
 }
@@ -406,7 +406,7 @@ pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
     C: sea_orm::ConnectionTrait,
 {
     let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
@@ -539,7 +539,7 @@ pub async fn wardrobe_texture_metadata_by_texture_ids<S>(
     textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<MinecraftWardrobeTextureMetadata>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     let texture_ids = textures
         .iter()
@@ -578,7 +578,7 @@ pub async fn public_texture_library_metadata_for_published<S, C>(
     textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
-    S: RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
     C: sea_orm::ConnectionTrait,
 {
     let texture_ids = textures
@@ -602,7 +602,7 @@ pub async fn admin_texture_library_metadata_by_texture_ids<S>(
     textures: &[minecraft_texture_repo::TextureAsset],
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     let texture_ids = textures
         .iter()
@@ -629,7 +629,7 @@ async fn texture_library_metadata_by_texture_ids<S, C>(
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
-    S: RuntimeConfigRuntimeState,
+    S: RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
     C: sea_orm::ConnectionTrait,
 {
     let texture_ids = textures
@@ -645,12 +645,7 @@ where
     let mut tags_by_texture =
         minecraft_texture_tag_repo::list_for_texture_ids(db, &texture_ids).await?;
     let wardrobe_by_texture = wardrobe_item_repo::list_for_texture_ids(db, &texture_ids).await?;
-    let users = user_repo::find_by_ids(db, &user_ids).await?;
-    let profiles = user_profile_repo::find_by_user_ids(db, &user_ids).await?;
-    let users_by_id = users
-        .into_iter()
-        .map(|user| (user.id, user))
-        .collect::<HashMap<_, _>>();
+    let users_by_id = AccountUser::find_many(db, state.accounts().accounts(), &user_ids).await?;
 
     Ok(textures
         .iter()
@@ -664,7 +659,6 @@ where
                 },
                 tags_by_texture.remove(&texture.id).unwrap_or_default(),
                 users_by_id.get(&texture.user_id),
-                profiles.get(&texture.user_id),
                 avatar_audience,
             )
         })
@@ -678,7 +672,7 @@ pub async fn admin_texture_library_metadata<S>(
     texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     texture_library_metadata_on(
         state,
@@ -700,8 +694,7 @@ pub async fn admin_texture_library_metadata_from_rows<S>(
     wardrobe: Option<&wardrobe_item::Model>,
     review_entry: &texture_library_round::Model,
     review_tags: Vec<minecraft_texture_tag::Model>,
-    uploader: &user::Model,
-    uploader_profile: Option<&user_profile::Model>,
+    uploader: &AccountUser,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
     S: RuntimeConfigRuntimeState,
@@ -715,7 +708,6 @@ where
         },
         review_tags,
         Some(uploader),
-        uploader_profile,
         Some(AvatarAudience::AdminUser),
     ))
 }
@@ -727,14 +719,18 @@ async fn texture_library_metadata_on<S, C>(
     avatar_audience: Option<AvatarAudience>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
     C: sea_orm::ConnectionTrait,
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(db, texture.id).await?;
     let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
     let entry = texture_library_round_repo::find_latest_by_texture(db, texture.id).await?;
-    let uploader = user_repo::find_by_id(db, texture.user_id).await?;
-    let uploader_profile = user_profile_repo::find_by_user_id(db, texture.user_id).await?;
+    let uploader = AccountUser::find(
+        db,
+        state.accounts().accounts(),
+        aster_forge_auth::AccountId::new(texture.user_id),
+    )
+    .await?;
     Ok(public_texture_library_metadata_with_tags(
         state,
         texture,
@@ -743,8 +739,7 @@ where
             library_entry: entry.as_ref(),
         },
         tags,
-        Some(&uploader),
-        uploader_profile.as_ref(),
+        uploader.as_ref(),
         avatar_audience,
     ))
 }
@@ -754,8 +749,7 @@ fn public_texture_library_metadata_with_tags<S>(
     texture: &minecraft_texture_repo::TextureAsset,
     derived: TextureDerivedRefs<'_>,
     tags: Vec<minecraft_texture_tag::Model>,
-    uploader: Option<&user::Model>,
-    uploader_profile: Option<&user_profile::Model>,
+    uploader: Option<&AccountUser>,
     avatar_audience: Option<AvatarAudience>,
 ) -> PublicTextureLibraryTextureMetadata
 where
@@ -805,8 +799,7 @@ where
         library_submitted_at,
         library_reviewed_at,
         tags: tags.into_iter().map(texture_tag_info).collect(),
-        uploader: uploader
-            .map(|user| texture_uploader_info(state, user, uploader_profile, avatar_audience)),
+        uploader: uploader.map(|user| texture_uploader_info(state, user, avatar_audience)),
         width: texture.width,
         height: texture.height,
         file_size: texture.file_size,
@@ -829,24 +822,24 @@ where
 
 fn texture_uploader_info<S>(
     state: &S,
-    user: &user::Model,
-    profile: Option<&user_profile::Model>,
+    user: &AccountUser,
     avatar_audience: Option<AvatarAudience>,
 ) -> MinecraftTextureUploaderInfo
 where
     S: RuntimeConfigRuntimeState,
 {
-    let name = profile
-        .and_then(|profile| profile.display_name.as_deref())
+    let name = user
+        .profile()
+        .display_name
+        .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or(&user.username)
+        .unwrap_or(user.username())
         .to_owned();
     let avatar = avatar_audience
         .map(|avatar_audience| {
             profile::build_profile_info(
                 user,
-                profile,
                 avatar_audience,
                 &profile::resolve_gravatar_base_url(state),
             )
@@ -859,9 +852,9 @@ where
             version: 0,
         });
     MinecraftTextureUploaderInfo {
-        id: user.id,
-        username: user.username.clone(),
-        public_uuid: user.public_uuid.clone(),
+        id: user.id(),
+        username: user.username().to_owned(),
+        public_uuid: user.account().public_id().get().simple().to_string(),
         name,
         avatar,
     }
