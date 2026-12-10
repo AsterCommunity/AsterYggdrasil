@@ -862,7 +862,7 @@ temp_dir = "../../outside/.tmp"
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("outside data base_dir"));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -878,7 +878,7 @@ url = "sqlite://../../outside/asteryggdrasil.db?mode=rwc"
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("outside data base_dir"));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -898,7 +898,7 @@ burst_size = 5
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("invalid value: integer `0`"));
 
         let _ = std::fs::remove_dir_all(dir);
@@ -1004,7 +1004,7 @@ burst_size = 0
 "#,
         );
 
-        let err = load_from_dir(&dir, None, false).unwrap_err();
+        let err = load_from_dir(&dir, None, false).err().unwrap();
         assert!(err.to_string().contains("invalid value: integer `0`"));
 
         let _ = std::fs::remove_dir_all(dir);

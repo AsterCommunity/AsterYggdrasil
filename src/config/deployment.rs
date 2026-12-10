@@ -60,6 +60,29 @@ impl DeploymentConfig {
     }
 }
 
+/// The problems of a deployment profile's coherence check ([`static_issues`]): fixed texts that
+/// name settings, never their values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentIssues {
+    /// The configured profile.
+    pub profile: &'static str,
+    /// What the profile requires and the configuration lacks.
+    pub issues: Vec<String>,
+}
+
+impl std::fmt::Display for DeploymentIssues {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "invalid deployment profile '{}': {}",
+            self.profile,
+            self.issues.join("; ")
+        )
+    }
+}
+
+impl std::error::Error for DeploymentIssues {}
+
 /// Collects human-readable coherence problems for the configured profile:
 /// cluster deployments must point database, cache, config sync, and texture
 /// storage at shared backends. Returns an empty vector for valid single-node
@@ -130,7 +153,7 @@ fn database_base_url(url: &CredentialedUrl) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeploymentProfile, static_issues};
+    use super::{DeploymentIssues, DeploymentProfile, static_issues};
     use crate::config::Config;
     use aster_forge_config::ValidatableConfig as _;
 
@@ -176,10 +199,10 @@ mod tests {
     fn cluster_profile_accepts_shared_dependencies() {
         let mut config = Config::default();
         config.deployment.profile = DeploymentProfile::Cluster;
-        config.database.url = "postgres://aster:secret@db/asteryggdrasil".into();
+        config.database.url = Some("postgres://aster:secret@db/asteryggdrasil".into());
         config.cache.backend = "redis".to_string();
         config.cache.endpoint = "redis://cache:6379/0".into();
-        config.config_sync.backend = "redis".to_string();
+        config.config_sync.backend = aster_forge_config::system::ConfigSyncBackend::Redis;
         config.config_sync.endpoint = "redis://cache:6379/0".into();
         config.texture_storage.backend = "s3".to_string();
 
@@ -195,9 +218,13 @@ mod tests {
         let mut config = Config::default();
         config.deployment.profile = DeploymentProfile::Cluster;
         let error = config.validate().unwrap_err();
+        let aster_forge_config::ConfigCoreError::InvalidSection { section, source } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(*section, "deployment");
         assert!(
-            error.to_string().contains("invalid deployment profile"),
-            "{error}"
+            source.downcast_ref::<DeploymentIssues>().is_some(),
+            "{source}"
         );
     }
 
@@ -214,7 +241,14 @@ mod tests {
         };
         let error = aster_forge_config::load_config(|| Ok::<_, std::convert::Infallible>(config))
             .unwrap_err();
-        assert!(error.to_string().contains("24 hours"), "{error}");
+        assert!(
+            matches!(
+                error,
+                aster_forge_config::ConfigCoreError::InvalidSetting { field, .. }
+                    if field.starts_with("worker.")
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
