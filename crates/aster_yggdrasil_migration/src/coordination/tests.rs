@@ -96,8 +96,9 @@ async fn an_installation_without_its_history_is_refused_before_any_change() {
     }
 }
 
-/// A row that the texture rebuild leaves without its parent rolls the whole run back, the
-/// connection keeps its foreign-key setting, and the run succeeds once the row is gone.
+/// A row that the texture rebuild leaves without its parent fails the rebuild's own foreign-key
+/// check, which rolls the whole run back; the connection keeps its foreign-key setting, and the
+/// run succeeds once the row is gone.
 #[tokio::test]
 async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_retry() {
     for (setting, enabled) in [("OFF", 0), ("ON", 1)] {
@@ -112,7 +113,10 @@ async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_re
         .await
         .unwrap();
         let applied = scalar(&database, "SELECT COUNT(*) FROM seaql_migrations").await;
-        database.execute_sql("PRAGMA foreign_keys = OFF").await.unwrap();
+        database
+            .execute_sql("PRAGMA foreign_keys = OFF")
+            .await
+            .unwrap();
         database
             .execute_sql("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
             .await
@@ -128,8 +132,16 @@ async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_re
 
         let error = Migrator::run(&database, system_clock()).await.unwrap_err();
         assert!(
-            matches!(&error, ForgeMigrationsError::ForeignKeyViolations(_)),
+            matches!(&error, ForgeMigrationsError::ProductMigrations(_)),
             "{error}"
+        );
+        assert!(
+            error
+                .operator_detail()
+                .to_string()
+                .contains("texture rebuild would violate foreign keys"),
+            "{}",
+            error.operator_detail()
         );
         assert_eq!(scalar(&database, "PRAGMA foreign_keys").await, enabled);
         assert_eq!(

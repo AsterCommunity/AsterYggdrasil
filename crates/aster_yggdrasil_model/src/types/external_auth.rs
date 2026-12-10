@@ -92,7 +92,9 @@ impl std::fmt::Display for ExternalAuthProviderKind {
     }
 }
 
-impl From<ExternalAuthProviderKind> for aster_forge_external_auth::provider::ExternalAuthProviderKind {
+impl From<ExternalAuthProviderKind>
+    for aster_forge_external_auth::provider::ExternalAuthProviderKind
+{
     fn from(value: ExternalAuthProviderKind) -> Self {
         match value {
             ExternalAuthProviderKind::Oidc => Self::Oidc,
@@ -105,7 +107,9 @@ impl From<ExternalAuthProviderKind> for aster_forge_external_auth::provider::Ext
     }
 }
 
-impl From<aster_forge_external_auth::provider::ExternalAuthProviderKind> for ExternalAuthProviderKind {
+impl From<aster_forge_external_auth::provider::ExternalAuthProviderKind>
+    for ExternalAuthProviderKind
+{
     fn from(value: aster_forge_external_auth::provider::ExternalAuthProviderKind) -> Self {
         match value {
             aster_forge_external_auth::provider::ExternalAuthProviderKind::Oidc => Self::Oidc,
@@ -114,7 +118,9 @@ impl From<aster_forge_external_auth::provider::ExternalAuthProviderKind> for Ext
             }
             aster_forge_external_auth::provider::ExternalAuthProviderKind::GitHub => Self::GitHub,
             aster_forge_external_auth::provider::ExternalAuthProviderKind::Google => Self::Google,
-            aster_forge_external_auth::provider::ExternalAuthProviderKind::Microsoft => Self::Microsoft,
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::Microsoft => {
+                Self::Microsoft
+            }
             aster_forge_external_auth::provider::ExternalAuthProviderKind::Qq => Self::Qq,
         }
     }
@@ -247,12 +253,16 @@ impl From<MicrosoftExternalAuthProviderOptions>
 impl From<aster_forge_external_auth::provider::MicrosoftExternalAuthProviderOptions>
     for MicrosoftExternalAuthProviderOptions
 {
-    fn from(value: aster_forge_external_auth::provider::MicrosoftExternalAuthProviderOptions) -> Self {
+    fn from(
+        value: aster_forge_external_auth::provider::MicrosoftExternalAuthProviderOptions,
+    ) -> Self {
         Self::new(value.tenant)
     }
 }
 
-impl From<ExternalAuthProviderOptions> for aster_forge_external_auth::provider::ExternalAuthProviderOptions {
+impl From<ExternalAuthProviderOptions>
+    for aster_forge_external_auth::provider::ExternalAuthProviderOptions
+{
     fn from(value: ExternalAuthProviderOptions) -> Self {
         Self {
             microsoft: value.microsoft.map(Into::into),
@@ -260,7 +270,9 @@ impl From<ExternalAuthProviderOptions> for aster_forge_external_auth::provider::
     }
 }
 
-impl From<aster_forge_external_auth::provider::ExternalAuthProviderOptions> for ExternalAuthProviderOptions {
+impl From<aster_forge_external_auth::provider::ExternalAuthProviderOptions>
+    for ExternalAuthProviderOptions
+{
     fn from(value: aster_forge_external_auth::provider::ExternalAuthProviderOptions) -> Self {
         Self {
             microsoft: value.microsoft.map(Into::into),

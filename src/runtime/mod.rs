@@ -3,6 +3,7 @@
 pub mod assembly;
 pub(crate) mod audit_recovery;
 pub mod bootstrap;
+pub mod clock;
 pub mod entrypoint;
 pub mod metrics;
 pub mod role;

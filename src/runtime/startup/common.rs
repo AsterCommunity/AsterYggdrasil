@@ -19,16 +19,13 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
     // Configs built in memory bypass the loader pipeline, so the loader's
     // exact sequence — section validation, then the root cross-section pass —
     // runs again at the runtime entry.
-    aster_forge_config::ConfigSections::validate_sections(config.as_ref())
-        .map_err(|error| AsterError::config_error(error.to_string()))?;
-    aster_forge_config::ValidatableConfig::validate(config.as_ref())
-        .map_err(|error| AsterError::config_error(error.to_string()))?;
+    aster_forge_config::ValidatableConfig::validate(config.as_ref())?;
 
-    let config_sync = aster_forge_config::build_config_sync_runtime(
+    let config_sync = aster_forge_config::system::build_config_sync_runtime(
         &config.config_sync,
-        crate::services::ops::config::runtime::CONFIG_RELOAD_NAMESPACE,
-    )
-    .map_err(crate::services::ops::config::runtime::map_config_core_error)?;
+        crate::config::PRODUCT_NAMESPACE,
+        aster_forge_utils::id::RuntimeId::generate(),
+    )?;
     let metrics = crate::runtime::metrics::create_metrics_recorder(
         &config.observability,
         config_sync.runtime_id(),
@@ -44,10 +41,13 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
 async fn prepare_state(
     config: Arc<Config>,
     metrics: &aster_forge_metrics::SharedMetricsRecorder,
-    config_sync: aster_forge_config::ConfigSyncRuntime,
+    config_sync: aster_forge_config::system::ConfigSyncRuntime,
 ) -> Result<AppState> {
-    let db_handles =
-        crate::db::runtime::prepare_database_handles(&config.database, metrics.clone()).await?;
+    let clock = crate::runtime::clock::system_clock();
+    let database =
+        crate::db::runtime::prepare_database(&config.database_config()?, metrics, clock.clone())
+            .await?;
+    let db_handles = database.handles;
 
     crate::services::ops::config::bootstrap_insecure_cookies(
         db_handles.writer(),
@@ -60,7 +60,7 @@ async fn prepare_state(
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
     crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
-    let cache = create_runtime_cache(config.as_ref()).await?;
+    let cache = create_runtime_cache(config.as_ref(), metrics).await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
@@ -82,6 +82,7 @@ async fn prepare_state(
 
 async fn create_runtime_cache(
     config: &Config,
+    metrics: &aster_forge_metrics::SharedMetricsRecorder,
 ) -> Result<std::sync::Arc<dyn aster_forge_cache::CacheBackend>> {
     let failure_policy = if config.deployment.requires_shared_runtime() {
         aster_forge_cache::CacheBackendFailurePolicy::ReturnError
@@ -89,7 +90,14 @@ async fn create_runtime_cache(
         aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
     };
 
-    aster_forge_cache::create_cache_with_policy(&config.cache, failure_policy)
+    let cache_metrics = match metrics.provider() {
+        Some(provider) => aster_forge_cache::CacheMetrics::new(std::sync::Arc::new(
+            aster_forge_metrics::CacheClientMetrics::new(&provider)
+                .map_err(|error| AsterError::config_error(error.to_string()))?,
+        )),
+        None => aster_forge_cache::CacheMetrics::disabled(),
+    };
+    aster_forge_cache::create_cache(&config.cache, failure_policy, cache_metrics)
         .await
         .map_err(|error| {
             AsterError::config_error(format!(
@@ -102,10 +110,7 @@ async fn create_runtime_cache(
 mod observability_startup_tests {
     use super::prepare_common_state;
     use crate::config::Config;
-    use std::{
-        path::PathBuf,
-        sync::{Arc, OnceLock},
-    };
+    use std::{path::PathBuf, sync::Arc};
 
     struct TestRuntimeRoot(PathBuf);
 
@@ -130,20 +135,15 @@ mod observability_startup_tests {
         }
     }
 
-    fn initialize_test_crypto() {
-        static INIT: OnceLock<()> = OnceLock::new();
-        INIT.get_or_init(|| {
-            let _ = aster_forge_auth::initialize_jwt_crypto_provider();
-        });
-    }
-
     fn isolated_config(root: &std::path::Path) -> Config {
         let mut config = Config::default();
-        config.database.url = format!(
-            "sqlite://{}?mode=rwc",
-            root.join("aster_yggdrasil.db").display()
-        )
-        .into();
+        config.database.url = Some(
+            format!(
+                "sqlite://{}?mode=rwc",
+                root.join("aster_yggdrasil.db").display()
+            )
+            .into(),
+        );
         config.database.retry_count = 0;
         config.server.temp_dir = root.join("temp").display().to_string();
         config.texture_storage.local_root = root.join("textures").display().to_string();
@@ -152,7 +152,6 @@ mod observability_startup_tests {
 
     #[tokio::test]
     async fn prepared_state_keeps_the_configured_metrics_recorder() {
-        initialize_test_crypto();
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
         config.observability.prometheus.enabled = cfg!(feature = "metrics");
@@ -181,7 +180,6 @@ mod observability_startup_tests {
     /// component is assembled.
     #[tokio::test]
     async fn in_memory_config_with_invalid_worker_budget_fails_before_assembly() {
-        initialize_test_crypto();
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
         config.worker.drain_timeout_secs = 86_400;
@@ -198,7 +196,6 @@ mod observability_startup_tests {
     /// local-only dependencies fails before assembly.
     #[tokio::test]
     async fn in_memory_config_with_cluster_conflict_fails_before_assembly() {
-        initialize_test_crypto();
         let root = TestRuntimeRoot::create();
         let mut config = isolated_config(root.path());
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
