@@ -9,6 +9,7 @@
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{AccountStatus, AccountStore};
+use aster_forge_auth::flows::AdminChange;
 use aster_forge_db::transaction::InTransaction;
 
 use crate::db::repository::account_profile_repo;
@@ -67,6 +68,28 @@ pub(crate) const fn judge(standing: AdministratorStanding, _action: GuardedActio
             GuardVerdict::Allowed
         }
     }
+}
+
+/// The guarded action an administrator's change through Forge's administration is, if any: only
+/// disabling takes an administrator away (a demotion is Yggdrasil's own role change, and a
+/// deletion has its own hook).
+pub(crate) const fn guarded_change(change: &AdminChange<'_>) -> Option<GuardedAction> {
+    match change {
+        AdminChange::Status(AccountStatus::Disabled) => Some(GuardedAction::Disable),
+        _ => None,
+    }
+}
+
+/// Whether `action` may be done to `target` now, decided under the locks: the answer of the
+/// account hooks (`may_administer_in`, `may_delete_in`) and of the role change.
+pub(crate) async fn allows_in<T: InTransaction>(
+    txn: &T,
+    accounts: &AccountStore,
+    target: AccountId,
+    action: GuardedAction,
+) -> Result<bool> {
+    let standing = standing_in(txn, accounts, target).await?;
+    Ok(judge(standing, action) == GuardVerdict::Allowed)
 }
 
 /// Reads `target`'s standing in `txn`, after Forge's lock of the target (and the actor): locks
