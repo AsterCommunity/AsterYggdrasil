@@ -313,3 +313,35 @@ pub async fn list_by_names<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)
 }
+
+/// Counts Minecraft profiles per account in one grouped query.
+///
+/// Returns a map keyed by account id; accounts in `user_ids` without profiles are absent from
+/// the map, and an empty slice returns an empty map without querying.
+pub async fn count_by_user_ids<C: ConnectionTrait>(
+    db: &C,
+    user_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, u64>> {
+    if user_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+
+    let rows = minecraft_profile::Entity::find()
+        .select_only()
+        .column(minecraft_profile::Column::UserId)
+        .column_as(minecraft_profile::Column::Id.count(), "profile_count")
+        .filter(minecraft_profile::Column::UserId.is_in(user_ids.iter().copied()))
+        .group_by(minecraft_profile::Column::UserId)
+        .into_tuple::<(i64, i64)>()
+        .all(db)
+        .await
+        .map_err(AsterError::from)?;
+
+    rows.into_iter()
+        .map(|(user_id, count)| {
+            aster_forge_utils::numbers::i64_to_u64(count, "profile count")
+                .map_err(AsterError::from)
+                .map(|count| (user_id, count))
+        })
+        .collect()
+}

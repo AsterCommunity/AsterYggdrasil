@@ -117,5 +117,5 @@ pub async fn count_profiles_for_users<S>(
 where
     S: DatabaseRuntimeState,
 {
-    crate::db::repository::user_repo::count_profiles_by_user_ids(state.reader_db(), user_ids).await
+    minecraft_profile_repo::count_by_user_ids(state.reader_db(), user_ids).await
 }
