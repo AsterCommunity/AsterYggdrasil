@@ -48,16 +48,6 @@ fn refresh_token_from_request(
         .ok_or_else(|| AsterError::auth_token_invalid("missing refresh token"))
 }
 
-fn logout_token_from_request(
-    req: &HttpRequest,
-    body: Option<&web::Json<LogoutReq>>,
-) -> Option<String> {
-    req.cookie_0_18(REFRESH_COOKIE)
-        .map(|cookie| cookie.value().to_string())
-        .or_else(|| body.map(|body| body.refresh_token.clone()))
-        .filter(|token| !token.trim().is_empty())
-}
-
 #[aster_forge_api_docs_macros::path(
     put,
     path = "/api/v1/auth/password",
@@ -136,20 +126,25 @@ pub async fn login(
     // enabled login captcha keeps unsolved requests from feeding or probing
     // an account's backoff, so holding a real user in backoff costs one
     // solved captcha per attempt.
-    if let Err(blocked) =
-        crate::services::auth::login_backoff::check(state.get_ref(), &body.identifier).await
-    {
-        tracing::warn!(
-            retry_after_seconds = blocked.retry_after_seconds,
-            "auth login rejected by login failure backoff"
-        );
-        return Ok(
-            crate::api::middleware::rate_limit::too_many_requests_response(
-                blocked.retry_after_seconds,
-            ),
-        );
-    }
-    let data = local::login(state.get_ref(), &body.identifier, &body.password, &req).await?;
+    let data =
+        match local::sign_in_with_password(state.get_ref(), &body.identifier, &body.password, &req)
+            .await?
+        {
+            local::PasswordSignIn::SignedIn(data) => data,
+            local::PasswordSignIn::Backoff {
+                retry_after_seconds,
+            } => {
+                tracing::warn!(
+                    retry_after_seconds,
+                    "auth login rejected by login failure backoff"
+                );
+                return Ok(
+                    crate::api::middleware::rate_limit::too_many_requests_response(
+                        retry_after_seconds,
+                    ),
+                );
+            }
+        };
     tracing::debug!(user_id = data.user.id, "auth login request completed");
     authenticated_response(state.get_ref(), data)
 }
@@ -219,8 +214,10 @@ pub async fn logout(
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
 
-    let revoked = if let Some(refresh_token) = logout_token_from_request(&req, body.as_ref()) {
-        local::logout(state.get_ref(), &refresh_token, &req).await?
+    // Signing out revokes the session the access token belongs to; the body's refresh token
+    // is no longer read (TODO(pr4a): drop `LogoutReq` with the OpenAPI regeneration).
+    let revoked = if let Some(access_token) = crate::services::auth::request::access_token(&req) {
+        local::sign_out(state.get_ref(), &access_token, &req).await?
     } else {
         false
     };
