@@ -112,7 +112,7 @@ pub async fn find_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorSlice::from_overfetch(items, total, limit))
 }
 
 /// Loads a forward server by id.
