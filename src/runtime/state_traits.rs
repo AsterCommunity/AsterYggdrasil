@@ -88,7 +88,7 @@ pub trait YggdrasilSessionForwardRuntimeState: SharedRuntimeState {
 }
 
 /// Composite capability bound covering the core runtime components. Any type
-/// implementing all eight member traits implements this automatically, so
+/// implementing all nine member traits implements this automatically, so
 /// services can demand "the standard runtime state" with one bound.
 pub trait SharedRuntimeState:
     DatabaseRuntimeState
@@ -99,6 +99,7 @@ pub trait SharedRuntimeState:
     + MetricsRuntimeState
     + AuditRuntimeState
     + AccountRuntimeState
+    + PermissionRegistryRuntimeState
 {
 }
 
@@ -111,6 +112,7 @@ impl<T> SharedRuntimeState for T where
         + MetricsRuntimeState
         + AuditRuntimeState
         + AccountRuntimeState
+        + PermissionRegistryRuntimeState
 {
 }
 
