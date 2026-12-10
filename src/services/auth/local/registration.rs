@@ -14,7 +14,7 @@ use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_auth::credentials::PasswordHash;
 use aster_forge_auth::flows::{DEFAULT_DELIVERY_DEADLINE, RegistrationMail};
-use aster_forge_config::ConfigValue;
+use aster_forge_config::system::ConfigValue;
 use aster_forge_db::retry::RetryConfig;
 use aster_forge_db::transaction::with_transaction_retrying;
 use aster_forge_validation::email::NormalizedEmail;
