@@ -38,10 +38,16 @@ mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
+#[cfg(test)]
+mod test_support;
 pub mod texture_search;
 mod time;
 
-/// Entry point for running the Yggdrasil schema migrations.
+pub use coordination::{
+    MIGRATION_LOCK_NAMESPACE, database_migration_lock_options, forge_migrations,
+};
+
+/// Entry point for running the Yggdrasil schema migrations: [`Migrator::run`] at startup.
 pub struct Migrator;
 
 #[async_trait::async_trait]
