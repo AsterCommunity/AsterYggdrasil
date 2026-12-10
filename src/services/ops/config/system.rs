@@ -1,19 +1,18 @@
 use crate::config::definitions::AUTH_COOKIE_SECURE;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::definitions::YGGDRASIL_SIGNATURE_PRIVATE_KEY;
-use crate::config::system_config as shared_system_config;
-use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    ConfigSyncRuntimeState, DatabaseRuntimeState, MetricsRuntimeState, SharedRuntimeState,
+    ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
 };
 use crate::services::ops::audit::{self, AuditContext};
 use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
-use aster_forge_db::PresentedSystemConfig;
-use aster_forge_db::system_config;
-use sea_orm::ConnectionTrait;
+use aster_forge_config::system::{
+    PresentedSystemConfig, SystemConfigEntry, SystemConfigPageRequest, SystemConfigStore,
+    SystemConfigUpsert,
+};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -85,15 +84,14 @@ pub struct SystemConfigWarning {
     pub message: String,
 }
 
-impl From<system_config::Model> for SystemConfig {
-    fn from(model: system_config::Model) -> Self {
-        let presented = aster_forge_db::present_system_config(model, |error| {
+impl From<SystemConfigEntry> for SystemConfig {
+    fn from(entry: SystemConfigEntry) -> Self {
+        Self::from(entry.present(|error| {
             tracing::warn!(
                 error = %error,
                 "invalid stored config value; returning an empty presentation value"
             );
-        });
-        Self::from(presented)
+        }))
     }
 }
 
@@ -119,18 +117,22 @@ impl From<PresentedSystemConfig> for SystemConfig {
 
 /// Seeds every registered config key with its default value when missing;
 /// runs at startup and in migrations so readers never see absent rows.
-pub async fn ensure_defaults<C: ConnectionTrait>(db: &C) -> Result<()> {
+pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
     tracing::debug!("ensuring default system configs");
-    system_config_repo::ensure_defaults(db).await?;
-    tracing::debug!("ensured default system configs");
+    let report = store.ensure_defaults().await?;
+    tracing::debug!(
+        inserted = report.inserted,
+        deprecated_deleted = report.deprecated_deleted,
+        "ensured default system configs"
+    );
     Ok(())
 }
 
 /// Opt-in bootstrap override that forces the secure-cookie flag off, so the
 /// first admin login works over plain HTTP before TLS is set up; a no-op
 /// unless explicitly enabled at startup.
-pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
-    db: &C,
+pub async fn bootstrap_insecure_cookies(
+    store: &SystemConfigStore,
     bootstrap_insecure_cookies: bool,
 ) -> Result<()> {
     if !bootstrap_insecure_cookies {
@@ -139,13 +141,14 @@ pub async fn bootstrap_insecure_cookies<C: ConnectionTrait>(
     }
 
     tracing::debug!("bootstrapping insecure cookie config");
-    system_config_repo::ensure_system_value_if_missing(db, AUTH_COOKIE_SECURE.key(), "false")
+    store
+        .ensure_system_value_if_missing(AUTH_COOKIE_SECURE.key(), "false")
         .await?;
     Ok(())
 }
 
 pub(crate) async fn list_cursor(
-    state: &impl DatabaseRuntimeState,
+    state: &impl RuntimeConfigRuntimeState,
     limit: u64,
     after_id: Option<i64>,
 ) -> Result<CursorPage<SystemConfig, IdCursor>> {
@@ -154,19 +157,17 @@ pub(crate) async fn list_cursor(
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
-    let page = system_config_repo::find_cursor(state.reader_db(), limit, after_id).await?;
+    let page = state
+        .system_config()
+        .list_page(SystemConfigPageRequest { limit, after_id })
+        .await?;
     let next_cursor = if page.has_more {
         page.items.last().map(|config| IdCursor { id: config.id })
     } else {
         None
     };
     let limit = limit.clamp(1, 100);
-    let items: Vec<SystemConfig> = page
-        .items
-        .into_iter()
-        .map(apply_system_config_definition)
-        .map(Into::into)
-        .collect();
+    let items: Vec<SystemConfig> = page.items.into_iter().map(Into::into).collect();
     tracing::debug!(
         limit,
         total = page.total,
@@ -178,13 +179,14 @@ pub(crate) async fn list_cursor(
 }
 
 pub(crate) async fn get_by_key(
-    state: &impl DatabaseRuntimeState,
+    state: &impl RuntimeConfigRuntimeState,
     key: &str,
 ) -> Result<SystemConfig> {
     tracing::debug!(key, "loading system config by key");
-    system_config_repo::find_by_key(state.reader_db(), key)
+    state
+        .system_config()
+        .find(key)
         .await?
-        .map(apply_system_config_definition)
         .map(Into::into)
         .ok_or_else(|| {
             tracing::debug!(key, "system config not found");
@@ -215,14 +217,15 @@ async fn set_with_visibility(
 pub(crate) async fn delete(state: &impl SystemConfigMutationState, key: &str) -> Result<()> {
     tracing::debug!(key, "deleting system config");
     let result: Result<()> = async {
-        system_config_repo::delete_by_key(state.writer_db(), key).await?;
-        state.runtime_config().remove(key);
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            state.system_config().delete_custom_in(txn, key).await?;
+            Ok::<_, AsterError>(())
+        })
+        .await?;
+        state.runtime_config().values().remove(key);
         state
             .config_sync()
-            .publish_reload(
-                [key.to_string()],
-                aster_forge_config::ConfigNotificationSource::Api,
-            )
+            .publish_reload([key.to_string()])
             .await
             .map_err(super::runtime::map_config_core_error)?;
         Ok(())
@@ -285,7 +288,9 @@ pub(crate) async fn set_with_audit_and_visibility_result(
 ) -> Result<SystemConfigUpdateResult> {
     // The prior visibility feeds the audit record for this write; it is read
     // right before the save.
-    let prior_visibility = system_config_repo::find_by_key(state.writer_db(), key)
+    let prior_visibility = state
+        .system_config()
+        .find(key)
         .await?
         .map(|config| config.visibility);
     let saved = save_config(state, key, value, visibility, Some(updated_by)).await?;
@@ -303,32 +308,29 @@ async fn save_config(
     value: &ConfigValue,
     visibility: Option<ConfigVisibility>,
     updated_by: Option<i64>,
-) -> Result<system_config::Model> {
-    let result: Result<system_config::Model> = async {
+) -> Result<SystemConfigEntry> {
+    let result: Result<SystemConfigEntry> = async {
         validate_direct_config_update_target(key)?;
         validate_visibility_target(key, visibility)?;
-        let normalized_value = CONFIG_REGISTRY.value_to_storage_for_key(
-            state.runtime_config().as_ref(),
+        let storage_value = CONFIG_REGISTRY.value_to_storage_for_key(
+            state.runtime_config().values().as_ref(),
             key,
             value,
         )?;
 
-        let saved = system_config_repo::upsert_with_options(
-            state.writer_db(),
-            key,
-            &normalized_value,
-            visibility,
-            updated_by,
-        )
-        .await?;
-        let saved = apply_system_config_definition(saved);
-        state.runtime_config().apply(saved.clone());
+        let saved = state
+            .system_config()
+            .upsert(SystemConfigUpsert {
+                value: storage_value,
+                visibility,
+                sensitivity: None,
+                updated_by,
+            })
+            .await?;
+        state.runtime_config().values().apply(saved.clone());
         state
             .config_sync()
-            .publish_reload(
-                [saved.key.clone()],
-                aster_forge_config::ConfigNotificationSource::Api,
-            )
+            .publish_reload([saved.key.clone()])
             .await
             .map_err(super::runtime::map_config_core_error)?;
         Ok(saved)
@@ -346,10 +348,7 @@ pub(crate) async fn publish_config_reload(
     let keys = keys.into_iter().map(Into::into).collect::<Vec<_>>();
     let result = state
         .config_sync()
-        .publish_reload(
-            keys.iter().cloned(),
-            aster_forge_config::ConfigNotificationSource::Api,
-        )
+        .publish_reload(keys.iter().cloned())
         .await
         .map_err(super::runtime::map_config_core_error);
     record_config_mutation_status(
@@ -383,7 +382,7 @@ fn record_config_mutation_status(
 async fn audit_config_update(
     state: &impl SharedRuntimeState,
     audit_ctx: &AuditContext,
-    config: &system_config::Model,
+    config: &SystemConfigEntry,
     prior_visibility: Option<ConfigVisibility>,
 ) {
     audit::log_with_details(
@@ -432,10 +431,6 @@ fn validate_direct_config_update_target(key: &str) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn apply_system_config_definition(config: system_config::Model) -> system_config::Model {
-    shared_system_config::apply_definition(config)
 }
 
 fn config_warnings_for_key(

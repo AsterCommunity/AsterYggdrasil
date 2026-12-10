@@ -32,6 +32,7 @@ aster_forge_config = { version = "=0.1.0-beta.1" }
 aster_forge_crypto = { version = "=0.1.0-beta.1" }
 aster_forge_db = { version = "=0.1.0-beta.1", default-features = false }
 aster_forge_db_migration = { version = "=0.1.0-beta.1" }
+aster_forge_events = { version = "=0.1.0-beta.1" }
 aster_forge_external_auth = { version = "=0.1.0-beta.1" }
 aster_forge_http = { version = "=0.1.0-beta.1" }
 aster_forge_logging = { version = "=0.1.0-beta.1" }
@@ -250,6 +251,7 @@ aster_forge_cache = { workspace = true, features = ["memory", "redis", "redis-ru
 aster_forge_config = { workspace = true, features = ["config-migrations", "db", "generated-secrets", "redis-pubsub", "store"] }
 aster_forge_crypto = { workspace = true, features = ["password", "sha256"] }
 aster_forge_db = { workspace = true }
+aster_forge_events = { workspace = true }
 aster_forge_db_migration = { workspace = true }
 aster_forge_external_auth = { workspace = true, features = ["github", "google", "microsoft", "qq"] }
 aster_forge_http = { workspace = true, features = ["json"] }

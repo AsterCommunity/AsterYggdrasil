@@ -1,16 +1,21 @@
 //! Yggdrasil texture property signing helpers.
 
-use crate::config::definitions::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
+use crate::config::definitions::{
+    CONFIG_REGISTRY, Product, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
+};
 use crate::config::yggdrasil::{DEFAULT_YGGDRASIL_API_ROOT, RuntimeYggdrasilPolicy};
-use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
+use aster_forge_config::system::{
+    SyncConfigSnapshot, SystemConfigEntry, SystemConfigStore, SystemConfigUpsert,
+};
+use aster_forge_db::transaction::InTransaction;
 use base64::Engine;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
 use rsa::signature::{SignatureEncoding, Signer};
 use rsa::{RsaPrivateKey, RsaPublicKey};
-use sea_orm::ConnectionTrait;
+use sea_orm::DatabaseConnection;
 use sha1::Sha1;
 
 const SIGNATURE_KEY_BITS: usize = 4096;
@@ -162,34 +167,32 @@ pub fn sign_texture_property(
 /// the first — the overwritten key's runtime copy and signed artifacts
 /// would then mismatch the published public key. The row lock requires the
 /// check-and-generate to run inside one transaction.
-pub async fn ensure_signature_key<C>(db: &C) -> Result<Option<String>>
-where
-    C: sea_orm::TransactionTrait,
-{
+pub async fn ensure_signature_key(
+    store: &SystemConfigStore,
+    db: &DatabaseConnection,
+) -> Result<Option<String>> {
     tracing::debug!("ensuring persistent yggdrasil signature key");
     aster_forge_db::transaction::with_transaction(db, async |txn| {
-        system_config_repo::lock_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await?;
-        let existing =
-            system_config_repo::find_by_key(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await?;
-        if let Some(config) = existing
-            .as_ref()
-            .filter(|config| !config.value.trim().is_empty())
-        {
-            sync_public_key_config(txn, config.value.trim(), None).await?;
+        let existing = store
+            .lock_key_in(txn, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key())
+            .await?
+            .into_row();
+        if !existing.value.trim().is_empty() {
+            sync_public_key_config(store, txn, existing.value.trim(), None).await?;
             tracing::debug!("persistent yggdrasil signature key already exists");
             return Ok(None);
         }
 
         let private_key = generate_private_key_pem(SIGNATURE_KEY_BITS)?;
-        let saved = system_config_repo::upsert_with_options(
+        let saved = upsert_signature_setting(
+            store,
             txn,
             YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
             &private_key,
             None,
-            None,
         )
         .await?;
-        sync_public_key_config(txn, &private_key, None).await?;
+        sync_public_key_config(store, txn, &private_key, None).await?;
         tracing::info!("generated persistent Yggdrasil signature key");
         Ok(Some(saved.value))
     })
@@ -227,15 +230,17 @@ pub fn public_key_pem_from_private_key_pem(private_key_pem: &str) -> Result<Stri
 /// Keeps the stored signature public key config in sync with a private key:
 /// derives the public key and upserts it when it differs from the stored
 /// value. Returns the public key PEM.
-pub async fn sync_public_key_config<C: ConnectionTrait>(
-    db: &C,
+pub async fn sync_public_key_config(
+    store: &SystemConfigStore,
+    txn: &impl InTransaction,
     private_key_pem: &str,
     updated_by: Option<i64>,
 ) -> Result<String> {
     tracing::debug!(updated_by, "syncing yggdrasil signature public key config");
     let public_key = public_key_pem_from_private_key_pem(private_key_pem)?;
-    let existing =
-        system_config_repo::find_by_key(db, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()).await?;
+    let existing = store
+        .find_in(txn, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key())
+        .await?;
     if existing
         .as_ref()
         .is_some_and(|config| config.value.trim() == public_key.trim())
@@ -243,16 +248,38 @@ pub async fn sync_public_key_config<C: ConnectionTrait>(
         tracing::debug!("yggdrasil signature public key config already matches private key");
         return Ok(public_key);
     }
-    system_config_repo::upsert_with_options(
-        db,
+    upsert_signature_setting(
+        store,
+        txn,
         YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(),
         &public_key,
-        None,
         updated_by,
     )
     .await?;
     tracing::debug!("yggdrasil signature public key config synced");
     Ok(public_key)
+}
+
+/// Writes one signature setting in `txn`, checked by the registry against the rows `txn` sees.
+async fn upsert_signature_setting(
+    store: &SystemConfigStore,
+    txn: &impl InTransaction,
+    key: &str,
+    value: &str,
+    updated_by: Option<i64>,
+) -> Result<SystemConfigEntry> {
+    let lookup = SyncConfigSnapshot::<Product>::from_configs(store.list_all_in(txn).await?);
+    Ok(store
+        .upsert_in(
+            txn,
+            SystemConfigUpsert {
+                value: CONFIG_REGISTRY.storage_value(&lookup, key, value)?,
+                visibility: None,
+                sensitivity: None,
+                updated_by,
+            },
+        )
+        .await?)
 }
 
 fn configured_private_key(policy: &RuntimeYggdrasilPolicy) -> Result<Option<RsaPrivateKey>> {
