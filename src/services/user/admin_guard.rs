@@ -17,6 +17,10 @@ use crate::errors::{AsterError, Result};
 /// The protected administrator: the account first-run setup created (`POST /auth/setup` gives
 /// the first account id 1, and the account import keeps ids). Its role and status never change
 /// and it is never deleted, so an instance always keeps the administrator who installed it.
+// TODO(protected-administrator): placeholder pending the maintainer's decision between dropping
+// the protected administrator (last-administrator rule only), a protected flag on
+// `account_profiles`, or keeping id 1. This constant and `AdministratorStanding::Protected` are
+// the only places that decide it; every other caller goes through `judge`.
 pub(crate) const PROTECTED_ADMINISTRATOR: AccountId = AccountId::new(1);
 
 /// An administrative action that can take an administrator away.
