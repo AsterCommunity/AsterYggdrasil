@@ -35,7 +35,6 @@ pub fn database_migration_lock_options() -> MigrationLockOptions {
 
 /// The Forge domains this product uses, one migration set each. Dropping one whose entries
 /// already ran is refused at startup as an unknown history.
-#[must_use]
 pub fn forge_migrations() -> ForgeMigrations {
     ForgeMigrations::new()
         .extend(aster_forge_runtime::migrations())
@@ -44,6 +43,7 @@ pub fn forge_migrations() -> ForgeMigrations {
         .extend(aster_forge_mail::migrations())
         .extend(aster_forge_audit::migrations())
         .extend(aster_forge_auth::accounts::migrations())
+        .extend(aster_forge_auth::external::store::migrations())
 }
 
 impl Migrator {

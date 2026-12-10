@@ -11,9 +11,10 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConne
 use super::database::{has_table, scalar};
 
 /// The legacy tables the adoption drops.
-pub(super) const DROPPED: [&str; 5] = [
+pub(super) const DROPPED: [&str; 6] = [
     "auth_sessions",
     "contact_verification_tokens",
+    "external_auth_identities",
     "external_auth_login_flows",
     "external_auth_email_verification_flows",
     "user_profiles",
@@ -35,11 +36,28 @@ pub(super) struct LegacyUser {
     pub(super) display_name: Option<String>,
 }
 
+/// One linked external identity: `(id, account, provider, namespace, subject, email snapshot,
+/// display name snapshot)`.
+pub(super) type Identity = (
+    i64,
+    i64,
+    i64,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+);
+
+/// Forge's identity table.
+const FORGE_IDENTITIES: &str = "aster_forge_external_auth_identities";
+
 /// The legacy database before the adoption: its accounts and every value of every key to them.
 pub(super) struct Before {
     pub(super) users: Vec<LegacyUser>,
     /// Accounts with a linked external identity.
     pub(super) linked: BTreeSet<i64>,
+    /// The linked external identities, by id.
+    pub(super) identities: Vec<Identity>,
     /// `(table, column)` of every key to `users`, with its values (sorted, `NULL` left out),
     /// pending invitations left out.
     pub(super) keys: BTreeMap<(String, String), Vec<i64>>,
@@ -74,10 +92,8 @@ impl Before {
                 display_name: row.try_get_by_index(10).unwrap(),
             })
             .collect();
-        let linked = ids(db, "SELECT DISTINCT user_id FROM external_auth_identities")
-            .await
-            .into_iter()
-            .collect();
+        let identities = identities(db, "external_auth_identities", "user_id").await;
+        let linked = identities.iter().map(|identity| identity.1).collect();
         let mut keys = BTreeMap::new();
         for (table, column) in referencing(db, "users").await {
             if DROPPED.contains(&table.as_str()) {
@@ -89,6 +105,7 @@ impl Before {
         Self {
             users,
             linked,
+            identities,
             keys,
         }
     }
@@ -154,6 +171,11 @@ impl Before {
                 "display name of {id}"
             );
         }
+        assert_eq!(
+            identities(db, FORGE_IDENTITIES, "account_id").await,
+            self.identities,
+            "every linked identity is in Forge's table, unchanged"
+        );
         for table in DROPPED.into_iter().chain(["users", "users_search_fts"]) {
             assert!(!has_table(db, table).await, "{table} is gone");
         }
@@ -324,6 +346,32 @@ async fn key_values(db: &DatabaseConnection, table: &str, column: &str) -> Vec<i
         .iter()
         .map(|row| row.try_get_by_index(0).unwrap())
         .collect()
+}
+
+/// The identities in `table`, whose account column is `account`, by id.
+async fn identities(db: &DatabaseConnection, table: &str, account: &str) -> Vec<Identity> {
+    db.query_all_raw(Statement::from_string(
+        db.get_database_backend(),
+        format!(
+            "SELECT id, {account}, provider_id, identity_namespace, subject, email_snapshot, \
+             display_name_snapshot FROM {table} ORDER BY id"
+        ),
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| {
+        (
+            row.try_get_by_index(0).unwrap(),
+            row.try_get_by_index(1).unwrap(),
+            row.try_get_by_index(2).unwrap(),
+            row.try_get_by_index(3).unwrap(),
+            row.try_get_by_index(4).unwrap(),
+            row.try_get_by_index(5).unwrap(),
+            row.try_get_by_index(6).unwrap(),
+        )
+    })
+    .collect()
 }
 
 /// The first column of every row of `sql`, as integers.

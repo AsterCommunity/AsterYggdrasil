@@ -169,3 +169,77 @@ pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i
         .await;
     }
 }
+
+/// One legacy external sign-in provider to write.
+pub(super) struct NewProvider {
+    pub(super) id: i64,
+    pub(super) kind: &'static str,
+    pub(super) enabled: bool,
+    pub(super) auto_provision: bool,
+    pub(super) auto_link: bool,
+    pub(super) client_secret: Option<&'static str>,
+    pub(super) subject_claim: Option<&'static str>,
+}
+
+/// Writes the legacy provider: client id `client-<id>`, the rest at the admin form's defaults.
+pub(super) async fn provider(db: &DatabaseConnection, provider: &NewProvider) {
+    let now = ChronoUtc::now();
+    insert(
+        db,
+        "external_auth_providers",
+        vec![
+            ("id", Expr::val(provider.id)),
+            ("key", Expr::val(format!("provider-{}", provider.id))),
+            (
+                "display_name",
+                Expr::val(format!("Provider {}", provider.id)),
+            ),
+            ("provider_kind", Expr::val(provider.kind)),
+            ("protocol", Expr::val("oauth2")),
+            ("options", Expr::val("{}")),
+            ("client_id", Expr::val(format!("client-{}", provider.id))),
+            ("client_secret", Expr::val(provider.client_secret)),
+            ("scopes", Expr::val("openid email profile")),
+            ("enabled", Expr::val(provider.enabled)),
+            ("auto_provision_enabled", Expr::val(provider.auto_provision)),
+            (
+                "auto_link_verified_email_enabled",
+                Expr::val(provider.auto_link),
+            ),
+            ("require_email_verified", Expr::val(true)),
+            ("subject_claim", Expr::val(provider.subject_claim)),
+            (
+                "email_claim",
+                Expr::val(provider.subject_claim.map(|_| "email")),
+            ),
+            ("created_at", Expr::val(now)),
+            ("updated_at", Expr::val(now)),
+        ],
+    )
+    .await;
+}
+
+/// Writes a legacy identity `id` linking `user` to `provider`, subject `subject-<id>`.
+pub(super) async fn identity(db: &DatabaseConnection, id: i64, user: i64, provider: i64) {
+    let now = ChronoUtc::now();
+    insert(
+        db,
+        "external_auth_identities",
+        vec![
+            ("id", Expr::val(id)),
+            ("user_id", Expr::val(user)),
+            ("provider_id", Expr::val(provider)),
+            ("identity_namespace", Expr::val("https://github.com")),
+            ("subject", Expr::val(format!("subject-{id}"))),
+            (
+                "email_snapshot",
+                Expr::val(format!("linked{id}@example.org")),
+            ),
+            ("display_name_snapshot", Expr::val(format!("Linked {id}"))),
+            ("created_at", Expr::val(now)),
+            ("updated_at", Expr::val(now)),
+            ("last_login_at", Expr::val(Some(now))),
+        ],
+    )
+    .await;
+}

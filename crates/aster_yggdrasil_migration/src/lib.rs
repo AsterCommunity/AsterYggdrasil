@@ -45,6 +45,9 @@ mod m20261211_000001_lowercase_usernames;
 mod m20261211_000002_import_accounts;
 mod m20261211_000003_discard_short_lived_auth_state;
 mod m20261211_000004_reshape_users;
+mod m20261211_000006_import_external_identities;
+mod m20261211_000007_external_auth_provider_policy;
+pub mod provider_secrets;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
@@ -88,6 +91,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000002_import_accounts::Migration),
             Box::new(m20261211_000003_discard_short_lived_auth_state::Migration),
             Box::new(m20261211_000004_reshape_users::Migration),
+            Box::new(m20261211_000006_import_external_identities::Migration),
+            Box::new(m20261211_000007_external_auth_provider_policy::Migration),
         ]
     }
 }

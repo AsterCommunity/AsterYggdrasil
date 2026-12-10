@@ -1,6 +1,7 @@
 //! Tests of the account adoption migrations (`m20261211_*`): the legacy `users` lowercased,
 //! imported into Forge's account table, its short-lived state discarded and the table reshaped
-//! into `account_profiles`.
+//! into `account_profiles`, the linked external identities imported into Forge's identity table
+//! and the provider table reshaped with its client secrets staged for their seal.
 //!
 //! The synthetic cases run on the backend `ASTER_TEST_DATABASE_BACKEND` names (`sqlite`, the
 //! default, `postgres` or `mysql`). The seeded cases (`seeded`) run against the pre-adoption
@@ -8,6 +9,7 @@
 
 mod collision;
 mod database;
+mod external;
 mod legacy;
 mod restart;
 mod seeded;
@@ -20,5 +22,9 @@ const FIRST: &str = "m20261211_000001_lowercase_usernames";
 const IMPORT: &str = "m20261211_000002_import_accounts";
 /// The discard of the short-lived auth state.
 const DISCARD: &str = "m20261211_000003_discard_short_lived_auth_state";
-/// The reshape, the last adoption migration.
+/// The reshape of `users` into `account_profiles`.
 const RESHAPE: &str = "m20261211_000004_reshape_users";
+/// The import of the linked external identities.
+const IDENTITIES: &str = "m20261211_000006_import_external_identities";
+/// The provider reshape, the last adoption migration.
+const PROVIDERS: &str = "m20261211_000007_external_auth_provider_policy";

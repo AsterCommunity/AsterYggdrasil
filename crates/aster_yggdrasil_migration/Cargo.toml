@@ -20,10 +20,12 @@ cli = ["sea-orm-migration/cli"]
 [dependencies]
 async-trait = { workspace = true }
 aster_forge_audit = { workspace = true, features = ["migrations"] }
-# The account table, its import and reshape (`accounts`, `migrations`), and the legacy external
-# sign-in flow tables' discard (`external`, #178).
+# The account table, its import and reshape (`accounts`, `migrations`), and the external sign-in
+# tables: the legacy flow tables' discard (#178) and the identity import (`external`).
 aster_forge_auth = { workspace = true, features = ["accounts", "external", "migrations"] }
 aster_forge_config = { workspace = true, features = ["migrations"] }
+# The external sign-in providers' client secrets, sealed at rest (`provider_secrets`).
+aster_forge_crypto = { workspace = true, features = ["secret-envelope"] }
 aster_forge_db = { workspace = true }
 # The database backends are selected here, once (AF #293): its default `sqlite`, `postgres` and
 # `mysql`, with the TLS backend chosen on `aster_forge_db` (RFC 0003, `rustls-aws-lc-rs`).
