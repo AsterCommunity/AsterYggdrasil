@@ -17,6 +17,9 @@
 //!   [`crate::provider_secrets::seal_staged_client_secrets`] at the next start, which has the
 //!   master key; `sealed_client_secret` takes the envelope. An empty secret was "not configured"
 //!   and stays so.
+//! - On MySQL the provider's key columns (`provider_kind`, `key`: the unique index the routes
+//!   look providers up by) compare byte for byte (`utf8mb4_0900_bin`), as on the other backends.
+//!   Values unique under the old case-insensitive collation stay unique.
 //!
 //! Every step is judged from the catalog, so a rerun after a crash between statements (MySQL
 //! commits each DDL statement) continues where it stopped. Irreversible: `down` refuses.
@@ -25,6 +28,7 @@
 //! squashed into a baseline that starts after the adoption (0.1.0).
 
 use aster_forge_db::ExecuteSql as _;
+use aster_forge_db_migration::ByteExactColumns;
 use sea_orm_migration::prelude::*;
 
 use crate::provider_secrets::{PROVIDERS, SEALED_CLIENT_SECRET, STAGED};
@@ -67,7 +71,14 @@ impl MigrationTrait for Migration {
         ] {
             add_column(manager, column).await?;
         }
-        stage_client_secrets(manager).await
+        stage_client_secrets(manager).await?;
+        ByteExactColumns::new()
+            .table(PROVIDERS, &["provider_kind", "key"])
+            .prepare(manager)
+            .await?
+            .apply(manager)
+            .await?;
+        Ok(())
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {

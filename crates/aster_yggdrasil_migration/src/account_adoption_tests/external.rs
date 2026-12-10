@@ -286,3 +286,85 @@ async fn a_seal_stopped_halfway_continues() {
     assert!(!has_table(db, STAGED).await);
     database.cleanup().await;
 }
+
+/// MANIFEST §7 on the pre-adoption database: both providers keep their kind, client id,
+/// enablement and claims, and a secret that opens to the original; Jack's link survives.
+#[tokio::test]
+#[ignore = "needs a restored pre-adoption database: scripts/check-seeded-adoption.sh"]
+async fn seeded_external_auth_survives_with_its_secrets_sealed() {
+    let db = crate::test_support::seeded_database().await;
+
+    let ready = migrate(&db)
+        .await
+        .unwrap_or_else(|error| panic!("{}", error.operator_detail()));
+
+    let identities = ExternalIdentityStore::connect(&ready, ()).unwrap();
+    let jack = identities
+        .find(
+            &IdentityNamespace::new("https://github.com").unwrap(),
+            &IdentitySubject::new("90000001").unwrap(),
+        )
+        .await
+        .unwrap()
+        .expect("§7: Jack's link survives");
+    assert_eq!(
+        (jack.account, jack.provider),
+        (AccountId::new(15), ProviderId::new(1))
+    );
+    assert_eq!(
+        (
+            jack.email_snapshot.as_deref(),
+            jack.display_name_snapshot.as_deref()
+        ),
+        (
+            Some("jack.linked@example.org"),
+            Some("Jack Linked (GitHub)")
+        )
+    );
+    assert!(jack.last_login_at.is_some());
+
+    let created_through_mail = "after_mail_confirmation".to_owned();
+    assert_eq!(
+        provider_rows(&db).await,
+        vec![
+            (
+                1,
+                "github".to_owned(),
+                "Iv1.seedfixture0000001".to_owned(),
+                true,
+                created_through_mail.clone(),
+                None,
+                None
+            ),
+            (
+                2,
+                "generic_oauth2".to_owned(),
+                "seed-oauth-client".to_owned(),
+                false,
+                created_through_mail,
+                Some("sub".to_owned()),
+                Some("email".to_owned())
+            ),
+        ]
+    );
+    let keys = ClientSecretKeys::new(MasterKey::generate());
+    assert_eq!(
+        seal_staged_client_secrets(&db, &keys).await.unwrap(),
+        StagedClientSecrets::Sealed { providers: 2 }
+    );
+    assert_eq!(
+        opened_secrets(&db, &keys).await,
+        vec![
+            (
+                1,
+                Some("seed-fixture-github-client-secret-not-real".to_owned())
+            ),
+            (
+                2,
+                Some("seed-fixture-oauth-client-secret-not-real".to_owned())
+            ),
+        ]
+    );
+    // §7: the expired login flow is dropped, never completable.
+    assert!(!has_table(&db, "external_auth_login_flows").await);
+}

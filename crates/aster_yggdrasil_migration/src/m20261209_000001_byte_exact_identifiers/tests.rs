@@ -8,10 +8,6 @@ use crate::test_support::{system_clock, test_database};
 /// drops) or canonicalizes; each step removes its entries, and the assertion
 /// fails on an entry that went stale.
 const PENDING_ELSEWHERE: &[(&str, &str)] = &[
-    ("external_auth_identities", "identity_namespace"),
-    ("external_auth_identities", "subject"),
-    ("external_auth_providers", "provider_kind"),
-    ("external_auth_providers", "key"),
     ("minecraft_profiles", "name"),
     ("passkeys", "credential_id"),
 ];
