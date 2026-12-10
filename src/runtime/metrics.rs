@@ -75,13 +75,9 @@ mod tests {
                 .is_none()
         );
 
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(App::new().configure(|cfg| {
-            crate::api::configure(
-                cfg,
-                &config,
-                &test_frontend(),
-                &crate::runtime::test_support::default_ip_rate_limits(),
-            );
+            crate::api::configure(cfg, &config, &test_frontend(), &rate_limits);
         }))
         .await;
         for (uri, expected) in [
@@ -120,17 +116,13 @@ mod tests {
         config.prometheus.enabled = true;
         let recorder = create_metrics_recorder(&config, "test-instance").unwrap();
         recorder.record_http_request("GET", "http", "/health", 200, 0.01);
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(
             App::new()
                 .app_data(web::Data::new(recorder.provider().unwrap()))
                 .app_data(scrape_auth_data(&Default::default()))
                 .configure(|cfg| {
-                    crate::api::configure(
-                        cfg,
-                        &config,
-                        &test_frontend(),
-                        &crate::runtime::test_support::default_ip_rate_limits(),
-                    )
+                    crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
         )
         .await;
@@ -246,13 +238,9 @@ mod tests {
             let app = App::new().app_data(web::Data::new(provider.clone()));
             #[cfg(feature = "metrics")]
             let app = app.app_data(scrape_auth_data(&Default::default()));
+            let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
             let app = actix_test::init_service(app.configure(|cfg| {
-                crate::api::configure(
-                    cfg,
-                    &config,
-                    &test_frontend(),
-                    &crate::runtime::test_support::default_ip_rate_limits(),
-                )
+                crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
             }))
             .await;
             let request = actix_test::TestRequest::get()
@@ -302,6 +290,7 @@ mod tests {
             ..ObservabilityConfig::default()
         };
         let recorder = create_metrics_recorder(&config, "test-instance").unwrap();
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(
             App::new()
                 .app_data(web::Data::new(state))
@@ -310,12 +299,7 @@ mod tests {
                     config.prometheus.basic_auth.as_ref().unwrap(),
                 ))
                 .configure(|cfg| {
-                    crate::api::configure(
-                        cfg,
-                        &config,
-                        &test_frontend(),
-                        &crate::runtime::test_support::default_ip_rate_limits(),
-                    )
+                    crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
         )
         .await;

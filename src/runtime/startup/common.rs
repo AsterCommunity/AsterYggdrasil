@@ -43,7 +43,9 @@ async fn prepare_state(
     metrics: &aster_forge_metrics::SharedMetricsRecorder,
     config_sync: aster_forge_config::system::ConfigSyncRuntime,
 ) -> Result<AppState> {
-    let clock = crate::runtime::clock::system_clock();
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
+        Arc::new(aster_forge_utils::time::SystemClock);
+    let clock = aster_forge_db::clock::Clock::new(Arc::clone(&time_source));
     let database =
         crate::db::runtime::prepare_database(&config.database_config()?, metrics, clock.clone())
             .await?;
@@ -61,6 +63,12 @@ async fn prepare_state(
         .await?;
     crate::services::yggdrasil::signature::ensure_signature_key(db_handles.writer()).await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
+    let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
+        Arc::clone(&cache),
+        &config.rate_limit,
+        time_source,
+    )
+    .await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = std::sync::Arc::new(aster_forge_audit::AuditWriter::new(
@@ -77,6 +85,7 @@ async fn prepare_state(
         config_sync,
         metrics: metrics.clone(),
         audit_writer,
+        rate_limiter,
     })
 }
 

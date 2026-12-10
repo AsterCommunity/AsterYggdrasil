@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
 
 use aster_forge_auth::credentials::PasswordHashConcurrency;
-use aster_forge_cache::CacheConfig;
+use aster_forge_cache::{CacheConfig, GcraLimitConfig, RedisEvictionPolicy};
 use aster_forge_config::system::ConfigSyncConfig;
 use aster_forge_config::{ConfigCoreError, ValidatableConfig};
 use aster_forge_logging::LoggingConfig;
 use aster_forge_metrics::ObservabilityConfig;
-use aster_forge_utils::numbers::{non_zero_u32, non_zero_u64};
+use aster_forge_utils::net::TrustedProxies;
 use aster_yggdrasil_texture_storage::TextureStorageConfig;
 use secrecy::SecretString;
 
@@ -256,12 +256,14 @@ impl ValidatableConfig for AuthConfig {
 /// authentication, audit logging, and other request-bound modules.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct NetworkTrustConfig {
-    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form.
+    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form. An empty
+    /// or invalid entry refuses the whole configuration at load.
     #[serde(default)]
-    pub trusted_proxies: Vec<String>,
+    pub trusted_proxies: TrustedProxies,
 }
 
 impl ValidatableConfig for NetworkTrustConfig {
+    /// Entries are validated by [`TrustedProxies`]'s deserializer.
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
@@ -274,12 +276,20 @@ impl ValidatableConfig for NetworkTrustConfig {
 /// - `public`: unauthenticated public endpoints.
 /// - `api`: general authenticated reads and writes.
 /// - `write`: expensive write or administrative operations.
+///
+/// On a Redis cache every tier enforces one limit across all instances; on
+/// the memory cache each instance enforces it on its own.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct RateLimitConfig {
     /// Master switch; defaults to true so authentication endpoints are
     /// protected out of the box.
     #[serde(default = "RateLimitConfig::default_enabled")]
     pub enabled: bool,
+    /// What the shared limiter requires of a Redis cache's eviction setting;
+    /// defaults to `require_no_eviction`, which refuses to start on a Redis
+    /// that may evict rate-limit buckets.
+    #[serde(default)]
+    pub redis_eviction: RedisEvictionPolicy,
     /// Per-client-IP tier for the credential and auth-flow endpoints (site
     /// login, registration, password and email flows, passkey login,
     /// external-auth flows, Yggdrasil `authenticate`/`signout`); defaults to
@@ -290,34 +300,35 @@ pub struct RateLimitConfig {
         default = "RateLimitConfig::default_auth",
         deserialize_with = "RateLimitConfig::deserialize_auth"
     )]
-    pub auth: RateLimitTier,
+    pub auth: GcraLimitConfig,
     /// Tier for unauthenticated public endpoints; defaults to 1 second per
     /// request with a burst of 30.
     #[serde(
         default = "RateLimitConfig::default_public",
         deserialize_with = "RateLimitConfig::deserialize_public"
     )]
-    pub public: RateLimitTier,
+    pub public: GcraLimitConfig,
     /// Tier for general authenticated reads and writes; defaults to 1 second
     /// per request with a burst of 120.
     #[serde(
         default = "RateLimitConfig::default_api",
         deserialize_with = "RateLimitConfig::deserialize_api"
     )]
-    pub api: RateLimitTier,
+    pub api: GcraLimitConfig,
     /// Tier for expensive write or administrative operations; defaults to 2
     /// seconds per request with a burst of 10.
     #[serde(
         default = "RateLimitConfig::default_write",
         deserialize_with = "RateLimitConfig::deserialize_write"
     )]
-    pub write: RateLimitTier,
+    pub write: GcraLimitConfig,
 }
 
 impl Default for RateLimitConfig {
     fn default() -> Self {
         Self {
             enabled: Self::default_enabled(),
+            redis_eviction: RedisEvictionPolicy::default(),
             auth: Self::default_auth(),
             public: Self::default_public(),
             api: Self::default_api(),
@@ -330,91 +341,92 @@ impl RateLimitConfig {
     fn default_enabled() -> bool {
         true
     }
-    fn default_auth() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(2),
-            burst_size: non_zero_u32(5),
-        }
+    fn default_auth() -> GcraLimitConfig {
+        DEFAULT_AUTH_TIER
     }
-    fn default_public() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(1),
-            burst_size: non_zero_u32(30),
-        }
+    fn default_public() -> GcraLimitConfig {
+        DEFAULT_PUBLIC_TIER
     }
-    fn default_api() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(1),
-            burst_size: non_zero_u32(120),
-        }
+    fn default_api() -> GcraLimitConfig {
+        DEFAULT_API_TIER
     }
-    fn default_write() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(2),
-            burst_size: non_zero_u32(10),
-        }
+    fn default_write() -> GcraLimitConfig {
+        DEFAULT_WRITE_TIER
     }
 
     // A tier section that sets only one field takes the other from that
     // tier's own default, so `[rate_limit.auth]` with just
     // `seconds_per_request` keeps the auth burst of 5 instead of a generic
     // field default.
-    fn deserialize_auth<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_auth()))
+    fn deserialize_auth<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_auth())
     }
     fn deserialize_public<'de, D: serde::Deserializer<'de>>(
         d: D,
-    ) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_public()))
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_public())
     }
-    fn deserialize_api<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_api()))
+    fn deserialize_api<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_api())
     }
     fn deserialize_write<'de, D: serde::Deserializer<'de>>(
         d: D,
-    ) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_write()))
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_write())
     }
 }
+
+/// A built-in tier default, evaluated at compile time so an invalid default
+/// fails the build.
+const fn default_tier(seconds_per_request: u64, burst_size: u32) -> GcraLimitConfig {
+    let (Some(seconds_per_request), Some(burst_size)) = (
+        NonZeroU64::new(seconds_per_request),
+        NonZeroU32::new(burst_size),
+    ) else {
+        panic!("a built-in rate limit default is zero");
+    };
+    match GcraLimitConfig::new(seconds_per_request, burst_size) {
+        Ok(limit) => limit,
+        Err(_) => panic!("a built-in rate limit default spans too long"),
+    }
+}
+
+const DEFAULT_AUTH_TIER: GcraLimitConfig = default_tier(2, 5);
+const DEFAULT_PUBLIC_TIER: GcraLimitConfig = default_tier(1, 30);
+const DEFAULT_API_TIER: GcraLimitConfig = default_tier(1, 120);
+const DEFAULT_WRITE_TIER: GcraLimitConfig = default_tier(2, 10);
 
 /// A tier section as written in the config file; omitted fields fall back to
 /// the enclosing tier's default (see [`RateLimitConfig`]).
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PartialRateLimitTier {
     seconds_per_request: Option<NonZeroU64>,
     burst_size: Option<NonZeroU32>,
 }
 
 impl PartialRateLimitTier {
-    fn or(self, defaults: RateLimitTier) -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: self
-                .seconds_per_request
-                .unwrap_or(defaults.seconds_per_request),
-            burst_size: self.burst_size.unwrap_or(defaults.burst_size),
-        }
+    /// Completes the section from `defaults` and checks the result is a
+    /// limit GCRA can represent, so a bad tier refuses the configuration.
+    fn or<E: serde::de::Error>(self, defaults: GcraLimitConfig) -> Result<GcraLimitConfig, E> {
+        GcraLimitConfig::new(
+            self.seconds_per_request
+                .unwrap_or(defaults.seconds_per_request()),
+            self.burst_size.unwrap_or(defaults.burst_size()),
+        )
+        .map_err(E::custom)
     }
 }
 
 impl ValidatableConfig for RateLimitConfig {
-    /// Tier bounds are enforced by the `NonZero` field types.
+    /// Tier bounds are enforced while the tiers deserialize.
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
-}
-
-/// One rate limit tier: a refill interval plus a bucket depth.
-///
-/// Fields omitted in the config file take the enclosing tier's default, not a
-/// generic one; [`RateLimitConfig`] resolves them per tier.
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct RateLimitTier {
-    /// Sustained rate: at least this many seconds must pass between requests
-    /// for the bucket to fully refill. Must be non-zero.
-    pub seconds_per_request: NonZeroU64,
-    /// Allowed short-term burst on top of the sustained rate, in requests.
-    /// Must be non-zero.
-    pub burst_size: NonZeroU32,
 }
 
 #[cfg(test)]
