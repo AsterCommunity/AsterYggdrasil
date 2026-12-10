@@ -162,18 +162,12 @@ export function UsersTableRow({
 								/>
 							</Button>
 						</ActionTooltip>
-						<ActionTooltip
-							label={
-								user.id === 1
-									? t("admin.users.initialAdminDeleteBlocked")
-									: t("admin.users.delete")
-							}
-						>
+						<ActionTooltip label={t("admin.users.delete")}>
 							<Button
 								type="button"
 								variant="ghost"
 								size="icon"
-								disabled={user.id === 1 || deleting}
+								disabled={deleting}
 								onClick={() => onDelete(user)}
 								aria-label={t("admin.users.delete")}
 								className="text-destructive hover:text-destructive"

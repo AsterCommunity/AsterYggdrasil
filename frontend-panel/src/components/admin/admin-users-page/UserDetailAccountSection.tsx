@@ -19,7 +19,6 @@ export function UserDetailAccountSection({
 	email,
 	operatorScopes,
 	role,
-	roleStatusLocked,
 	savingProfile,
 	status,
 	username,
@@ -32,7 +31,6 @@ export function UserDetailAccountSection({
 	email: string;
 	operatorScopes: PermissionId[];
 	role: UserRole;
-	roleStatusLocked: boolean;
 	savingProfile: boolean;
 	status: UserStatus;
 	username: string;
@@ -78,7 +76,7 @@ export function UserDetailAccountSection({
 					>
 						<SelectTrigger
 							aria-label={t("admin.users.roleLabel")}
-							disabled={savingProfile || roleStatusLocked}
+							disabled={savingProfile}
 						>
 							<SelectValue>
 								{(value: UserRole | null) => (
@@ -106,7 +104,7 @@ export function UserDetailAccountSection({
 					>
 						<SelectTrigger
 							aria-label={t("admin.users.statusLabel")}
-							disabled={savingProfile || roleStatusLocked}
+							disabled={savingProfile}
 						>
 							<SelectValue>
 								{(value: UserStatus | null) => (
@@ -129,7 +127,7 @@ export function UserDetailAccountSection({
 				{role === "operator" ? (
 					<div className="md:col-span-2">
 						<OperatorScopeSelector
-							disabled={savingProfile || roleStatusLocked}
+							disabled={savingProfile}
 							value={operatorScopes}
 							onChange={onPermissionIdsChange}
 						/>

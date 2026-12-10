@@ -24,7 +24,6 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-const SUPER_ADMIN_USER_ID: i64 = 1;
 const GENERATED_PASSWORD_LENGTH: usize = 24;
 const GENERATED_PASSWORD_UPPERCASE: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
 const GENERATED_PASSWORD_LOWERCASE: &[u8] = b"abcdefghijkmnopqrstuvwxyz";
@@ -128,8 +127,7 @@ pub struct DeleteAdminUserOutput {
 
 #[derive(Debug, Clone)]
 /// Payload for partially updating a user account; omitted fields keep their
-/// current value. Role, status and operator scopes of the super administrator
-/// are immutable.
+/// current value.
 pub struct AdminUpdateUserInput {
     /// Replacement username.
     pub username: Option<String>,
@@ -430,9 +428,8 @@ where
     })
 }
 
-/// Applies a partial update to an account after rejecting protected changes
-/// to the super administrator; password changes, disabling and forced password
-/// resets bump the session version so previously issued sessions stop
+/// Applies a partial update to an account; password changes, disabling and
+/// forced password resets bump the session version so previously issued sessions stop
 /// refreshing.
 pub async fn update_user<S>(
     state: &S,
@@ -488,17 +485,6 @@ where
         let existing = user_repo::lock_by_id(txn, id)
             .await?
             .ok_or_else(|| AsterError::record_not_found(format!("admin user #{id}")))?;
-        if id == SUPER_ADMIN_USER_ID
-            && (role.is_some() || status.is_some() || operator_scopes.is_some())
-        {
-            let role_changed = role.is_some_and(|next| next != existing.role);
-            let status_changed = status.is_some_and(|next| next != existing.status);
-            if role_changed || status_changed || operator_scopes.is_some() {
-                return Err(AsterError::auth_forbidden(
-                    "super administrator role, status, and permissions cannot be changed",
-                ));
-            }
-        }
         let existing_scopes = user_operator_scope_repo::list_for_user(txn, id).await?;
         let (normalized_role, normalized_operator_scopes) = normalize_update_role_and_scopes(
             state.permission_registry(),
@@ -564,7 +550,7 @@ where
 /// released only after a confirmed commit: unreferenced texture blobs are
 /// reclaimed later by the orphan sweep, but uploaded avatar objects are not
 /// (the sweep only covers texture keys) and need manual cleanup after an
-/// unknown outcome. The super administrator cannot be deleted.
+/// unknown outcome.
 pub async fn delete_user<S>(state: &S, user_id: i64) -> Result<DeleteAdminUserOutput>
 where
     S: CacheRuntimeState
@@ -572,12 +558,6 @@ where
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState,
 {
-    if user_id == SUPER_ADMIN_USER_ID {
-        return Err(AsterError::auth_forbidden(
-            "super administrator cannot be deleted",
-        ));
-    }
-
     tracing::debug!(user_id, "deleting admin user");
     let user = get_user(state, user_id).await?;
     let teardown = with_transaction_effects(
@@ -985,7 +965,6 @@ mod tests {
     #[tokio::test]
     async fn create_list_get_and_update_user_cover_admin_workflow() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let created = create_user(
             &ctx.state,
             create_input(
@@ -1048,34 +1027,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_user_rejects_super_admin_role_or_status_changes() {
-        let ctx = test_context().await;
-        let super_admin = insert_user(&ctx.state, "root-user").await;
-        assert_eq!(super_admin.id, SUPER_ADMIN_USER_ID);
-
-        let error = update_user(
-            &ctx.state,
-            super_admin.id,
-            AdminUpdateUserInput {
-                username: None,
-                email: None,
-                password: None,
-                role: Some(UserRole::Admin),
-                operator_scopes: None,
-                status: Some(UserStatus::Disabled),
-                must_change_password: None,
-            },
-        )
-        .await
-        .unwrap_err();
-
-        assert!(error.message().contains("super administrator"));
-    }
-
-    #[tokio::test]
     async fn create_user_normalizes_operator_scopes_by_role() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
 
         let operator = create_user(
             &ctx.state,
@@ -1154,7 +1107,6 @@ mod tests {
     #[tokio::test]
     async fn update_user_normalizes_scope_changes_and_preserves_operator_scopes() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let target = create_user(
             &ctx.state,
             create_input(
@@ -1289,34 +1241,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_user_rejects_super_admin_scope_changes_even_when_role_is_unchanged() {
-        let ctx = test_context().await;
-        let super_admin = insert_user(&ctx.state, "root-user").await;
-        assert_eq!(super_admin.id, SUPER_ADMIN_USER_ID);
-
-        let error = update_user(
-            &ctx.state,
-            super_admin.id,
-            AdminUpdateUserInput {
-                username: None,
-                email: None,
-                password: None,
-                role: None,
-                operator_scopes: Some(Vec::new()),
-                status: None,
-                must_change_password: None,
-            },
-        )
-        .await
-        .unwrap_err();
-
-        assert!(error.message().contains("super administrator"));
-    }
-
-    #[tokio::test]
     async fn auth_user_info_includes_operator_scopes_only_for_operator() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let operator = create_user(
             &ctx.state,
             create_input(
@@ -1390,7 +1316,6 @@ mod tests {
     #[tokio::test]
     async fn delete_user_cleans_profiles_textures_avatar_sessions_and_tokens() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "delete-target").await;
         let avatar_prefix = create_uploaded_avatar(&ctx, user.id).await;
         let profile = insert_profile(&ctx.state, user.id, "DeleteTarget").await;
@@ -1493,7 +1418,6 @@ mod tests {
     #[tokio::test]
     async fn delete_user_releases_blobs_of_unbound_historical_assets() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "history-target").await;
         // A retained historical asset: neither collected nor equipped. The
         // users FK cascade used to delete it without releasing its blob.
@@ -1526,7 +1450,6 @@ mod tests {
     async fn delete_user_failure_keeps_the_whole_account() {
         use sea_orm::ConnectionTrait;
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "atomic-target").await;
         let avatar_prefix = create_uploaded_avatar(&ctx, user.id).await;
         let profile = insert_profile(&ctx.state, user.id, "AtomicTarget").await;
@@ -1595,7 +1518,6 @@ mod tests {
     #[tokio::test]
     async fn delete_user_allows_user_without_related_records() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
         let user = insert_user(&ctx.state, "plain-target").await;
 
         let output = match delete_user(&ctx.state, user.id).await {
@@ -1619,18 +1541,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_user_rejects_super_admin_and_missing_user() {
+    async fn delete_user_rejects_missing_user() {
         let ctx = test_context().await;
-        let super_admin = insert_user(&ctx.state, "root-user").await;
-        assert_eq!(super_admin.id, SUPER_ADMIN_USER_ID);
-
-        let super_error = delete_user(&ctx.state, super_admin.id).await.unwrap_err();
-        assert!(super_error.message().contains("super administrator"));
-        assert!(
-            user_repo::find_by_id(ctx.state.reader_db(), super_admin.id)
-                .await
-                .is_ok()
-        );
 
         let missing_error = delete_user(&ctx.state, 404).await.unwrap_err();
         assert!(missing_error.message().contains("user #404"));
@@ -1639,7 +1551,6 @@ mod tests {
     #[tokio::test]
     async fn operator_scope_normalization_covers_transition_arms() {
         let ctx = test_context().await;
-        let _super_admin = insert_user(&ctx.state, "root-user").await;
 
         // Operator created without scopes: the (Operator, None) creation arm.
         let bare = create_user(

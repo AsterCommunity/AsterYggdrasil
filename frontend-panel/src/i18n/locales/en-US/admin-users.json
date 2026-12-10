@@ -92,7 +92,6 @@
 			"delete": "Delete user",
 			"deleteTitle": "Delete {{name}}?",
 			"deleteDescription": "This permanently deletes the account, uploaded avatar, Minecraft profiles, textures, wardrobe items, sessions, passkeys, and linked external identities.",
-			"initialAdminDeleteBlocked": "The initial administrator cannot be deleted.",
 			"revokeSessions": "Revoke sessions",
 			"revokeSessionsTitle": "Revoke all sessions for {{name}}?",
 			"revokeSessionsDescription": "The user will need to sign in again. The account, profiles, and texture bindings are not deleted.",

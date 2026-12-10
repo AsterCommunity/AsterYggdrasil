@@ -354,14 +354,7 @@ describe("UserDetailPanel", () => {
 		});
 	});
 
-	it("locks super admin role and status controls", () => {
-		renderPanel({ id: 1, role: "admin", status: "active" });
-
-		expect(screen.getByRole("combobox", { name: "角色" })).toBeDisabled();
-		expect(screen.getByRole("combobox", { name: "状态" })).toBeDisabled();
-	});
-
-	it("saves super admin profile fields without role or status payload", () => {
+	it("saves the first account's profile fields without role or status payload", () => {
 		const { onUpdate } = renderPanel({
 			id: 1,
 			role: "admin",
