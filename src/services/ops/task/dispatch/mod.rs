@@ -16,13 +16,13 @@ mod maintenance;
 
 use chrono::{DateTime, Utc};
 
-pub use consumer::{FallbackTaskConsumer, consumer_statuses, spawn_consumers};
+pub use consumer::FallbackTaskConsumer;
 pub(in crate::services::ops::task) use lane::TaskLane;
 pub use maintenance::cleanup_expired;
 
 use crate::runtime::{DatabaseRuntimeState, MetricsRuntimeState};
 
-use super::{TASK_HEARTBEAT_INTERVAL_SECS, TASK_PROCESSING_STALE_SECS, task_lease_expires_at};
+use super::{TASK_HEARTBEAT_INTERVAL, TASK_LEASE_TTL};
 
 /// Refreshes the pending/retry gauge after claim activity so dashboards track
 /// backlog movement without polling the table directly.
@@ -40,23 +40,20 @@ pub(super) async fn refresh_pending_metric(
     }
 }
 
-/// Function-pointer shapes of the claimed-task execution hooks, so the
+/// The claimed-task execution config with the retry delay as a function pointer, so the
 /// shared config type stays nameable.
-type ClaimedTaskExecutionHooks = aster_forge_tasks::ClaimedTaskExecutionConfig<
-    fn(DateTime<Utc>) -> DateTime<Utc>,
-    fn(i32) -> i64,
->;
+pub(crate) type ClaimedTaskExecutionHooks =
+    aster_forge_tasks::ClaimedTaskExecutionConfig<fn(i32) -> i64>;
 
 /// Lease/heartbeat/retry configuration for claimed-task execution, shared by
 /// the queue consumer and test drivers so fenced semantics stay identical.
-pub(crate) fn claimed_task_execution_config() -> ClaimedTaskExecutionHooks {
-    aster_forge_tasks::ClaimedTaskExecutionConfig {
-        renewal_timeout: aster_forge_tasks::task_lease_renewal_timeout(
-            TASK_PROCESSING_STALE_SECS,
-            TASK_HEARTBEAT_INTERVAL_SECS,
-        ),
-        heartbeat_interval: std::time::Duration::from_secs(TASK_HEARTBEAT_INTERVAL_SECS),
-        lease_expires_at: task_lease_expires_at,
-        retry_delay_secs: aster_forge_tasks::default_task_retry_delay_secs,
-    }
+///
+/// # Errors
+/// Returns the task error when the heartbeat cannot renew the lease in time.
+pub(crate) fn claimed_task_execution_config() -> crate::errors::Result<ClaimedTaskExecutionHooks> {
+    Ok(aster_forge_tasks::ClaimedTaskExecutionConfig::new(
+        TASK_HEARTBEAT_INTERVAL,
+        TASK_LEASE_TTL,
+        aster_forge_tasks::default_task_retry_delay_secs as fn(i32) -> i64,
+    )?)
 }

@@ -14,9 +14,8 @@ use aster_yggdrasil_model::entities::{background_task, user};
 use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatus};
 
 use super::{
-    TaskCreatorSummary, TaskInfo, TaskResult, build_task_presentation,
-    cleanup_task_temp_dir_for_task, decode_task_payload, decode_task_result, parse_task_steps_json,
-    registry, serialize_task_steps,
+    TaskCreatorSummary, TaskInfo, TaskResult, build_task_presentation, decode_task_payload,
+    decode_task_result, parse_task_steps_json, registry, serialize_task_steps,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -179,10 +178,11 @@ async fn retry_task_record(
         ));
     }
 
-    cleanup_task_temp_dir_for_task(state, task.id).await?;
-    let steps_json = serialize_task_steps(&registry::initial_task_steps(task.kind))?;
-    let max_attempts = registry::max_attempts(state.runtime_config().as_ref(), task.kind);
+    aster_forge_tasks::cleanup_task_temp_dir_for_task(&state.config().server.temp_dir, task.id)
+        .await;
     let now = Utc::now();
+    let steps_json = serialize_task_steps(&registry::initial_task_steps(task.kind, now))?;
+    let max_attempts = registry::max_attempts(state.runtime_config().as_ref(), task.kind);
 
     if !background_task_repo::reset_for_manual_retry(
         state.writer_db(),

@@ -18,7 +18,7 @@ async fn cleanup_expired_in_root(
     temp_root: &str,
 ) -> Result<u64> {
     let now = Utc::now();
-    let tasks_root = aster_forge_utils::paths::temp_file_path(temp_root, "tasks");
+    let tasks_root = aster_forge_utils::paths::join_path(temp_root, "tasks");
     tracing::debug!("cleaning expired background task temp dirs");
     let mut entries = match tokio::fs::read_dir(&tasks_root).await {
         Ok(entries) => entries,
@@ -86,7 +86,7 @@ async fn cleanup_expired_in_root(
             continue;
         }
 
-        aster_forge_tasks::cleanup_temp_dir(&path_display).await;
+        aster_forge_tasks::cleanup_task_temp_dir_for_task(temp_root, task_id).await;
         let still_exists = tokio::fs::try_exists(&path).await.map_err(|error| {
             AsterError::internal_error(format!(
                 "verify task temp dir cleanup {path_display}: {error}"
@@ -212,11 +212,11 @@ mod tests {
             active_expired,
             orphan_id,
         ] {
-            tokio::fs::create_dir_all(aster_forge_utils::paths::task_temp_dir(&temp_root, task_id))
+            tokio::fs::create_dir_all(aster_forge_tasks::task_temp_dir(&temp_root, task_id))
                 .await
                 .unwrap();
         }
-        let tasks_root = aster_forge_utils::paths::temp_file_path(&temp_root, "tasks");
+        let tasks_root = aster_forge_utils::paths::join_path(&temp_root, "tasks");
         tokio::fs::write(format!("{tasks_root}/not-a-dir"), b"ignored")
             .await
             .unwrap();
@@ -227,7 +227,7 @@ mod tests {
         let cleaned = cleanup_expired_in_root(&state, &temp_root).await.unwrap();
         assert_eq!(cleaned, 2);
         assert!(
-            !tokio::fs::try_exists(aster_forge_utils::paths::task_temp_dir(
+            !tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(
                 &temp_root,
                 expired_terminal
             ))
@@ -235,7 +235,7 @@ mod tests {
             .unwrap()
         );
         assert!(
-            tokio::fs::try_exists(aster_forge_utils::paths::task_temp_dir(
+            tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(
                 &temp_root,
                 unexpired_terminal
             ))
@@ -243,19 +243,14 @@ mod tests {
             .unwrap()
         );
         assert!(
-            tokio::fs::try_exists(aster_forge_utils::paths::task_temp_dir(
-                &temp_root,
-                active_expired
-            ))
-            .await
-            .unwrap()
+            tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(&temp_root, active_expired))
+                .await
+                .unwrap()
         );
         assert!(
-            !tokio::fs::try_exists(aster_forge_utils::paths::task_temp_dir(
-                &temp_root, orphan_id
-            ))
-            .await
-            .unwrap()
+            !tokio::fs::try_exists(aster_forge_tasks::task_temp_dir(&temp_root, orphan_id))
+                .await
+                .unwrap()
         );
     }
 

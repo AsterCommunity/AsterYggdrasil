@@ -664,6 +664,22 @@ impl From<aster_forge_config::system::SystemConfigStoreError> for AsterError {
     }
 }
 
+/// A clock reading the database cannot store (a leap second, outside the storable years): the
+/// process clock is wrong, so internal.
+impl From<aster_forge_utils::time::TimestampProblem> for AsterError {
+    fn from(value: aster_forge_utils::time::TimestampProblem) -> Self {
+        Self::internal_error(format!("the clock reading is refused: {value}"))
+    }
+}
+
+/// An idempotency or dedupe key the product built breaks the key rules: a product bug, so
+/// internal.
+impl From<aster_forge_utils::idempotency_key::IdempotencyKeyError> for AsterError {
+    fn from(value: aster_forge_utils::idempotency_key::IdempotencyKeyError) -> Self {
+        Self::internal_error(format!("an idempotency key is refused: {value}"))
+    }
+}
+
 /// A stored setting its typed key refuses: the key and the parse error, never the value.
 impl From<aster_forge_config::system::ConfigReadError> for AsterError {
     fn from(value: aster_forge_config::system::ConfigReadError) -> Self {

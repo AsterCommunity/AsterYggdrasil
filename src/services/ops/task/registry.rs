@@ -68,8 +68,12 @@ pub(super) fn process_task<'a>(
     spec_for_kind(task.kind).process(state, task, context)
 }
 
-pub(super) fn initial_task_steps(kind: BackgroundTaskKind) -> Vec<aster_forge_tasks::TaskStepInfo> {
-    initial_task_steps_from_specs(spec_for_kind(kind).step_specs())
+/// The task's steps as created at `at`, all pending.
+pub(super) fn initial_task_steps(
+    kind: BackgroundTaskKind,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Vec<aster_forge_tasks::TaskStepInfo> {
+    initial_task_steps_from_specs(spec_for_kind(kind).step_specs(), at)
 }
 
 pub(super) fn max_attempts(runtime_config: &RuntimeConfig, kind: BackgroundTaskKind) -> i32 {

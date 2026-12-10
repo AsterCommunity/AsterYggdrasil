@@ -9,7 +9,6 @@ use crate::services::ops::task::lease::{
 use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
 use crate::services::ops::task::spec::SystemRuntimeTask;
 use crate::services::ops::task::types::{RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult};
-use aster_forge_config::system::{ConfigSource, ConfigVisibility};
 use aster_forge_tasks::{
     TaskExecutionContext, TaskLease, TaskLeaseGuard, TaskStepInfo, TaskStepStatus,
 };
@@ -156,16 +155,6 @@ fn messages_that_merely_start_with_old_prefixes_are_not_control_outcomes() {
         ),
         AsterError::validation_error("background task lease lost"),
         AsterError::database_operation("background task worker shutdown requested"),
-        // Non-control Forge task errors whose text reuses the prefixes stay plain internal errors.
-        AsterError::from(TaskCoreError::InvalidValue(
-            "background task lease lost".to_string(),
-        )),
-        AsterError::from(TaskCoreError::Codec(
-            "background task lease renewal timed out".to_string(),
-        )),
-        AsterError::from(TaskCoreError::Io(
-            "background task worker shutdown requested".to_string(),
-        )),
     ];
     for error in &impostors {
         assert_eq!(error.task_interruption(), None, "{error:?}");
@@ -180,23 +169,11 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
     let state = test_state().await;
     state
         .runtime_config()
-        .apply(aster_forge_db::system_config::Model {
-            id: 999,
-            key: crate::config::definitions::TASK_RETENTION_HOURS
-                .key()
-                .to_string(),
-            value: "48".to_string(),
-            value_type: aster_forge_config::system::ConfigValueType::Number,
-            requires_restart: false,
-            is_sensitive: false,
-            source: ConfigSource::System,
-            visibility: ConfigVisibility::Private,
-            namespace: String::new(),
-            category: String::new(),
-            description: String::new(),
-            updated_at: Utc::now(),
-            updated_by: None,
-        });
+        .values()
+        .apply(crate::config::test_support::entry(
+            crate::config::definitions::TASK_RETENTION_HOURS.key(),
+            "48",
+        ));
 
     let started_at = Utc::now() - Duration::minutes(2);
     let finished_at = Utc::now();
@@ -282,9 +259,12 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     let first = insert_typed_task_record(
         &state,
         state.writer_db(),
-        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task", payload.clone())
-            .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task", payload.clone()).dedupe_key(
+            aster_forge_utils::idempotency_key::IdempotencyKey::parse(
+                "schedule:com.astercosm.yggdrasil:audit-cleanup:2026-06-26T00:00:00Z",
+            )
             .unwrap(),
+        ),
     )
     .await
     .unwrap();
@@ -292,9 +272,12 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     let second = insert_typed_task_record(
         &state,
         state.writer_db(),
-        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task duplicate", payload)
-            .dedupe_key_str("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+        TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task duplicate", payload).dedupe_key(
+            aster_forge_utils::idempotency_key::IdempotencyKey::parse(
+                "schedule:com.astercosm.yggdrasil:audit-cleanup:2026-06-26T00:00:00Z",
+            )
             .unwrap(),
+        ),
     )
     .await
     .unwrap();
@@ -419,33 +402,6 @@ async fn execution_context_sleep_and_shutdown_return_shutdown_errors() {
         .sleep_or_shutdown(StdDuration::from_millis(1))
         .await
         .unwrap();
-}
-
-#[tokio::test]
-async fn temp_dir_helpers_prepare_and_cleanup_token_and_task_directories() {
-    let temp_root = format!("/tmp/asteryggdrasil-task-temp-{}", uuid::Uuid::new_v4());
-    let lease = TaskLease::new(123, 456);
-
-    let token_dir = prepare_task_temp_dir_in_root(&temp_root, lease)
-        .await
-        .unwrap();
-    assert!(tokio::fs::try_exists(&token_dir).await.unwrap());
-
-    cleanup_task_temp_dir_for_lease_in_root(&temp_root, lease)
-        .await
-        .unwrap();
-    assert!(!tokio::fs::try_exists(&token_dir).await.unwrap());
-
-    let task_dir = aster_forge_utils::paths::task_temp_dir(&temp_root, lease.task_id);
-    let other_token_dir =
-        aster_forge_utils::paths::task_token_temp_dir(&temp_root, lease.task_id, 999);
-    tokio::fs::create_dir_all(&other_token_dir).await.unwrap();
-    assert!(tokio::fs::try_exists(&task_dir).await.unwrap());
-
-    cleanup_task_temp_dir_for_task_in_root(&temp_root, lease.task_id)
-        .await
-        .unwrap();
-    assert!(!tokio::fs::try_exists(&task_dir).await.unwrap());
 }
 
 #[test]

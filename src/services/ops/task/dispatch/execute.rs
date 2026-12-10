@@ -1,4 +1,5 @@
-use chrono::Utc;
+use aster_forge_db::clock::WaitBound;
+use chrono::{DateTime, Utc};
 
 use super::super::{task_expiration_from, truncate_error};
 use crate::db::repository::background_task_repo;
@@ -8,13 +9,44 @@ use crate::services::ops::task::{
     registry,
     steps::{parse_task_steps_json, serialize_task_steps},
 };
-use aster_forge_tasks::{TaskHeartbeatOutcome, TaskLease, mark_active_step_failed};
+use aster_forge_tasks::{LeaseTtl, TaskHeartbeatOutcome, TaskLease, mark_active_step_failed};
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatus};
+
+/// What a reading taken before a fenced task update may still wait for: a claim transaction's
+/// row locks on the same task.
+const TASK_UPDATE_WAIT: WaitBound = WaitBound::RowLocksOf("a background task claim transaction");
 
 #[derive(Clone)]
 pub(super) struct BackgroundTaskExecutionStore {
     pub state: AppState,
+}
+
+impl BackgroundTaskExecutionStore {
+    /// The time a fenced update of one task row writes.
+    fn now(&self) -> Result<DateTime<Utc>> {
+        Ok(self.state.clock().now_unlocked(TASK_UPDATE_WAIT)?)
+    }
+
+    /// The task's stored steps with the active one marked failed at `at` with `display_error`,
+    /// or `None` when the task has no steps or they cannot be read.
+    async fn failed_steps_json(
+        &self,
+        task: &background_task::Model,
+        display_error: &str,
+        at: DateTime<Utc>,
+    ) -> Option<String> {
+        let latest = background_task_repo::find_by_id(self.state.writer_db(), task.id)
+            .await
+            .ok()?;
+        let mut steps =
+            parse_task_steps_json(latest.steps_json.as_ref().map(|raw| raw.as_ref())).ok()?;
+        if steps.is_empty() {
+            return None;
+        }
+        mark_active_step_failed(&mut steps, Some(display_error), at);
+        serialize_task_steps(&steps).ok().map(Into::into)
+    }
 }
 
 #[async_trait::async_trait]
@@ -24,15 +56,15 @@ impl aster_forge_tasks::TaskHeartbeatStore for BackgroundTaskExecutionStore {
     async fn touch_task_heartbeat(
         &self,
         lease: TaskLease,
-        now: chrono::DateTime<Utc>,
-        lease_expires_at: chrono::DateTime<Utc>,
+        lease_ttl: LeaseTtl,
     ) -> std::result::Result<TaskHeartbeatOutcome, AsterError> {
+        let now = self.now()?;
         let renewed = background_task_repo::touch_heartbeat(
             self.state.writer_db(),
             lease.task_id,
             lease.processing_token,
             now,
-            lease_expires_at,
+            lease_ttl.expires_at(now),
         )
         .await?;
         Ok(TaskHeartbeatOutcome::from(renewed))
@@ -112,29 +144,16 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
         storage_error.to_string()
     }
 
-    async fn failed_steps_json(
-        &self,
-        task: &background_task::Model,
-        display_error: &str,
-    ) -> Option<String> {
-        let latest = background_task_repo::find_by_id(self.state.writer_db(), task.id)
-            .await
-            .ok()?;
-        let mut steps =
-            parse_task_steps_json(latest.steps_json.as_ref().map(|raw| raw.as_ref())).ok()?;
-        if steps.is_empty() {
-            return None;
-        }
-        mark_active_step_failed(&mut steps, Some(display_error));
-        serialize_task_steps(&steps).ok().map(Into::into)
-    }
-
     async fn mark_task_failed(
         &self,
         task: &background_task::Model,
         lease: TaskLease,
         failure: aster_forge_tasks::TaskPermanentFailure<'_>,
     ) -> Result<bool> {
+        let now = self.now()?;
+        let steps_json = self
+            .failed_steps_json(task, failure.display_error, now)
+            .await;
         background_task_repo::mark_failed(
             self.state.writer_db(),
             background_task_repo::TaskFailureUpdate {
@@ -142,9 +161,9 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
                 processing_token: lease.processing_token,
                 attempt_count: failure.attempt_count,
                 last_error: failure.storage_error,
-                finished_at: failure.finished_at,
-                expires_at: task_expiration_from(&self.state, failure.finished_at),
-                steps_json: failure.failed_steps_json,
+                finished_at: now,
+                expires_at: task_expiration_from(&self.state, now),
+                steps_json: steps_json.as_deref(),
                 failure_can_retry: failure.failure_can_retry,
             },
         )
@@ -157,14 +176,16 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
         lease: TaskLease,
         retry: aster_forge_tasks::TaskRetryUpdate<'_>,
     ) -> Result<bool> {
+        let now = self.now()?;
+        let steps_json = self.failed_steps_json(task, retry.display_error, now).await;
         background_task_repo::mark_retry(
             self.state.writer_db(),
             task.id,
             lease.processing_token,
             retry.attempt_count,
-            retry.retry_at,
+            retry.retry_at(now),
             retry.storage_error,
-            retry.failed_steps_json,
+            steps_json.as_deref(),
         )
         .await
     }
@@ -178,7 +199,7 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
             self.state.writer_db(),
             task.id,
             lease.processing_token,
-            Utc::now(),
+            self.now()?,
             BackgroundTaskStatus::Retry,
         )
         .await

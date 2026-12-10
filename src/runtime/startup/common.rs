@@ -105,6 +105,7 @@ async fn prepare_state(
         audit_store,
         system_config,
         mail_outbox_store,
+        clock,
         rate_limiter,
     })
 }

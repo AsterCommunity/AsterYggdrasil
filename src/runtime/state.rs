@@ -11,6 +11,7 @@ use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_db::DbHandles;
+use aster_forge_db::clock::Clock;
 use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
@@ -53,6 +54,9 @@ pub struct AppState {
     pub system_config: SystemConfigStore,
     /// Forge's mail outbox store: business transactions queue mail through it.
     pub mail_outbox_store: MailOutboxStore,
+    /// The process clock the Forge stores read; product code dating rows after its locks reads
+    /// it too.
+    pub clock: Clock,
     /// The mail outbox dispatcher; its wakeup is notified after a transaction that queued mail
     /// commits.
     pub mail_outbox: MailOutbox,
@@ -101,6 +105,8 @@ pub struct AppStateParts {
     pub system_config: SystemConfigStore,
     /// Forge's mail outbox store, connected with the process's runtime id.
     pub mail_outbox_store: MailOutboxStore,
+    /// The process clock the Forge stores were connected with.
+    pub clock: Clock,
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
@@ -150,6 +156,7 @@ impl AppState {
             system_config: parts.system_config,
             mail_outbox_store: parts.mail_outbox_store,
             mail_outbox,
+            clock: parts.clock,
             started_at: Self::new_started_at(),
             yggdrasil_rate_limiter,
             ip_rate_limits,
@@ -251,6 +258,11 @@ impl AppState {
     /// Buffered asynchronous audit log writer.
     pub fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter> {
         &self.audit_writer
+    }
+
+    /// The process clock: read after a transaction's locks (`clock.now(&locked)`).
+    pub fn clock(&self) -> &Clock {
+        &self.clock
     }
 
     /// Forge's mail outbox store: queue mail with `create_in` in the business transaction.

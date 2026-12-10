@@ -57,6 +57,8 @@ pub struct TestDatabase {
     pub db: sea_orm::DatabaseConnection,
     /// Forge's proof that its tables were migrated and verified on `db`.
     pub ready: ForgeReady,
+    /// The clock the stores connected from `ready` read.
+    pub clock: aster_forge_db::clock::Clock,
 }
 
 /// Builds a fully migrated `AppState` on an in-memory SQLite database.
@@ -77,7 +79,7 @@ pub async fn setup_state_with_mailbox(
     config: Arc<Config>,
     mailbox: MemoryMailSender,
 ) -> AppState {
-    let TestDatabase { db, ready } = database;
+    let TestDatabase { db, ready, clock } = database;
     let system_config = system_config_store(&ready);
     let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
         .expect("the test mail outbox store should connect");
@@ -125,6 +127,7 @@ pub async fn setup_state_with_mailbox(
         audit_store,
         system_config,
         mail_outbox_store,
+        clock,
         rate_limiter,
     })
     .expect("test AppState should build");
@@ -165,11 +168,10 @@ pub async fn connect_in_memory_with_clock(clock: aster_forge_db::clock::Clock) -
     })
     .await
     .expect("test database should connect");
-    let ready =
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-            .await
-            .expect("test database migration should run");
-    TestDatabase { db, ready }
+    let ready = aster_yggdrasil_migration::Migrator::run(&db, clock.clone())
+        .await
+        .expect("test database migration should run");
+    TestDatabase { db, ready, clock }
 }
 
 /// A started audit writer that cannot confirm its records: its table is gone, so the one record

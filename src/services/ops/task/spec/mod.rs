@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn system_runtime_spec_contract_is_never_dispatched_by_regular_workers() {
-        let runtime_config = crate::config::RuntimeConfig::new();
+        let runtime_config = crate::config::RuntimeConfig::load_at_startup(Vec::new()).unwrap();
         let error = crate::errors::AsterError::database_connection("temporary");
 
         assert_eq!(SystemRuntimeTask::KIND, BackgroundTaskKind::SystemRuntime);

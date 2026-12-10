@@ -54,8 +54,6 @@ pub enum SystemRuntimeTaskKind {
     AuthSessionCleanup,
     /// Expires stalled external auth login/link flows.
     ExternalAuthFlowCleanup,
-    /// Hands persisted outbox mail to the SMTP sender.
-    MailOutboxDispatch,
     /// Deletes audit log rows past the retention window.
     AuditCleanup,
     /// Deletes expired task records and their temp artifacts.
@@ -95,11 +93,6 @@ aster_forge_tasks::runtime_task_registry! {
                 display: "External auth flow cleanup",
                 presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskExternalAuthFlowCleanup,
             },
-            super::SystemRuntimeTaskKind::MailOutboxDispatch => {
-                wire: "mail-outbox-dispatch",
-                display: "Mail outbox dispatch",
-                presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskMailOutboxDispatch,
-            },
             super::SystemRuntimeTaskKind::AuditCleanup => {
                 wire: "audit-cleanup",
                 display: "Audit log cleanup",
@@ -136,8 +129,8 @@ aster_forge_tasks::runtime_task_registry! {
 
 impl SystemRuntimeTaskKind {
     /// Canonical wire name used in stored payloads (e.g. `system-health-check`).
-    pub const fn as_str(self) -> &'static str {
-        system_runtime_task_registry::as_str(self)
+    pub fn as_str(self) -> &'static str {
+        system_runtime_task_registry::wire_value(self).as_str()
     }
 
     /// Human-readable name shown in admin task listings.
@@ -164,8 +157,8 @@ pub(crate) fn registered_system_runtime_tasks() -> &'static [SystemRuntimeTaskDe
 }
 
 impl aster_forge_tasks::RegisteredRuntimeTaskKind for SystemRuntimeTaskKind {
-    fn as_str(self) -> &'static str {
-        Self::as_str(self)
+    fn wire_value(self) -> &'static aster_forge_tasks::ScheduledTaskName {
+        system_runtime_task_registry::wire_value(self)
     }
 
     fn display_name(self) -> &'static str {
@@ -324,7 +317,7 @@ pub async fn record_scheduled_runtime_task_run(
     outcome: &RuntimeTaskRunOutcome,
 ) -> Result<Option<background_task::Model>> {
     let dedupe_key = aster_forge_tasks::scheduled_task_dedupe_key(
-        "aster_yggdrasil",
+        &crate::config::PRODUCT_NAMESPACE,
         task_name.as_str(),
         scheduled_at,
     )?;
@@ -345,7 +338,7 @@ async fn record_runtime_task_run_with_dedupe_key(
     started_at: DateTime<Utc>,
     finished_at: DateTime<Utc>,
     outcome: &RuntimeTaskRunOutcome,
-    dedupe_key: Option<aster_forge_tasks::TaskDedupeKey>,
+    dedupe_key: Option<aster_forge_utils::idempotency_key::IdempotencyKey>,
 ) -> Result<Option<background_task::Model>> {
     if !outcome.should_record() {
         return Ok(None);
@@ -627,7 +620,7 @@ mod tests {
             second.dedupe_key.as_deref(),
             Some(
                 aster_forge_tasks::scheduled_task_dedupe_key(
-                    "aster_yggdrasil",
+                    &crate::config::PRODUCT_NAMESPACE,
                     SystemRuntimeTaskKind::AuditCleanup.as_str(),
                     scheduled_at,
                 )
@@ -739,7 +732,6 @@ mod wire_tests {
             SystemRuntimeTaskKind::SystemHealthCheck,
             SystemRuntimeTaskKind::AuthSessionCleanup,
             SystemRuntimeTaskKind::ExternalAuthFlowCleanup,
-            SystemRuntimeTaskKind::MailOutboxDispatch,
             SystemRuntimeTaskKind::AuditCleanup,
             SystemRuntimeTaskKind::TaskCleanup,
             SystemRuntimeTaskKind::YggdrasilTokenCleanup,
