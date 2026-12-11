@@ -67,8 +67,8 @@ fn scopes_make_an_admin_request_an_operator() {
 }
 
 /// Clearing a required password change is refused with its own code, and the whole request with
-/// it: the flag stays, and the rename, status, role and temporary password sent alongside are not
-/// applied (the session version does not move either).
+/// it: the flag stays, and the rename, role and temporary password sent alongside (a batch that
+/// is applied without the clearing) are not (the session version does not move either).
 #[tokio::test]
 async fn clearing_a_required_password_change_is_refused_and_changes_nothing() {
     use aster_forge_auth::sessions::Actor;
@@ -112,7 +112,6 @@ async fn clearing_a_required_password_change_is_refused_and_changes_nothing() {
             username: Some("renamed_user".to_owned()),
             password: Some("another-password-1".to_owned()),
             role: Some(UserRole::Operator),
-            status: Some(UserStatus::Disabled),
             must_change_password: Some(false),
             ..AdminUpdateUserInput::default()
         },
