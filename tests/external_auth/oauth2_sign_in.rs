@@ -172,10 +172,9 @@ async fn the_local_address_policy_does_not_apply_to_external_accounts() {
 }
 
 #[actix_web::test]
-async fn an_unproven_or_unusable_address_goes_through_the_mail_step() {
+async fn an_unproven_address_goes_through_the_mail_step() {
     for (case, email, verified) in [
         ("unverified", Some("unverified@example.com"), Some(false)),
-        ("not an address", Some("not-an-email"), Some(true)),
         ("missing", None, None),
     ] {
         let (mock, server) = start_mock_oauth2_provider().await;
@@ -196,6 +195,23 @@ async fn an_unproven_or_unusable_address_goes_through_the_mail_step() {
         );
         server.stop(true).await;
     }
+}
+
+#[actix_web::test]
+async fn a_malformed_email_claim_signs_nobody_in() {
+    let (mock, server) = start_mock_oauth2_provider().await;
+    mock.set_email(Some("not-an-email"));
+    mock.set_email_verified(Some(true));
+    let state = common::setup().await;
+    configure_oauth2_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let key = created_provider_key(
+        &create_oauth2_provider_with(&app, &admin, vouching(&mock.base_url)).await,
+    );
+
+    flow::assert_error_redirect(&sign_in(&app, &mock, &key).await);
+    server.stop(true).await;
 }
 
 #[actix_web::test]
@@ -271,12 +287,6 @@ async fn a_disabled_provider_or_account_refuses_the_callback() {
         .as_i64()
         .expect("the account has an id");
 
-    flow::disable_account(&app, &admin, account).await;
-    assert_eq!(
-        flow::assert_error_redirect(&sign_in(&app, &mock, &key).await).as_deref(),
-        Some(ApiErrorCode::AuthCredentialsFailed.as_str())
-    );
-
     let returning = start_login(&app, &mock, KIND, &key, RETURN_PATH).await;
     flow::update_provider(&app, &admin, id, serde_json::json!({ "enabled": false })).await;
     let resp = flow::finish_callback(
@@ -290,6 +300,13 @@ async fn a_disabled_provider_or_account_refuses_the_callback() {
     assert_eq!(
         flow::assert_error_redirect(&resp).as_deref(),
         Some(ApiErrorCode::ExternalAuthProviderDisabled.as_str())
+    );
+
+    flow::update_provider(&app, &admin, id, serde_json::json!({ "enabled": true })).await;
+    flow::disable_account(&app, &admin, account).await;
+    assert_eq!(
+        flow::assert_error_redirect(&sign_in(&app, &mock, &key).await).as_deref(),
+        Some(ApiErrorCode::AuthCredentialsFailed.as_str())
     );
     server.stop(true).await;
 }

@@ -173,11 +173,7 @@ async fn the_subject_not_the_address_names_the_account() {
 
 #[actix_web::test]
 async fn an_unproven_address_goes_through_the_mail_step() {
-    for (case, verified) in [
-        ("false", Some(Value::Bool(false))),
-        ("missing", None),
-        ("not a boolean", Some(Value::String("true".to_string()))),
-    ] {
+    for (case, verified) in [("false", Some(Value::Bool(false))), ("missing", None)] {
         let (mock, server) = start_mock_external_auth_provider().await;
         match verified {
             Some(value) => mock.set_email_verified_claim(value),
@@ -198,6 +194,20 @@ async fn an_unproven_address_goes_through_the_mail_step() {
         flow::mail_step_pending(&resp);
         server.stop(true).await;
     }
+}
+
+#[actix_web::test]
+async fn a_malformed_email_verified_claim_signs_nobody_in() {
+    let (mock, server) = start_mock_external_auth_provider().await;
+    mock.set_email_verified_claim(Value::String("true".to_string()));
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let key = create_external_auth_provider_with_key(&app, &admin, vouching(&mock.issuer)).await;
+
+    flow::assert_error_redirect(&sign_in(&app, &mock, &key).await);
+    server.stop(true).await;
 }
 
 #[actix_web::test]
