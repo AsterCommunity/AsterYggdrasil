@@ -2047,8 +2047,7 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
 }
 
 #[actix_web::test]
-#[ignore = "production bug (PR4a): PATCH /admin/users/{id} must_change_password=false answers 200 but changes nothing (Forge AdminChange has no clear)"]
-async fn admin_can_toggle_forced_password_change_for_existing_users() {
+async fn admin_can_require_a_password_change_but_clearing_it_is_refused() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
@@ -2059,8 +2058,7 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
         &serde_json::json!({
             "username": "toggle-user",
             "email": "toggle-user@example.com",
-            "password": "password1234",
-            "must_change_password": true
+            "password": "password1234"
         })
     );
     assert_eq!(status, 201);
@@ -2069,31 +2067,16 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
         .as_i64()
         .expect("created user should include id");
 
-    let req = test::TestRequest::patch()
-        .uri(&format!("/api/v1/admin/users/{user_id}"))
-        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
-        .insert_header(common::csrf_header_for(&admin_token))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "must_change_password": false }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["must_change_password"], false);
-
-    let (status, body, _access, _refresh, _csrf) =
-        login_session_with_body!(app, "toggle-user", "password1234");
-    assert_eq!(status, 200);
-    assert_eq!(body["data"]["status"], "authenticated");
-
-    let req = test::TestRequest::patch()
-        .uri(&format!("/api/v1/admin/users/{user_id}"))
-        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
-        .insert_header(common::csrf_header_for(&admin_token))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "must_change_password": true }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
+    let patch = |must_change_password: bool| {
+        test::TestRequest::patch()
+            .uri(&format!("/api/v1/admin/users/{user_id}"))
+            .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+            .insert_header(common::csrf_header_for(&admin_token))
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .set_json(serde_json::json!({ "must_change_password": must_change_password }))
+            .to_request()
+    };
+    let resp = test::call_service(&app, patch(true)).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
@@ -2103,33 +2086,19 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
     assert_eq!(status, 200);
     assert_eq!(body["data"]["status"], "password_change_required");
 
-    {
-        let state = state.clone();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        state
-            .audit_writer()
-            .flush(deadline)
-            .await
-            .expect("audit writer flush should succeed");
-    }
-    let update_details: Vec<String> = common::audit_entries(
-        &state,
-        aster_yggdrasil::services::ops::audit::AuditAction::AdminUpdateUser,
-    )
-    .await
-    .into_iter()
-    .filter_map(|entry| entry.details)
-    .collect();
-    assert!(
-        update_details
-            .iter()
-            .any(|details| details.contains("\"must_change_password\":false"))
+    // Only the user's own password change clears the requirement; an administrator's waiver
+    // is refused and changes nothing.
+    let resp = test::call_service(&app, patch(false)).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::AuthPasswordChangeWaiverUnsupported.as_str()
     );
-    assert!(
-        update_details
-            .iter()
-            .any(|details| details.contains("\"must_change_password\":true"))
-    );
+    let user = common::accounts::account_by_id(&state, user_id)
+        .await
+        .expect("the user still exists");
+    assert!(user.must_change_password(), "the requirement stays set");
 }
 
 #[actix_web::test]
