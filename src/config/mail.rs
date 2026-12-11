@@ -179,6 +179,7 @@ impl MailTemplate {
             Self::UserInvitation => include_str!("mail_templates/user_invitation.subject.txt"),
             Self::EmailAddressInUse => {
                 include_str!("mail_templates/email_address_in_use.subject.txt")
+            }
             Self::SignInMethodAdded => {
                 include_str!("mail_templates/sign_in_method_added.subject.txt")
             }
