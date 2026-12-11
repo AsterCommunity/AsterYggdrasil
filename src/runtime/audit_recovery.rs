@@ -80,8 +80,14 @@ mod tests {
             .await
             .expect_err("unconfirmed records must fail the shutdown tail");
         assert!(
-            error.to_string().contains("unconfirmed audit records"),
-            "{error}"
+            matches!(
+                error
+                    .get_ref()
+                    .and_then(|inner| inner
+                        .downcast_ref::<aster_forge_audit::AuditFinishError<io::Error>>()),
+                Some(aster_forge_audit::AuditFinishError::Preserved { remaining: 1.., .. })
+            ),
+            "{error:?}"
         );
         let recovery_dir = &directory;
         let entries: Vec<_> = std::fs::read_dir(recovery_dir)
