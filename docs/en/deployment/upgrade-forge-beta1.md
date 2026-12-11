@@ -10,6 +10,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 4. **Check the master keys.** A master key with leading or trailing whitespace is refused at startup. Remove the whitespace from the key (and from the environment variable that sets it).
 5. **Check stored settings against the new bounds** (below). A stored value outside its range refuses the startup, naming the key.
 6. **Remove `ASTER__CONFIG_SYNC__TOPIC`** from the environment: it is refused.
+7. **Plan for the new master key, `[secrets] master_key`.** The first start generates it and saves it in `config.toml` (unless the environment sets it, `ASTER__SECRETS__MASTER_KEY`). Back it up with the database: every instance that shares the database needs the same key, and losing it loses the secrets stored encrypted with it (the external sign-in providers' client secrets), which then have to be entered again. `database-migrate` needs the same key, as `--master-key` (or `ASTER_CLI_MASTER_KEY`).
 
 ## What changes for users
 
@@ -62,5 +63,6 @@ Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot
 ## After you upgrade
 
 - Sign in again as an administrator and check the settings page.
+- Back up `config.toml` (it now holds `[secrets] master_key`) together with the database.
 - Re-send pending invitations.
 - Tell users to sign in again in their launchers.
