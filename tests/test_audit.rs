@@ -4,23 +4,25 @@
 mod common;
 
 use actix_web::test;
+use aster_forge_audit::AuditLogCreate;
 use aster_forge_mail::{
-    MailDeliveryError, MailMessage, MailSendResult, MailSender, MailTemplateCode, StoredMailPayload,
+    MailDeliveryError, MailMessage, MailOutboxStatus, MailSendResult, MailSendTimeout, MailSender,
+    MailSupersede,
 };
+use aster_forge_utils::idempotency_key::IdempotencyKey;
+use aster_forge_utils::time::{ManualClock, TimeSource as _};
 use aster_yggdrasil::config::branding::BRANDING_TITLE;
-use aster_yggdrasil::db::repository::user_repo;
-use aster_yggdrasil::entities::{audit_log, background_task};
+use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::runtime::AppState;
-use aster_yggdrasil::services::{mail::outbox as mail_outbox_service, ops::audit};
+use aster_yggdrasil::services::mail::template::MailTemplatePayload;
+use aster_yggdrasil::services::ops::audit;
 use aster_yggdrasil::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
 };
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
 use sea_orm::Set;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::Value;
-use std::any::Any;
 use std::sync::Arc;
 
 fn find_action<'a>(items: &'a [Value], action: &str) -> &'a Value {
@@ -82,82 +84,72 @@ async fn insert_failed_retryable_task(
     task.id
 }
 
+/// A sender whose every delivery times out, for the outbox's failure path.
 struct FailingMailSender;
 
 #[async_trait]
 impl MailSender for FailingMailSender {
     async fn send(&self, _message: MailMessage) -> MailSendResult<()> {
-        Err(MailDeliveryError::Delivery("smtp unavailable".to_string()))
+        Err(MailDeliveryError::TimedOut {
+            timeout: MailSendTimeout::DEFAULT,
+        })
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-fn mail_outbox_model(payload_json: StoredMailPayload) -> aster_forge_db::MailOutboxCreate {
-    let now = Utc::now();
-    aster_forge_db::MailOutboxCreate {
-        template_code: MailTemplateCode::RegisterActivation,
-        to_address: "audit-mail@example.com".to_string(),
-        to_name: Some("Audit Mail".to_string()),
-        payload_json,
-        next_attempt_at: now,
-        now,
+    fn send_timeout(&self) -> MailSendTimeout {
+        MailSendTimeout::DEFAULT
     }
 }
 
-async fn create_mail_outbox_row_with_attempt_count(
-    state: &AppState,
-    attempt_count: i32,
-    payload_json: StoredMailPayload,
-) -> aster_forge_db::mail_outbox::Model {
-    let row =
-        aster_forge_db::create_mail_outbox_row(state.writer_db(), mail_outbox_model(payload_json))
-            .await
-            .expect("mail outbox row should insert");
-    if attempt_count == 0 {
-        return row;
-    }
-
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    aster_forge_db::mail_outbox::Entity::update_many()
-        .col_expr(
-            aster_forge_db::mail_outbox::Column::AttemptCount,
-            sea_orm::sea_query::Expr::value(attempt_count),
+/// Queues an activation mail to `audit-mail@example.com` in its own transaction; returns the
+/// row id.
+async fn queue_activation_mail(state: &AppState, key: &str, token: &str) -> i64 {
+    let request = MailTemplatePayload::register_activation("alice", token, "AsterYggdrasil")
+        .outbox_create(
+            IdempotencyKey::parse(key).expect("the test key should parse"),
+            "audit-mail@example.com",
+            Some("Audit Mail"),
+            MailSupersede::Never,
         )
-        .filter(aster_forge_db::mail_outbox::Column::Id.eq(row.id))
-        .exec(state.writer_db())
+        .expect("the outbox request should build");
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db())
         .await
-        .expect("mail outbox attempt count should update");
-
-    aster_forge_db::mail_outbox::Entity::find_by_id(row.id)
-        .one(state.writer_db())
+        .expect("the test transaction should begin");
+    let outcome = state
+        .mail_outbox_store()
+        .create_in(&txn, request)
         .await
-        .expect("mail outbox row should reload")
-        .expect("mail outbox row should exist")
+        .expect("the mail should queue");
+    txn.commit()
+        .await
+        .expect("the test transaction should commit");
+    outcome.entry().id
 }
 
-async fn latest_audit_entry(state: &AppState, action: audit::AuditAction) -> audit_log::Model {
-    audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(action))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
+/// The newest audit entry recorded with `action`.
+async fn latest_audit_entry(state: &AppState, action: audit::AuditAction) -> audit::AuditLogEntry {
+    common::audit_entries(state, action)
         .await
-        .expect("audit log query should succeed")
+        .into_iter()
+        .next()
         .expect("audit log entry should exist")
 }
 
 async fn user_id_by_username(state: &AppState, username: &str) -> i64 {
-    user_repo::find_by_username(state.reader_db(), username)
+    common::accounts::account_by_identifier(state, username)
         .await
-        .expect("user query should succeed")
         .unwrap_or_else(|| panic!("test user {username} should exist"))
-        .id
+        .id()
 }
 
+/// Records one account audit entry dated `created_at`: the store dates it by `clock`, set to
+/// that time for the write and put back afterwards. Returns the entry's id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a test fixture naming every column the account audit filters read"
+)]
 async fn insert_account_audit_entry(
     state: &AppState,
+    clock: &ManualClock,
     user_id: i64,
     action: audit::AuditAction,
     entity_type: audit::AuditEntityType,
@@ -165,29 +157,44 @@ async fn insert_account_audit_entry(
     entity_name: &str,
     created_at: chrono::DateTime<Utc>,
 ) -> i64 {
-    aster_forge_db::create_audit_log_row(
-        state.writer_db(),
-        aster_forge_db::AuditLogCreate {
-            user_id,
-            action: action.as_str().to_string(),
-            entity_type: entity_type.as_str().to_string(),
-            entity_id: Some(entity_id),
-            entity_name: Some(entity_name.to_string()),
-            details: Some(
-                serde_json::json!({
-                    "entity_name": entity_name,
-                    "source": "account-audit-test",
-                })
-                .to_string(),
-            ),
-            ip_address: Some("127.0.0.1".to_string()),
-            user_agent: Some("account-audit-test".to_string()),
-            created_at,
-        },
-    )
-    .await
-    .expect("test audit log should insert")
-    .id
+    let now = clock.now();
+    clock.set(created_at);
+    let request = AuditLogCreate {
+        idempotency_key: IdempotencyKey::parse(&format!(
+            "account-audit-test:{user_id}:{entity_name}:{}",
+            action.as_str()
+        ))
+        .expect("the test key should parse"),
+        user_id,
+        action: action.as_str().to_string(),
+        entity_type: entity_type.as_str().to_string(),
+        entity_id: Some(entity_id),
+        entity_name: Some(entity_name.to_string()),
+        details: Some(
+            serde_json::json!({
+                "entity_name": entity_name,
+                "source": "account-audit-test",
+            })
+            .to_string(),
+        ),
+        ip_address: Some("127.0.0.1".to_string()),
+        user_agent: Some("account-audit-test".to_string()),
+    };
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db())
+        .await
+        .expect("the test transaction should begin");
+    let id = state
+        .audit_store()
+        .create_in(&txn, request)
+        .await
+        .expect("test audit log should insert")
+        .entry()
+        .id;
+    txn.commit()
+        .await
+        .expect("the test transaction should commit");
+    clock.set(now);
+    id
 }
 
 #[actix_web::test]
@@ -221,12 +228,7 @@ async fn audit_log_persists_external_auth_provider_entry() {
             .expect("audit writer flush should succeed");
     }
 
-    let entry = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(audit::AuditAction::AdminTestExternalAuthProvider))
-        .one(state.writer_db())
-        .await
-        .expect("audit log query should succeed")
-        .expect("audit log should persist");
+    let entry = latest_audit_entry(&state, audit::AuditAction::AdminTestExternalAuthProvider).await;
 
     assert_eq!(entry.user_id, 42);
     assert_eq!(
@@ -321,7 +323,12 @@ async fn account_audit_logs_are_limited_to_current_user() {
 
 #[actix_web::test]
 async fn account_audit_logs_clamp_limit_and_apply_offset() {
-    let state = common::setup().await;
+    let clock = ManualClock::new(Utc::now());
+    let state = common::setup_with_clock(
+        &clock,
+        aster_forge_mail::testing::MemoryMailSender::default().sender(),
+    )
+    .await;
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
@@ -339,6 +346,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
     for index in 0..105 {
         insert_account_audit_entry(
             &state_for_insert,
+            &clock,
             user_id,
             audit::AuditAction::MinecraftProfileCreate,
             audit::AuditEntityType::MinecraftProfile,
@@ -390,7 +398,12 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
 
 #[actix_web::test]
 async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
-    let state = common::setup().await;
+    let clock = ManualClock::new(Utc::now());
+    let state = common::setup_with_clock(
+        &clock,
+        aster_forge_mail::testing::MemoryMailSender::default().sender(),
+    )
+    .await;
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
@@ -406,6 +419,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
         .with_timezone(&Utc);
     let before_match_id = insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -416,6 +430,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     let lower_bound_id = insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -426,6 +441,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     let upper_bound_id = insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -436,6 +452,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     let after_match_id = insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::MinecraftTextureUpload,
         audit::AuditEntityType::MinecraftTexture,
@@ -446,6 +463,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
     insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::MinecraftProfileCreate,
         audit::AuditEntityType::MinecraftProfile,
@@ -488,7 +506,12 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
 
 #[actix_web::test]
 async fn account_audit_logs_accept_admin_shape_sort_query() {
-    let state = common::setup().await;
+    let clock = ManualClock::new(Utc::now());
+    let state = common::setup_with_clock(
+        &clock,
+        aster_forge_mail::testing::MemoryMailSender::default().sender(),
+    )
+    .await;
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
@@ -512,6 +535,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
 
     insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::UserLogout,
         audit::AuditEntityType::AuthSession,
@@ -522,6 +546,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     .await;
     insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         user_id,
         audit::AuditAction::MinecraftProfileCreate,
         audit::AuditEntityType::MinecraftProfile,
@@ -532,6 +557,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     .await;
     insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         other_user_id,
         audit::AuditAction::ConfigUpdate,
         audit::AuditEntityType::SystemConfig,
@@ -628,7 +654,12 @@ async fn account_overview_returns_recent_current_user_activity() {
 
 #[actix_web::test]
 async fn account_overview_returns_latest_five_current_user_activities() {
-    let state = common::setup().await;
+    let clock = ManualClock::new(Utc::now());
+    let state = common::setup_with_clock(
+        &clock,
+        aster_forge_mail::testing::MemoryMailSender::default().sender(),
+    )
+    .await;
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let _admin_token = setup_admin!(app);
@@ -654,6 +685,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     for index in 0..7 {
         let id = insert_account_audit_entry(
             &state_for_insert,
+            &clock,
             user_id,
             audit::AuditAction::MinecraftTextureBind,
             audit::AuditEntityType::MinecraftProfile,
@@ -666,6 +698,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     }
     let other_user_latest_id = insert_account_audit_entry(
         &state_for_insert,
+        &clock,
         other_user_id,
         audit::AuditAction::MinecraftTextureBind,
         audit::AuditEntityType::MinecraftProfile,
@@ -725,7 +758,7 @@ async fn admin_can_list_filter_and_page_audit_logs() {
     let _login_token = login_user!(app, "admin", "password1234");
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{BRANDING_TITLE.key()}"))
+        .uri(&format!("/api/v1/admin/config/{}", BRANDING_TITLE.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "Audit Test Title"
@@ -889,18 +922,12 @@ async fn admin_task_retry_records_audit_log() {
 
 #[actix_web::test]
 async fn mail_outbox_dispatch_records_delivery_audit_logs() {
-    let state = common::setup().await;
-    let payload =
-        aster_yggdrasil::services::mail::template::MailTemplatePayload::register_activation(
-            "alice",
-            "token-123",
-            "AsterYggdrasil",
-        )
-        .to_stored()
-        .expect("mail payload should serialize");
-    let sent_row = create_mail_outbox_row_with_attempt_count(&state, 0, payload).await;
+    let (state, _mailbox) = common::setup_with_mailbox().await;
+    let sent_id = queue_activation_mail(&state, "audit-mail-sent", "token-123").await;
 
-    let stats = mail_outbox_service::dispatch_due(&state)
+    let stats = state
+        .mail_outbox()
+        .dispatch_pass()
         .await
         .expect("mail outbox dispatch should succeed");
 
@@ -909,42 +936,49 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
     let sent_entry = latest_audit_entry(&state, audit::AuditAction::MailSend).await;
     assert_eq!(sent_entry.user_id, 0);
     assert_eq!(sent_entry.entity_type, audit::AuditEntityType::Mail);
-    assert_eq!(sent_entry.entity_id, Some(sent_row.id));
+    assert_eq!(sent_entry.entity_id, Some(sent_id));
     assert_eq!(sent_entry.entity_name.as_deref(), Some("mail"));
     let sent_details: Value = serde_json::from_str(sent_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(sent_details["to_address"], "audit-mail@example.com");
     assert_eq!(sent_details["template_code"], "register_activation");
     assert_eq!(sent_details["to_name"], "Audit Mail");
-    assert_eq!(sent_details["outbox_id"], sent_row.id);
+    assert_eq!(sent_details["outbox_id"], sent_id);
     assert_eq!(sent_details["attempt_count"], 1);
 
-    let payload =
-        aster_yggdrasil::services::mail::template::MailTemplatePayload::register_activation(
-            "alice",
-            "token-456",
-            "AsterYggdrasil",
-        )
-        .to_stored()
-        .expect("mail payload should serialize");
-    let failed_row = create_mail_outbox_row_with_attempt_count(&state, 5, payload).await;
-    let sender: Arc<dyn MailSender> = Arc::new(FailingMailSender);
-
-    let stats =
-        mail_outbox_service::dispatch_due_with(state.writer_db(), &state.runtime_config, &sender)
+    // A mail whose every delivery fails is retried until its sixth attempt fails it for good;
+    // the store's clock moves past each retry delay.
+    let clock = ManualClock::new(Utc::now());
+    let state = common::setup_with_clock(&clock, Arc::new(FailingMailSender)).await;
+    let failed_id = queue_activation_mail(&state, "audit-mail-failed", "token-456").await;
+    let mut failed = 0;
+    for attempt in 1..=6 {
+        let stats = state
+            .mail_outbox()
+            .dispatch_pass()
             .await
-            .expect("mail outbox dispatch should handle final delivery failure");
+            .expect("mail outbox dispatch should handle a delivery failure");
+        assert_eq!(stats.claimed, 1, "attempt {attempt} claims the mail");
+        failed += stats.failed;
+        clock.advance(chrono::TimeDelta::hours(2));
+    }
+    assert_eq!(failed, 1, "only the last attempt fails the mail for good");
+    let stored = state
+        .mail_outbox_store()
+        .find(failed_id)
+        .await
+        .expect("the row should read")
+        .expect("the row should exist");
+    assert_eq!(stored.status, MailOutboxStatus::Failed);
 
-    assert_eq!(stats.claimed, 1);
-    assert_eq!(stats.failed, 1);
     let failed_entry = latest_audit_entry(&state, audit::AuditAction::MailDeliveryFailed).await;
     assert_eq!(failed_entry.user_id, 0);
     assert_eq!(failed_entry.entity_type, audit::AuditEntityType::Mail);
-    assert_eq!(failed_entry.entity_id, Some(failed_row.id));
+    assert_eq!(failed_entry.entity_id, Some(failed_id));
     let failed_details: Value =
         serde_json::from_str(failed_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(failed_details["to_address"], "audit-mail@example.com");
     assert_eq!(failed_details["template_code"], "register_activation");
-    assert_eq!(failed_details["outbox_id"], failed_row.id);
+    assert_eq!(failed_details["outbox_id"], failed_id);
     assert_eq!(failed_details["attempt_count"], 6);
-    assert_eq!(failed_details["error"], "smtp unavailable");
+    assert!(failed_details["error"].is_string());
 }

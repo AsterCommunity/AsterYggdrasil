@@ -54,9 +54,9 @@ pub async fn setup_with_mailbox() -> (AppState, MemoryMailSender) {
     let database_url = database::resolve_test_database_url().await;
     let mailbox = MemoryMailSender::default();
     let state = build_state(
-        migrated_database(&database_url).await,
+        migrated_database(&database_url, system_clock()).await,
         test_config(&database_url),
-        mailbox.clone(),
+        mailbox.sender(),
     )
     .await;
     (state, mailbox)
@@ -69,9 +69,9 @@ pub async fn setup_with_config(edit: impl FnOnce(&mut Config)) -> AppState {
     let mut config = test_config(&database_url);
     edit(&mut config);
     build_state(
-        migrated_database(&database_url).await,
+        migrated_database(&database_url, system_clock()).await,
         config,
-        MemoryMailSender::default(),
+        MemoryMailSender::default().sender(),
     )
     .await
 }
@@ -112,9 +112,9 @@ pub fn memory_cache_config() -> aster_forge_cache::CacheConfig {
 
 pub async fn setup_with_database_url(database_url: &str) -> AppState {
     build_state(
-        migrated_database(database_url).await,
+        migrated_database(database_url, system_clock()).await,
         test_config(database_url),
-        MemoryMailSender::default(),
+        MemoryMailSender::default().sender(),
     )
     .await
 }
@@ -124,9 +124,9 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
 /// second server process would have.
 pub async fn connect_peer_instance(database_url: &str) -> AppState {
     build_state(
-        open_database(database_url).await,
+        open_database(database_url, system_clock()).await,
         test_config(database_url),
-        MemoryMailSender::default(),
+        MemoryMailSender::default().sender(),
     )
     .await
 }
@@ -152,34 +152,62 @@ pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::ra
     (first, second, guard)
 }
 
-/// An opened, migrated database: the handles and Forge's proof its tables were migrated.
+/// An opened, migrated database: the handles, Forge's proof its tables were migrated, and the
+/// clock the stores connected from that proof read.
 struct TestDatabase {
     handles: aster_forge_db::DbHandles,
     ready: ForgeReady,
+    clock: aster_forge_db::clock::Clock,
+}
+
+/// The process clock over the system wall clock, as startup builds it.
+fn system_clock() -> aster_forge_db::clock::Clock {
+    aster_yggdrasil::runtime::clock::system_clock()
+}
+
+/// [`setup`] on `clock`, sending mail through `mail_sender`: every Forge store (audit entries,
+/// the mail outbox, settings) dates its rows by the clock, for tests that need rows at chosen
+/// times or a mail retry that is due. Accounts and sessions keep the system clock.
+pub async fn setup_with_clock(
+    clock: &aster_forge_utils::time::ManualClock,
+    mail_sender: Arc<dyn aster_forge_mail::MailSender>,
+) -> AppState {
+    let database_url = database::resolve_test_database_url().await;
+    let clock = aster_forge_db::clock::Clock::new(Arc::new(clock.clone()));
+    build_state(
+        migrated_database(&database_url, clock).await,
+        test_config(&database_url),
+        mail_sender,
+    )
+    .await
 }
 
 /// Opens `database_url` and runs the migrations as startup does. On an already migrated
 /// database (a peer instance, a MySQL schema clone) the run applies nothing and only returns
 /// the proof the stores connect from.
-async fn open_database(database_url: &str) -> TestDatabase {
+async fn open_database(database_url: &str, clock: aster_forge_db::clock::Clock) -> TestDatabase {
     let writer = database::open_writer(database_url).await;
-    let ready = aster_yggdrasil_migration::Migrator::run(
-        writer.writer(),
-        aster_yggdrasil::runtime::clock::system_clock(),
-        &secret_keys(),
-    )
-    .await
-    .expect("test database migrations should run");
+    let ready =
+        aster_yggdrasil_migration::Migrator::run(writer.writer(), clock.clone(), &secret_keys())
+            .await
+            .expect("test database migrations should run");
     let handles = writer
         .attach_reader()
         .await
         .expect("the test database reader should attach");
-    TestDatabase { handles, ready }
+    TestDatabase {
+        handles,
+        ready,
+        clock,
+    }
 }
 
 /// A fresh database for `database_url`, migrated and seeded as a first start seeds it:
 /// the setting defaults, the built-in session forward servers and the signature key.
-async fn migrated_database(database_url: &str) -> TestDatabase {
+async fn migrated_database(
+    database_url: &str,
+    clock: aster_forge_db::clock::Clock,
+) -> TestDatabase {
     if database::should_use_mysql_schema_template(database_url) {
         let writer = database::open_writer(database_url).await;
         database::clone_mysql_schema_from_template(writer.writer()).await;
@@ -188,7 +216,7 @@ async fn migrated_database(database_url: &str) -> TestDatabase {
             .await
             .expect("the schema clone connection should close");
     }
-    let database = open_database(database_url).await;
+    let database = open_database(database_url, clock).await;
     let system_config = system_config_store(&database.ready);
     let writer = database.handles.writer();
     aster_yggdrasil::services::ops::config::ensure_defaults(&system_config)
@@ -257,13 +285,16 @@ fn test_config(database_url: &str) -> Config {
 async fn build_state(
     database: TestDatabase,
     config: Config,
-    mailbox: MemoryMailSender,
+    mail_sender: Arc<dyn aster_forge_mail::MailSender>,
 ) -> AppState {
-    let TestDatabase { handles, ready } = database;
+    let TestDatabase {
+        handles,
+        ready,
+        clock,
+    } = database;
     let config = Arc::new(config);
     let _ = aster_yggdrasil::config::set_config_for_test(Arc::clone(&config));
 
-    let clock = aster_yggdrasil::runtime::clock::system_clock();
     let system_config = system_config_store(&ready);
     let runtime_config = Arc::new(
         aster_yggdrasil::config::RuntimeConfig::load_at_startup(
@@ -280,7 +311,6 @@ async fn build_state(
         .expect("the test mail outbox store should connect");
     let cache = test_cache(&config.cache).await;
     let audit_writer = Arc::new(AuditWriter::new(audit_store.clone()));
-    let mail_sender = mailbox.sender();
     let mail_outbox = mail_outbox(
         mail_outbox_store.clone(),
         OutboxMailHandler::new(OutboxMailHandlerParts {
