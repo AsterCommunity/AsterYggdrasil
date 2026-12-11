@@ -9,7 +9,7 @@ use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{
     auth_session_repo, contact_verification_token_repo, passkey_repo, user_repo,
 };
-use aster_yggdrasil::entities::{audit_log, auth_session, contact_verification_token, passkey};
+use aster_yggdrasil::entities::{auth_session, contact_verification_token, passkey};
 use aster_yggdrasil::types::{
     auth::TokenType, auth::VerificationChannel, auth::VerificationPurpose,
     passkey::StoredPasskeyCredential, user::UserRole, user::UserStatus,
@@ -2517,16 +2517,14 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .expect("audit lookup should succeed")
-        .into_iter()
-        .find(|entry| {
-            entry.action.to_string() == "admin_create_user"
-                && entry.entity_name.as_deref() == Some("generated-user")
-        })
-        .expect("admin create user audit should exist");
+    let audit = common::audit_entries(
+        &state,
+        aster_yggdrasil::services::ops::audit::AuditAction::AdminCreateUser,
+    )
+    .await
+    .into_iter()
+    .find(|entry| entry.entity_name.as_deref() == Some("generated-user"))
+    .expect("admin create user audit should exist");
     let details = audit.details.unwrap_or_default();
     assert!(details.contains("\"temporary_password_generated\":true"));
     assert!(details.contains("\"must_change_password\":true"));
@@ -2605,14 +2603,14 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let update_details: Vec<String> = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .expect("audit lookup should succeed")
-        .into_iter()
-        .filter(|entry| entry.action.to_string() == "admin_update_user")
-        .filter_map(|entry| entry.details)
-        .collect();
+    let update_details: Vec<String> = common::audit_entries(
+        &state,
+        aster_yggdrasil::services::ops::audit::AuditAction::AdminUpdateUser,
+    )
+    .await
+    .into_iter()
+    .filter_map(|entry| entry.details)
+    .collect();
     assert!(
         update_details
             .iter()
@@ -3348,13 +3346,16 @@ async fn password_reset_rotates_session_sends_notice_and_records_audit() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let actions: Vec<String> = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|entry| entry.action.to_string())
-        .collect();
+    let actions: Vec<String> = aster_yggdrasil::services::ops::audit::recent(
+        &state,
+        aster_yggdrasil::services::ops::audit::AuditLogFilters::default(),
+        200,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|entry| entry.action.as_str().to_string())
+    .collect();
     assert!(actions.contains(&"user_request_password_reset".to_string()));
     assert!(actions.contains(&"user_confirm_password_reset".to_string()));
 }

@@ -60,9 +60,10 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
         "external_auth_providers",
         "external_auth_identities",
         "external_auth_login_flows",
-        "system_config",
-        "audit_logs",
+        "aster_forge_system_config",
+        "aster_forge_audit_logs",
         "background_tasks",
+        "aster_forge_migrations",
         "seaql_migrations",
     ] {
         assert!(

@@ -6,7 +6,7 @@ mod common;
 use actix_web::test;
 use aster_forge_mail::MailTemplateCode;
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
-use aster_yggdrasil::entities::{audit_log, mail_outbox, user_invitation};
+use aster_yggdrasil::entities::{mail_outbox, user_invitation};
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil::types::user::UserInvitationStatus;
 use chrono::{DateTime, Duration, Utc};
@@ -387,15 +387,8 @@ async fn test_invitation_create_and_revoke_audit_invitation_entity() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let entries = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.is_in([
-            AuditAction::AdminCreateInvitation,
-            AuditAction::AdminRevokeInvitation,
-        ]))
-        .order_by_asc(audit_log::Column::Id)
-        .all(&db)
-        .await
-        .expect("audit log query should succeed");
+    let mut entries = common::audit_entries(&state, AuditAction::AdminCreateInvitation).await;
+    entries.extend(common::audit_entries(&state, AuditAction::AdminRevokeInvitation).await);
 
     let create = entries
         .iter()
