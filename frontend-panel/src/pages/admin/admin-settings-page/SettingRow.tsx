@@ -69,7 +69,13 @@ export function SettingRow({
 							{t("settings_status_unsaved")}
 						</span>
 					) : null}
-					{config.is_sensitive ? (
+					{config.sealed ? (
+						<span className="text-xs text-muted-foreground">
+							{config.sealed === "set"
+								? t("settings_status_sealed_set")
+								: t("settings_status_sealed_not_set")}
+						</span>
+					) : config.is_sensitive ? (
 						<span className="text-xs text-muted-foreground">
 							{t("settings_status_sensitive")}
 						</span>

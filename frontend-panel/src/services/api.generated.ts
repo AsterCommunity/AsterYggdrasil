@@ -3816,6 +3816,11 @@ export interface components {
             description: string;
             /** @description I18n key for the field description. */
             description_i18n_key: string;
+            /**
+             * @description Whether the value is stored sealed with the master key: write-only, the admin API only
+             *     says whether it is set.
+             */
+            is_sealed: boolean;
             /** @description Whether the value must be redacted in listings and audit records. */
             is_sensitive: boolean;
             /** @description Stable config key this descriptor describes. */
@@ -4964,6 +4969,7 @@ export interface components {
                 namespace: string;
                 /** @description Whether changes only apply after a process restart. */
                 requires_restart: boolean;
+                sealed?: components["schemas"]["SealedValueState"] | null;
                 /** @description Where the effective value came from (default, file, database). */
                 source: components["schemas"]["ConfigSource"];
                 /** @description Last modification time (UTC). */
@@ -6793,6 +6799,11 @@ export interface components {
             summary?: string | null;
             system_health?: components["schemas"]["RuntimeSystemHealthResult"] | null;
         };
+        /**
+         * @description Whether a setting stored sealed holds a value.
+         * @enum {string}
+         */
+        SealedValueState: "set" | "not_set";
         /** @description Opaque pagination cursor matching the sort order of a server listing. */
         SessionForwardServerCursor: {
             /** @description Cursor for call-order listings (enabled, priority, id). */
@@ -6892,6 +6903,7 @@ export interface components {
             namespace: string;
             /** @description Whether changes only apply after a process restart. */
             requires_restart: boolean;
+            sealed?: components["schemas"]["SealedValueState"] | null;
             /** @description Where the effective value came from (default, file, database). */
             source: components["schemas"]["ConfigSource"];
             /** @description Last modification time (UTC). */
@@ -8185,6 +8197,11 @@ export interface operations {
                             description: string;
                             /** @description I18n key for the field description. */
                             description_i18n_key: string;
+                            /**
+                             * @description Whether the value is stored sealed with the master key: write-only, the admin API only
+                             *     says whether it is set.
+                             */
+                            is_sealed: boolean;
                             /** @description Whether the value must be redacted in listings and audit records. */
                             is_sensitive: boolean;
                             /** @description Stable config key this descriptor describes. */
@@ -8309,6 +8326,7 @@ export interface operations {
                             namespace: string;
                             /** @description Whether changes only apply after a process restart. */
                             requires_restart: boolean;
+                            sealed?: components["schemas"]["SealedValueState"] | null;
                             /** @description Where the effective value came from (default, file, database). */
                             source: components["schemas"]["ConfigSource"];
                             /** @description Last modification time (UTC). */

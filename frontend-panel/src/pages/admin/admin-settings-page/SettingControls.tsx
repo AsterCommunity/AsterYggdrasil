@@ -20,6 +20,15 @@ import {
 } from "./settingsCategories";
 import { createDraftArrayRow, type DraftValue } from "./settingsDraft";
 
+/**
+ * The signing key pair: written only by the rotate action (and at startup), never through the
+ * settings form, so it is shown, not edited.
+ */
+const SIGNING_KEY_PAIR = new Set([
+	"yggdrasil_signature_private_key",
+	"yggdrasil_signature_public_key",
+]);
+
 export function SettingControl({
 	config,
 	draft,
@@ -38,6 +47,19 @@ export function SettingControl({
 	labelledById?: string;
 }) {
 	const { t } = useTranslation();
+	if (SIGNING_KEY_PAIR.has(config.key)) {
+		return <SigningKeyPairControl config={config} controlId={controlId} />;
+	}
+	if (config.sealed) {
+		return (
+			<SealedControl
+				config={config}
+				draft={draft}
+				onChange={onChange}
+				controlId={controlId}
+			/>
+		);
+	}
 	if (config.value_type === "boolean") {
 		return (
 			<BooleanControl draft={draft} onChange={onChange} controlId={controlId} />
@@ -109,6 +131,87 @@ export function SettingControl({
 				onChange({ ...draft, text: event.currentTarget.value })
 			}
 			className={config.is_sensitive ? "font-mono" : undefined}
+		/>
+	);
+}
+
+/**
+ * A setting stored sealed: its value is never shown. Typing replaces it on save, "Clear" removes
+ * it; leaving it blank keeps it.
+ */
+function SealedControl({
+	config,
+	draft,
+	onChange,
+	controlId,
+}: {
+	config: SystemConfig;
+	draft: DraftValue;
+	onChange: (draft: DraftValue) => void;
+	controlId?: string;
+}) {
+	const { t } = useTranslation();
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<Input
+				id={controlId}
+				type="password"
+				autoComplete="new-password"
+				value={draft.text}
+				disabled={draft.clear}
+				placeholder={
+					draft.clear
+						? t("settings_sealed_clear_pending")
+						: t("settings_sealed_replace_placeholder")
+				}
+				onChange={(event) =>
+					onChange({ ...draft, text: event.currentTarget.value, clear: false })
+				}
+				className="min-w-0 flex-1 font-mono"
+			/>
+			{config.sealed === "set" ? (
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					onClick={() =>
+						onChange(
+							draft.clear
+								? { ...draft, clear: false }
+								: { text: "", array: [], arrayRows: [], clear: true },
+						)
+					}
+				>
+					{draft.clear ? t("settings_sealed_keep") : t("settings_sealed_clear")}
+				</Button>
+			) : null}
+		</div>
+	);
+}
+
+/** The signing key pair, read-only: the public key as stored, the private key's status only. */
+function SigningKeyPairControl({
+	config,
+	controlId,
+}: {
+	config: SystemConfig;
+	controlId?: string;
+}) {
+	const { t } = useTranslation();
+	if (config.sealed) {
+		return (
+			<p id={controlId} className="text-sm text-muted-foreground">
+				{t("settings_signing_key_rotate_hint")}
+			</p>
+		);
+	}
+	return (
+		<Textarea
+			id={controlId}
+			readOnly
+			value={typeof config.value === "string" ? config.value : ""}
+			rows={6}
+			className="font-mono text-xs"
 		/>
 	);
 }
