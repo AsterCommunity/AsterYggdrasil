@@ -145,15 +145,18 @@ async fn create_runtime_cache(
 }
 
 #[cfg(test)]
+mod seeded_tests;
+
+#[cfg(test)]
 mod observability_startup_tests {
     use super::prepare_common_state;
     use crate::config::Config;
     use std::{path::PathBuf, sync::Arc};
 
-    struct TestRuntimeRoot(PathBuf);
+    pub(super) struct TestRuntimeRoot(PathBuf);
 
     impl TestRuntimeRoot {
-        fn create() -> Self {
+        pub(super) fn create() -> Self {
             let root = std::env::temp_dir().join(format!(
                 "aster-yggdrasil-runtime-test-{}",
                 uuid::Uuid::new_v4()
@@ -162,7 +165,7 @@ mod observability_startup_tests {
             Self(root)
         }
 
-        fn path(&self) -> &std::path::Path {
+        pub(super) fn path(&self) -> &std::path::Path {
             &self.0
         }
     }
@@ -173,7 +176,7 @@ mod observability_startup_tests {
         }
     }
 
-    fn isolated_config(root: &std::path::Path) -> Config {
+    pub(super) fn isolated_config(root: &std::path::Path) -> Config {
         let mut config = Config::default();
         config.database.url = Some(
             format!(
