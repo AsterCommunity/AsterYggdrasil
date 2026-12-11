@@ -28,6 +28,7 @@
 - **添加通行密钥需要最近登录过**（10 分钟内），否则请先重新登录。
 - **登录设备列表只显示有效会话。** 已退出和已过期的会话不再出现。
 - **登录拒绝只有一种回答。** 密码错误、账号不存在、账号被禁用或等待激活，都回答"凭据无效"。
+- **登录退避按用户名和客户端来源分别计数。** 来自同一来源（一个 IPv4 地址，或一个 IPv6 /64）的连续失败，不再拖慢其他来源的登录。启动器 `authenticate` 前的按用户名限流仍跨来源生效。
 - **旧的密码哈希**会在下次登录时自动升级。
 - **未配置邮件发送时，不再提供只能靠邮件完成的操作。** 在 SMTP 主机和发件地址都配置好之前，登录页没有"忘记密码"链接，重置密码页会说明无法通过邮件重置（请联系管理员设置临时密码），账号设置中也不提供更换邮箱（取消之前发起的更换仍然可用）。
 
@@ -36,6 +37,7 @@
 - **只能靠邮件工作的设置需要先配置邮件发送。** 在配置好邮件发送（`mail_smtp_host` 和 `mail_from_address`）之前，开启注册激活（`auth_register_activation_enabled`）或邮箱登录验证码（`auth_email_code_login_enabled`）会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。错误信息会指出需要先修改哪一项。
 - **升级时，若这类开关已开启但未配置邮件发送，会被自动关闭**，并在服务器日志中输出一条警告，写明是哪项设置。这种状态在升级前就从未生效：激活邮件根本发不出去，新注册的账号一直停在等待激活。已经在等待激活的账号，可以在管理后台的用户页面点击**激活账号**恢复：其邮箱不经邮件确认直接被接受，随后即可登录。
 - **第一个账号不再特殊。** 管理员之间可以互相管理；只有最后一个活跃管理员不能被禁用、降级或删除。
+- **暂时不能取消已要求的强制改密。** 用户设置新密码后该要求自动解除。这是临时限制：后续版本中管理员将可以再次取消该要求（AsterForge#720）。
 - **删除用户分两步。** 账号的会话、启动器会话、通行密钥和关联登录立即结束，用户名立即释放；随后由后台任务（任务列表中的 `account_purge`）删除其 Minecraft 档案、材质和头像。
 - **管理操作由账号内核审计**，记录操作的管理员，并与操作在同一事务中写入。
 - **外部登录：**
@@ -46,8 +48,10 @@
   - 提供方的客户端密钥加密保存。
 - **用户列表显示每个账号的邮箱状态**（等待激活、未核实、假定、已确认），不再显示活跃会话数。
 - **邮件审计记录带有 `details.correlation_id`。**
+- **永久性投递失败不再重试。** SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败。
+- **管理概览把暂时失效的启动器令牌计为活跃。** 因档案改名而暂时失效的启动器令牌仍是有效会话，所以计入活跃启动器令牌数。
 - **数据库错误不再在响应中暴露驱动文本。**
-- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited` 和 `auth.password_change_waiver_unsupported`（管理员传 `must_change_password: false` 时拒绝）；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
+- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited` 和 `auth.password_change_waiver_unsupported`（管理员传 `must_change_password: false` 时暂时拒绝；管理员重新可以取消该要求后，这一拒绝会撤销，见 AsterForge#720）；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
 - **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。
 
 ## 设置取值范围

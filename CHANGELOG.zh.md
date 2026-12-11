@@ -23,10 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，待确认的邮箱更换被丢弃，请重新申请。待处理的邀请被清空、未发出的邀请邮件被丢弃，请重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
   - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
   - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
-  - 管理员不能再取消已要求的强制改密：`PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会被拒绝（`400 auth.password_change_waiver_unsupported`），请求中的其他改动也不会生效。用户设置新密码后该要求自动解除。
+  - 管理员暂时不能取消已要求的强制改密：`PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会被拒绝（`400 auth.password_change_waiver_unsupported`），请求中的其他改动也不会生效。用户设置新密码后该要求自动解除。这是临时限制：管理员重新可以取消该要求后（AsterForge#720），这一拒绝会撤销。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
-  - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
-  - 登录拒绝统一回答 `auth.credentials_failed`；被禁用和待激活的账号不再有单独的错误码。旧密码哈希在下次登录时升级。
+  - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
+  - 接受邀请创建的账号，邮箱状态为“假定”，而不是已确认。
+  - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（任务列表中的 `account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
+  - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
+  - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
+  - SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败，不再重试到次数用尽。
+  - 管理概览中的活跃启动器令牌数，包含因档案改名而暂时失效的令牌：它们仍是有效会话。
+  - 登录拒绝统一回答 `auth.credentials_failed`；被禁用和待激活的账号不再有单独的错误码，无论密码是否正确。旧密码哈希在下次登录时升级。
   - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天；任务保留 ≤ 10 年。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，并且修改后需要重启。** 已存值超出范围会拒绝启动并给出键名。
   - 无效的 `trusted_proxies` 条目和无法表示的限流档位会拒绝启动；会检查 Redis 淘汰策略。首尾带空白的主密钥会被拒绝。首次启动会重写 `config.toml`（备份为 `config.toml.bak-*`）；`ASTER__CONFIG_SYNC__TOPIC` 会被拒绝。数据库错误不再暴露驱动文本。
   - 外部登录：不再按邮箱自动关联（邮箱已占用时提示"先登录再关联"）；`auto_provision_enabled` 改为账号创建方式，`auto_link_verified_email_enabled` 已移除；受信任的 Microsoft 租户改存租户 UUID（请启用 `xms_edov` 可选声明）；提供方接口仅限管理员，运营人员失去外部认证提供方权限；提供方密钥加密保存。 `require_email_verified` 同样移除（提供方是否为地址担保取决于其已验证声明、新增的权威域名和类型）。提供方密钥用新的 `[secrets] master_key` 加密保存，该密钥首次启动时生成：同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。已绑定的身份随提供方一并删除。
@@ -34,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 外部登录页面：登录页上的密码绑定已移除。本站已有账户使用该邮箱时，账户本人登录后在新的绑定页（`/app/external-auth/link`）绑定外部账户；提供方无法担保的邮箱在 `/app/external-auth/confirm-email` 通过邮件确认，且须在发起登录的浏览器中完成。API：移除 `POST /api/v1/auth/external-auth/password-link`；`email-verification/start` 接收 `{pending, email}`，`email-verification/confirm` 改为携带 `{pending, token}` 的 `POST`；新增 `GET`/`POST /api/v1/auth/external-auth/link` 与 `POST /api/v1/auth/external-auth/link/decline`。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
-  - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
+  - `POST /api/v1/auth/login`:禁用或待激活账号与未知账号一样返回 `401 auth.credentials_failed`,不再有单独的错误码(见上方 AsterForge beta.1 条目)。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
   - 把衣柜材质的模型改成拥有者已收藏的材质/模型组合时返回 `400 wardrobe.texture_duplicate`。(#91、#96)
 
