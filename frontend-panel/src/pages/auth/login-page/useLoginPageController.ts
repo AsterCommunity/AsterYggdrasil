@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
-import { useExternalAuthRecovery } from "@/components/auth/useExternalAuthRecovery";
+import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { existingPasswordSchema } from "@/lib/validation";
@@ -153,15 +153,7 @@ export function useLoginPageController() {
 	const returnTo = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
 	const captchaRequired = captchaConfig.enabled && captchaConfig.login_required;
 	const captcha = useCaptchaChallenge(captchaRequired);
-	const {
-		externalAuthRecovery,
-		submitRecovery,
-		clearRecovery,
-		changeRecoveryEmail,
-		changeRecoveryMode,
-		changeRecoveryPassword,
-		changeRecoveryPasswordIdentifier,
-	} = useExternalAuthRecovery({ email: "", identifier });
+	useAuthCallbackToasts();
 
 	useEffect(() => {
 		void import("@/lib/pwaWarmup").then(({ warmupLoginSuccessPath }) => {
@@ -208,10 +200,6 @@ export function useLoginPageController() {
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (externalAuthRecovery) {
-			await submitRecovery();
-			return;
-		}
 
 		const validation = loginFormSchema.safeParse({ identifier, password });
 		if (!validation.success) {
@@ -321,7 +309,6 @@ export function useLoginPageController() {
 		passkeySubmitting,
 		passkeySupported,
 		showPasskeyLogin: passkeyLoginEnabled,
-		externalAuthRecovery,
 		submitDisabled,
 		submitLabel: t("nav.login"),
 		passwordScore: 0,
@@ -344,11 +331,6 @@ export function useLoginPageController() {
 		onAcceptedTermsChange: () => {},
 		onPasskeyLogin: () => void startPasskeyLogin(),
 		onExternalLogin: (provider) => void startExternalLogin(provider),
-		onExternalAuthRecoveryBack: clearRecovery,
-		onExternalAuthRecoveryEmailChange: changeRecoveryEmail,
-		onExternalAuthRecoveryIdentifierChange: changeRecoveryPasswordIdentifier,
-		onExternalAuthRecoveryModeChange: changeRecoveryMode,
-		onExternalAuthRecoveryPasswordChange: changeRecoveryPassword,
 		onResetAccountOptions: () => {},
 	};
 

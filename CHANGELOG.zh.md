@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天；任务保留 ≤ 10 年。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，并且修改后需要重启。** 已存值超出范围会拒绝启动并给出键名。
   - 无效的 `trusted_proxies` 条目和无法表示的限流档位会拒绝启动；会检查 Redis 淘汰策略。首尾带空白的主密钥会被拒绝。首次启动会重写 `config.toml`（备份为 `config.toml.bak-*`）；`ASTER__CONFIG_SYNC__TOPIC` 会被拒绝。数据库错误不再暴露驱动文本。
   - 外部登录：不再按邮箱自动关联（邮箱已占用时提示"先登录再关联"）；`auto_provision_enabled` 改为账号创建方式，`auto_link_verified_email_enabled` 已移除；受信任的 Microsoft 租户改存租户 UUID（请启用 `xms_edov` 可选声明）；提供方接口仅限管理员，运营人员失去外部认证提供方权限；提供方密钥加密保存。 `require_email_verified` 同样移除（提供方是否为地址担保取决于其已验证声明、新增的权威域名和类型）。提供方密钥用新的 `[secrets] master_key` 加密保存，该密钥首次启动时生成：同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。已绑定的身份随提供方一并删除。
+  - 外部登录页面：登录页上的密码绑定已移除。本站已有账户使用该邮箱时，账户本人登录后在新的绑定页（`/app/external-auth/link`）绑定外部账户；提供方无法担保的邮箱在 `/app/external-auth/confirm-email` 通过邮件确认，且须在发起登录的浏览器中完成。API：移除 `POST /api/v1/auth/external-auth/password-link`；`email-verification/start` 接收 `{pending, email}`，`email-verification/confirm` 改为携带 `{pending, token}` 的 `POST`；新增 `GET`/`POST /api/v1/auth/external-auth/link` 与 `POST /api/v1/auth/external-auth/link/decline`。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。

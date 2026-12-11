@@ -11,10 +11,6 @@ import type {
 	CheckResp,
 	EmailChangeConfirmed,
 	EmailChangeRequested,
-	ExternalAuthEmailVerificationStartRequest,
-	ExternalAuthEmailVerificationStartResponse,
-	ExternalAuthFinishLoginResponse,
-	ExternalAuthPasswordLinkRequest,
 	LoginRequest,
 	OperationData,
 	OperationPath,
@@ -441,21 +437,5 @@ export const authService = {
 			AuthTokenResponse,
 			{ flow_id: string; credential: unknown }
 		>("/auth/passkeys/login/finish", { flow_id: flowId, credential });
-	},
-	startExternalAuthEmailVerification: (
-		data: ExternalAuthEmailVerificationStartRequest,
-	) =>
-		api.post<
-			ExternalAuthEmailVerificationStartResponse,
-			OperationRequestBody<"auth_external_auth_start_email_verification">
-		>("/auth/external-auth/email-verification/start", data),
-	linkExternalAuthWithPassword: async (
-		data: ExternalAuthPasswordLinkRequest,
-	) => {
-		invalidateAuthServiceCaches();
-		return api.post<
-			ExternalAuthFinishLoginResponse,
-			OperationRequestBody<"auth_external_auth_link_with_password">
-		>("/auth/external-auth/password-link", data);
 	},
 };

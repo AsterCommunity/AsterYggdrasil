@@ -1184,13 +1184,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Consumes an external-login email verification token, completing the login
-         *     with session cookies or redirecting to a status-bearing login URL.
-         */
-        get: operations["auth_external_auth_confirm_email_verification"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Confirms the mail step with its mailed link, in the browser that started the sign-in. */
+        post: operations["auth_external_auth_confirm_email_verification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1206,11 +1203,43 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Queues the verification email for a pending external login so the address
-         *     can be confirmed before the session is issued.
-         */
+        /** Mails a link confirming an address for a pending sign-in started in this browser. */
         post: operations["auth_external_auth_start_email_verification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/external-auth/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Describes the pending sign-in started in this browser, for the signed-in account's link page. */
+        get: operations["auth_external_auth_describe_link"];
+        put?: never;
+        /** Links the pending sign-in started in this browser to the signed-in account. */
+        post: operations["auth_external_auth_complete_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/external-auth/link/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Declines the pending sign-in started in this browser. */
+        post: operations["auth_external_auth_decline_link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1249,26 +1278,6 @@ export interface paths {
         post?: never;
         /** Unlinks one external identity from the current user's account. */
         delete: operations["auth_external_auth_delete_link"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/external-auth/password-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Links an external identity from a pending login flow to an existing account
-         *     by password confirmation, issuing session cookies on success.
-         */
-        post: operations["auth_external_auth_link_with_password"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5382,38 +5391,24 @@ export interface components {
             /** @description Opaque flow state that ties the callback to the started login flow. */
             state?: string | null;
         };
-        /**
-         * @description Body for submitting the email address to verify inside a pending
-         *     external auth email verification flow.
-         */
-        ExternalAuthEmailVerificationStartRequest: {
-            /**
-             * @description Email address to verify; must be allowed by the provider's domain
-             *     allowlist when one is configured.
-             */
-            email: string;
-            /**
-             * @description Opaque `oev_` flow token issued with the
-             *     [`ExternalAuthCallbackOutcome::EmailVerificationRequired`] outcome.
-             */
-            flow_token: string;
+        /** @description Body confirming the mail step with its mailed link. */
+        ExternalAuthMailStepConfirmRequest: {
+            /** @description The pending sign-in's public id, from the mailed link. */
+            pending: string;
+            /** @description The mailed link's secret. */
+            token: string;
         };
-        /**
-         * @description Response body describing the session state after an external-auth flow
-         *     completes without a browser redirect.
-         */
-        ExternalAuthFinishLoginResponse: {
-            /**
-             * Format: int64
-             * @description Access token lifetime in seconds, when a session was established.
-             */
-            expires_in?: number | null;
-            /** @description Pending email-verification flow token, when verification is required. */
-            flow_token?: string | null;
-            /** @description Frontend path to return the user to once login completes. */
-            return_path?: string | null;
-            /** @description Login outcome, e.g. `authenticated` or `password_change_required`. */
-            status: string;
+        /** @description Body asking the mail step to mail a link confirming an address. */
+        ExternalAuthMailStepRequest: {
+            /** @description The address to confirm. */
+            email: string;
+            /** @description The pending sign-in's public id, from the mail step page's URL. */
+            pending: string;
+        };
+        /** @description Body naming a pending sign-in on the link page. */
+        ExternalAuthPendingSignInRequest: {
+            /** @description The pending sign-in's public id, from the link page's URL. */
+            pending: string;
         };
         /**
          * @description One external identity linked to a user, as returned by the account
@@ -5452,24 +5447,6 @@ export interface components {
             subject: string;
             /** @description When the link row was last updated (snapshot refresh or rename). */
             updated_at: string;
-        };
-        /**
-         * @description Body for linking a pending external identity to an existing local account
-         *     by proving the account password instead of going through email verification.
-         */
-        ExternalAuthPasswordLinkRequest: {
-            /**
-             * @description Opaque `oev_` flow token issued with the
-             *     [`ExternalAuthCallbackOutcome::EmailVerificationRequired`] outcome.
-             */
-            flow_token: string;
-            /** @description Local username or email of the account to link the identity to. */
-            identifier: string;
-            /**
-             * @description Plaintext account password; verified against the stored Argon2 hash and
-             *     never persisted.
-             */
-            password: string;
         };
         /**
          * @description Sign-in flow dialect used to talk to an external provider.
@@ -5604,6 +5581,48 @@ export interface components {
              */
             authorization_url: string;
         };
+        /** @description What the link page shows. */
+        ExternalLinkDescription: {
+            /** @description Whether that address belongs to another account here. */
+            address_has_another_account: boolean;
+            /** @description Its address, only when the provider reported it verified. */
+            email?: string | null;
+            /** @description The external account: its login, else its id at the provider. */
+            external_account: string;
+            /** @description The provider's name. */
+            provider_display_name: string;
+            /** @description The provider's icon. */
+            provider_icon_url?: string | null;
+            /** @description The provider's kind. */
+            provider_kind: components["schemas"]["ExternalAuthProviderKind"];
+        };
+        /** @description The link page's answer. */
+        ExternalLinkResponse: {
+            /** @description Linked now, or already. */
+            status: components["schemas"]["ExternalLinkStatus"];
+        };
+        /**
+         * @description What linking did.
+         * @enum {string}
+         */
+        ExternalLinkStatus: "linked" | "already_linked";
+        /** @description The mail step's confirmation. */
+        ExternalMailStepConfirmResponse: {
+            /**
+             * Format: int64
+             * @description The access token's lifetime in seconds, when signed in.
+             */
+            expires_in?: number | null;
+            /** @description Where the app goes after a sign-in. */
+            return_path?: string | null;
+            /** @description How it ended. */
+            status: components["schemas"]["ExternalMailStepStatus"];
+        };
+        /**
+         * @description How the mail step's confirmation ended.
+         * @enum {string}
+         */
+        ExternalMailStepStatus: "authenticated" | "password_change_required" | "access_review_required" | "sign_in_to_link" | "paste_in_starting_window";
         /**
          * @description Request body for handling a texture report; shared by the resolve and
          *     reject endpoints.
@@ -13495,21 +13514,41 @@ export interface operations {
     };
     auth_external_auth_confirm_email_verification: {
         parameters: {
-            query?: {
-                /**
-                 * @description Single-use verification token from the email link; consumed on first
-                 *     successful confirm.
-                 */
-                token?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalAuthMailStepConfirmRequest"];
+            };
+        };
         responses: {
-            /** @description External auth email verification completed and redirected */
-            302: {
+            /** @description Signed in (session cookies set), sign in and link, or paste the link in the starting window */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description The mail step's confirmation. */
+                        data?: components["schemas"]["ExternalMailStepConfirmResponse"];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The sign-in is gone: start again */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Provider disabled, address not allowed, or registration closed */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13533,43 +13572,32 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExternalAuthEmailVerificationStartRequest"];
+                "application/json": components["schemas"]["ExternalAuthMailStepRequest"];
             };
         };
         responses: {
-            /** @description External auth email verification email queued */
+            /** @description Check your mail (also when the address's own allowance let none go) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description Response confirming the verification email was queued. */
-                        data?: {
-                            /** @description Human-readable status message for the client. */
-                            message: string;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
+                content?: never;
             };
-            /** @description Invalid flow or email */
+            /** @description Not an address, or the sign-in is gone: start again */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description External auth linking or registration is not allowed */
+            /** @description Provider disabled, address not allowed, or registration closed */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Too many mails for this sign-in, or the per-IP auth rate limit */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -13681,7 +13709,57 @@ export interface operations {
             };
         };
     };
-    auth_external_auth_link_with_password: {
+    auth_external_auth_describe_link: {
+        parameters: {
+            query: {
+                /** @description The pending sign-in's public id. */
+                pending: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the link page shows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description What the link page shows. */
+                        data?: components["schemas"]["ExternalLinkDescription"];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The sign-in is gone: start again */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auth_external_auth_complete_link: {
         parameters: {
             query?: never;
             header?: never;
@@ -13690,11 +13768,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExternalAuthPasswordLinkRequest"];
+                "application/json": components["schemas"]["ExternalAuthPendingSignInRequest"];
             };
         };
         responses: {
-            /** @description External auth identity linked */
+            /** @description Linked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13702,37 +13780,72 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description Response body describing the session state after an external-auth flow
-                         *     completes without a browser redirect.
-                         */
-                        data?: {
-                            /**
-                             * Format: int64
-                             * @description Access token lifetime in seconds, when a session was established.
-                             */
-                            expires_in?: number | null;
-                            /** @description Pending email-verification flow token, when verification is required. */
-                            flow_token?: string | null;
-                            /** @description Frontend path to return the user to once login completes. */
-                            return_path?: string | null;
-                            /** @description Login outcome, e.g. `authenticated` or `password_change_required`. */
-                            status: string;
-                        };
+                        /** @description The link page's answer. */
+                        data?: components["schemas"]["ExternalLinkResponse"];
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invalid flow or request */
+            /** @description The sign-in is gone: start again */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Invalid credentials */
+            /** @description Not signed in, or signed in too long ago: sign in again */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Provider disabled, or the address is not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The external account or the provider's slot is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auth_external_auth_decline_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalAuthPendingSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Declined: nothing links this sign-in later */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a pending sign-in id */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

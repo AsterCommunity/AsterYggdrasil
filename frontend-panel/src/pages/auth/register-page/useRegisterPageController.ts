@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
-import { useExternalAuthRecovery } from "@/components/auth/useExternalAuthRecovery";
+import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import {
@@ -180,15 +180,7 @@ export function useRegisterPageController() {
 	const captchaRequired =
 		captchaConfig.enabled && captchaConfig.register_required;
 	const captcha = useCaptchaChallenge(captchaRequired);
-	const {
-		externalAuthRecovery,
-		submitRecovery,
-		clearRecovery,
-		changeRecoveryEmail,
-		changeRecoveryMode,
-		changeRecoveryPassword,
-		changeRecoveryPasswordIdentifier,
-	} = useExternalAuthRecovery({ email, identifier: "" });
+	useAuthCallbackToasts();
 
 	useEffect(() => {
 		void import("@/lib/pwaWarmup").then(({ warmupLoginSuccessPath }) => {
@@ -260,10 +252,6 @@ export function useRegisterPageController() {
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (externalAuthRecovery) {
-			await submitRecovery();
-			return;
-		}
 
 		const validation = registerFormSchema.safeParse({
 			username,
@@ -351,7 +339,6 @@ export function useRegisterPageController() {
 		passkeySubmitting: false,
 		passkeySupported: false,
 		showPasskeyLogin: false,
-		externalAuthRecovery,
 		submitDisabled,
 		submitLabel: t("login.registerNow"),
 		passwordScore,
@@ -374,11 +361,6 @@ export function useRegisterPageController() {
 		onAcceptedTermsChange: changeAcceptedTerms,
 		onPasskeyLogin: () => {},
 		onExternalLogin: () => {},
-		onExternalAuthRecoveryBack: clearRecovery,
-		onExternalAuthRecoveryEmailChange: changeRecoveryEmail,
-		onExternalAuthRecoveryIdentifierChange: changeRecoveryPasswordIdentifier,
-		onExternalAuthRecoveryModeChange: changeRecoveryMode,
-		onExternalAuthRecoveryPasswordChange: changeRecoveryPassword,
 		onResetAccountOptions: () => {},
 	};
 
