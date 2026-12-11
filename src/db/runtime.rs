@@ -155,6 +155,7 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT,
                 crate::components::SCHEDULED_TASKS_COMPONENT,
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT,
+                crate::components::ACCOUNT_FLOWS_COMPONENT,
                 aster_forge_audit::AUDIT_COMPONENT
             ]
         );

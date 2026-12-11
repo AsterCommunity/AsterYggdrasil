@@ -59,7 +59,7 @@ mod tests {
 
         let error = finish_audit(
             Err(io::Error::other("original runtime failure")),
-            &writer,
+            writer,
             directory.path(),
         )
         .await
@@ -79,9 +79,16 @@ mod tests {
         let error = finish_audit(Ok(()), &writer, &directory)
             .await
             .expect_err("unconfirmed records must fail the shutdown tail");
+        // Forge's classified outcome, not its wording: the records were preserved.
         assert!(
-            error.to_string().contains("unconfirmed audit records"),
-            "{error}"
+            matches!(
+                error
+                    .get_ref()
+                    .and_then(|inner| inner
+                        .downcast_ref::<aster_forge_audit::AuditFinishError<io::Error>>()),
+                Some(aster_forge_audit::AuditFinishError::Preserved { .. })
+            ),
+            "{error:?}"
         );
         let recovery_dir = &directory;
         let entries: Vec<_> = std::fs::read_dir(recovery_dir)

@@ -377,16 +377,19 @@ mod tests {
         config
     }
 
+    /// A single instance starts with Redis down: the Redis cache serves from its local fallback
+    /// and reconnects by itself when Redis answers (Forge's `FallbackToMemory`), so the backend
+    /// stays the Redis one instead of being swapped for a memory cache until restart.
     #[tokio::test]
-    async fn single_profile_falls_back_to_memory_when_redis_is_unavailable() {
+    async fn single_profile_starts_on_the_redis_fallback_when_redis_is_unavailable() {
         let cache = create_runtime_cache(
             &redis_config(DeploymentProfile::Single),
             &aster_forge_metrics::NoopMetrics::arc(),
         )
         .await
-        .expect("single profile should fall back to memory cache");
+        .expect("single profile should start on the local fallback");
 
-        assert_eq!(cache.backend_name(), "memory");
+        assert_eq!(cache.backend_name(), "redis");
     }
 
     #[tokio::test]
