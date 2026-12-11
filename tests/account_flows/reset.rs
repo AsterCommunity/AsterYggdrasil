@@ -41,12 +41,12 @@ async fn reset_request_answers_alike_for_every_address() {
 /// access review; the old password stops working; the link is spent.
 #[actix_web::test]
 async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_link() {
-    let state = crate::common::setup().await;
+    let (state, mailbox) = crate::common::setup_with_mailbox().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
     register(&app, "reset_user", "reset@example.org").await;
     post(&app, REQUEST, None, json!({ "email": "reset@example.org" })).await;
-    let token = mailed_link(&state, "reset@example.org", LINK).await;
+    let token = mailed_link(&state, &mailbox, "reset@example.org", LINK).await;
 
     let preview = send(&app, Method::GET, &preview_uri(&token), None).await;
     assert_eq!(preview.status, 200, "{}", preview.body);
@@ -100,7 +100,7 @@ async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_lin
 /// A proven address (activated by its link) keeps its other ways in.
 #[actix_web::test]
 async fn reset_of_a_proven_address_keeps_credentials() {
-    let state = crate::common::setup().await;
+    let (state, mailbox) = crate::common::setup_with_mailbox().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     set_config(
@@ -111,7 +111,13 @@ async fn reset_of_a_proven_address_keeps_credentials() {
     )
     .await;
     register(&app, "proven_user", "proven@example.org").await;
-    let activation = mailed_link(&state, "proven@example.org", "/app/activate?token=").await;
+    let activation = mailed_link(
+        &state,
+        &mailbox,
+        "proven@example.org",
+        "/app/activate?token=",
+    )
+    .await;
     let activated = post(
         &app,
         "/api/v1/auth/register/activate",
@@ -128,7 +134,7 @@ async fn reset_of_a_proven_address_keeps_credentials() {
         json!({ "email": "proven@example.org" }),
     )
     .await;
-    let token = mailed_link(&state, "proven@example.org", LINK).await;
+    let token = mailed_link(&state, &mailbox, "proven@example.org", LINK).await;
     let preview = send(&app, Method::GET, &preview_uri(&token), None).await;
     assert_eq!(
         preview.body["data"], "keeps_credentials",

@@ -10,7 +10,7 @@ const LINK: &str = "/app/activate?token=";
 
 #[actix_web::test]
 async fn activation_takes_the_password_signs_in_and_proves_the_address() {
-    let state = crate::common::setup().await;
+    let (state, mailbox) = crate::common::setup_with_mailbox().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     set_config(
@@ -37,7 +37,7 @@ async fn activation_takes_the_password_signs_in_and_proves_the_address() {
         refused.body
     );
 
-    let token = mailed_link(&state, "pending@example.org", LINK).await;
+    let token = mailed_link(&state, &mailbox, "pending@example.org", LINK).await;
     let wrong = post(
         &app,
         ACTIVATE,

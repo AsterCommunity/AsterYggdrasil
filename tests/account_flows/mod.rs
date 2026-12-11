@@ -11,6 +11,7 @@ use std::time::Duration;
 use actix_web::test;
 use serde_json::{Value, json};
 
+use aster_forge_mail::testing::MemoryMailSender;
 use aster_yggdrasil::runtime::AppState;
 
 /// The password every account in these tests registers with.
@@ -196,12 +197,15 @@ where
 /// The secret of the newest link mailed to `address` whose URL contains `marker` (for example
 /// `/app/activate?token=`). Forge's deferred worker composes the mail after the request answers,
 /// so this drains the outbox until the mail arrives.
-pub async fn mailed_link(state: &AppState, address: &str, marker: &str) -> String {
+pub async fn mailed_link(
+    state: &AppState,
+    mailbox: &MemoryMailSender,
+    address: &str,
+    marker: &str,
+) -> String {
     for _ in 0..100 {
         crate::common::flush_mail_outbox(state).await;
-        let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-            .expect("test state should use the memory mail sender");
-        let found = sender
+        let found = mailbox
             .messages()
             .iter()
             .rev()
