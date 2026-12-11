@@ -155,8 +155,14 @@ mod tests {
             };
             let error = config.validate().unwrap_err();
             assert!(
-                error.to_string().contains("environment is invalid"),
-                "{environment:?} should be rejected: {error}"
+                matches!(
+                    error,
+                    aster_forge_config::ConfigCoreError::InvalidSetting {
+                        field: "observability.environment",
+                        problem: aster_forge_config::ConfigSettingProblem::InvalidText { .. },
+                    }
+                ),
+                "{environment:?} should be rejected: {error:?}"
             );
         }
 
@@ -184,7 +190,23 @@ mod tests {
             ..ObservabilityConfig::default()
         };
         let error = config.validate().unwrap_err();
-        assert!(error.to_string().contains("timeout must be"), "{error}");
+        let aster_forge_config::ConfigCoreError::InvalidSection {
+            section: "observability.otlp_metrics",
+            source,
+        } = &error
+        else {
+            panic!("the OTLP section should refuse itself: {error:?}");
+        };
+        assert!(
+            matches!(
+                source.downcast_ref::<aster_forge_metrics::MetricError>(),
+                Some(aster_forge_metrics::MetricError::InvalidConfiguration {
+                    field: "observability.otlp_metrics.timeout",
+                    problem: aster_forge_metrics::MetricConfigProblem::InvalidTimeout,
+                })
+            ),
+            "{source:?}"
+        );
 
         // Inactive OTLP settings stay unvalidated.
         let config = ObservabilityConfig {
@@ -240,7 +262,18 @@ mod tests {
                 .unwrap(),
             );
             let error = config.validate().unwrap_err();
-            assert!(error.to_string().contains("basic_auth requires"), "{error}");
+            assert!(
+                matches!(
+                    error,
+                    aster_forge_config::ConfigCoreError::InvalidSetting {
+                        field: "observability.prometheus.basic_auth",
+                        problem: aster_forge_config::ConfigSettingProblem::Requires {
+                            setting: "observability.prometheus.enabled",
+                        },
+                    }
+                ),
+                "{error:?}"
+            );
         }
 
         /// Username rules: non-empty, no ':' (it would split the Basic payload
