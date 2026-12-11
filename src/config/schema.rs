@@ -383,7 +383,11 @@ impl RateLimitConfig {
 }
 
 /// A built-in tier default, evaluated at compile time so an invalid default
-/// fails the build.
+/// fails the build. Only the `DEFAULT_*_TIER` constants below call it.
+#[expect(
+    clippy::panic,
+    reason = "evaluated at compile time; an invalid built-in default fails the build"
+)]
 const fn default_tier(seconds_per_request: u64, burst_size: u32) -> GcraLimitConfig {
     let (Some(seconds_per_request), Some(burst_size)) = (
         NonZeroU64::new(seconds_per_request),
