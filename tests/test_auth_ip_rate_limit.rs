@@ -130,12 +130,11 @@ const WEB_LIMITED: &[Endpoint] = &[
     post("/api/v1/auth/passkeys/login/finish", "{}"),
     post(
         "/api/v1/auth/external-auth/email-verification/start",
-        r#"{"email":"nobody@example.com"}"#,
+        r#"{"pending":"00000000-0000-0000-0000-000000000000","email":"nobody@example.com"}"#,
     ),
-    get("/api/v1/auth/external-auth/email-verification/confirm?token=missing"),
     post(
-        "/api/v1/auth/external-auth/password-link",
-        r#"{"identifier":"nobody","password":"wrong-password"}"#,
+        "/api/v1/auth/external-auth/email-verification/confirm",
+        r#"{"pending":"00000000-0000-0000-0000-000000000000","token":"missing"}"#,
     ),
     post("/api/v1/auth/external-auth/oidc/missing/start", "{}"),
     get("/api/v1/auth/external-auth/oidc/missing/callback?code=c&state=s"),

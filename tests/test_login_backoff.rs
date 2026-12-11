@@ -91,6 +91,7 @@ where
 {
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(json!({
             "username": username,
             "password": password,
