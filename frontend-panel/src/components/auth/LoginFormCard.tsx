@@ -58,6 +58,8 @@ export type LoginFormCardProps = {
 	passkeySubmitting: boolean;
 	passkeySupported: boolean;
 	showPasskeyLogin: boolean;
+	/** Offer "forgot password" (a reset link by mail). */
+	showPasswordReset: boolean;
 	externalAuthRecovery: ExternalAuthRecoveryState | null;
 	submitDisabled: boolean;
 	submitLabel: string;
@@ -233,6 +235,7 @@ function LoginPasswordField({
 	onToggleShowPassword,
 	password,
 	showPassword,
+	showPasswordReset,
 	usesAccountCreationForm,
 }: LoginFormCardProps) {
 	const { t } = useTranslation();
@@ -249,7 +252,7 @@ function LoginPasswordField({
 			maxLength={usesAccountCreationForm ? 128 : undefined}
 			showPassword={showPassword}
 			aside={
-				usesAccountCreationForm ? null : (
+				usesAccountCreationForm || !showPasswordReset ? null : (
 					<Link
 						to={publicPaths.resetPassword}
 						className="text-xs font-semibold text-emerald-700 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"

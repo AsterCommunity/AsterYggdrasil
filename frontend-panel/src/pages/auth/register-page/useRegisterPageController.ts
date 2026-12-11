@@ -351,6 +351,7 @@ export function useRegisterPageController() {
 		passkeySubmitting: false,
 		passkeySupported: false,
 		showPasskeyLogin: false,
+		showPasswordReset: false,
 		externalAuthRecovery,
 		submitDisabled,
 		submitLabel: t("login.registerNow"),

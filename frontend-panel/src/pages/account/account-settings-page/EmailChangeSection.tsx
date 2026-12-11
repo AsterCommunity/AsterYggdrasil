@@ -12,11 +12,15 @@ import { emailSchema } from "@/lib/validation";
 import { DetailRow } from "@/pages/account/account-settings-page/settingsSection";
 import { authService } from "@/services/authService";
 import { useAuthStore } from "@/stores/authStore";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { AuthUserInfo } from "@/types/api";
 
 export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 	const { t } = useTranslation();
 	const refreshUser = useAuthStore((state) => state.refreshUser);
+	const mailDeliveryConfigured = useFrontendConfigStore(
+		(state) => state.mailDeliveryConfigured,
+	);
 	const [newEmail, setNewEmail] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -109,54 +113,60 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					label={t("personalSettings.currentEmail")}
 					value={<span className="block min-w-0 truncate">{user.email}</span>}
 				/>
-				<form className="grid gap-3" onSubmit={submit}>
-					<div className="grid gap-2">
-						<label
-							htmlFor="new-email"
-							className="text-xs font-medium text-muted-foreground"
-						>
-							{t("personalSettings.newEmail")}
-						</label>
-						<div className="flex flex-col gap-2 sm:flex-row">
-							<Input
-								id="new-email"
-								type="email"
-								value={newEmail}
-								onChange={(event) => {
-									const value = event.currentTarget.value;
-									setNewEmail(value);
-									if (error) {
-										const next = emailSchema.safeParse(value);
-										setError(
-											next.success
-												? null
-												: (next.error.issues[0]?.message ?? ""),
-										);
-									}
-								}}
-								autoComplete="email"
-								placeholder={t("personalSettings.newEmailPlaceholder")}
-								aria-invalid={Boolean(error)}
-								aria-describedby={error ? "new-email-error" : undefined}
-							/>
-							<Button type="submit" disabled={submitting || !canSubmit}>
-								<Icon
-									name={submitting ? "Spinner" : "EnvelopeSimple"}
-									className={cn("mr-2 size-4", submitting && "animate-spin")}
-								/>
-								{t("personalSettings.emailChangeSubmit")}
-							</Button>
-						</div>
-						{error ? (
-							<p
-								id="new-email-error"
-								className="text-xs leading-5 text-destructive"
+				{mailDeliveryConfigured ? (
+					<form className="grid gap-3" onSubmit={submit}>
+						<div className="grid gap-2">
+							<label
+								htmlFor="new-email"
+								className="text-xs font-medium text-muted-foreground"
 							>
-								{t(error)}
-							</p>
-						) : null}
-					</div>
-				</form>
+								{t("personalSettings.newEmail")}
+							</label>
+							<div className="flex flex-col gap-2 sm:flex-row">
+								<Input
+									id="new-email"
+									type="email"
+									value={newEmail}
+									onChange={(event) => {
+										const value = event.currentTarget.value;
+										setNewEmail(value);
+										if (error) {
+											const next = emailSchema.safeParse(value);
+											setError(
+												next.success
+													? null
+													: (next.error.issues[0]?.message ?? ""),
+											);
+										}
+									}}
+									autoComplete="email"
+									placeholder={t("personalSettings.newEmailPlaceholder")}
+									aria-invalid={Boolean(error)}
+									aria-describedby={error ? "new-email-error" : undefined}
+								/>
+								<Button type="submit" disabled={submitting || !canSubmit}>
+									<Icon
+										name={submitting ? "Spinner" : "EnvelopeSimple"}
+										className={cn("mr-2 size-4", submitting && "animate-spin")}
+									/>
+									{t("personalSettings.emailChangeSubmit")}
+								</Button>
+							</div>
+							{error ? (
+								<p
+									id="new-email-error"
+									className="text-xs leading-5 text-destructive"
+								>
+									{t(error)}
+								</p>
+							) : null}
+						</div>
+					</form>
+				) : (
+					<p role="note" className="text-sm leading-6 text-muted-foreground">
+						{t("personalSettings.emailChangeUnavailable")}
+					</p>
+				)}
 				<div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/18 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-muted/10">
 					<div className="text-sm leading-6 text-muted-foreground">
 						{sentTo
@@ -164,9 +174,11 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 							: t("personalSettings.emailChangeEarlierHint")}
 					</div>
 					<div className="flex shrink-0 gap-2">
-						<RefreshButton loading={resending} onClick={() => void resend()}>
-							{t("personalSettings.emailChangeResend")}
-						</RefreshButton>
+						{mailDeliveryConfigured ? (
+							<RefreshButton loading={resending} onClick={() => void resend()}>
+								{t("personalSettings.emailChangeResend")}
+							</RefreshButton>
+						) : null}
 						<Button
 							type="button"
 							variant="outline"

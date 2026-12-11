@@ -189,6 +189,23 @@ describe("LoginPage", () => {
 		);
 	});
 
+	it("links to the password reset only when the site sends mail", async () => {
+		renderLoginPage();
+		expect(
+			await screen.findByRole("link", { name: "login.forgotPassword" }),
+		).toBeInTheDocument();
+	});
+
+	it("hides the password reset link when the site sends no mail", async () => {
+		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		renderLoginPage();
+
+		expect(await screen.findByLabelText("login.password")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("link", { name: "login.forgotPassword" }),
+		).not.toBeInTheDocument();
+	});
+
 	it("opens external auth recovery from callback query and clears callback params", async () => {
 		renderLoginPage(
 			"/app/login?external_auth=email_required&flow=flow-1&return_path=%2Fapp%2Faccount%2Fwardrobe&kept=1",

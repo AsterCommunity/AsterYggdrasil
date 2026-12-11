@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountSettingsPage from "@/pages/account/AccountSettingsPage";
 import { useAuthStore } from "@/stores/authStore";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { createAuthUser } from "@/test/fixtures";
 import type {
 	AuthSessionPage,
@@ -115,6 +116,7 @@ describe("AccountSettingsPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useAuthStore.getState().clear();
+		useFrontendConfigStore.setState({ mailDeliveryConfigured: true });
 		authServiceMock.me.mockResolvedValue(baseUser);
 		authServiceMock.requestEmailChange.mockResolvedValue("sent");
 		authServiceMock.resendEmailChange.mockResolvedValue("sent");
@@ -297,6 +299,27 @@ describe("AccountSettingsPage", () => {
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"Confirmation email resent.",
 		);
+	});
+
+	it("offers no email change when the site sends no mail", () => {
+		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		renderPage();
+
+		expect(
+			screen.getByText(
+				"This site does not send mail, so the address can't be changed here: the new address has to be confirmed by mail. Ask an administrator to change it.",
+			),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("textbox", { name: "New email" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Resend confirmation" }),
+		).not.toBeInTheDocument();
+		// Cancelling a change started earlier mails nothing: it stays.
+		expect(
+			screen.getByRole("button", { name: "Cancel change" }),
+		).toBeInTheDocument();
 	});
 
 	it("cancels a pending email change", async () => {

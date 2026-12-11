@@ -438,6 +438,7 @@
 		"emailChangeSubmit": "发送确认邮件",
 		"emailChangeRequested": "确认邮件已发送，请检查新邮箱。",
 		"emailChangeResend": "重发确认邮件",
+		"emailChangeUnavailable": "本站未配置邮件发送，无法在此更换邮箱：新地址需要通过邮件确认。请联系管理员为你更换。",
 		"emailChangeResent": "确认邮件已重新发送。",
 		"emailChangePendingHint": "确认链接已发送到 {{email}}。在登录状态下打开它之前，登录邮箱不会变更。",
 		"emailChangeConfirmed": "邮箱已更新。",

@@ -6434,6 +6434,11 @@ export interface components {
             description: string;
             /** @description URL of the favicon image. */
             favicon_url: string;
+            /**
+             * @description Whether mail delivery is configured: without it the entry points that only work
+             *     through mail (a password reset by mail, an email change) are not offered.
+             */
+            mail_delivery_configured: boolean;
             /** @description Whether passkey login is offered on sign-in surfaces. */
             passkey_login_enabled: boolean;
             /** @description Public site URLs advertised to visitors. */
