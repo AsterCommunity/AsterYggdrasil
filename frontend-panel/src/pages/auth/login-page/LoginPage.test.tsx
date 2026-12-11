@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "@/pages/LoginPage";
+import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { AuthUserInfo } from "@/types/api";
@@ -145,6 +146,47 @@ describe("LoginPage", () => {
 			}),
 		);
 		expect(toastMock.success).toHaveBeenCalledWith("login.loginSuccess");
+	});
+
+	it("points a sign-in refused for a pending access review to the reset's session", async () => {
+		authServiceMock.login.mockRejectedValue(
+			new ApiError("auth.access_review_pending", "an access review is pending"),
+		);
+		renderLoginPage();
+
+		fireEvent.change(await screen.findByLabelText("login.identifier"), {
+			target: { value: "alex" },
+		});
+		fireEvent.change(screen.getByLabelText("login.password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "nav.login" }));
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"errors.auth_access_review_pending",
+			),
+		);
+		expect(toastMock.success).not.toHaveBeenCalled();
+	});
+
+	it("keeps the server's message for other sign-in refusals", async () => {
+		authServiceMock.login.mockRejectedValue(
+			new ApiError("auth.credentials_failed", "invalid credentials"),
+		);
+		renderLoginPage();
+
+		fireEvent.change(await screen.findByLabelText("login.identifier"), {
+			target: { value: "alex" },
+		});
+		fireEvent.change(screen.getByLabelText("login.password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "nav.login" }));
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith("invalid credentials"),
+		);
 	});
 
 	it("opens external auth recovery from callback query and clears callback params", async () => {

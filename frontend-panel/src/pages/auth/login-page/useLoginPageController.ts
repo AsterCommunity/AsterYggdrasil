@@ -17,7 +17,7 @@ import {
 import { RETURN_TO_PARAM, safeReturnTo } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
-import { formatUnknownError } from "@/services/http";
+import { ApiError, formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { ExternalAuthPublicProvider } from "@/types/api";
@@ -206,6 +206,22 @@ export function useLoginPageController() {
 		}
 	}
 
+	/**
+	 * A refused sign-in's message. While the account's access review is due,
+	 * only the session the password reset signed in may go on: say so.
+	 * TODO(forge-689): the server answers `auth.access_review_pending` once
+	 * AsterForge #700 is adopted.
+	 */
+	function signInErrorMessage(error: unknown): string {
+		if (
+			error instanceof ApiError &&
+			error.code === "auth.access_review_pending"
+		) {
+			return t("errors.auth_access_review_pending");
+		}
+		return formatUnknownError(error);
+	}
+
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (externalAuthRecovery) {
@@ -239,7 +255,7 @@ export function useLoginPageController() {
 			toast.success(t("login.loginSuccess"));
 			navigate(returnTo, { replace: true });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(signInErrorMessage(nextError));
 			if (captchaRequired) void captcha.refresh();
 		} finally {
 			dispatch({ type: "loading", value: false });
@@ -286,7 +302,7 @@ export function useLoginPageController() {
 				toast.error(t("login.passkeyCancelled"));
 				return;
 			}
-			toast.error(formatUnknownError(nextError));
+			toast.error(signInErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "passkeySubmitting", value: false });
 		}

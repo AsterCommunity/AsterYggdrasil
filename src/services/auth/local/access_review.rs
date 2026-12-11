@@ -49,6 +49,8 @@ where
             AsterErrorCode::AuthAccessReviewNotDue,
             "no access review is due",
         )),
+        // TODO(forge-689): `AccessReviewFinish::NotTheResetSession` (AsterForge #700) answers 409
+        // `AsterErrorCode::AuthAccessReviewNotResetSession`; nothing changes.
         AccessReviewFinish::SignInAgain => Err(AsterError::auth_unauthorized_code(
             AsterErrorCode::AuthSignInAgain,
             "sign in again to finish the review",

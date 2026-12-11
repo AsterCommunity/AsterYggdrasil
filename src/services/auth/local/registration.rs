@@ -71,15 +71,15 @@ impl RegisterOutcome {
     }
 }
 
-/// A registration's validated input.
-struct Registrant<'a> {
+/// A registration's validated input; the password is checked, then hashed and signed in with
+/// by the caller.
+struct Registrant {
     username: Username,
     email: NormalizedEmail,
-    password: &'a str,
 }
 
-impl<'a> Registrant<'a> {
-    fn parse(username: &str, email: &str, password: &'a str) -> Result<Self> {
+impl Registrant {
+    fn parse(username: &str, email: &str, password: &str) -> Result<Self> {
         let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
             AsterError::validation_error(
                 "username must be 4-16 letters, numbers, underscores or hyphens",
@@ -88,11 +88,7 @@ impl<'a> Registrant<'a> {
         let email = NormalizedEmail::parse(email.trim())
             .map_err(|_| AsterError::validation_error("email address is invalid"))?;
         super::validate_password(password)?;
-        Ok(Self {
-            username,
-            email,
-            password,
-        })
+        Ok(Self { username, email })
     }
 }
 
@@ -133,7 +129,7 @@ fn registration_retry() -> RetryConfig {
 /// account.
 async fn register_in<S>(
     state: &S,
-    registrant: &Registrant<'_>,
+    registrant: &Registrant,
     password_hash: &PasswordHash,
     registration: Registration,
 ) -> Result<Option<(Registered, UserRole)>>
@@ -152,7 +148,7 @@ where
                 let txn = auth.transaction();
                 // The registration sentinel: two registrations on an empty instance serialize
                 // here, so only one becomes the administrator.
-                system_config
+                let _sentinel = system_config
                     .lock_key_in(&txn, AUTH_ALLOW_USER_REGISTRATION.key())
                     .await?;
                 let first = !accounts.any_ever_in(&txn).await?;
@@ -287,7 +283,7 @@ where
     )?;
     let (store, accounts) = (state.system_config(), state.accounts().accounts());
     let saved = with_transaction(state.writer_db(), async |txn| {
-        store
+        let _sentinel = store
             .lock_key_in(txn, AUTH_ALLOW_USER_REGISTRATION.key())
             .await?;
         if accounts.any_ever_in(txn).await? {

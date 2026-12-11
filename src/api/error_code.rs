@@ -92,6 +92,12 @@ define_error_codes! {
     AuthPasswordChangeRequired => "auth.password_change_required",
     AuthAccessReviewRequired => "auth.access_review_required",
     AuthAccessReviewNotDue => "auth.access_review_not_due",
+    // TODO(forge-689): answered (409) once the consumer has AsterForge #700: the review is
+    // finished from another session than the reset's (`AccessReviewFinish::NotTheResetSession`).
+    AuthAccessReviewNotResetSession => "auth.access_review_not_reset_session",
+    // TODO(forge-689): answered (409) once the consumer has AsterForge #700: a sign-in (password,
+    // passkey, linked provider, email code) while the account's access review is due.
+    AuthAccessReviewPending => "auth.access_review_pending",
     AuthRecentSignInRequired => "auth.recent_sign_in_required",
     AuthPasskeyLoginDisabled => "auth.passkey_login_disabled",
     AuthCaptchaRequired => "auth.captcha_required",
