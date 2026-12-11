@@ -9,7 +9,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 3. **Check for usernames that differ only in case.** Usernames become lowercase. If two accounts would collide (`Steve` and `steve`), the upgrade refuses to start, lists both groups and changes nothing. Rename one of each pair with the old version first.
 4. **Check the master keys.** A master key with leading or trailing whitespace is refused at startup. Remove the whitespace from the key (and from the environment variable that sets it).
 5. **Check stored settings against the new bounds** (below). A stored value outside its range refuses the startup, naming the key.
-6. **Remove `ASTER__CONFIG_SYNC__TOPIC`** from the environment: it is refused.
+6. **Remove `ASTER__CONFIG_SYNC__TOPIC`** from the environment: the configuration reload topic is no longer a setting, and the variable is refused.
 
 ## What changes for users
 
@@ -21,7 +21,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Usernames are lowercase.** `CarolCrafts` and `carolcrafts` are the same name; both sign in.
 - **Activation takes the password.** The activation link opens a page that asks for the account's password and signs in.
 - **Registration hides taken addresses.** With activation on, registering with an address that already has an account answers "check your mail" like any other registration; the owner of that address gets a notice instead of a link. With activation off, a taken name or address is answered as such.
-- **A password reset signs you in to review your access.** If the address was never confirmed, the reset also removes the account's passkeys, linked sign-ins and launcher sessions; the reset page says so before the new password is set.
+- **A password reset signs you in to review your access.** If the address was never confirmed, the reset also removes the account's passkeys, linked sign-ins and launcher sessions; the reset page says so before the new password is set. Finishing the review (one button) signs out every other session of the account, launchers included, and cancels sign-ins waiting for a second step; this session continues.
 - **Confirming an email change needs a signed-in session.** The link opens a page that asks you to sign in (if you are not) and to confirm; the panel no longer shows which address a pending change goes to, but settings can resend or cancel it.
 - **Changing your own password keeps this session**: every other session ends.
 - **Adding a passkey needs a recent sign-in**, within the last 10 minutes; otherwise sign in again first.
@@ -32,7 +32,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 ## What changes for administrators
 
 - **The first account is no longer special.** Administrators manage each other; only the last active administrator cannot be disabled, demoted or deleted.
-- **Deleting a user is two steps.** The account's sessions, launcher sessions, passkeys and linked sign-ins end at once and its name is free; a background task then removes its Minecraft profiles, textures and avatar.
+- **Deleting a user is two steps.** The account's sessions, launcher sessions, passkeys and linked sign-ins end at once and its name is free; a background task (`account_purge` in the task list) then removes its Minecraft profiles, textures and avatar.
 - **Administrative changes are audited by the account kernel**, with the administrator as actor, in the same transaction as the change.
 - **External sign-in:**
   - accounts are never linked automatically by email address; a taken address answers "sign in and link";
@@ -41,8 +41,9 @@ This release moves accounts, sessions, mail, audit, configuration and background
   - provider routes are admin-only: operators lose the external-auth provider scope;
   - provider client secrets are stored encrypted.
 - **The users list shows each account's email standing** (awaiting activation, unchecked, assumed, confirmed) instead of a count of active sessions.
+- **Mail audit entries carry `details.correlation_id`.**
 - **Database errors no longer show driver text** in responses.
-- **API clients:** new error codes `auth.access_review_required`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid` and `auth.email_change_limited`; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`; `GET /api/v1/auth/contact-verification/confirm` is removed.
+- **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid` and `auth.email_change_limited`; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish`; `GET /api/v1/auth/contact-verification/confirm` is removed.
 - **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`.
 
 ## Setting bounds
