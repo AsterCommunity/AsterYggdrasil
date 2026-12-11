@@ -86,7 +86,7 @@ mod tests {
                     .get_ref()
                     .and_then(|inner| inner
                         .downcast_ref::<aster_forge_audit::AuditFinishError<io::Error>>()),
-                Some(aster_forge_audit::AuditFinishError::Preserved { .. })
+                Some(aster_forge_audit::AuditFinishError::Preserved { remaining: 1.., .. })
             ),
             "{error:?}"
         );
