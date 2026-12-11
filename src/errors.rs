@@ -170,6 +170,12 @@ impl AsterError {
         Self::public_error(StatusCode::FORBIDDEN, code, message)
     }
 
+    /// Builds a public 409 error carrying a specific AsterErrorCode for a request the
+    /// resource's current state does not take.
+    pub fn conflict_code(code: AsterErrorCode, message: impl Into<String>) -> Self {
+        Self::public_error(StatusCode::CONFLICT, code, message)
+    }
+
     /// Builds a public 401 error carrying a specific AsterErrorCode for
     /// unauthenticated requests.
     pub fn auth_unauthorized_code(code: AsterErrorCode, message: impl Into<String>) -> Self {

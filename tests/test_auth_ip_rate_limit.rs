@@ -106,6 +106,7 @@ const WEB_LIMITED: &[Endpoint] = &[
         uri: "/api/v1/auth/password",
         body: Some(r#"{"current_password":"wrong","new_password":"password1234"}"#),
     },
+    post("/api/v1/auth/access-review/finish", "{}"),
     get("/api/v1/auth/invitations/missing"),
     post(
         "/api/v1/auth/invitations/missing/accept",

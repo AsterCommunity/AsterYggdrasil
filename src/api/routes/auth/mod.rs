@@ -89,6 +89,11 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                     .route(web::put().to(session::change_password)),
             )
             .service(
+                web::resource("/access-review/finish")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(session::finish_access_review)),
+            )
+            .service(
                 web::resource("/invitations/{token}")
                     .wrap(rate_limits.auth())
                     .route(web::get().to(public::verify_user_invitation)),

@@ -27,6 +27,7 @@ use utoipa::{Modify, OpenApi};
         crate::api::routes::auth::public::preview_password_reset,
         crate::api::routes::auth::public::confirm_password_reset,
         crate::api::routes::auth::session::change_password,
+        crate::api::routes::auth::session::finish_access_review,
         crate::api::routes::auth::public::verify_user_invitation,
         crate::api::routes::auth::public::accept_user_invitation,
         crate::api::routes::auth::session::login,

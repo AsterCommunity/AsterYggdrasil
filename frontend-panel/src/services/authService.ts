@@ -328,6 +328,12 @@ export const authService = {
 			data,
 		);
 	},
+	finishAccessReview: async () => {
+		invalidateAuthServiceCaches();
+		// TODO(forge-689): the route compiles once the consumer has Forge's
+		// `AccountFlows::finish_access_review`.
+		return api.post<AuthTokenResponse>("/auth/access-review/finish");
+	},
 	logout: async () => {
 		invalidateAuthServiceCaches();
 		return api.post<void>("/auth/logout");

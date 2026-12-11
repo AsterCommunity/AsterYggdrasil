@@ -122,6 +122,11 @@ export const userRouteWarmupLoaders = [
 		label: "ForcePasswordChangePage",
 		load: () => import("@/pages/ForcePasswordChangePage"),
 	},
+	{
+		key: "route:access-review",
+		label: "AccessReviewPage",
+		load: () => import("@/pages/AccessReviewPage"),
+	},
 ] satisfies WarmupLoaderEntry[];
 
 export const adminRouteWarmupLoaders = [

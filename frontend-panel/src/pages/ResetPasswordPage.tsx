@@ -20,9 +20,10 @@ import {
 	emailSchema,
 	passwordSchema,
 } from "@/lib/validation";
-import { publicPaths } from "@/router/routePaths";
+import { accountPaths, publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { ApiError, formatUnknownError } from "@/services/http";
+import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 /** `checking`: the link is being previewed; `invalid`: it cannot reset any more. */
@@ -140,6 +141,9 @@ export default function ResetPasswordPage() {
 	const { t } = useTranslation();
 	const { search } = useLocation();
 	const navigate = useNavigate();
+	const confirmPasswordReset = useAuthStore(
+		(state) => state.confirmPasswordReset,
+	);
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const token = readToken(search);
 	const [state, dispatch] = useReducer(reducer, {
@@ -245,13 +249,14 @@ export default function ResetPasswordPage() {
 		});
 		dispatch({ type: "submitting", value: true });
 		try {
-			await authService.confirmPasswordReset({
-				token,
-				new_password: result.data.password,
-			});
-			navigate(`${publicPaths.login}?password_reset=success`, {
-				replace: true,
-			});
+			const signedIn = await confirmPasswordReset(token, result.data.password);
+			// Signed in, the session is restricted to the access review first.
+			navigate(
+				signedIn
+					? accountPaths.accessReview
+					: `${publicPaths.login}?password_reset=success`,
+				{ replace: true },
+			);
 		} catch (error) {
 			if (error instanceof ApiError && error.code === "auth.link_not_valid") {
 				dispatch({ type: "status", value: "invalid" });

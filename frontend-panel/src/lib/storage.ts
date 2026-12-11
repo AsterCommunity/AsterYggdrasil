@@ -6,6 +6,7 @@ const STORAGE_AREAS = {
 type StorageArea = (typeof STORAGE_AREAS)[keyof typeof STORAGE_AREAS];
 
 export const STORAGE_KEYS = {
+	authAccessReview: "asteryggdrasil-auth-access-review",
 	authExpiresAt: "asteryggdrasil-auth-expires-at",
 	cachedFrontendConfig: "asteryggdrasil-cached-frontend-config:v1",
 	cachedUser: "asteryggdrasil-cached-user",
