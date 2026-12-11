@@ -5,6 +5,7 @@
     reason = "shared integration-test support exposes helpers used by different test binaries"
 )]
 
+pub mod accounts;
 pub mod database;
 
 use aster_forge_audit::{AuditLogStore, AuditWriter};
@@ -17,7 +18,11 @@ use aster_yggdrasil::config::definitions::{
     CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS, MAIL_FROM_ADDRESS, MAIL_SMTP_HOST,
 };
 use aster_yggdrasil::config::{Config, PRODUCT_NAMESPACE};
+use aster_yggdrasil::runtime::accounts::{AccountKernel, AccountKernelInputs};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::services::mail::outbox::{
+    OutboxMailHandler, OutboxMailHandlerParts, mail_outbox,
+};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -27,15 +32,6 @@ use std::{
 thread_local! {
     static LAST_CSRF_TOKENS_BY_SESSION: RefCell<HashMap<String, String>> =
         RefCell::new(HashMap::new());
-}
-
-fn init_test_process_state() {
-    static INIT: OnceLock<()> = OnceLock::new();
-    INIT.get_or_init(|| {
-        // Forge JWT issue/verify refuses to run until the crypto backend is
-        // initialized; binaries do this in bootstrap, test processes do it here.
-        let _ = aster_forge_auth::initialize_jwt_crypto_provider();
-    });
 }
 
 /// The master key of every test configuration and database.
@@ -56,7 +52,6 @@ pub async fn setup() -> AppState {
 /// [`setup`], with the in-memory mailbox the state sends through, for tests that read what
 /// was sent.
 pub async fn setup_with_mailbox() -> (AppState, MemoryMailSender) {
-    init_test_process_state();
     let database_url = database::resolve_test_database_url().await;
     let mailbox = MemoryMailSender::default();
     let state = build_state(
@@ -71,7 +66,6 @@ pub async fn setup_with_mailbox() -> (AppState, MemoryMailSender) {
 /// [`setup`] with `edit` applied to the test configuration first (rate limits, cache,
 /// storage roots, trusted proxies).
 pub async fn setup_with_config(edit: impl FnOnce(&mut Config)) -> AppState {
-    init_test_process_state();
     let database_url = database::resolve_test_database_url().await;
     let mut config = test_config(&database_url);
     edit(&mut config);
@@ -118,7 +112,6 @@ pub fn memory_cache_config() -> aster_forge_cache::CacheConfig {
 }
 
 pub async fn setup_with_database_url(database_url: &str) -> AppState {
-    init_test_process_state();
     build_state(
         migrated_database(database_url).await,
         test_config(database_url),
@@ -131,7 +124,6 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
 /// seeded database: its own connection pools, cache, and storage, as a
 /// second server process would have.
 pub async fn connect_peer_instance(database_url: &str) -> AppState {
-    init_test_process_state();
     build_state(
         open_database(database_url).await,
         test_config(database_url),
@@ -143,7 +135,6 @@ pub async fn connect_peer_instance(database_url: &str) -> AppState {
 /// Two instances sharing one database. SQLite uses a file so both pools see
 /// the same data; the returned guard removes it.
 pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::raii::TempDirGuard) {
-    init_test_process_state();
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-instance-pair-{}",
         uuid::Uuid::new_v4()
@@ -245,6 +236,11 @@ fn test_config(database_url: &str) -> Config {
             bootstrap_insecure_cookies: true,
             ..Default::default()
         },
+        // The key the test databases' migrations sealed with, as one configuration holds it.
+        secrets: aster_yggdrasil::config::secrets::SecretsConfig {
+            master_key: aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY)
+                .expect("the test master key is valid"),
+        },
         rate_limit: aster_yggdrasil::config::RateLimitConfig {
             enabled: false,
             ..Default::default()
@@ -277,7 +273,37 @@ async fn build_state(
     );
     let audit_store = AuditLogStore::connect(&ready, handles.clone())
         .expect("the test audit store should connect");
+    let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
+        .expect("the test mail outbox store should connect");
     let cache = test_cache(&config.cache).await;
+    let audit_writer = Arc::new(AuditWriter::new(audit_store.clone()));
+    let mail_sender = mailbox.sender();
+    let mail_outbox = mail_outbox(
+        mail_outbox_store.clone(),
+        OutboxMailHandler::new(OutboxMailHandlerParts {
+            runtime_config: Arc::clone(&runtime_config),
+            system_config: system_config.clone(),
+            mail_sender: Arc::clone(&mail_sender),
+            audit_writer: Arc::clone(&audit_writer),
+            audit_store: audit_store.clone(),
+        }),
+    );
+    let (accounts, flow_worker) = AccountKernel::connect(
+        &ready,
+        AccountKernelInputs {
+            auth: &config.auth,
+            master_key: &config.secrets.master_key,
+            runtime_config: &runtime_config,
+            runtime_id: RuntimeId::generate(),
+            audit_store: &audit_store,
+            mail_wakeup: mail_outbox.wakeup().clone(),
+            rate_limit_enabled: config.rate_limit.enabled,
+            cache: Arc::clone(&cache),
+            time_source: Arc::new(aster_forge_utils::time::SystemClock),
+        },
+    )
+    .await
+    .expect("the test account kernel should connect");
     let state = AppState::from_parts(AppStateParts {
         rate_limiter: rate_limiter(&cache).await,
         db_handles: handles,
@@ -288,19 +314,20 @@ async fn build_state(
             &config.texture_storage,
         )
         .expect("test object storage should initialize"),
-        mail_sender: mailbox.sender(),
+        mail_sender,
         config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: Arc::new(AuditWriter::new(audit_store.clone())),
+        audit_writer,
         audit_store,
         system_config,
-        mail_outbox_store: MailOutboxStore::connect(&ready, RuntimeId::generate())
-            .expect("the test mail outbox store should connect"),
+        mail_outbox_store,
         clock,
         runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore::connect(&ready, ())
             .expect("the test runtime lease store should connect"),
         scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
             .expect("the test scheduled task store should connect"),
+        mail_outbox,
+        accounts,
     })
     .expect("integration test AppState should build");
 
@@ -323,6 +350,9 @@ async fn build_state(
         .start()
         .await
         .expect("integration test audit writer should start");
+    // The account flows' worker runs on the test's runtime until the runtime ends, as the
+    // role's component runs it in a server process.
+    tokio::spawn(flow_worker.run(std::future::pending()));
 
     state
 }
@@ -620,7 +650,7 @@ macro_rules! setup_admin {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "admin setup should return 200");
         let access_token =
-            common::extract_cookie(&resp, "aster_access").expect("admin setup access cookie missing");
+            $crate::common::extract_cookie(&resp, "aster_access").expect("admin setup access cookie missing");
         let body: Value = test::read_body_json(resp).await;
         assert!(body["data"]["expires_in"].is_number());
         access_token
@@ -646,7 +676,7 @@ macro_rules! register_user {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "register should return 200");
         let access_token =
-            common::extract_cookie(&resp, "aster_access").expect("register access cookie missing");
+            $crate::common::extract_cookie(&resp, "aster_access").expect("register access cookie missing");
         let body: Value = test::read_body_json(resp).await;
         assert!(body["data"]["expires_in"].is_number());
         access_token
@@ -671,7 +701,7 @@ macro_rules! login_user {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "login should return 200");
         let access_token =
-            common::extract_cookie(&resp, "aster_access").expect("login access cookie missing");
+            $crate::common::extract_cookie(&resp, "aster_access").expect("login access cookie missing");
         let body: Value = test::read_body_json(resp).await;
         assert!(body["data"]["expires_in"].is_number());
         access_token
@@ -707,9 +737,9 @@ macro_rules! register_and_login {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "login should return 200");
         let access =
-            common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
+            $crate::common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
         let refresh =
-            common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
+            $crate::common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
         (access, refresh)
     }};
 }
@@ -723,8 +753,8 @@ macro_rules! admin_create_user {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/admin/users")
-            .insert_header(("Cookie", common::access_cookie_header(&$admin_token)))
-            .insert_header(common::csrf_header_for(&$admin_token))
+            .insert_header(("Cookie", $crate::common::access_cookie_header(&$admin_token)))
+            .insert_header($crate::common::csrf_header_for(&$admin_token))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": $username,
@@ -754,7 +784,7 @@ pub async fn run_pending_tasks_once(
 
     let consumer = aster_yggdrasil::services::ops::task::FallbackTaskConsumer::new(
         actix_web::web::Data::new(state.clone()),
-    );
+    )?;
     let claimed = TaskConsumer::claim(&consumer, limit).await?;
     let mut outcomes = Vec::with_capacity(claimed.len());
     for (task, lease) in claimed {

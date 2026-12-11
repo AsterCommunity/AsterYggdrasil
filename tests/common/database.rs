@@ -49,7 +49,8 @@ const POSTGRES_TEST_SESSION_OPTIONS: &str =
     "-c max_parallel_workers_per_gather=0 -c max_parallel_maintenance_workers=0";
 
 fn test_container_suite() -> &'static aster_forge_test::suite::TestContainerSuite {
-    static SUITE: OnceLock<aster_forge_test::suite::TestContainerSuite> = OnceLock::new();
+    static SUITE: std::sync::OnceLock<aster_forge_test::suite::TestContainerSuite> =
+        std::sync::OnceLock::new();
     SUITE.get_or_init(|| aster_forge_test::suite::TestContainerSuite::new("asteryggdrasil"))
 }
 static POSTGRES_DATABASE_TEMPLATE: tokio::sync::OnceCell<PostgresDatabaseTemplate> =
@@ -97,31 +98,6 @@ pub(super) async fn open_writer(url: &str) -> aster_forge_db::DbWriter {
 /// A plain connection to `url`, for administrative statements.
 async fn open_connection(url: &str) -> sea_orm::DatabaseConnection {
     open_writer(url).await.writer().clone()
-}
-
-async fn drop_stale_test_databases(
-    backend: sea_orm::DbBackend,
-    admin_database_url: &str,
-    database_names: &[String],
-) {
-    if database_names.is_empty() {
-        return;
-    }
-
-    use sea_orm::ConnectionTrait;
-
-    let admin_db = open_connection(&admin_database_url).await;
-
-    for database_name in database_names {
-        let drop_sql = format!(
-            "DROP DATABASE IF EXISTS {}",
-            quote_database_identifier(backend, database_name)
-        );
-        admin_db
-            .execute_unprepared(&drop_sql)
-            .await
-            .expect("stale test database should drop");
-    }
 }
 
 async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str) {
@@ -178,14 +154,8 @@ pub(super) fn configured_test_database_backend() -> TestDatabaseBackend {
 async fn start_mysql_test_container() -> aster_forge_test::mysql::MysqlTestContainer {
     let container =
         aster_forge_test::mysql::MysqlTestContainer::start(test_container_suite()).await;
+    // `start` already reclaimed the databases of test processes that no longer exist.
     ensure_mysql_test_user_access(container.root_url(), "aster").await;
-    drop_stale_test_databases(
-        sea_orm::DbBackend::MySql,
-        container.root_url(),
-        container.stale_resources(),
-    )
-    .await;
-    container.forget_resources(container.stale_resources());
     container
 }
 
@@ -349,7 +319,9 @@ async fn provision_isolated_test_database_url_with_template(
             let container = MYSQL_TEST_CONTAINER
                 .get_or_init(start_mysql_test_container)
                 .await;
-            container.remember_resource(&isolated_name);
+            container.remember_resource(&aster_forge_test::state::TestResource::Database(
+                isolated_name.clone(),
+            ));
 
             let admin_db = open_connection(&admin_database_url).await;
             admin_db
