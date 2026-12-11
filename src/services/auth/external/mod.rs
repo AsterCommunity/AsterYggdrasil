@@ -222,8 +222,12 @@ pub struct AdminExternalAuthProviderInfo {
     pub display_name: String,
     /// Optional logo URL shown next to the provider button.
     pub icon_url: Option<String>,
-    /// Kind-specific options; for Microsoft providers this carries the tenant.
+    /// Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+    /// `options_unreadable` is set.
     pub options: ExternalAuthProviderOptions,
+    /// The stored options are not an options document: the provider refuses every sign-in
+    /// (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+    pub options_unreadable: bool,
     /// Issuer/discovery base URL; `None` for kinds with fixed endpoints or
     /// when Microsoft options carry the tenant instead.
     pub issuer_url: Option<String>,

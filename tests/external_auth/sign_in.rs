@@ -2,7 +2,11 @@
 //! callback, the mail step and the link page. Nothing links by address.
 
 use actix_web::test;
-use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
+use aster_yggdrasil::db::repository::external_auth_provider_repo;
+use aster_yggdrasil::types::external_auth::{
+    ExternalAuthAccountCreation, ExternalAuthProviderKind, StoredExternalAuthProviderOptions,
+};
+use sea_orm::{ActiveValue::Set, IntoActiveModel};
 use serde_json::Value;
 
 use crate::common;
@@ -223,5 +227,174 @@ async fn a_declined_sign_in_cannot_be_linked() {
         flow::error_code(linked).await,
         "external_auth.state_expired"
     );
+    server.stop(true).await;
+}
+
+/// Stores `options` as the provider's options, bypassing the admin API's checks, as a row
+/// written before the options were checked could be.
+async fn store_raw_options(
+    state: &aster_yggdrasil::runtime::AppState,
+    key: &str,
+    options: &str,
+) -> i64 {
+    let provider = external_auth_provider_repo::find_by_kind_key(
+        state.writer_db(),
+        ExternalAuthProviderKind::Oidc,
+        key,
+    )
+    .await
+    .expect("the provider lookup should succeed")
+    .expect("the provider should exist");
+    let id = provider.id;
+    let mut active = provider.into_active_model();
+    active.options = Set(StoredExternalAuthProviderOptions(options.to_string()));
+    external_auth_provider_repo::update(state.writer_db(), active)
+        .await
+        .expect("the raw options should store");
+    id
+}
+
+/// Starts a sign-in through the route and answers the response, whatever its status.
+async fn start_sign_in_response<S, B, E>(app: &S, key: &str) -> actix_web::dev::ServiceResponse<B>
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: actix_web::body::MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = test::TestRequest::post()
+        .uri(&format!("/api/v1/auth/external-auth/oidc/{key}/start"))
+        .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
+        .set_json(serde_json::json!({ "return_path": RETURN_PATH }))
+        .to_request();
+    test::call_service(app, req).await
+}
+
+/// The admin listing's entry for `provider_id`.
+async fn admin_listed_provider<S, B, E>(app: &S, admin_token: &str, provider_id: i64) -> Value
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: actix_web::body::MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = test::TestRequest::get()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(admin_token)))
+        .insert_header(common::csrf_header_for(admin_token))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(
+        resp.status(),
+        200,
+        "the listing answers despite a broken row"
+    );
+    let body: Value = test::read_body_json(resp).await;
+    body["data"]["items"]
+        .as_array()
+        .expect("the listing answers items")
+        .iter()
+        .find(|item| item["id"] == provider_id)
+        .cloned()
+        .expect("the provider is listed")
+}
+
+#[actix_web::test]
+async fn corrupt_stored_options_refuse_sign_in_until_an_administrator_saves_them() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let key = create_external_auth_provider_with_key(
+        &app,
+        &admin,
+        TestOidcProviderOptions::mock(&mock.issuer),
+    )
+    .await;
+    let provider_id = store_raw_options(&state, &key, r#"{"microsoft":"#).await;
+
+    let refused = start_sign_in_response(&app, &key).await;
+    assert_eq!(refused.status(), 500);
+    assert!(
+        flow::sign_in_cookie(&refused).is_none(),
+        "a refused start sets no sign-in cookie"
+    );
+    assert_eq!(
+        flow::error_code(refused).await,
+        "external_auth.provider_misconfigured"
+    );
+
+    let listed = admin_listed_provider(&app, &admin, provider_id).await;
+    assert_eq!(listed["options_unreadable"], true);
+    assert_eq!(listed["options"], serde_json::json!({}));
+
+    flow::update_provider(
+        &app,
+        &admin,
+        provider_id,
+        serde_json::json!({ "options": {} }),
+    )
+    .await;
+    let listed = admin_listed_provider(&app, &admin, provider_id).await;
+    assert_eq!(listed["options_unreadable"], false);
+    flow::start_sign_in(&app, "oidc", &key, RETURN_PATH).await;
+
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn an_options_payload_that_is_not_an_options_document_is_refused_at_write() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let key = create_external_auth_provider_with_key(
+        &app,
+        &admin,
+        TestOidcProviderOptions::mock(&mock.issuer),
+    )
+    .await;
+    let provider = external_auth_provider_repo::find_by_kind_key(
+        state.writer_db(),
+        ExternalAuthProviderKind::Oidc,
+        &key,
+    )
+    .await
+    .expect("the provider lookup should succeed")
+    .expect("the provider should exist");
+
+    for options in [
+        serde_json::json!("not an object"),
+        serde_json::json!({ "microsoft": 5 }),
+        serde_json::json!({ "microsoft": { "tenant": "organizations" } }),
+    ] {
+        let req = test::TestRequest::patch()
+            .uri(&format!(
+                "/api/v1/admin/external-auth/providers/{}",
+                provider.id
+            ))
+            .insert_header(("Cookie", common::access_cookie_header(&admin)))
+            .insert_header(common::csrf_header_for(&admin))
+            .set_json(serde_json::json!({ "options": options }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400, "{options}");
+    }
+    let stored = external_auth_provider_repo::find_by_id(state.writer_db(), provider.id)
+        .await
+        .expect("the provider should still exist");
+    assert_eq!(
+        stored.options, provider.options,
+        "a refused write changes nothing"
+    );
+
     server.stop(true).await;
 }

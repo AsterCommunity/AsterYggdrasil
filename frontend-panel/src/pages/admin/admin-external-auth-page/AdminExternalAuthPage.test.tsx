@@ -107,6 +107,7 @@ function provider(
 		issuer_url: "https://id.example.com",
 		key: "corporate",
 		options: {},
+		options_unreadable: false,
 		protocol: "oidc",
 		provider_kind: "oidc",
 		trusted_tenant: null,
@@ -187,6 +188,25 @@ describe("AdminExternalAuthPage", () => {
 		expect(
 			screen.getByText(/admin\.externalAuth\.kind\.oidc/),
 		).toBeInTheDocument();
+	});
+
+	it("marks a provider whose stored options are unreadable", async () => {
+		adminExternalAuthServiceMock.list.mockResolvedValue(
+			providerPage([provider({ options_unreadable: true })]),
+		);
+		await renderPage();
+
+		expect(
+			screen.getByText("admin.externalAuth.optionsUnreadable"),
+		).toBeInTheDocument();
+	});
+
+	it("shows no unreadable mark for readable options", async () => {
+		await renderPage();
+
+		expect(
+			screen.queryByText("admin.externalAuth.optionsUnreadable"),
+		).not.toBeInTheDocument();
 	});
 
 	it("opens the create wizard on the provider kind step", async () => {

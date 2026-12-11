@@ -29,6 +29,8 @@
 			"status": "状态",
 			"enabled": "启用",
 			"disabled": "禁用",
+			"optionsUnreadable": "选项无法读取",
+			"optionsUnreadableDesc": "已保存的选项无法读取，该提供方会拒绝所有登录。请编辑该提供方并重新保存其选项。",
 			"enabledDesc": "禁用后登录页不再展示该提供方，已有账号绑定关系会保留。",
 			"accountCreationImmediate": "首次登录时创建账号",
 			"accountCreationImmediateDesc": "提供方为邮箱地址担保时，首次登录立即创建站点账号；关闭时需先通过邮件确认地址。已属于某个账号的地址绝不会自动绑定，需由其所有者登录后绑定。",

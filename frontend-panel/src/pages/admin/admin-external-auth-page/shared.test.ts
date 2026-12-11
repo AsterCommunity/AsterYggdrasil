@@ -322,6 +322,7 @@ describe("external auth provider shared helpers", () => {
 			issuer_url: null,
 			key: "microsoft",
 			options: { microsoft: { tenant: "organizations" } },
+			options_unreadable: false,
 			protocol: "oidc",
 			provider_kind: "microsoft",
 			scopes: "openid profile email",

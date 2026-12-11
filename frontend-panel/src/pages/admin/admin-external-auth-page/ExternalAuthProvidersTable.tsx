@@ -142,6 +142,15 @@ export function ExternalAuthProvidersTableRow({
 							? t("admin.externalAuth.enabled")
 							: t("admin.externalAuth.disabled")}
 					</Badge>
+					{provider.options_unreadable ? (
+						<Badge
+							variant="outline"
+							className="rounded-md border-destructive/30 bg-destructive/10 text-destructive"
+							title={t("admin.externalAuth.optionsUnreadableDesc")}
+						>
+							{t("admin.externalAuth.optionsUnreadable")}
+						</Badge>
+					) : null}
 					<Badge variant="outline" className="rounded-md">
 						{provider.protocol}
 					</Badge>
