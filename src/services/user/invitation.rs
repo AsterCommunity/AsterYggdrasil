@@ -15,7 +15,8 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use crate::services::{auth::local, mail::template::MailTemplatePayload};
+use crate::services::auth::local;
+use crate::services::mail::template::{MailTemplatePayload, format_mail_duration_seconds};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
@@ -389,21 +390,6 @@ fn invitation_url(runtime_config: &crate::config::RuntimeConfig, token: &str) ->
         runtime_config,
         &crate::config::frontend::app_path(&format!("/invite/{token}")),
     )
-}
-
-fn format_mail_duration_seconds(total_secs: i64) -> String {
-    let total_secs = total_secs.max(1);
-    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
-        (total_secs / 86_400, "day")
-    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
-        (total_secs / 3_600, "hour")
-    } else if total_secs >= 60 {
-        ((total_secs + 59) / 60, "minute")
-    } else {
-        (total_secs, "second")
-    };
-    let suffix = if value == 1 { "" } else { "s" };
-    format!("{value} {unit}{suffix}")
 }
 
 fn to_admin_info(

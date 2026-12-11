@@ -30,7 +30,9 @@ use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
-use crate::services::mail::template::MailTemplatePayload;
+use crate::services::mail::template::{
+    ExternalMailStepLink, MailTemplatePayload, format_mail_duration_seconds,
+};
 use crate::services::ops::audit::AuditRequestInfo;
 
 /// Yggdrasil's account hooks: the account table (for the administrator rule) and the live
@@ -82,13 +84,13 @@ impl YggdrasilAccountHooks {
         mail: &FlowMail<'_>,
         template: MailTemplate,
         payload: &MailTemplatePayload,
-        recipient_name: &str,
+        recipient_name: Option<&str>,
     ) -> Result<MailOutboxCreate> {
         Ok(MailOutboxCreate {
             idempotency_key: mail.idempotency_key().clone(),
             template_code: template.code(),
             to_address: mail.recipient().to_owned(),
-            to_name: Some(recipient_name.to_owned()),
+            to_name: recipient_name.map(str::to_owned),
             payload_json: payload.to_stored()?,
             supersede: mail.supersede(),
         })
@@ -224,13 +226,18 @@ impl AccountHooks for YggdrasilAccountHooks {
         match mail {
             FlowMail::Link(link) => {
                 let (template, payload) = self.link_payload(link)?;
-                Self::outbox_row(mail, template, &payload, link.account().username())
+                Self::outbox_row(mail, template, &payload, Some(link.account().username()))
             }
             FlowMail::PasswordChanged(notice) => {
                 let username = notice.account().username();
                 let payload =
                     MailTemplatePayload::password_reset_notice(username, &self.site_name());
-                Self::outbox_row(mail, MailTemplate::PasswordResetNotice, &payload, username)
+                Self::outbox_row(
+                    mail,
+                    MailTemplate::PasswordResetNotice,
+                    &payload,
+                    Some(username),
+                )
             }
             FlowMail::EmailChanged(notice) => {
                 let username = notice.account().username();
@@ -240,7 +247,12 @@ impl AccountHooks for YggdrasilAccountHooks {
                     notice.account().email(),
                     &self.site_name(),
                 );
-                Self::outbox_row(mail, MailTemplate::ContactChangeNotice, &payload, username)
+                Self::outbox_row(
+                    mail,
+                    MailTemplate::ContactChangeNotice,
+                    &payload,
+                    Some(username),
+                )
             }
             FlowMail::AddressInUse(_) => Err(no_mail("an address in use")),
             // Not admitted (`admits_in`).
@@ -258,10 +270,31 @@ impl AccountHooks for YggdrasilAccountHooks {
                     notice.external_account(),
                     &self.site_name(),
                 );
-                Self::outbox_row(mail, MailTemplate::SignInMethodAdded, &payload, username)
+                Self::outbox_row(
+                    mail,
+                    MailTemplate::SignInMethodAdded,
+                    &payload,
+                    Some(username),
+                )
             }
-            // The external sign-in's mail step is not wired into the account flows yet.
-            FlowMail::ExternalMailStep(_) => Err(no_mail("the external sign-in's mail step")),
+            // The external sign-in's mail step: no account yet, so the mail names none.
+            FlowMail::ExternalMailStep(step) => {
+                let link = ExternalMailStepLink {
+                    pending: step.pending(),
+                    token: step.link().expose(),
+                };
+                let expires_in = (step.expires_at() - chrono::Utc::now()).num_seconds();
+                let payload = MailTemplatePayload::external_auth_email_verification(
+                    step.to(),
+                    link,
+                    step.provider(),
+                    step.external_account(),
+                    &self.site_name(),
+                    &format_mail_duration_seconds(expires_in),
+                );
+                let template = MailTemplate::ExternalAuthEmailVerification;
+                Self::outbox_row(mail, template, &payload, None)
+            }
         }
     }
 

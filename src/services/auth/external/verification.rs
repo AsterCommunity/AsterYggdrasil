@@ -8,7 +8,8 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result, auth_forbidden_with_code};
 use crate::runtime::SharedRuntimeState;
-use crate::services::mail::{outbox, sender, template::MailTemplatePayload};
+use crate::services::mail::template::{MailTemplatePayload, format_mail_duration_seconds};
+use crate::services::mail::{outbox, sender};
 use aster_forge_utils::numbers::u64_to_i64;
 use aster_yggdrasil_model::entities::{
     external_auth_email_verification_flow, external_auth_provider,
@@ -26,21 +27,6 @@ use super::{
     ExternalAuthEmailVerificationStartRequest, ExternalAuthEmailVerificationStartResponse,
     ExternalAuthPrimaryLogin, PendingExternalAuthEmailVerification,
 };
-
-fn format_mail_duration_seconds(total_secs: i64) -> String {
-    let total_secs = total_secs.max(1);
-    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
-        (total_secs / 86_400, "day")
-    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
-        (total_secs / 3_600, "hour")
-    } else if total_secs >= 60 {
-        ((total_secs + 59) / 60, "minute")
-    } else {
-        (total_secs, "second")
-    };
-    let suffix = if value == 1 { "" } else { "s" };
-    format!("{value} {unit}{suffix}")
-}
 
 pub(super) async fn create_pending_email_verification_flow(
     state: &impl SharedRuntimeState,

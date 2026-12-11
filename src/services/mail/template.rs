@@ -80,17 +80,21 @@ pub struct ContactChangeNoticePayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-/// Variables for the `external_auth_email_verification` template sent when an
-/// external login needs a locally verified email address.
+/// Variables for the `external_auth_email_verification` template: the external sign-in's mail
+/// step, sent when the provider vouches for no address. A row queued before the adoption has no
+/// `pending` and fails to decode; its link is dead (the pending sign-ins were discarded).
 pub struct ExternalAuthEmailVerificationPayload {
     /// Address being verified.
     pub email: String,
-    /// Single-use verification token; embedded into `verification_url` at
-    /// render time.
+    /// The link's secret; embedded into `verification_url` at render time.
     pub token: String,
+    /// The pending sign-in's public id; embedded into `verification_url` beside the token, so
+    /// the page continues that sign-in.
+    pub pending: String,
     /// Display name of the external provider that started the login.
-    #[serde(default = "default_external_auth_provider_name")]
     pub provider_name: String,
+    /// The external account (its login, or its id at the provider).
+    pub external_account: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -147,6 +151,15 @@ pub struct SignInMethodAddedPayload {
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
+}
+
+/// The two halves of the mail step's link: the pending sign-in it continues and its secret.
+#[derive(Debug, Clone, Copy)]
+pub struct ExternalMailStepLink<'a> {
+    /// The pending sign-in's public id.
+    pub pending: &'a str,
+    /// The link's secret.
+    pub token: &'a str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,15 +240,18 @@ impl MailTemplatePayload {
     /// Builds the external auth email verification payload for the outbox.
     pub fn external_auth_email_verification(
         email: &str,
-        token: &str,
+        link: ExternalMailStepLink<'_>,
         provider_name: &str,
+        external_account: &str,
         site_name: &str,
         expires_in: &str,
     ) -> Self {
         Self::ExternalAuthEmailVerification(ExternalAuthEmailVerificationPayload {
             email: email.to_string(),
-            token: token.to_string(),
+            token: link.token.to_string(),
+            pending: link.pending.to_string(),
             provider_name: provider_name.to_string(),
+            external_account: external_account.to_string(),
             site_name: site_name.to_string(),
             expires_in: expires_in.to_string(),
         })
@@ -452,6 +468,7 @@ const EXTERNAL_AUTH_EMAIL_VERIFICATION_VARIABLES: &[TemplateVariableSpec] = &[
     EMAIL_VARIABLE,
     VERIFICATION_URL_VARIABLE,
     PROVIDER_NAME_VARIABLE,
+    EXTERNAL_ACCOUNT_VARIABLE,
     SITE_NAME_VARIABLE,
     EXPIRES_IN_VARIABLE,
 ];
@@ -640,13 +657,19 @@ pub fn render(
             ],
         ),
         MailTemplatePayload::ExternalAuthEmailVerification(payload) => {
-            let verification_url =
-                external_auth_email_verification_link(runtime_config, &payload.token);
+            let verification_url = external_auth_email_verification_link(
+                runtime_config,
+                ExternalMailStepLink {
+                    pending: &payload.pending,
+                    token: &payload.token,
+                },
+            );
             placeholder_set(
                 vec![
                     ("email", payload.email.clone()),
                     ("verification_url", verification_url.clone()),
                     ("provider_name", payload.provider_name.clone()),
+                    ("external_account", payload.external_account.clone()),
                     ("site_name", payload.site_name.clone()),
                     ("expires_in", payload.expires_in.clone()),
                 ],
@@ -654,6 +677,7 @@ pub fn render(
                     ("email", escape_html(&payload.email)),
                     ("verification_url", escape_html(&verification_url)),
                     ("provider_name", escape_html(&payload.provider_name)),
+                    ("external_account", escape_html(&payload.external_account)),
                     ("site_name", escape_html(&payload.site_name)),
                     ("expires_in", escape_html(&payload.expires_in)),
                 ],
@@ -722,10 +746,6 @@ fn serialize_payload<T: Serialize>(payload: &T) -> Result<String> {
     )
 }
 
-fn default_external_auth_provider_name() -> String {
-    "single sign-on provider".to_string()
-}
-
 fn default_site_name() -> String {
     branding::DEFAULT_BRANDING_TITLE.to_string()
 }
@@ -778,14 +798,39 @@ fn app_link(runtime_config: &RuntimeConfig, page: &str, token: &str) -> String {
     )
 }
 
-fn external_auth_email_verification_link(runtime_config: &RuntimeConfig, token: &str) -> String {
+/// The mail step's page: it continues the pending sign-in in the browser that started it.
+fn external_auth_email_verification_link(
+    runtime_config: &RuntimeConfig,
+    link: ExternalMailStepLink<'_>,
+) -> String {
     site_url::public_app_url_or_path(
         runtime_config,
-        &format!(
-            "/api/v1/auth/external-auth/email-verification/confirm?token={}",
-            urlencoding::encode(token)
-        ),
+        &crate::config::frontend::app_path(&format!(
+            "{EXTERNAL_MAIL_STEP_PAGE}?pending={}&token={}",
+            urlencoding::encode(link.pending),
+            urlencoding::encode(link.token)
+        )),
     )
+}
+
+/// The app page the mail step's link opens (under the app's base path).
+pub const EXTERNAL_MAIL_STEP_PAGE: &str = "/external-auth/confirm-email";
+
+/// A validity for a mail ("15 minutes", "7 days"): whole days or hours when exact, otherwise
+/// minutes rounded up, seconds under a minute; at least one second.
+pub fn format_mail_duration_seconds(total_secs: i64) -> String {
+    let total_secs = total_secs.max(1);
+    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
+        (total_secs / 86_400, "day")
+    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
+        (total_secs / 3_600, "hour")
+    } else if total_secs >= 60 {
+        ((total_secs + 59) / 60, "minute")
+    } else {
+        (total_secs, "second")
+    };
+    let suffix = if value == 1 { "" } else { "s" };
+    format!("{value} {unit}{suffix}")
 }
 
 type PlaceholderSet = aster_forge_mail::TemplatePlaceholderSet;
@@ -880,10 +925,15 @@ mod tests {
     #[test]
     fn render_external_auth_email_verification_builds_link_and_escapes_html() {
         let runtime_config = RuntimeConfig::new();
+        let link = super::ExternalMailStepLink {
+            pending: "pending-1",
+            token: "token-123",
+        };
         let payload = MailTemplatePayload::external_auth_email_verification(
             "oidc+user@example.com",
-            "token-123",
+            link,
             "Acme <SSO>",
+            "octo&cat",
             "Drive & Files",
             "30 minutes",
         );
@@ -898,8 +948,11 @@ mod tests {
         assert!(
             rendered
                 .text_body
-                .contains("/api/v1/auth/external-auth/email-verification/confirm?token=token-123",)
+                .contains("/app/external-auth/confirm-email?pending=pending-1&token=token-123"),
+            "{}",
+            rendered.text_body
         );
+        assert!(rendered.html_body.contains("octo&amp;cat"));
         assert!(rendered.html_body.contains("oidc+user@example.com"));
         assert!(rendered.html_body.contains("Acme &lt;SSO&gt;"));
         assert!(rendered.html_body.contains("Drive &amp; Files"));
