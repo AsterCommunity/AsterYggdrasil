@@ -19,7 +19,6 @@ use futures::future::Ready;
 
 use self::constants::{ALLOWED_HEADERS, ALLOWED_METHODS, EXPOSE_HEADERS};
 use crate::api::middleware::csrf;
-use crate::config::cors;
 use crate::errors::AsterError;
 use crate::runtime::AppState;
 

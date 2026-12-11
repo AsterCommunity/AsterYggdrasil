@@ -252,7 +252,7 @@ async fn postgres_texture_upgrade_preserves_duplicates_bindings_and_history() {
     if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("postgres") {
         return;
     }
-    exercise_upgrade(&common::empty_postgres_test_database_url().await).await;
+    exercise_upgrade(&common::database::empty_postgres_test_database_url().await).await;
 }
 
 #[tokio::test]
@@ -260,7 +260,7 @@ async fn mysql_texture_upgrade_preserves_duplicates_bindings_and_history() {
     if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("mysql") {
         return;
     }
-    exercise_upgrade(&common::empty_mysql_test_database_url().await).await;
+    exercise_upgrade(&common::database::empty_mysql_test_database_url().await).await;
 }
 
 async fn exercise_migration_lock_contention(url: &str) {
@@ -371,7 +371,8 @@ async fn postgres_product_migrator_waits_on_existing_runtime_lock() {
     if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("postgres") {
         return;
     }
-    exercise_migration_lock_contention(&common::empty_postgres_test_database_url().await).await;
+    exercise_migration_lock_contention(&common::database::empty_postgres_test_database_url().await)
+        .await;
 }
 
 #[tokio::test]
@@ -379,7 +380,8 @@ async fn mysql_product_migrator_waits_on_existing_runtime_lock() {
     if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("mysql") {
         return;
     }
-    exercise_migration_lock_contention(&common::empty_mysql_test_database_url().await).await;
+    exercise_migration_lock_contention(&common::database::empty_mysql_test_database_url().await)
+        .await;
 }
 
 #[tokio::test]

@@ -57,6 +57,11 @@ pub struct MailAuditDetails<'a> {
     /// Delivery failure reason, when the send failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<&'a str>,
+    /// The outbox row's idempotency key, derived from the request-side audit entry that queued
+    /// the mail: entries sharing it belong to one request. Absent on direct sends (SMTP test)
+    /// and on entries written before the outbox carried it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<&'a str>,
 }
 
 /// Audit payload for the admin background-task cleanup run.
@@ -501,6 +506,7 @@ mod tests {
                 outbox_id: Some(42),
                 attempt_count: Some(2),
                 error: Some("smtp timeout"),
+                correlation_id: Some("aster-forge-auth:password_reset:0123"),
             })
             .unwrap(),
             serde_json::json!({
@@ -511,6 +517,7 @@ mod tests {
                 "outbox_id": 42,
                 "attempt_count": 2,
                 "error": "smtp timeout",
+                "correlation_id": "aster-forge-auth:password_reset:0123",
             })
         );
     }

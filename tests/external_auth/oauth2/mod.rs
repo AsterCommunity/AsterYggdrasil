@@ -108,10 +108,13 @@ pub fn created_provider_key(created: &Value) -> String {
 }
 
 pub fn configure_oauth2_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost:8080"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
+        ));
 }
 
 pub async fn start_oauth2_login<S, B, E>(
