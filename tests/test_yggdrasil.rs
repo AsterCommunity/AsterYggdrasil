@@ -227,7 +227,7 @@ async fn start_mock_session_forward_server(
 }
 
 async fn configure_yggdrasil_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
-    common::store_setting(&state, PUBLIC_SITE_URL.key(), r#"["http://localhost"]"#).await;
+    common::store_setting(state, PUBLIC_SITE_URL.key(), r#"["http://localhost"]"#).await;
 }
 
 async fn create_operator_user<S, B>(

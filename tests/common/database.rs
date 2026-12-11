@@ -103,7 +103,7 @@ async fn open_connection(url: &str) -> sea_orm::DatabaseConnection {
 async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str) {
     use sea_orm::ConnectionTrait;
 
-    let admin_db = open_connection(&admin_database_url).await;
+    let admin_db = open_connection(admin_database_url).await;
 
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
@@ -323,7 +323,7 @@ async fn provision_isolated_test_database_url_with_template(
                 isolated_name.clone(),
             ));
 
-            let admin_db = open_connection(&admin_database_url).await;
+            let admin_db = open_connection(admin_database_url).await;
             admin_db
                 .execute_unprepared(&format!(
                     "CREATE DATABASE {}",
