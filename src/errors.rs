@@ -621,9 +621,10 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
             | E::RegisteredKeyAsCustom { .. }
             | E::Json(_) => Self::validation_error(value.to_string()),
             E::UnknownKey { key } => Self::record_not_found(format!("config key '{key}'")),
-            E::InvalidSetting { .. } | E::InvalidSection { .. } | E::Load(_) => {
-                Self::config_error(value.to_string())
-            }
+            // A section's own error says what is wrong (the deployment issues, a database
+            // setting): it is the operator's fix, so it follows the section name.
+            E::InvalidSection { source, .. } => Self::config_error(format!("{value}: {source}")),
+            E::InvalidSetting { .. } | E::Load(_) => Self::config_error(value.to_string()),
             E::InvalidDefinition { .. } | E::Store(_) | E::Notification(_) | E::ReloadTopic(_) => {
                 Self::internal_error(value.to_string())
             }
