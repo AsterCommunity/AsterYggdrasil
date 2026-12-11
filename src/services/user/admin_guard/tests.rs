@@ -1,3 +1,5 @@
+use aster_forge_auth::accounts::lifecycle::Permission;
+
 use super::{AdministratorStanding, GuardVerdict, GuardedAction, judge};
 
 const ACTIONS: [GuardedAction; 3] = [
@@ -32,7 +34,10 @@ fn another_administrator_or_anyone_else_may_be() {
 }
 
 #[test]
-fn every_refusal_is_forbidden() {
-    assert!(GuardVerdict::Allowed.into_result().is_ok());
-    assert!(GuardVerdict::LastAdministrator.into_result().is_err());
+fn a_last_administrator_is_a_refusal_for_forge() {
+    assert_eq!(Permission::from(GuardVerdict::Allowed), Permission::Allowed);
+    assert_eq!(
+        Permission::from(GuardVerdict::LastAdministrator),
+        Permission::Refused
+    );
 }

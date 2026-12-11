@@ -113,6 +113,11 @@ where
     .await
     .map_err(YggdrasilError::from)?
     else {
+        // TODO(forge-689): while the account's access review is due, Forge (#700) refuses every
+        // sign-in but the reset's session with a typed outcome. Map it here to a Mojang-style
+        // `ForbiddenOperationException` whose message reads "Finish the account review from the
+        // session you reset your password in, or reset it again." (the panel's
+        // `auth.access_review_pending` copy), not to invalid credentials.
         tracing::debug!(
             user_id,
             "yggdrasil authenticate refused: the account may not sign in now"

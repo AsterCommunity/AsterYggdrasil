@@ -19,7 +19,8 @@ use actix_web::HttpRequest;
 ///
 /// TODO(forge-689): compile stub (lead plan Revision 14), never shipped: it answers
 /// "unavailable" until `AccountFlows::finish_access_review` is on the consumer; the flow call
-/// written against it is on PR4b's branch.
+/// written against it is on PR4b's branch. There, `AccessReviewFinish::NotTheResetSession`
+/// (AsterForge #700) answers 409 `AsterErrorCode::AuthAccessReviewNotResetSession`; nothing changes.
 ///
 /// # Errors
 ///

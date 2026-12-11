@@ -9,8 +9,9 @@
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::AuthConnection;
+use aster_forge_auth::accounts::lifecycle::{AdminChange, OtherWaysIn};
 use aster_forge_auth::credentials::NewPasswordHash;
-use aster_forge_auth::flows::{AdminChange, AdminOutcome, OtherWaysIn};
+use aster_forge_auth::flows::AdminOutcome;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
 use aster_forge_db::transaction::with_transaction;
 use aster_forge_validation::email::NormalizedEmail;
