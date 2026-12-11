@@ -3,14 +3,15 @@
 //!
 //! Startup builds it once for `AccountFlows::new`; every configuration reload builds it again and
 //! hands it to `AccountFlows::set_policy`, so a changed lifetime or cooldown applies to the next
-//! request. A stored value that does not parse refuses the startup (or the reload) with its key.
+//! request. A stored value that does not parse refuses the startup with its key; after a reload
+//! the flows keep the policy in force instead (`AccountKernel::refresh_flow_policy`).
 
 use aster_forge_auth::accounts::RegistrationWindow;
 use aster_forge_auth::flows::{EmailCodePolicy, FlowPolicy, MailPolicy, PasswordSignIn};
 use aster_forge_auth::verification::{
     Allowance, CodeAttempts, CodeDigits, CodePolicy, CooldownPeriod, Lifetime, TokenTtl,
 };
-use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
+use aster_forge_config::system::{ConfigReadError, ConfigValueLookup};
 
 use crate::config::RuntimeValues;
 use crate::config::definitions::{
@@ -45,18 +46,18 @@ const EMAIL_CODE_ATTEMPTS: CodeAttempts = CodeAttempts::new::<5>();
 ///   window); one is mailed per `auth_contact_verification_resend_cooldown_secs`.
 /// - An email change's link lives `auth_contact_change_ttl_secs`, under the same resend cooldown.
 ///
-/// Every setting is read from one snapshot, so a reload in between cannot mix two versions.
+/// The settings are read from the runtime cache with their typed keys. A reload that lands
+/// between two reads is followed by its own refresh, which reads every setting again.
 ///
 /// # Errors
 ///
 /// A configuration error naming the stored value that does not parse.
 pub fn flow_policy(values: &RuntimeValues) -> Result<FlowPolicy> {
-    flow_policy_read(&values.snapshot())
-        .map_err(|error| AsterError::config_error(error.to_string()))
+    flow_policy_read(values).map_err(|error| AsterError::config_error(error.to_string()))
 }
 
 fn flow_policy_read(
-    values: &SyncConfigSnapshot<Product>,
+    values: &dyn ConfigValueLookup<Product>,
 ) -> std::result::Result<FlowPolicy, ConfigReadError> {
     let resend = Allowance::one_per(AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.read(values)?);
     let reset = Allowance::one_per(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS.read(values)?);

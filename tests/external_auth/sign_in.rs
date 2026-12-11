@@ -1,0 +1,227 @@
+//! The external sign-in on Forge's flows, through its routes: the start's browser cookie, the
+//! callback, the mail step and the link page. Nothing links by address.
+
+use actix_web::test;
+use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
+use serde_json::Value;
+
+use crate::common;
+use crate::external_auth::flow;
+use crate::external_auth::oidc::{
+    TestOidcProviderOptions, configure_oidc_public_site_url,
+    create_external_auth_provider_with_key, start_login, start_mock_external_auth_provider,
+};
+
+const RETURN_PATH: &str = "/app/account/wardrobe";
+
+#[actix_web::test]
+async fn callback_without_the_starting_browser_cookie_is_refused() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, "oidc", &key, &sign_in.state, None).await;
+
+    flow::assert_error_redirect(&resp);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_vouched_address_creates_the_account_and_signs_in_again_by_subject() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &sign_in.state,
+        Some(&sign_in.browser_cookie),
+    )
+    .await;
+    let (location, _) = flow::assert_signed_in_redirect(&resp);
+    assert!(location.contains(RETURN_PATH), "{location}");
+
+    // The same callback again is a replay: refused.
+    let replay = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &sign_in.state,
+        Some(&sign_in.browser_cookie),
+    )
+    .await;
+    flow::assert_error_redirect(&replay);
+
+    let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &again.state,
+        Some(&again.browser_cookie),
+    )
+    .await;
+    flow::assert_signed_in_redirect(&resp);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn the_mail_step_confirms_only_in_the_starting_browser() {
+    let (state, mailbox) = common::setup_with_mailbox().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    mock.clear_email();
+    let key = create_external_auth_provider_with_key(
+        &app,
+        &admin,
+        TestOidcProviderOptions::mock(&mock.issuer),
+    )
+    .await;
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &sign_in.state,
+        Some(&sign_in.browser_cookie),
+    )
+    .await;
+    let pending = flow::mail_step_pending(&resp);
+
+    // Another browser can neither ask for the mail nor confirm it.
+    let other = flow::request_mail_step(&app, "", &pending, "new-player@example.com").await;
+    assert_eq!(other.status(), 400);
+    assert_eq!(flow::error_code(other).await, "external_auth.state_expired");
+
+    let resp = flow::request_mail_step(
+        &app,
+        &sign_in.browser_cookie,
+        &pending,
+        "new-player@example.com",
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let (mailed_pending, token) = flow::mailed_mail_step_link(&state, &mailbox)
+        .await
+        .expect("the mail step's link is mailed");
+    assert_eq!(mailed_pending, pending);
+
+    let elsewhere = flow::confirm_mail_step(&app, None, &pending, &token).await;
+    assert_eq!(elsewhere.status(), 200);
+    assert!(common::extract_cookie(&elsewhere, "aster_access").is_none());
+    let body: Value = test::read_body_json(elsewhere).await;
+    assert_eq!(body["data"]["status"], "paste_in_starting_window");
+
+    let resp = flow::confirm_mail_step(&app, Some(&sign_in.browser_cookie), &pending, &token).await;
+    assert_eq!(resp.status(), 200);
+    assert!(common::extract_cookie(&resp, "aster_access").is_some());
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["status"], "authenticated");
+    assert_eq!(body["data"]["return_path"], RETURN_PATH);
+    assert!(body["data"]["expires_in"].as_u64().is_some());
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_taken_address_is_linked_only_by_its_signed_in_owner() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    // The account that has the provider's address.
+    let (owner, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    mock.set_email("test@example.com");
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &owner, options).await;
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &sign_in.state,
+        Some(&sign_in.browser_cookie),
+    )
+    .await;
+    // No session by address: the owner signs in and links.
+    let pending = flow::link_page_pending(&resp);
+
+    let described = flow::describe_link(&app, &owner, &sign_in.browser_cookie, &pending).await;
+    assert_eq!(described.status(), 200);
+    let body: Value = test::read_body_json(described).await;
+    assert_eq!(body["data"]["provider_kind"], "oidc");
+
+    let linked = flow::complete_link(&app, &owner, &sign_in.browser_cookie, &pending).await;
+    assert_eq!(linked.status(), 200);
+    let body: Value = test::read_body_json(linked).await;
+    assert_eq!(body["data"]["status"], "linked");
+
+    // Linked: the next sign-in through the provider signs the owner in.
+    let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &again.state,
+        Some(&again.browser_cookie),
+    )
+    .await;
+    flow::assert_signed_in_redirect(&resp);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_declined_sign_in_cannot_be_linked() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (owner, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    mock.set_email("test@example.com");
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &owner, options).await;
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(
+        &app,
+        "oidc",
+        &key,
+        &sign_in.state,
+        Some(&sign_in.browser_cookie),
+    )
+    .await;
+    let pending = flow::link_page_pending(&resp);
+
+    let declined = flow::decline_link(&app, &sign_in.browser_cookie, &pending).await;
+    assert_eq!(declined.status(), 200);
+
+    let linked = flow::complete_link(&app, &owner, &sign_in.browser_cookie, &pending).await;
+    assert_eq!(linked.status(), 400);
+    assert_eq!(
+        flow::error_code(linked).await,
+        "external_auth.state_expired"
+    );
+    server.stop(true).await;
+}

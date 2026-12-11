@@ -17,7 +17,17 @@ export const publicPaths = {
 	init: "/app/init",
 	tos: "/app/tos",
 	privacy: "/app/privacy",
+	externalAuthConfirmEmail: "/app/external-auth/confirm-email",
+	externalAuthLink: "/app/external-auth/link",
 } as const;
+
+/** The query parameter naming an external sign-in's pending state. */
+export const EXTERNAL_AUTH_PENDING_PARAM = "pending";
+
+/** The link page of the pending external sign-in `pending`. */
+export function externalAuthLinkPath(pending: string) {
+	return `${publicPaths.externalAuthLink}?${EXTERNAL_AUTH_PENDING_PARAM}=${encodeURIComponent(pending)}`;
+}
 
 export function publicTexturePath(textureId: number | string) {
 	return `/app/textures/${encodeURIComponent(String(textureId))}`;

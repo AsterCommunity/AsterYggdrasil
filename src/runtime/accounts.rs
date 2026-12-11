@@ -61,6 +61,7 @@ pub type FlowWorker = DeferredMailWorker<YggdrasilAccountHooks>;
 const LOGIN_BACKOFF: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.login-backoff");
 
 /// The account kernel's stores, cheap to clone (each is a handle).
+// TODO(forge-708): derive `Debug` again once Forge's `ExternalFlows`/`ExternalStores` have it.
 #[derive(Clone)]
 pub struct AccountKernel {
     accounts: AccountStore,

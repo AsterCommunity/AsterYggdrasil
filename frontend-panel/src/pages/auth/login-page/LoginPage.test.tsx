@@ -9,11 +9,9 @@ import type { AuthUserInfo } from "@/types/api";
 const authServiceMock = vi.hoisted(() => ({
 	check: vi.fn(),
 	finishPasskeyLogin: vi.fn(),
-	linkExternalAuthWithPassword: vi.fn(),
 	login: vi.fn(),
 	me: vi.fn(),
 	setup: vi.fn(),
-	startExternalAuthEmailVerification: vi.fn(),
 	startPasskeyLogin: vi.fn(),
 }));
 
@@ -41,6 +39,10 @@ vi.mock("@/services/authService", () => ({
 
 vi.mock("@/services/externalAuthService", () => ({
 	externalAuthService: externalAuthServiceMock,
+}));
+
+vi.mock("@/hooks/useApiError", () => ({
+	getApiErrorMessage: (error: { code: string }) => `message:${error.code}`,
 }));
 
 vi.mock("sonner", () => ({
@@ -111,15 +113,6 @@ describe("LoginPage", () => {
 			expires_in: 3600,
 			status: "authenticated",
 		});
-		authServiceMock.startExternalAuthEmailVerification.mockResolvedValue({
-			message: "ok",
-		});
-		authServiceMock.linkExternalAuthWithPassword.mockResolvedValue({
-			expires_in: 3600,
-			flow_token: null,
-			return_path: "/app/account",
-			status: "authenticated",
-		});
 		authServiceMock.me.mockResolvedValue(user);
 		externalAuthServiceMock.listPublic.mockResolvedValue([]);
 		externalAuthServiceMock.startAuthAlias.mockResolvedValue({
@@ -147,169 +140,15 @@ describe("LoginPage", () => {
 		expect(toastMock.success).toHaveBeenCalledWith("login.loginSuccess");
 	});
 
-	it("opens external auth recovery from callback query and clears callback params", async () => {
-		renderLoginPage(
-			"/app/login?external_auth=email_required&flow=flow-1&return_path=%2Fapp%2Faccount%2Fwardrobe&kept=1",
-		);
-
-		expect(
-			await screen.findByText("login.externalAuthRecoveryTitle"),
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole("tab", { name: "login.externalAuthPasswordTab" }),
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole("tab", { name: "login.externalAuthEmailTab" }),
-		).toBeInTheDocument();
-		expect(screen.getByLabelText("login.identifier")).toHaveValue("");
-		await waitFor(() =>
-			expect(screen.getByTestId("location")).toHaveTextContent(
-				"/app/login?kept=1",
-			),
-		);
-	});
-
-	it("links an external auth flow to an existing account with password", async () => {
-		renderLoginPage(
-			"/app/login?external_auth=email_required&flow=flow-1&return_path=%2Fapp%2Faccount%2Fwardrobe",
-		);
-
-		fireEvent.change(await screen.findByLabelText("login.identifier"), {
-			target: { value: "  alex  " },
-		});
-		fireEvent.change(screen.getByLabelText("login.password"), {
-			target: { value: "secret-password" },
-		});
-		fireEvent.click(
-			screen.getByRole("button", {
-				name: "login.externalAuthPasswordSubmit",
-			}),
-		);
-
-		await waitFor(() =>
-			expect(authServiceMock.linkExternalAuthWithPassword).toHaveBeenCalledWith(
-				{
-					flow_token: "flow-1",
-					identifier: "alex",
-					password: "secret-password",
-				},
-			),
-		);
-		expect(toastMock.success).not.toHaveBeenCalledWith(
-			"login.externalAuthPasswordLinked",
-		);
-		await waitFor(() =>
-			expect(screen.getByTestId("location")).toHaveTextContent(
-				"/app/account/wardrobe?auth_redirect=external_auth_linked",
-			),
-		);
-	});
-
-	it("does not submit external auth password linking until required fields are present", async () => {
-		renderLoginPage("/app/login?external_auth=email_required&flow=flow-1");
-
-		const submitButton = await screen.findByRole("button", {
-			name: "login.externalAuthPasswordSubmit",
-		});
-		expect(submitButton).toBeDisabled();
-
-		fireEvent.change(screen.getByLabelText("login.identifier"), {
-			target: { value: "alex" },
-		});
-		expect(submitButton).toBeDisabled();
-		expect(authServiceMock.linkExternalAuthWithPassword).not.toHaveBeenCalled();
-
-		fireEvent.change(screen.getByLabelText("login.password"), {
-			target: { value: "secret-password" },
-		});
-		expect(submitButton).not.toBeDisabled();
-	});
-
-	it("sends password-change-required external auth links to force password change", async () => {
-		authServiceMock.linkExternalAuthWithPassword.mockResolvedValue({
-			expires_in: null,
-			flow_token: null,
-			return_path: "/app/account",
-			status: "password_change_required",
-		});
-		renderLoginPage(
-			"/app/login?external_auth=email_required&flow=flow-1&return_path=%2Fapp%2Faccount",
-		);
-
-		fireEvent.change(await screen.findByLabelText("login.identifier"), {
-			target: { value: "alex" },
-		});
-		fireEvent.change(screen.getByLabelText("login.password"), {
-			target: { value: "secret-password" },
-		});
-		fireEvent.click(
-			screen.getByRole("button", {
-				name: "login.externalAuthPasswordSubmit",
-			}),
-		);
-
-		await waitFor(() =>
-			expect(screen.getByTestId("location")).toHaveTextContent(
-				"/app/force-password-change?auth_redirect=external_auth_linked",
-			),
-		);
-	});
-
-	it("validates and requests external auth email verification", async () => {
-		renderLoginPage("/app/login?external_auth=email_required&flow=flow-1");
-
-		fireEvent.click(
-			await screen.findByRole("tab", { name: "login.externalAuthEmailTab" }),
-		);
-		const emailInput = screen.getByLabelText("login.email");
-		const submitButton = screen.getByRole("button", {
-			name: "login.externalAuthEmailSubmit",
-		});
-
-		expect(submitButton).toBeDisabled();
-		fireEvent.change(emailInput, { target: { value: "not-an-email" } });
-		expect(
-			screen.getByText("login.validationEmailInvalid"),
-		).toBeInTheDocument();
-		expect(submitButton).toBeDisabled();
-
-		fireEvent.change(emailInput, { target: { value: " alex@example.com " } });
-		expect(
-			screen.queryByText("login.validationEmailInvalid"),
-		).not.toBeInTheDocument();
-		expect(submitButton).not.toBeDisabled();
-		fireEvent.click(submitButton);
-
-		await waitFor(() =>
-			expect(
-				authServiceMock.startExternalAuthEmailVerification,
-			).toHaveBeenCalledWith({
-				email: "alex@example.com",
-				flow_token: "flow-1",
-			}),
-		);
-		expect(toastMock.success).toHaveBeenCalledWith(
-			"login.externalAuthEmailSentToast",
-		);
-		expect(
-			await screen.findByText("login.externalAuthEmailSentTitle"),
-		).toBeInTheDocument();
-	});
-
 	it.each([
 		[
-			"/app/login?external_auth=email_verification_missing",
-			"login.externalAuthEmailMissing",
+			"/app/login?external_auth=error&code=external_auth.state_expired",
+			"message:external_auth.state_expired",
 		],
 		[
-			"/app/login?external_auth=email_verification_invalid",
-			"login.externalAuthEmailInvalid",
+			"/app/login?external_auth=error&code=%3Cnot%20a%20code%3E",
+			"login.externalAuthFailed",
 		],
-		[
-			"/app/login?external_auth=email_verification_expired",
-			"login.externalAuthEmailExpired",
-		],
-		["/app/login?external_auth=error&message=provider%20down", "provider down"],
 		["/app/login?external_auth=error", "login.externalAuthFailed"],
 	] as const)(
 		"shows external auth callback error for %s",

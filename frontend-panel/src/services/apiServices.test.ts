@@ -1202,21 +1202,46 @@ describe("externalAuthService", () => {
 		);
 	});
 
-	it("reflects the auth namespace callback operation", async () => {
+	it("posts the mail step and the link page of a pending sign-in", async () => {
+		apiMock.post.mockResolvedValue(undefined);
 		apiMock.get.mockResolvedValue(undefined);
 		const { externalAuthService } = await import("./externalAuthService");
 
-		await expect(
-			externalAuthService.finishAuthAlias(
-				"github",
-				"github",
-				"state-1",
-				"code-1",
-			),
-		).resolves.toBeUndefined();
+		await externalAuthService.requestMailStep({
+			pending: "pending-1",
+			email: "alex@example.com",
+		});
+		await externalAuthService.confirmMailStep({
+			pending: "pending-1",
+			token: "token-1",
+		});
+		await externalAuthService.describeLink("pending 1");
+		await externalAuthService.completeLink("pending-1");
+		await externalAuthService.declineLink("pending-1");
 
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			1,
+			"/auth/external-auth/email-verification/start",
+			{ pending: "pending-1", email: "alex@example.com" },
+		);
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			2,
+			"/auth/external-auth/email-verification/confirm",
+			{ pending: "pending-1", token: "token-1" },
+		);
 		expect(apiMock.get).toHaveBeenCalledWith(
-			"/auth/external-auth/github/github/callback?state=state-1&code=code-1",
+			"/auth/external-auth/link?pending=pending+1",
+			{ signal: undefined },
+		);
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			3,
+			"/auth/external-auth/link",
+			{ pending: "pending-1" },
+		);
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			4,
+			"/auth/external-auth/link/decline",
+			{ pending: "pending-1" },
 		);
 	});
 });

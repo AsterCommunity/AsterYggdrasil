@@ -356,6 +356,8 @@ pub enum ExternalMailStepStatus {
 pub struct ExternalMailStepConfirmResponse {
     /// How it ended.
     pub status: ExternalMailStepStatus,
+    /// The access token's lifetime in seconds, when signed in.
+    pub expires_in: Option<u64>,
     /// Where the app goes after a sign-in.
     pub return_path: Option<String>,
 }
@@ -396,6 +398,7 @@ pub async fn confirm_email_verification(
     .await?;
     let answer = |status| ExternalMailStepConfirmResponse {
         status,
+        expires_in: None,
         return_path: None,
     };
     match outcome {
@@ -412,11 +415,13 @@ pub async fn confirm_email_verification(
                     ExternalMailStepStatus::AccessReviewRequired
                 }
             };
+            let expires_in = Some(session.expires_in);
             super::authenticated_response_with_body(
                 state.get_ref(),
                 session,
                 ExternalMailStepConfirmResponse {
                     status,
+                    expires_in,
                     return_path: Some(return_path),
                 },
             )
@@ -631,21 +636,19 @@ fn page_redirect(state: &AppState, page: &str, pending: &str) -> HttpResponse {
     ))
 }
 
-/// Signed in: the session cookies, and on to `return_path` (or the forced password change).
+/// Signed in: the session cookies, and on to `return_path`, or first to the access review or the
+/// forced password change the session is restricted to.
 fn signed_in_redirect(
     state: &AppState,
     session: local::AuthTokenBundle,
     return_path: &str,
 ) -> Result<HttpResponse> {
-    let forced = app_path("/force-password-change");
-    let path = if matches!(
-        session.status,
-        local::AuthTokenStatus::PasswordChangeRequired
-    ) {
-        forced.as_str()
-    } else {
-        return_path
+    let restricted = match session.status {
+        local::AuthTokenStatus::Authenticated => None,
+        local::AuthTokenStatus::PasswordChangeRequired => Some(app_path("/force-password-change")),
+        local::AuthTokenStatus::AccessReviewRequired => Some(app_path("/access-review")),
     };
+    let path = restricted.as_deref().unwrap_or(return_path);
     let location = add_auth_redirect_status(
         site_url::public_app_url_or_path(state.runtime_config(), path),
         AUTH_REDIRECT_LOGIN_SUCCESS,

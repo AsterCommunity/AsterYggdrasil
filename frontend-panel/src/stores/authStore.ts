@@ -12,6 +12,7 @@ import {
 	writeStorageItem,
 } from "@/lib/storage";
 import { authService } from "@/services/authService";
+import { externalAuthService } from "@/services/externalAuthService";
 import {
 	type ApiClientErrorCode,
 	ApiError,
@@ -23,6 +24,7 @@ import type {
 	AdminUserInfo,
 	AuthTokenResponse,
 	AuthUserInfo,
+	ExternalAuthMailStepConfirmResponse,
 	PermissionId,
 	RegisterResponse,
 	UpdateAvatarSourceRequest,
@@ -112,6 +114,15 @@ type AuthState = {
 		captcha?: CaptchaSubmission,
 	) => Promise<AuthUserInfo>;
 	loginWithPasskey: (flowId: string, credential: unknown) => Promise<void>;
+	/**
+	 * Confirms an external sign-in's mail step with its mailed link. When the
+	 * answer is a sign-in (its response set the session cookies), the store
+	 * takes the session.
+	 */
+	confirmExternalMailStep: (
+		pending: string,
+		token: string,
+	) => Promise<ExternalAuthMailStepConfirmResponse>;
 	refreshUser: () => Promise<void>;
 	updateProfile: (data: UpdateProfileRequest) => Promise<UserProfileInfo>;
 	setAvatarSource: (
@@ -630,6 +641,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	async loginWithPasskey(flowId, credential) {
 		const response = await authService.finishPasskeyLogin(flowId, credential);
 		await syncUserAfterTokenResponse(set, response);
+	},
+	async confirmExternalMailStep(pending, token) {
+		const answer = await externalAuthService.confirmMailStep({
+			pending,
+			token,
+		});
+		if (
+			answer.status === "authenticated" ||
+			answer.status === "password_change_required" ||
+			answer.status === "access_review_required"
+		) {
+			await syncUserAfterTokenResponse(set, {
+				expires_in: answer.expires_in ?? 0,
+				status: answer.status,
+			});
+		}
+		return answer;
 	},
 	async refreshUser() {
 		const user = await authService.me();

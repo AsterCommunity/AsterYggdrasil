@@ -239,14 +239,20 @@ export type ExternalAuthStartLoginRequest =
 	components["schemas"]["StartExternalAuthReq"];
 export type ExternalAuthStartLoginResponse =
 	components["schemas"]["ExternalAuthStartLoginResponse"];
-export type ExternalAuthEmailVerificationStartRequest =
-	components["schemas"]["ExternalAuthEmailVerificationStartRequest"];
-export type ExternalAuthEmailVerificationStartResponse =
-	OperationData<"auth_external_auth_start_email_verification">;
-export type ExternalAuthFinishLoginResponse =
-	components["schemas"]["ExternalAuthFinishLoginResponse"];
-export type ExternalAuthPasswordLinkRequest =
-	components["schemas"]["ExternalAuthPasswordLinkRequest"];
+export type ExternalAuthMailStepRequest =
+	components["schemas"]["ExternalAuthMailStepRequest"];
+export type ExternalAuthMailStepConfirmRequest =
+	components["schemas"]["ExternalAuthMailStepConfirmRequest"];
+export type ExternalAuthMailStepConfirmResponse =
+	components["schemas"]["ExternalMailStepConfirmResponse"];
+export type ExternalAuthMailStepStatus =
+	components["schemas"]["ExternalMailStepStatus"];
+export type ExternalAuthPendingSignInRequest =
+	components["schemas"]["ExternalAuthPendingSignInRequest"];
+export type ExternalAuthLinkDescription =
+	components["schemas"]["ExternalLinkDescription"];
+export type ExternalAuthLinkResponse =
+	components["schemas"]["ExternalLinkResponse"];
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type SystemInfoResponse = components["schemas"]["SystemInfoResponse"];
 export type LoginRequest = components["schemas"]["LoginReq"];

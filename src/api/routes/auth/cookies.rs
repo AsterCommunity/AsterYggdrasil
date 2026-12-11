@@ -97,6 +97,7 @@ const HOST_COOKIE_PREFIX: &str = "__Host-";
 /// How long a sign-in cookie lives: the 10 minutes a login waits for its callback and the 60 a
 /// pending sign-in (the mail step, the link page) may live after it. Forge bounds the sign-in
 /// itself; the cookie only has to outlive it.
+// TODO(forge-708): take the lifetime from `LoginStart::expires_at` once Forge answers it.
 const EXTERNAL_SIGN_IN_COOKIE_SECS: i64 = 70 * 60;
 
 fn external_sign_in_cookie_prefix(secure: bool) -> String {

@@ -24,6 +24,12 @@ const ForcePasswordChangePage = lazyWithPreload(
 const AccessReviewPage = lazyWithPreload(
 	() => import("@/pages/AccessReviewPage"),
 );
+const ExternalAuthConfirmEmailPage = lazyWithPreload(
+	() => import("@/pages/ExternalAuthConfirmEmailPage"),
+);
+const ExternalAuthLinkPage = lazyWithPreload(
+	() => import("@/pages/ExternalAuthLinkPage"),
+);
 
 /**
  * Route tree. Paths under `/app` are the app; `/` is the public home page
@@ -43,6 +49,16 @@ export const appRoutes: RouteObject[] = [
 		children: [
 			...publicRoutes,
 			...authRoutes,
+			// An external sign-in's mail step and link page work signed in or out: each page
+			// decides from the session itself.
+			{
+				path: publicPaths.externalAuthConfirmEmail,
+				element: authElement(<ExternalAuthConfirmEmailPage />),
+			},
+			{
+				path: publicPaths.externalAuthLink,
+				element: authElement(<ExternalAuthLinkPage />),
+			},
 			{
 				element: <AuthenticatedGate />,
 				children: [
