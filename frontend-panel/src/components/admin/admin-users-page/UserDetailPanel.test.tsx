@@ -482,6 +482,22 @@ describe("UserDetailPanel", () => {
 		).toBeEnabled();
 	});
 
+	it("activates an account awaiting activation from the security action", () => {
+		const { onUpdate } = renderPanel({ email_standing: "awaiting_activation" });
+
+		fireEvent.click(screen.getByRole("button", { name: "激活账号" }));
+
+		expect(onUpdate).toHaveBeenCalledWith(7, { activate: true });
+	});
+
+	it("offers no activation to an account that is not awaiting it", () => {
+		renderPanel();
+
+		expect(
+			screen.queryByRole("button", { name: "激活账号" }),
+		).not.toBeInTheDocument();
+	});
+
 	it("navigates back to the user list from the page action", () => {
 		const { onBack } = renderPanel();
 

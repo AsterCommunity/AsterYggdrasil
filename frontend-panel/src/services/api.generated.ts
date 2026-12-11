@@ -7216,6 +7216,11 @@ export interface components {
          *     keep their current value.
          */
         UpdateAdminUserReq: {
+            /**
+             * @description `true` activates an account awaiting activation without its mail (the address becomes
+             *     assumed); any other account is left as it is.
+             */
+            activate?: boolean | null;
             /** @description New email address when provided. */
             email?: string | null;
             /** @description Force a password change at next login when provided. */

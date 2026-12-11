@@ -280,6 +280,9 @@ pub struct UpdateAdminUserReq {
     pub status: Option<UserStatus>,
     /// Force a password change at next login when provided.
     pub must_change_password: Option<bool>,
+    /// `true` activates an account awaiting activation without its mail (the address becomes
+    /// assumed); any other account is left as it is.
+    pub activate: Option<bool>,
 }
 
 /// Cursor query for the admin Minecraft profile list, ordered by id.

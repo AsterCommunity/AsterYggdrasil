@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { UserDetailField } from "./UserDetailField";
 
 export function UserDetailSecuritySection({
+	activating,
+	awaitingActivation,
 	confirmPassword,
 	confirmPasswordError,
 	mustChangePassword,
@@ -16,12 +18,15 @@ export function UserDetailSecuritySection({
 	revokingSessions,
 	savingForcePasswordChange,
 	savingPassword,
+	onActivate,
 	onConfirmPasswordChange,
 	onForcePasswordChangeToggle,
 	onPasswordChange,
 	onPasswordReset,
 	onSessionRevoke,
 }: {
+	activating: boolean;
+	awaitingActivation: boolean;
 	confirmPassword: string;
 	confirmPasswordError?: string;
 	mustChangePassword: boolean;
@@ -30,6 +35,7 @@ export function UserDetailSecuritySection({
 	revokingSessions: boolean;
 	savingForcePasswordChange: boolean;
 	savingPassword: boolean;
+	onActivate: () => void;
 	onConfirmPasswordChange: (value: string) => void;
 	onForcePasswordChangeToggle: (value: boolean) => void;
 	onPasswordChange: (value: string) => void;
@@ -47,6 +53,30 @@ export function UserDetailSecuritySection({
 					{t("admin.users.securitySectionDescription")}
 				</p>
 			</div>
+			{awaitingActivation ? (
+				<div className="mb-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
+					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<div>
+							<p className="font-medium text-sm">{t("admin.users.activate")}</p>
+							<p className="mt-1 text-muted-foreground text-sm">
+								{t("admin.users.activateDescription")}
+							</p>
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={activating}
+							onClick={onActivate}
+						>
+							<Icon
+								name={activating ? "Spinner" : "Check"}
+								className={cn("mr-2 size-4", activating && "animate-spin")}
+							/>
+							{t("admin.users.activate")}
+						</Button>
+					</div>
+				</div>
+			) : null}
 			<div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start">
 				<UserDetailField
 					label={t("admin.users.newPassword")}

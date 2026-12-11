@@ -353,6 +353,7 @@ pub async fn update_user(
         role_changed = body.role.is_some(),
         status_changed = body.status.is_some(),
         must_change_password_changed = body.must_change_password.is_some(),
+        activate = body.activate == Some(true),
         "admin updating user"
     );
     let (proof, info) = acting_admin(state.get_ref(), &req).await?;
@@ -369,6 +370,7 @@ pub async fn update_user(
             operator_scopes: body.operator_scopes.clone(),
             status: body.status,
             must_change_password: body.must_change_password,
+            activate: body.activate,
         },
         &info,
     )
