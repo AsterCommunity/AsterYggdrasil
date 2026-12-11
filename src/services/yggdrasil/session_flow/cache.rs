@@ -1,9 +1,7 @@
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_cache::CacheExt;
-use aster_yggdrasil_model::entities::{
-    minecraft_profile, yggdrasil_session_forward_server, yggdrasil_token,
-};
+use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_session_forward_server};
 use aster_yggdrasil_protocol::{YggdrasilProfile, YggdrasilProfileProperty};
 use serde::{Deserialize, Serialize};
 
@@ -15,8 +13,6 @@ const PROFILE_PROPERTIES_TTL_SECS: u64 = 300;
 const PROFILE_PROPERTIES_PREFIX: &str = "yggdrasil:profile-properties:";
 const SESSION_FORWARD_SERVER_TTL_SECS: u64 = 60;
 const SESSION_FORWARD_SERVER_KEY: &str = "yggdrasil:session-forward:enabled:v1";
-const TOKEN_TTL_SECS: u64 = 60;
-const TOKEN_PREFIX: &str = "yggdrasil:token:";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct YggdrasilJoinSession {
@@ -150,51 +146,6 @@ where
     state.cache().delete(SESSION_FORWARD_SERVER_KEY).await;
 }
 
-pub(super) async fn get_token<S>(
-    state: &S,
-    access_token_hash: &str,
-) -> Option<yggdrasil_token::Model>
-where
-    S: CacheRuntimeState,
-{
-    state.cache().get(&token_key(access_token_hash)).await
-}
-
-pub(super) async fn set_token<S>(state: &S, access_token_hash: &str, token: &yggdrasil_token::Model)
-where
-    S: CacheRuntimeState,
-{
-    state
-        .cache()
-        .set(&token_key(access_token_hash), token, Some(TOKEN_TTL_SECS))
-        .await;
-}
-
-pub(super) async fn invalidate_token<S>(state: &S, access_token_hash: &str)
-where
-    S: CacheRuntimeState,
-{
-    state.cache().delete(&token_key(access_token_hash)).await;
-}
-
-pub(super) async fn invalidate_tokens<S>(state: &S, access_token_hashes: &[String])
-where
-    S: CacheRuntimeState,
-{
-    let keys = access_token_hashes
-        .iter()
-        .map(|access_token_hash| token_key(access_token_hash))
-        .collect::<Vec<_>>();
-    state.cache().delete_many(&keys).await;
-}
-
-pub(super) async fn invalidate_all_tokens<S>(state: &S)
-where
-    S: CacheRuntimeState,
-{
-    state.cache().invalidate_prefix(TOKEN_PREFIX).await;
-}
-
 fn profile_name_summary_key(name: &str) -> String {
     format!("{PROFILE_NAME_SUMMARY_PREFIX}{}", name.to_ascii_lowercase())
 }
@@ -247,10 +198,6 @@ fn yggdrasil_policy_fingerprint(policy: &RuntimeYggdrasilPolicy) -> String {
     aster_forge_crypto::sha256_hex(&payload)
 }
 
-fn token_key(access_token_hash: &str) -> String {
-    format!("{TOKEN_PREFIX}{access_token_hash}")
-}
-
 fn join_session_key(server_id: &str) -> String {
     format!(
         "{JOIN_SESSION_PREFIX}{}",
@@ -278,7 +225,13 @@ mod tests {
 
     async fn cache_state() -> CacheState {
         CacheState {
-            cache: create_cache(&CacheConfig::default()).await,
+            cache: create_cache(
+                &CacheConfig::default(),
+                aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+                aster_forge_cache::CacheMetrics::disabled(),
+            )
+            .await
+            .expect("the test memory cache should build"),
         }
     }
 
@@ -314,52 +267,5 @@ mod tests {
             profile_name_summary_key("Steve_1"),
             profile_name_summary_key("Steve_2")
         );
-    }
-
-    #[tokio::test]
-    async fn invalidate_tokens_deletes_all_token_entries_and_allows_empty_input() {
-        let state = cache_state().await;
-        let token = yggdrasil_token::Model {
-            id: 1,
-            user_id: 1,
-            access_token_hash: "hash-1".to_string(),
-            client_token: "client".to_string(),
-            selected_profile_id: None,
-            issued_at: chrono::Utc::now(),
-            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
-            revoked_at: None,
-            temporarily_invalidated_at: None,
-            user_agent: None,
-            ip_address: None,
-        };
-        set_token(&state, "hash-1", &token).await;
-        set_token(
-            &state,
-            "hash-2",
-            &yggdrasil_token::Model {
-                id: 2,
-                access_token_hash: "hash-2".to_string(),
-                ..token.clone()
-            },
-        )
-        .await;
-        set_token(
-            &state,
-            "keep",
-            &yggdrasil_token::Model {
-                id: 3,
-                access_token_hash: "keep".to_string(),
-                ..token.clone()
-            },
-        )
-        .await;
-
-        invalidate_tokens(&state, &[]).await;
-        assert!(get_token(&state, "hash-1").await.is_some());
-        invalidate_tokens(&state, &["hash-1".to_string(), "hash-2".to_string()]).await;
-
-        assert_eq!(get_token(&state, "hash-1").await, None);
-        assert_eq!(get_token(&state, "hash-2").await, None);
-        assert!(get_token(&state, "keep").await.is_some());
     }
 }

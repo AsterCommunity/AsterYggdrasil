@@ -4,9 +4,12 @@
 use std::fmt;
 use std::str::FromStr;
 
+use aster_forge_auth::sessions::BearerSessions;
+use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_config::system::{
     ConfigReadError, ConfigValueType, SettingValue, StringList, SyncConfigSnapshot,
 };
+use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, SettingError};
 use aster_forge_utils::url::HttpBaseUrlOptions;
 use rsa::pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
@@ -37,6 +40,35 @@ pub const DEFAULT_YGGDRASIL_API_ROOT_ALI: &str = "/api/yggdrasil/";
 pub const DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS: u64 = 15;
 /// Active launcher tokens kept per user by default; older tokens are pruned past this cap.
 pub const DEFAULT_YGGDRASIL_MAX_ACTIVE_TOKENS: u64 = 10;
+
+/// A launcher session's lifetime in days: 1 day to 365 days, the longest session Forge issues.
+#[derive(Debug)]
+pub enum LauncherTokenDaysBounds {}
+
+impl Bounds for LauncherTokenDaysBounds {
+    const MIN: u64 = 1;
+    const MAX: u64 = 365;
+    const NAME: &'static str = "launcher session lifetime (days)";
+}
+
+impl CountBounds for LauncherTokenDaysBounds {}
+
+/// A value of [`LauncherTokenDaysBounds`].
+pub type LauncherTokenDays = Bounded<LauncherTokenDaysBounds>;
+
+/// Seconds in a day, for [`launcher_token_lifetime`].
+const SECS_PER_DAY: u64 = 86_400;
+
+/// The bearer session lifetime of `days`. 365 days is Forge's longest session, so every value of
+/// the setting fits.
+///
+/// # Errors
+///
+/// The [`SettingError`] of a lifetime outside Forge's session bounds, which the setting's own
+/// bounds rule out.
+pub fn launcher_token_lifetime(days: LauncherTokenDays) -> Result<TokenLifetime, SettingError> {
+    TokenLifetime::try_from(days.get::<u64>().saturating_mul(SECS_PER_DAY))
+}
 /// Largest uploaded texture file by default, in bytes (4 MiB; a 64x64 skin PNG is far below).
 pub const DEFAULT_YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES: u64 = 4 * 1024 * 1024;
 /// Largest texture pixel count (width times height) by default (4096x4096), checked from the
@@ -61,11 +93,10 @@ pub struct RuntimeYggdrasilPolicy {
     pub enable_profile_key: bool,
     /// Whether Mojang anti-feature policy endpoints are exposed.
     pub enable_mojang_anti_features: bool,
-    /// Launcher access token lifetime, in days.
-    pub token_ttl_days: u64,
-    /// Maximum active launcher tokens retained per user; older tokens are
-    /// pruned when new ones are issued.
-    pub max_active_tokens: u64,
+    /// Launcher session lifetime, in days.
+    pub token_ttl_days: LauncherTokenDays,
+    /// Live launcher sessions kept per account; issuing one beyond it revokes the oldest.
+    pub max_active_tokens: BearerSessions,
     /// Maximum uploaded texture file size in bytes.
     pub max_texture_upload_bytes: u64,
     /// Maximum texture pixel count (width times height).
@@ -131,8 +162,8 @@ impl RuntimeYggdrasilPolicy {
             allow_cape_upload: YGGDRASIL_ALLOW_CAPE_UPLOAD.read(values)?.get(),
             enable_profile_key: YGGDRASIL_ENABLE_PROFILE_KEY.read(values)?.get(),
             enable_mojang_anti_features: YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES.read(values)?.get(),
-            token_ttl_days: YGGDRASIL_TOKEN_TTL_DAYS.read(values)?.into(),
-            max_active_tokens: YGGDRASIL_MAX_ACTIVE_TOKENS.read(values)?.into(),
+            token_ttl_days: YGGDRASIL_TOKEN_TTL_DAYS.read(values)?,
+            max_active_tokens: YGGDRASIL_MAX_ACTIVE_TOKENS.read(values)?,
             max_texture_upload_bytes: YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES.read(values)?.into(),
             max_texture_pixels: YGGDRASIL_MAX_TEXTURE_PIXELS.read(values)?.into(),
             skin_domains,

@@ -1,7 +1,6 @@
 //! Repository module exports.
 
 pub mod account_profile_repo;
-pub mod audit_log_repo;
 pub mod auth_session_extra_repo;
 pub mod background_task_repo;
 pub mod external_auth_email_verification_flow_repo;

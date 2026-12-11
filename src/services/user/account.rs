@@ -2,6 +2,8 @@
 //! profile row (role, display name, avatar). The one type services and routes pass around for a
 //! user; it replaces the legacy `users` row.
 
+use std::collections::HashMap;
+
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{Account, AccountStatus, AccountStore, EmailStanding};
 use aster_yggdrasil_model::entities::account_profile;
@@ -53,6 +55,29 @@ impl AccountUser {
             return Ok(None);
         };
         Self::new(account, profile).map(Some)
+    }
+
+    /// Reads the accounts `ids` with their profile rows, keyed by id; an id whose account or
+    /// profile row is missing is left out.
+    ///
+    /// # Errors
+    ///
+    /// The store's or the repository's database error.
+    pub async fn find_many<C: ConnectionTrait>(
+        conn: &C,
+        accounts: &AccountStore,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, Self>> {
+        let account_ids: Vec<AccountId> = ids.iter().copied().map(AccountId::new).collect();
+        let read = accounts.find_many_in(conn, &account_ids).await?;
+        let mut profiles = account_profile_repo::find_by_ids(conn, ids).await?;
+        read.items
+            .into_iter()
+            .filter_map(|account| {
+                let profile = profiles.remove(&account.id().get())?;
+                Some(Self::new(account, profile).map(|user| (user.id(), user)))
+            })
+            .collect()
     }
 
     /// The account's internal id, as Yggdrasil's tables key it.

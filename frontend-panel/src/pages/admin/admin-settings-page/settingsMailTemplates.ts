@@ -50,6 +50,7 @@ const mailTemplateOrder = [
 	"external_auth_email_verification",
 	"login_email_code",
 	"user_invitation",
+	"email_address_in_use",
 ];
 
 function getMailTemplateGroupOrderIndex(templateCode: string) {

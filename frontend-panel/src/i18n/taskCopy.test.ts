@@ -14,6 +14,7 @@ const PRESENTATION_CODES = Object.keys({
 	runtime_task_auth_session_cleanup: true,
 	runtime_task_background_task_dispatch: true,
 	runtime_task_contact_verification_token_cleanup: true,
+	runtime_task_unactivated_account_cleanup: true,
 	runtime_task_external_auth_flow_cleanup: true,
 	runtime_task_mail_outbox_dispatch: true,
 	runtime_task_system_health_check: true,

@@ -10,6 +10,7 @@
 //! themselves (reported to the Forge maintainers).
 
 use aster_forge_auth::accounts::RegistrationWindow;
+use aster_forge_auth::sessions::BearerSessions;
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_auth::verification::{CooldownPeriod, TokenTtl};
 use aster_forge_config::system::SettingValue;
@@ -42,7 +43,7 @@ use crate::config::texture_preview::{
 use crate::config::yggdrasil::{
     DEFAULT_YGGDRASIL_MAX_ACTIVE_TOKENS, DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS,
     DEFAULT_YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES, DEFAULT_YGGDRASIL_SERVER_NAME,
-    DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS, PublicBaseUrls, SignaturePrivateKeyPem,
+    DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS, LauncherTokenDays, PublicBaseUrls, SignaturePrivateKeyPem,
     SignaturePublicKeyPem, SkinDomains, TexturePublicBaseUrl,
 };
 
@@ -396,6 +397,16 @@ aster_forge_config::define_config_registry! {
         .i18n("settings_item_mail_template_user_invitation_html_label", "settings_item_mail_template_user_invitation_html_desc")
         .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
         .described("HTML template for user invitation emails");
+    /// Subject template for the notice that an address is already in use.
+    pub const MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_SUBJECT: MailTemplateSubject = ("mail_template_email_address_in_use_subject", || MailTemplate::EmailAddressInUse.default_subject())
+        .i18n("settings_item_mail_template_email_address_in_use_subject_label", "settings_item_mail_template_email_address_in_use_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for the notice that an address is already in use");
+    /// HTML template for the notice that an address is already in use.
+    pub const MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_HTML: MailTemplateBody = ("mail_template_email_address_in_use_html", || MailTemplate::EmailAddressInUse.default_body())
+        .i18n("settings_item_mail_template_email_address_in_use_html_label", "settings_item_mail_template_email_address_in_use_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for the notice that an address is already in use");
     /// Server name exposed in authlib-injector metadata.
     pub const YGGDRASIL_SERVER_NAME: String = ("yggdrasil_server_name", || DEFAULT_YGGDRASIL_SERVER_NAME.to_owned())
         .i18n("settings_item_yggdrasil_server_name_label", "settings_item_yggdrasil_server_name_desc")
@@ -427,12 +438,12 @@ aster_forge_config::define_config_registry! {
         .in_category(CONFIG_CATEGORY_YGGDRASIL_METADATA)
         .described("Expose authlib-injector Minecraft services anti-feature policy endpoints");
     /// Launcher access token lifetime in days.
-    pub const YGGDRASIL_TOKEN_TTL_DAYS: Bounded<Positive> = ("yggdrasil_token_ttl_days", Bounded::new::<DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS>)
+    pub const YGGDRASIL_TOKEN_TTL_DAYS: LauncherTokenDays = ("yggdrasil_token_ttl_days", LauncherTokenDays::new::<DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS>)
         .i18n("settings_item_yggdrasil_token_ttl_days_label", "settings_item_yggdrasil_token_ttl_days_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
         .described("Launcher access token lifetime in days");
     /// Maximum active launcher tokens retained per user.
-    pub const YGGDRASIL_MAX_ACTIVE_TOKENS: Bounded<Positive> = ("yggdrasil_max_active_tokens", Bounded::new::<DEFAULT_YGGDRASIL_MAX_ACTIVE_TOKENS>)
+    pub const YGGDRASIL_MAX_ACTIVE_TOKENS: BearerSessions = ("yggdrasil_max_active_tokens", BearerSessions::new::<DEFAULT_YGGDRASIL_MAX_ACTIVE_TOKENS>)
         .i18n("settings_item_yggdrasil_max_active_tokens_label", "settings_item_yggdrasil_max_active_tokens_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
         .described("Maximum active launcher tokens retained per user");

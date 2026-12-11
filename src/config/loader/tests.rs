@@ -579,3 +579,50 @@ burst_size = 0
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn load_at_writes_a_generated_master_key_once_and_keeps_it() {
+    use super::ConfigLocation;
+
+    let instance = make_temp_dir("generated-master-key");
+    write(&instance.join("config.toml"), b"[server]\nport = 3000\n");
+    let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
+
+    let first = super::load_at(&location).unwrap().config;
+    let written = std::fs::read_to_string(instance.join("config.toml")).unwrap();
+    let document = written.parse::<toml_edit::DocumentMut>().unwrap();
+    assert_eq!(
+        document["secrets"]["master_key"].as_str(),
+        Some(first.secrets.master_key.expose_secret()),
+        "the generated key is persisted"
+    );
+    let second = super::load_at(&location).unwrap().config;
+    assert_eq!(
+        second.secrets.master_key.expose_secret(),
+        first.secrets.master_key.expose_secret(),
+        "the next start reads the same key"
+    );
+
+    let _ = std::fs::remove_dir_all(instance);
+}
+
+#[test]
+fn load_at_refuses_a_weak_master_key_naming_the_setting() {
+    use super::ConfigLocation;
+
+    let instance = make_temp_dir("weak-master-key");
+    write(
+        &instance.join("config.toml"),
+        format!("[secrets]\nmaster_key = \"{}\"\n", "a".repeat(64)).as_bytes(),
+    );
+    let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
+
+    let error = super::load_at(&location).unwrap_err().to_string();
+    assert!(error.contains("secrets.master_key"), "{error}");
+    assert!(
+        !error.contains(&"a".repeat(64)),
+        "the key never shows: {error}"
+    );
+
+    let _ = std::fs::remove_dir_all(instance);
+}

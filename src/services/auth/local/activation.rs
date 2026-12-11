@@ -1,10 +1,9 @@
 //! Activation of a self-registered account, through Forge's account flows: the activation mail
-//! asked for again, the activation itself (the mailed link and the account's password, which
-//! signs the account in), and the removal of accounts whose registration window ended.
+//! asked for again and the activation itself (the mailed link and the account's password, which
+//! signs the account in). The periodic removal of accounts whose registration window ended runs
+//! in `runtime::tasks` straight on Forge's flows.
 
-use std::num::NonZeroU32;
-
-use aster_forge_auth::flows::{Activation, Removed, RequestRefused};
+use aster_forge_auth::flows::{Activation, RequestRefused};
 use aster_forge_auth::sign_in::FirstFactor;
 
 use super::session::AuthTokenBundle;
@@ -80,21 +79,6 @@ where
             "activation answered without password sign-in, which Yggdrasil keeps on",
         )),
     }
-}
-
-/// Removes up to `limit` accounts whose registration window ended without an activation, with
-/// their profile rows, and frees the names they held. The periodic upkeep task calls it.
-pub async fn remove_unactivated_accounts<S>(state: &S, limit: NonZeroU32) -> Result<Removed>
-where
-    S: SharedRuntimeState,
-{
-    let removed = state.accounts().flows().delete_unactivated(limit).await?;
-    tracing::debug!(
-        holds = removed.holds,
-        accounts = removed.accounts,
-        "removed unactivated registrations"
-    );
-    Ok(removed)
 }
 
 /// Signs the account of a first factor the flows gave (an activation, a reset) in: `None` when

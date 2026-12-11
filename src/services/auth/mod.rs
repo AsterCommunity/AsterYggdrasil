@@ -3,6 +3,5 @@
 pub mod captcha;
 pub mod external;
 pub mod local;
-pub mod login_backoff;
 pub mod passkey;
 pub mod request;

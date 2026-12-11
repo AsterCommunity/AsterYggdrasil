@@ -1,34 +1,55 @@
 //! Forge's account kernel as Yggdrasil runs it: the account table, the sessions (panel pairs and
-//! launcher bearer tokens), the password verifier with its login backoff, and the sign-in step for
-//! an instance without second factors. Connected once at startup from the migrated database's
-//! `ForgeReady`; a store that refuses (tables not verified, a session-extras key that does not
-//! cascade, a signing key too short for its algorithm) refuses the start.
+//! launcher bearer tokens), the password verifier with its login backoff, the sign-in step for
+//! an instance without second factors, and the account flows that mail (registration,
+//! activation, reset, email change, administration, deletion) with Yggdrasil's hooks. Connected
+//! once at startup from the migrated database's `ForgeReady`; a store that refuses (tables not
+//! verified, a session-extras key that does not cascade, a signing key too short for its
+//! algorithm, a stored flow setting that does not parse) refuses the start.
+//!
+//! The flows' worker ([`FlowWorker`]) is handed out once by [`AccountKernel::connect`] and runs as
+//! the [`ACCOUNT_FLOWS_COMPONENT`] of every role ([`flow_worker_component`]); until it runs, mail
+//! requests are refused as "worker stopped".
 
 use std::sync::Arc;
 
+use aster_forge_audit::AuditLogStore;
 use aster_forge_auth::accounts::{AccountStore, RegistrationWindow};
 use aster_forge_auth::credentials::{
     CredentialVerifier, LoginBackoff, LoginBackoffPolicy, PasswordHashRuntime,
 };
+use aster_forge_auth::flows::{AccountFlows, DeferredMailWorker, FlowStores, SecondFactors};
 use aster_forge_auth::sessions::{SessionTokens, Sessions};
 use aster_forge_auth::sign_in::NoSecondFactors;
 use aster_forge_auth::tokens::{JwtDomain, JwtKey, JwtLeeway, JwtVerifier, TokenLifetimes};
+use aster_forge_auth::verification::{CooldownKey, TokenKeys};
 use aster_forge_cache::CacheBackend;
+use aster_forge_crypto::MasterKey;
 use aster_forge_db::schema::{ForgeReady, ForgeStore as _};
+use aster_forge_tasks::{BackgroundTaskComponent, BackgroundTasks, TaskWakeup};
+use aster_forge_utils::id::RuntimeId;
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_utils::time::TimeSource;
 use aster_forge_validation::identity::username::UsernamePolicy;
 use secrecy::ExposeSecret as _;
 
+use crate::components::ACCOUNT_FLOWS_COMPONENT;
 use crate::config::definitions::{
     AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_REFRESH_TOKEN_TTL_SECS, AUTH_REGISTER_ACTIVATION_TTL_SECS,
 };
 use crate::config::{AuthConfig, JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
 use crate::errors::{AsterError, Result};
+use crate::services::auth::local::flow_policy;
+use crate::services::user::account_hooks::YggdrasilAccountHooks;
 
 /// Yggdrasil's one username policy: 4 to 16 ASCII letters, digits, `-` and `_`. Registration,
 /// the administrator's creation and the sign-in parse names with it.
 pub const USERNAME_POLICY: UsernamePolicy = UsernamePolicy::ASCII_4_TO_16;
+
+/// The account flows with Yggdrasil's hooks.
+pub type Flows = AccountFlows<YggdrasilAccountHooks>;
+
+/// The flows' one worker: it delivers what the flows queue (resets, activation mails).
+pub type FlowWorker = DeferredMailWorker<YggdrasilAccountHooks>;
 
 /// The login backoff's cache namespace.
 const LOGIN_BACKOFF: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.login-backoff");
@@ -41,14 +62,24 @@ pub struct AccountKernel {
     credentials: CredentialVerifier<UsernamePolicy>,
     hasher: PasswordHashRuntime,
     no_second_factors: NoSecondFactors,
+    flows: Flows,
 }
 
 /// What [`AccountKernel::connect`] reads besides the database.
 pub struct AccountKernelInputs<'a> {
     /// The `[auth]` section: the token signing secret and the hash concurrency.
     pub auth: &'a AuthConfig,
-    /// How long a registration waits for its activation, as stored when the process starts.
-    pub registration_window: RegistrationWindow,
+    /// The master key (`secrets.master_key`) the flows' link and allowance keys derive from.
+    pub master_key: &'a MasterKey,
+    /// The runtime settings: the registration window as stored when the process starts, the
+    /// flows' policy, and what the hooks read per call.
+    pub runtime_config: &'a Arc<RuntimeConfig>,
+    /// The process's runtime id, the mail outbox store's.
+    pub runtime_id: RuntimeId,
+    /// The audit store the process's `AuditWriter` was built on.
+    pub audit_store: &'a AuditLogStore,
+    /// The wakeup of the process's mail outbox consumer: a delivery notifies it.
+    pub mail_wakeup: TaskWakeup,
     /// Whether rate limiting is on (`rate_limit.enabled`): off disables the login backoff too.
     pub rate_limit_enabled: bool,
     /// The process's cache, where the login backoff counts failures.
@@ -58,21 +89,32 @@ pub struct AccountKernelInputs<'a> {
 }
 
 impl AccountKernel {
-    /// Connects every store from `ready`.
+    /// Connects every store from `ready`, and the flows with their worker, which the caller runs
+    /// at once ([`flow_worker_component`]).
     ///
     /// # Errors
     ///
     /// A configuration error naming the store that refused: the signing secret is unusable, a
-    /// store's tables are not verified, an extras key into the sessions does not cascade, or the
-    /// password hash workers failed to hash the verifier's dummy.
-    pub async fn connect(ready: &ForgeReady, inputs: AccountKernelInputs<'_>) -> Result<Self> {
+    /// store's tables are not verified, an extras key into the sessions does not cascade, the
+    /// password hash workers failed to hash the verifier's dummy, or a stored registration window
+    /// or flow setting does not parse.
+    pub async fn connect(
+        ready: &ForgeReady,
+        inputs: AccountKernelInputs<'_>,
+    ) -> Result<(Self, FlowWorker)> {
         let AccountKernelInputs {
             auth,
-            registration_window,
+            master_key,
+            runtime_config,
+            runtime_id,
+            audit_store,
+            mail_wakeup,
             rate_limit_enabled,
             cache,
             time_source,
         } = inputs;
+        let registration_window = registration_window(runtime_config)?;
+        let policy = flow_policy(runtime_config.values())?;
         let key = JwtKey::hmac(auth.jwt_secret.expose_secret().as_bytes()).map_err(|error| {
             AsterError::config_error(format!("auth.jwt_secret cannot sign tokens: {error}"))
         })?;
@@ -113,13 +155,32 @@ impl AccountKernel {
             .map_err(|error| {
                 AsterError::config_error(format!("the password verifier refused to start: {error}"))
             })?;
-        Ok(Self {
-            accounts,
-            sessions,
-            credentials,
-            hasher,
-            no_second_factors,
-        })
+        let stores = FlowStores::connect(
+            ready,
+            registration_window,
+            TokenKeys::derive(master_key),
+            CooldownKey::derive(master_key),
+            runtime_id,
+            audit_store,
+            SecondFactors::None(no_second_factors.clone()),
+        )
+        .map_err(|error| {
+            AsterError::config_error(format!("the account flows refused to start: {error}"))
+        })?;
+        let hooks = YggdrasilAccountHooks::new(accounts.clone(), Arc::clone(runtime_config));
+        let (flows, worker) =
+            AccountFlows::new(stores, credentials.clone(), hooks, policy, mail_wakeup);
+        Ok((
+            Self {
+                accounts,
+                sessions,
+                credentials,
+                hasher,
+                no_second_factors,
+                flows,
+            },
+            worker,
+        ))
     }
 
     /// The account table.
@@ -151,6 +212,38 @@ impl AccountKernel {
     pub const fn no_second_factors(&self) -> &NoSecondFactors {
         &self.no_second_factors
     }
+
+    /// The account flows that mail, with Yggdrasil's hooks.
+    #[must_use]
+    pub const fn flows(&self) -> &Flows {
+        &self.flows
+    }
+
+    /// Hands the flows the policy the settings give now, after the runtime settings changed (a
+    /// reload, an administrator's write). A stored value that no longer parses keeps the policy
+    /// in force, with a WARN: startup and every write checked the values, so it is a row changed
+    /// behind the store.
+    pub fn refresh_flow_policy(&self, runtime_config: &RuntimeConfig) {
+        match flow_policy(runtime_config.values()) {
+            Ok(policy) => self.flows.set_policy(policy),
+            Err(error) => tracing::warn!(
+                error = %error,
+                "the account flow settings no longer parse; the flows keep their policy"
+            ),
+        }
+    }
+}
+
+/// The flows' worker as a runtime component: it delivers until the component stops, then
+/// delivers what is still queued and ends. Every role runs it: an idle worker costs nothing, and
+/// the database's shutdown order stays one list per task flag.
+pub fn flow_worker_component(worker: FlowWorker) -> BackgroundTaskComponent {
+    BackgroundTaskComponent::new(ACCOUNT_FLOWS_COMPONENT).spawn(move |stop| {
+        let mut tasks = BackgroundTasks::with_shutdown_token(stop);
+        let shutdown = tasks.shutdown_token();
+        tasks.push(worker.run(shutdown.cancelled_owned()));
+        tasks
+    })
 }
 
 /// The session token lifetimes as stored now. Read at every issue and refresh, so a change of

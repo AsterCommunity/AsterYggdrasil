@@ -8,7 +8,6 @@ use serde_json::Value;
 use std::time::Duration;
 use validator::Validate;
 
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_forward_server_repo};
 use crate::runtime::{
     AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
@@ -26,7 +25,7 @@ use secrecy::ExposeSecret;
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
 use super::properties;
-use super::token::active_token;
+use super::token::{TokenUse, live};
 
 const DEFAULT_FORWARD_TIMEOUT_MS: u64 = 1500;
 const MIN_FORWARD_TIMEOUT_MS: u64 = 100;
@@ -51,22 +50,20 @@ where
         server_id_hash = %server_id_hash,
         "starting yggdrasil join"
     );
-    let token = active_token(state, &body.access_token, None).await?;
-    let Some(selected_profile_id) = token.selected_profile_id else {
+    let token = live(state, &body.access_token, None, TokenUse::Act).await?;
+    let Some(selected_profile_id) = token.selected_profile_id() else {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
+            user_id = token.user_id(),
             "yggdrasil join rejected because token has no selected profile"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
     };
-    if user::ban::is_user_banned(state, token.user_id, capability::yggdrasil::JOIN)
+    if user::ban::is_user_banned(state, token.user_id(), capability::yggdrasil::JOIN)
         .await
         .map_err(YggdrasilError::from)?
     {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
+            user_id = token.user_id(),
             "yggdrasil join rejected because user is banned from joining servers"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
@@ -76,7 +73,6 @@ where
         .map_err(YggdrasilError::from)?;
     if profile.uuid != body.selected_profile {
         tracing::debug!(
-            token_id = token.id,
             profile_id = profile.id,
             expected_profile_uuid = %profile.uuid,
             requested_profile_uuid = %body.selected_profile,
@@ -93,7 +89,7 @@ where
         ip_address: real_join_client_ip(state, req),
     };
     super::cache::set_join_session(state, &body.server_id, &session).await;
-    let ctx = audit::AuditContext::from_request(req, token.user_id);
+    let ctx = audit::AuditContext::from_request(req, token.user_id());
     audit::log_with_details(
         state,
         &ctx,
@@ -111,8 +107,7 @@ where
     )
     .await;
     tracing::debug!(
-        token_id = token.id,
-        user_id = token.user_id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         server_id_hash = %server_id_hash,

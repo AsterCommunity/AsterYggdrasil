@@ -365,6 +365,28 @@ fn ensure_stable_default_config_keys(
         changed = true;
     }
 
+    let [section, key] = crate::config::secrets::MASTER_KEY_PATH;
+    let secrets_item = doc
+        .as_table_mut()
+        .entry(section)
+        .or_insert(Item::Table(Table::new()));
+    let Some(secrets_table) = secrets_item.as_table_like_mut() else {
+        return Err(AsterError::config_error(format!(
+            "{section} must be a table"
+        )));
+    };
+    if !secrets_table.contains_key(key) {
+        secrets_table.insert(
+            key,
+            value(
+                aster_forge_crypto::MasterKey::generate()
+                    .expose_secret()
+                    .to_owned(),
+            ),
+        );
+        changed = true;
+    }
+
     if !changed {
         return Ok(None);
     }

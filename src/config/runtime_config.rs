@@ -85,7 +85,7 @@ impl RuntimeConfig {
             .map(|row| (row.key.clone(), row.value.clone()))
             .collect();
         let loaded = RuntimeValues::load_at_startup(rows);
-        let derived = Derived::build(&loaded).map_err(startup_refusal)?;
+        let derived = Derived::build(&loaded).map_err(AsterError::from)?;
         let config = Self {
             values: loaded.into_config(),
             derived,
@@ -235,14 +235,6 @@ fn gravatar_base_url(
     values: &SyncConfigSnapshot<Product>,
 ) -> std::result::Result<GravatarBaseUrl, ConfigReadError> {
     GRAVATAR_BASE_URL.read(values)
-}
-
-/// A stored value a derived value's build refused at startup.
-fn startup_refusal(error: ConfigReadError) -> AsterError {
-    AsterError::config_error(format!(
-        "{error}: {}",
-        std::error::Error::source(&error).map_or_else(String::new, ToString::to_string)
-    ))
 }
 
 #[cfg(test)]

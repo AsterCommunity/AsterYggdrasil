@@ -25,11 +25,10 @@ pub(crate) use spec::TexturePreviewGenerateTask;
 use chrono::{Duration, Utc};
 use sea_orm::DatabaseConnection;
 
-use crate::config::operations;
 use crate::db::repository::background_task_repo;
 use crate::errors::{AsterError, Result};
-use crate::runtime::{AppConfigRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use aster_forge_tasks::{TaskLease, TaskLeaseGuard};
+use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use aster_forge_tasks::TaskLeaseGuard;
 use aster_yggdrasil_model::types::task::StoredTaskResult;
 
 pub(crate) use admin::{
@@ -37,9 +36,8 @@ pub(crate) use admin::{
     list_tasks_paginated_for_admin, retry_task_for_admin_with_audit,
 };
 pub(in crate::services::ops::task) use create::{TypedTaskCreate, insert_typed_task_record};
+pub use dispatch::FallbackTaskConsumer;
 pub use dispatch::cleanup_expired;
-pub use dispatch::spawn_consumers;
-pub use dispatch::{FallbackTaskConsumer, consumer_statuses};
 use lease::{
     is_task_lease_lost, is_task_lease_renewal_timed_out, is_task_worker_shutdown_requested,
 };
@@ -54,8 +52,11 @@ use spec::BackgroundTaskSpec;
 use steps::{parse_task_steps_json, serialize_task_steps};
 use types::{TaskCreatorSummary, TaskInfo, TaskResult};
 
-pub(super) const TASK_HEARTBEAT_INTERVAL_SECS: u64 = 10;
-pub(super) const TASK_PROCESSING_STALE_SECS: i64 = 60;
+/// How often a running task renews its lease.
+pub(super) const TASK_HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long a task's lease lasts without a heartbeat before another worker may reclaim it.
+pub(super) const TASK_LEASE_TTL: aster_forge_tasks::LeaseTtl =
+    aster_forge_tasks::LeaseTtl::secs::<60>();
 pub(super) const TASK_DISPLAY_NAME_MAX_LEN: usize = 512;
 pub(super) const TASK_LAST_ERROR_MAX_LEN: usize = 1024;
 pub(super) const TASK_STATUS_TEXT_MAX_LEN: usize = 255;
@@ -106,7 +107,7 @@ pub(in crate::services::ops::task) async fn update_task_progress_db(
             id: lease.task_id,
             processing_token: lease.processing_token,
             now,
-            lease_expires_at: task_lease_expires_at(now),
+            lease_expires_at: TASK_LEASE_TTL.expires_at(now),
             current,
             total,
             status_text: status_text.as_deref(),
@@ -267,59 +268,11 @@ pub(in crate::services::ops::task) async fn mark_task_succeeded(
     }
 }
 
-pub(in crate::services::ops::task) async fn prepare_task_temp_dir(
-    state: &impl AppConfigRuntimeState,
-    lease: TaskLease,
-) -> Result<String> {
-    prepare_task_temp_dir_in_root(&state.config().server.temp_dir, lease).await
-}
-
-pub(in crate::services::ops::task) async fn prepare_task_temp_dir_in_root(
-    temp_root: &str,
-    lease: TaskLease,
-) -> Result<String> {
-    aster_forge_tasks::prepare_task_temp_dir_in_root(temp_root, lease)
-        .await
-        .map_err(AsterError::from)
-}
-
-pub(in crate::services::ops::task) async fn cleanup_task_temp_dir_for_lease_in_root(
-    temp_root: &str,
-    lease: TaskLease,
-) -> Result<()> {
-    aster_forge_tasks::cleanup_task_temp_dir_for_lease_in_root(temp_root, lease)
-        .await
-        .map_err(AsterError::from)
-}
-
-pub(super) async fn cleanup_task_temp_dir_for_task(
-    state: &impl AppConfigRuntimeState,
-    task_id: i64,
-) -> Result<()> {
-    tracing::debug!(task_id, "cleaning background task temp dir");
-    cleanup_task_temp_dir_for_task_in_root(&state.config().server.temp_dir, task_id).await
-}
-
-pub(super) async fn cleanup_task_temp_dir_for_task_in_root(
-    temp_root: &str,
-    task_id: i64,
-) -> Result<()> {
-    aster_forge_tasks::cleanup_task_temp_dir_for_task_in_root(temp_root, task_id)
-        .await
-        .map_err(AsterError::from)
-}
-
 pub(super) fn task_expiration_from(
     state: &impl RuntimeConfigRuntimeState,
     now: chrono::DateTime<chrono::Utc>,
 ) -> chrono::DateTime<chrono::Utc> {
     now + Duration::hours(load_task_retention_hours(state))
-}
-
-pub(super) fn task_lease_expires_at(
-    now: chrono::DateTime<chrono::Utc>,
-) -> chrono::DateTime<chrono::Utc> {
-    aster_forge_tasks::task_lease_expires_at(now, TASK_PROCESSING_STALE_SECS)
 }
 
 fn load_task_retention_hours(state: &impl RuntimeConfigRuntimeState) -> i64 {

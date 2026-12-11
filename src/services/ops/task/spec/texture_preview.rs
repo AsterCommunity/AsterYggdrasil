@@ -217,7 +217,7 @@ mod tests {
                 RuntimeConfig,
                 TaskExecutionContext,
                 AsterError,
-            >>::max_attempts(&RuntimeConfig::new()),
+            >>::max_attempts(&RuntimeConfig::load_at_startup(Vec::new()).unwrap()),
             3
         );
         // Presentation keeps a stable title code so admin UI text stays pinned.

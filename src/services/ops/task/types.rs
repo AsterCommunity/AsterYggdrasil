@@ -39,6 +39,8 @@ pub enum TaskPresentationCode {
     RuntimeTaskYggdrasilTokenCleanup,
     /// Title line for the contact verification token cleanup runtime task.
     RuntimeTaskContactVerificationTokenCleanup,
+    /// Title line for the unactivated account cleanup runtime task.
+    RuntimeTaskUnactivatedAccountCleanup,
     /// Status line for a task that finished failed; params may carry the
     /// last error.
     StatusTextFailed,

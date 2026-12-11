@@ -23,7 +23,7 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil_model::types::user::UserRole;
 use serde::Serialize;
 
-use super::admin_guard::{self, GuardedAction};
+use super::admin_guard::{self, GuardVerdict, GuardedAction};
 use crate::config::RuntimeConfig;
 use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
@@ -69,13 +69,13 @@ impl YggdrasilAccountHooks {
         mail: &FlowMail<'_>,
         template: MailTemplate,
         payload: &MailTemplatePayload,
-        recipient_name: &str,
+        recipient_name: Option<&str>,
     ) -> Result<MailOutboxCreate> {
         Ok(MailOutboxCreate {
             idempotency_key: mail.idempotency_key().clone(),
             template_code: template.code(),
             to_address: mail.recipient().to_owned(),
-            to_name: Some(recipient_name.to_owned()),
+            to_name: recipient_name.map(str::to_owned),
             payload_json: payload.to_stored()?,
             supersede: mail.supersede(),
         })
@@ -211,13 +211,18 @@ impl AccountHooks for YggdrasilAccountHooks {
         match mail {
             FlowMail::Link(link) => {
                 let (template, payload) = self.link_payload(link)?;
-                Self::outbox_row(mail, template, &payload, link.account().username())
+                Self::outbox_row(mail, template, &payload, Some(link.account().username()))
             }
             FlowMail::PasswordChanged(notice) => {
                 let username = notice.account().username();
                 let payload =
                     MailTemplatePayload::password_reset_notice(username, &self.site_name());
-                Self::outbox_row(mail, MailTemplate::PasswordResetNotice, &payload, username)
+                Self::outbox_row(
+                    mail,
+                    MailTemplate::PasswordResetNotice,
+                    &payload,
+                    Some(username),
+                )
             }
             FlowMail::EmailChanged(notice) => {
                 let username = notice.account().username();
@@ -227,9 +232,19 @@ impl AccountHooks for YggdrasilAccountHooks {
                     notice.account().email(),
                     &self.site_name(),
                 );
-                Self::outbox_row(mail, MailTemplate::ContactChangeNotice, &payload, username)
+                Self::outbox_row(
+                    mail,
+                    MailTemplate::ContactChangeNotice,
+                    &payload,
+                    Some(username),
+                )
             }
-            FlowMail::AddressInUse(_) => Err(no_mail("an address in use")),
+            // The notice to the owner of the address an email change asked for: it names neither
+            // account, so the requester learns nothing from it.
+            FlowMail::AddressInUse(_) => {
+                let payload = MailTemplatePayload::email_address_in_use(&self.site_name());
+                Self::outbox_row(mail, MailTemplate::EmailAddressInUse, &payload, None)
+            }
             // Not admitted (`admits_in`).
             FlowMail::AddressTaken(_) => Err(no_mail("a taken address")),
             // Yggdrasil has no second factors and no email codes.
@@ -354,13 +369,14 @@ impl AccountHooks for YggdrasilAccountHooks {
         _actor: Option<AccountId>,
         target: &Account,
     ) -> Result<bool> {
-        admin_guard::allows_in(
+        let verdict = admin_guard::verdict_in(
             &txn.transaction(),
             &self.accounts,
             target.id(),
             GuardedAction::Delete,
         )
-        .await
+        .await?;
+        Ok(verdict == GuardVerdict::Allowed)
     }
 
     async fn may_release_name_in(
@@ -382,8 +398,14 @@ impl AccountHooks for YggdrasilAccountHooks {
     ) -> Result<bool> {
         match admin_guard::guarded_change(change) {
             Some(action) => {
-                admin_guard::allows_in(&txn.transaction(), &self.accounts, target.id(), action)
-                    .await
+                let verdict = admin_guard::verdict_in(
+                    &txn.transaction(),
+                    &self.accounts,
+                    target.id(),
+                    action,
+                )
+                .await?;
+                Ok(verdict == GuardVerdict::Allowed)
             }
             None => Ok(true),
         }

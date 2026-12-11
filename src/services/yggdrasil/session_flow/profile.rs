@@ -1,5 +1,4 @@
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
-use crate::db::repository::{minecraft_profile_repo, yggdrasil_token_repo};
+use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
@@ -263,10 +262,7 @@ pub(crate) async fn delete_profile_on(
 ) -> Result<DeleteMinecraftProfileResult> {
     let deleted_textures =
         texture::delete_all_textures_for_profile_on(txn, effects, profile.id).await?;
-    let (revoked_token_count, token_hashes) =
-        yggdrasil_token_repo::revoke_all_for_selected_profile_returning_hashes(txn, profile.id)
-            .await?;
-    effects.invalidate_tokens(token_hashes);
+    let revoked_token_count = yggdrasil_session_repo::delete_for_profile(txn, profile.id).await?;
     effects.invalidate_profile_textures(profile.id);
     effects.invalidate_profile_name(&profile.name);
     let deleted_profile = minecraft_profile_repo::delete_by_id(txn, profile.id)
@@ -347,15 +343,10 @@ where
     if name_taken {
         return Err(profile_name_taken_error());
     }
-    // Evict before the transaction so launchers stop using cached entries
-    // while the rename runs; the transaction records the final set again.
-    let token_hashes =
-        super::token::invalidate_token_cache_for_selected_profile(state, profile.id).await?;
     let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
-            effects.invalidate_tokens(token_hashes);
             effects.invalidate_profile_name(&profile.name);
             effects.invalidate_profile_name(new_name);
             // The name actually being replaced is read on the locked row: a
@@ -392,16 +383,12 @@ where
                     AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
                 })?;
             let temporarily_invalidated_token_count =
-                yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
-                    txn, profile.id,
+                yggdrasil_session_repo::temporarily_invalidate_for_profile(
+                    txn,
+                    profile.id,
+                    chrono::Utc::now(),
                 )
                 .await?;
-            // Tokens issued for the profile while the transaction ran are cached
-            // with the pre-rename state; evict them as well after the commit.
-            effects.invalidate_tokens(
-                yggdrasil_token_repo::list_active_hashes_for_selected_profile(txn, profile.id)
-                    .await?,
-            );
             Ok(RenameMinecraftProfileResult {
                 profile: updated,
                 old_name: locked.name,
