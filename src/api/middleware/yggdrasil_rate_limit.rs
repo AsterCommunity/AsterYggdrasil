@@ -18,10 +18,12 @@ const SIGNOUT_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-l
 ///
 /// Keeps separate buckets for authenticate and signout so one exhausted flow
 /// cannot lock the other out; usernames are normalized before bucketing so
-/// case and whitespace variants share a quota. Both guard credentials, so
-/// while a shared Redis store is unavailable they refuse instead of falling
-/// back to per-instance buckets, which would multiply the guessing budget by
-/// the number of instances.
+/// case and whitespace variants share a quota. While a shared Redis store is
+/// unavailable both fall back to per-instance buckets. That is an accepted
+/// trade-off for these credential buckets (decided by the maintainer,
+/// 2026-12-12): a Redis outage is rare and staying available comes first, so
+/// for its duration the limit applies per instance instead of refusing every
+/// sign-in.
 #[derive(Clone)]
 pub struct YggdrasilRateLimiter {
     authenticate: Arc<NormalizedStringRateLimiter>,
@@ -41,7 +43,7 @@ impl YggdrasilRateLimiter {
             Arc::new(NormalizedStringRateLimiter::new(
                 config.enabled,
                 limiter,
-                RateLimitTier::new(id, config.auth, GcraFallback::Refuse, metrics.clone()),
+                RateLimitTier::new(id, config.auth, GcraFallback::Local, metrics.clone()),
             ))
         };
         Self {
