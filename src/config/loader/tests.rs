@@ -581,10 +581,12 @@ burst_size = 0
 }
 
 #[test]
-fn load_at_writes_a_generated_master_key_once_and_keeps_it() {
+fn load_at_writes_every_generated_secret_once_and_keeps_it() {
     use super::ConfigLocation;
+    use secrecy::ExposeSecret;
 
-    let instance = make_temp_dir("generated-master-key");
+    let instance = make_temp_dir("generated-secrets");
+    // An existing file without the secrets, as an older release left it: they are filled in.
     write(&instance.join("config.toml"), b"[server]\nport = 3000\n");
     let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
 
@@ -594,16 +596,49 @@ fn load_at_writes_a_generated_master_key_once_and_keeps_it() {
     assert_eq!(
         document["secrets"]["master_key"].as_str(),
         Some(first.secrets.master_key.expose_secret()),
-        "the generated key is persisted"
+        "the generated master key is persisted"
     );
+    assert_eq!(
+        document["auth"]["jwt_secret"].as_str(),
+        Some(first.auth.jwt_secret.expose_secret())
+    );
+    assert_eq!(
+        document["auth"]["mfa_secret_key"].as_str(),
+        Some(first.auth.mfa_secret_key.expose_secret())
+    );
+    assert_eq!(document["server"]["port"].as_integer(), Some(3000));
+
     let second = super::load_at(&location).unwrap().config;
     assert_eq!(
         second.secrets.master_key.expose_secret(),
         first.secrets.master_key.expose_secret(),
         "the next start reads the same key"
     );
+    assert_eq!(
+        second.auth.jwt_secret.expose_secret(),
+        first.auth.jwt_secret.expose_secret()
+    );
+    assert_eq!(
+        std::fs::read_to_string(instance.join("config.toml")).unwrap(),
+        written,
+        "a complete file is left alone"
+    );
 
     let _ = std::fs::remove_dir_all(instance);
+}
+
+#[test]
+fn the_default_template_leaves_every_generated_secret_to_forge() {
+    let template = super::default_config_template().unwrap();
+    let document = template.parse::<toml_edit::DocumentMut>().unwrap();
+    for secret in super::GENERATED_SECRETS {
+        let table = secret
+            .table
+            .iter()
+            .fold(document.as_item(), |item, name| &item[*name]);
+        assert!(table.get(secret.key).is_none(), "{}", secret.key);
+    }
+    assert!(template.starts_with("# AsterYggdrasil configuration file"));
 }
 
 #[test]

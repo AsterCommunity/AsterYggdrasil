@@ -73,17 +73,9 @@ use std::sync::OnceLock;
 
 static CONFIG: OnceLock<Arc<Config>> = OnceLock::new();
 
-/// Ensures a default config file exists for the current working directory and
-/// returns its path, without loading it into the global config.
-pub fn ensure_default_config_for_current_dir(
-    default: &Config,
-) -> crate::errors::Result<std::path::PathBuf> {
-    loader::ensure_default_config_for_current_dir(default)
-}
-
 /// Initializes the global configuration from a CLI-resolved location.
 ///
-/// Generated default files, stable-key backfill, and relative-path resolution
+/// Generated default files, generated secrets, and relative-path resolution
 /// behave identically to the implicit current-directory location.
 pub fn init_config_at(
     location: &loader::ConfigLocation,

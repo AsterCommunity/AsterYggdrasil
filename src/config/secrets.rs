@@ -10,7 +10,7 @@ use aster_forge_config::ValidatableConfig;
 use aster_forge_crypto::MasterKey;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The configuration key, for the generated-keys step and operator messages.
+/// The configuration key, for the generated secrets and operator messages.
 pub const MASTER_KEY_PATH: [&str; 2] = ["secrets", "master_key"];
 
 /// `[secrets]` section.
@@ -33,6 +33,11 @@ impl Default for SecretsConfig {
             master_key: MasterKey::generate(),
         }
     }
+}
+
+/// A fresh master key, as the configuration file stores it on first start.
+pub(crate) fn generate_master_key() -> String {
+    MasterKey::generate().expose_secret().to_owned()
 }
 
 /// The key is checked by its type when it is read.

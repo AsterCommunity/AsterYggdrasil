@@ -227,18 +227,19 @@ impl serde::Serialize for AuthConfig {
 }
 
 impl AuthConfig {
-    fn random_hex_secret() -> SecretString {
+    /// A fresh secret for `jwt_secret` or `mfa_secret_key`: 32 random bytes in hex, as the
+    /// configuration file stores them on first start.
+    pub(crate) fn generate_secret() -> String {
         use rand::RngExt;
         let mut rng = rand::rng();
         let bytes: [u8; 32] = rng.random();
-        let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-        SecretString::from(hex)
+        bytes.iter().map(|b| format!("{:02x}", b)).collect()
     }
     fn default_jwt_secret() -> SecretString {
-        Self::random_hex_secret()
+        SecretString::from(Self::generate_secret())
     }
     fn default_mfa_secret_key() -> SecretString {
-        Self::random_hex_secret()
+        SecretString::from(Self::generate_secret())
     }
     fn default_password_hash_max_concurrency() -> PasswordHashConcurrency {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY

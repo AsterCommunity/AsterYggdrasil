@@ -5,11 +5,12 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::utils::paths::{
     DEFAULT_CONFIG_PATH, resolve_config_relative_path, resolve_config_relative_sqlite_url,
 };
+use aster_forge_config::file::environment::EnvironmentKeys;
+use aster_forge_config::file::generated_secrets::{GeneratedSecret, ensure_generated_secrets};
 use aster_forge_utils::url::CredentialedUrl;
 use config::{Config as RawConfig, Environment, File, FileFormat};
-use secrecy::ExposeSecret;
 use std::path::{Path, PathBuf};
-use toml_edit::{DocumentMut, Item, Table, value};
+use toml_edit::DocumentMut;
 
 mod migrations;
 
@@ -187,16 +188,6 @@ pub fn load_at(location: &ConfigLocation) -> Result<LoadedConfig> {
     )
 }
 
-/// Writes the default config file to `<cwd>/data/config.toml` when missing
-/// and returns its path, without loading it.
-pub fn ensure_default_config_for_current_dir(default: &Config) -> Result<PathBuf> {
-    let base_dir = std::env::current_dir()
-        .map_aster_err_ctx("failed to resolve current dir", AsterError::config_error)?;
-    let config_path = base_dir.join(DEFAULT_CONFIG_PATH);
-    ensure_default_config_exists(&config_path, default)?;
-    Ok(config_path)
-}
-
 fn load_from_dir(
     base_dir: &Path,
     env_database_url: Option<&str>,
@@ -216,34 +207,28 @@ fn load_from(
     env_database_url: Option<&str>,
     include_env: bool,
 ) -> Result<LoadedConfig> {
-    ensure_default_config_exists(config_path, &Config::default())?;
-    let environment = include_env.then(|| {
-        aster_forge_config::file::environment::EnvironmentKeys::from_process(migrations::ENV_PREFIX)
-    });
+    let environment = include_env.then(|| EnvironmentKeys::from_process(migrations::ENV_PREFIX));
+    let env_sets_key = |path: &[&str]| environment.as_ref().is_some_and(|keys| keys.sets(path));
     let notes = aster_forge_config::file::migrations::migrate_config(
         config_path,
         &migrations::CONFIG_MIGRATIONS,
-        |path| environment.as_ref().is_some_and(|keys| keys.sets(path)),
+        env_sets_key,
         &aster_forge_utils::time::SystemClock,
     )
     .map_err(|error| AsterError::config_error(error.to_string()))?;
-    let stable_defaults_config = ensure_stable_default_config_keys(config_path, None)?;
+    // Creates the file from the default configuration on first start and fills in every missing
+    // secret; the content it returns is the file's, so a key generated now is the one persisted.
+    let (content, notes) = ensure_generated_secrets(
+        config_path,
+        GENERATED_SECRETS,
+        &default_config_template()?,
+        env_sets_key,
+        notes,
+    )
+    .map_err(|error| AsterError::config_error(error.to_string()))?
+    .into_parts();
 
-    let mut builder = RawConfig::builder();
-    builder = match stable_defaults_config {
-        Some(config_content) => {
-            builder.add_source(File::from_str(&config_content, FileFormat::Toml))
-        }
-        // The format must be explicit: extension-based inference silently
-        // drops a `--config-file` whose extension is not `.toml` (the
-        // `required(false)` read error swallows it), so the second startup
-        // would fall back to defaults after the first one wrote the file.
-        None => builder.add_source(
-            File::from(config_path)
-                .format(FileFormat::Toml)
-                .required(false),
-        ),
-    };
+    let mut builder = RawConfig::builder().add_source(File::from_str(&content, FileFormat::Toml));
 
     if include_env {
         builder = builder.add_source(process_environment());
@@ -287,127 +272,57 @@ fn validate_config(mut cfg: Config, base_dir: &Path, config_path: &Path) -> Resu
     .map_aster_err(AsterError::config_error)
 }
 
-fn ensure_default_config_exists(config_path: &Path, default: &Config) -> Result<()> {
-    if config_path.exists() {
-        return Ok(());
+/// The secrets generated on first start and written to the configuration file, unless the
+/// environment sets them: the JWT signing secret, the MFA key and the master key product secrets
+/// are sealed with. Every instance sharing a database needs the same values.
+const GENERATED_SECRETS: &[GeneratedSecret<'static>] = &[
+    GeneratedSecret {
+        table: &["auth"],
+        key: "jwt_secret",
+        generate: crate::config::AuthConfig::generate_secret,
+    },
+    GeneratedSecret {
+        table: &["auth"],
+        key: "mfa_secret_key",
+        generate: crate::config::AuthConfig::generate_secret,
+    },
+    GeneratedSecret {
+        table: &[crate::config::secrets::MASTER_KEY_PATH[0]],
+        key: crate::config::secrets::MASTER_KEY_PATH[1],
+        generate: crate::config::secrets::generate_master_key,
+    },
+];
+
+/// The configuration file written on first start: the default configuration with its comments,
+/// without the generated secrets, which Forge adds.
+fn default_config_template() -> Result<String> {
+    let defaults =
+        toml::to_string_pretty(&Config::default()).map_aster_err(AsterError::config_error)?;
+    let mut document = defaults
+        .parse::<DocumentMut>()
+        .map_aster_err(AsterError::config_error)?;
+    for secret in GENERATED_SECRETS {
+        let mut table: &mut dyn toml_edit::TableLike = document.as_table_mut();
+        for name in secret.table {
+            let Some(inner) = table
+                .get_mut(name)
+                .and_then(toml_edit::Item::as_table_like_mut)
+            else {
+                return Err(AsterError::config_error(format!(
+                    "the default configuration has no [{name}] table"
+                )));
+            };
+            table = inner;
+        }
+        table.remove(secret.key);
     }
-
-    create_default_config(config_path, default)
-}
-
-fn create_default_config(config_path: &Path, default: &Config) -> Result<()> {
-    let toml_str = toml::to_string_pretty(default).map_aster_err(AsterError::config_error)?;
-
-    let content = format!(
+    Ok(format!(
         "# AsterYggdrasil configuration file\n\
          # Generated on first startup; edit as needed.\n\
          # Relative paths are resolved against the directory containing this file (default: ./data).\n\
          # This repository is a reusable template; project-specific services can extend these sections.\n\n\
-         {toml_str}"
-    );
-
-    if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent).map_aster_err_ctx(
-            &format!("failed to create config dir '{}'", parent.display()),
-            AsterError::config_error,
-        )?;
-    }
-
-    std::fs::write(config_path, &content).map_aster_err_ctx(
-        &format!("failed to write {}", config_path.display()),
-        AsterError::config_error,
-    )?;
-
-    eprintln!(
-        "[INFO] Default configuration written to: {}",
-        config_path.display()
-    );
-    eprintln!("[INFO] Please review and modify it as needed.");
-    Ok(())
-}
-
-fn ensure_stable_default_config_keys(
-    config_path: &Path,
-    current_content: Option<&str>,
-) -> Result<Option<String>> {
-    let content = match current_content {
-        Some(content) => content.to_string(),
-        None => std::fs::read_to_string(config_path).map_err(|error| {
-            AsterError::config_error(format!("failed to read {}: {error}", config_path.display()))
-        })?,
-    };
-
-    let mut doc = content.parse::<DocumentMut>().map_err(|error| {
-        AsterError::config_error(format!(
-            "failed to parse {}: {error}",
-            config_path.display()
-        ))
-    })?;
-
-    let mut changed = false;
-    let auth_item = doc
-        .as_table_mut()
-        .entry("auth")
-        .or_insert(Item::Table(Table::new()));
-    let Some(auth_table) = auth_item.as_table_mut() else {
-        return Err(AsterError::config_error("auth must be a table"));
-    };
-    if !auth_table.contains_key("mfa_secret_key") {
-        auth_table.insert(
-            "mfa_secret_key",
-            value(
-                crate::config::AuthConfig::default()
-                    .mfa_secret_key
-                    .expose_secret()
-                    .to_string(),
-            ),
-        );
-        changed = true;
-    }
-
-    let [section, key] = crate::config::secrets::MASTER_KEY_PATH;
-    let secrets_item = doc
-        .as_table_mut()
-        .entry(section)
-        .or_insert(Item::Table(Table::new()));
-    let Some(secrets_table) = secrets_item.as_table_like_mut() else {
-        return Err(AsterError::config_error(format!(
-            "{section} must be a table"
-        )));
-    };
-    if !secrets_table.contains_key(key) {
-        secrets_table.insert(
-            key,
-            value(
-                aster_forge_crypto::MasterKey::generate()
-                    .expose_secret()
-                    .to_owned(),
-            ),
-        );
-        changed = true;
-    }
-
-    if !changed {
-        return Ok(None);
-    }
-
-    let updated = doc.to_string();
-    if let Err(error) = std::fs::write(config_path, &updated) {
-        eprintln!(
-            "[ERROR] Failed to write generated stable configuration keys to {}: {error}. Fix config file permissions before starting.",
-            config_path.display()
-        );
-        return Err(AsterError::config_error(format!(
-            "failed to persist generated stable configuration keys to {}: {error}",
-            config_path.display()
-        )));
-    } else {
-        eprintln!(
-            "[INFO] Added generated stable configuration keys to: {}",
-            config_path.display()
-        );
-    }
-    Ok(Some(updated))
+         {document}"
+    ))
 }
 
 fn resolve_loaded_paths(base_dir: &Path, config_path: &Path, cfg: &mut Config) -> Result<()> {
