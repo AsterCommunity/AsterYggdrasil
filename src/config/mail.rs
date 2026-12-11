@@ -1,6 +1,8 @@
 //! Mail runtime settings: the SMTP settings and the editable templates.
 
-use aster_forge_config::system::{ConfigKey, ConfigReadError, SyncConfigSnapshot};
+use aster_forge_config::system::{
+    ConfigKey, ConfigReadError, ConfigValueLookup, SyncConfigSnapshot,
+};
 use aster_forge_mail::{
     DEFAULT_MAIL_SECURITY, DEFAULT_MAIL_SMTP_PORT, MailFromAddress, MailFromName,
     MailRuntimeSettings, MailTemplateBody, MailTemplateCode, MailTemplateSubject, SmtpHost,
@@ -19,7 +21,8 @@ aster_forge_config::define_config_group! {
     pub const MAIL_SMTP_HOST: SmtpHost = ("mail_smtp_host", SmtpHost::default)
         .i18n("settings_item_mail_smtp_host_label", "settings_item_mail_smtp_host_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
-        .described("SMTP server hostname used for transactional email delivery");
+        .described("SMTP server hostname used for transactional email delivery")
+        .validated_with(crate::config::mail_only::check_smtp_host);
     /// SMTP server port used for transactional email delivery.
     pub const MAIL_SMTP_PORT: SmtpPort = ("mail_smtp_port", || DEFAULT_MAIL_SMTP_PORT)
         .i18n("settings_item_mail_smtp_port_label", "settings_item_mail_smtp_port_desc")
@@ -40,7 +43,8 @@ aster_forge_config::define_config_group! {
     pub const MAIL_FROM_ADDRESS: MailFromAddress = ("mail_from_address", MailFromAddress::default)
         .i18n("settings_item_mail_from_address_label", "settings_item_mail_from_address_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
-        .described("From address used for transactional email delivery");
+        .described("From address used for transactional email delivery")
+        .validated_with(crate::config::mail_only::check_from_address);
     /// Display name used for transactional email delivery.
     pub const MAIL_FROM_NAME: MailFromName = ("mail_from_name", || DEFAULT_MAIL_FROM_NAME)
         .i18n("settings_item_mail_from_name_label", "settings_item_mail_from_name_desc")
@@ -418,9 +422,10 @@ impl MailTemplate {
 ///
 /// # Errors
 /// Returns the [`ConfigReadError`] of a stored value that does not parse.
-pub fn build_mail_settings(
-    values: &SyncConfigSnapshot<Product>,
-) -> Result<MailRuntimeSettings, ConfigReadError> {
+pub fn build_mail_settings<L>(values: &L) -> Result<MailRuntimeSettings, ConfigReadError>
+where
+    L: ConfigValueLookup<Product> + ?Sized,
+{
     Ok(MailRuntimeSettings {
         smtp_host: MAIL_SMTP_HOST.read(values)?.into_string(),
         smtp_port: MAIL_SMTP_PORT.read(values)?,
