@@ -782,10 +782,13 @@ async fn start_login_requires_public_site_url_for_callback_redirect_uri() {
 async fn start_login_persists_pkce_flow_and_rejects_replayed_state() {
     let (mock_provider, server) = start_mock_external_auth_provider().await;
     let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost:8080"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
+        ));
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
     let provider_key =
@@ -1350,10 +1353,13 @@ async fn finish_callback_respects_global_registration_setting_for_auto_provision
         },
     )
     .await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            "false",
+        ));
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
@@ -1408,10 +1414,13 @@ async fn manual_binding_respects_global_registration_setting_only_when_email_ver
         TestOidcProviderOptions::mock(&mock_provider.issuer),
     )
     .await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            "false",
+        ));
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
@@ -1463,10 +1472,13 @@ async fn finish_callback_auto_link_by_verified_email_ignores_global_registration
         },
     )
     .await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            "false",
+        ));
 
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/files").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
@@ -1827,10 +1839,13 @@ async fn oidc_email_verification_respects_global_registration_setting() {
     let state_value = start_oidc_login(&app, &mock_provider, &provider_key, "/").await;
     let resp = finish_oidc_callback(&app, &provider_key, &state_value).await;
     let flow_token = oidc_email_required_flow(&resp);
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            "false",
+        ));
 
     let resp = start_oidc_email_verification(
         &app,
