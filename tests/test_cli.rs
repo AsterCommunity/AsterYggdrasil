@@ -409,8 +409,13 @@ fn hash_password_reads_stdin_offline_and_rejects_invalid_input_without_echoing_i
         assert!(stdout.starts_with("$argon2id$"));
         let phc = stdout.trim();
         assert!(
-            aster_forge_crypto::verify_password(&expected_password, phc)
-                .expect("verifier generation should produce a checkable PHC string"),
+            aster_forge_crypto::verify_password(
+                &expected_password,
+                phc,
+                &aster_forge_crypto::PasswordHashPolicy::default()
+            )
+            .expect("verifier generation should produce a checkable PHC string")
+            .is_valid(),
             "printed PHC must verify against the piped password"
         );
         assert!(
@@ -514,7 +519,15 @@ fn hash_password_terminal_feature_masking_cancel_and_redirect_boundaries() {
         assert_eq!(cases.len(), 3);
         assert_eq!(cases[0]["exit"], 0);
         let hash = cases[0]["stdout"].as_str().unwrap().trim();
-        assert!(aster_forge_crypto::verify_password("pty-secret", hash).unwrap());
+        assert!(
+            aster_forge_crypto::verify_password(
+                "pty-secret",
+                hash,
+                &aster_forge_crypto::PasswordHashPolicy::default()
+            )
+            .unwrap()
+            .is_valid()
+        );
         assert!(
             !cases[0]["terminal"]
                 .as_str()
