@@ -289,87 +289,115 @@ async fn backoff_follows_the_rate_limit_switch() {
     );
 }
 
-/// Account state is revealed only to callers who know the password: a
-/// disabled account answers a wrong password exactly like an unknown
-/// identifier, and only the right password yields `user_disabled`.
-#[actix_web::test]
-async fn web_login_hides_disabled_accounts_behind_the_password_check() {
-    let state = common::setup().await;
-    let password_hash =
-        aster_yggdrasil::services::auth::local::hash_password_with_runtime(&state, "password1234")
-            .await
-            .unwrap();
-    aster_yggdrasil::db::repository::user_repo::create_with_options(
-        state.writer_db(),
-        "disabled-player",
-        "disabled-player@example.com",
-        &password_hash,
-        aster_yggdrasil_model::types::user::UserRole::User,
-        aster_yggdrasil_model::types::user::UserStatus::Disabled,
-        false,
-    )
-    .await
-    .unwrap();
-    let app = create_test_app!(state);
-
-    let disabled = web_login(&app, "disabled-player", "wrong-password").await;
-    let unknown = web_login(&app, "nobody-at-all", "wrong-password").await;
-    assert_eq!((disabled.0, &disabled.1), (unknown.0, &unknown.1));
-    assert_eq!(disabled.0, StatusCode::UNAUTHORIZED);
-
-    let (status, code, _) = web_login(&app, "disabled-player", "password1234").await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(code, AsterErrorCode::AuthUserDisabled.as_str());
+/// Disables a fresh account named `username` (password `password1234`) through the admin API.
+async fn disabled_account<S, B>(app: &S, admin: &str, username: &str)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
+    B: actix_web::body::MessageBody,
+{
+    let user_id = admin_create_user!(
+        *app,
+        admin,
+        username,
+        &format!("{username}@example.com"),
+        "password1234"
+    );
+    let req = test::TestRequest::patch()
+        .uri(&format!("/api/v1/admin/users/{user_id}"))
+        .insert_header(("Cookie", common::access_cookie_header(admin)))
+        .insert_header(common::csrf_header_for(admin))
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .set_json(json!({ "status": "disabled" }))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK, "the account should disable");
 }
 
-/// A correct password never feeds the backoff, even when account policy then
-/// rejects the login, and it clears earlier failures: a disabled owner keeps
-/// getting the policy rejection instead of drifting into 429.
+/// Sign-in does not tell a disabled account from an unknown name, whatever the password: both
+/// answer the one "invalid credentials" refusal.
 #[actix_web::test]
-async fn correct_password_policy_rejections_do_not_feed_the_backoff() {
-    let state = setup_with_backoff().await;
-    let password_hash =
-        aster_yggdrasil::services::auth::local::hash_password_with_runtime(&state, "password1234")
-            .await
-            .unwrap();
-    aster_yggdrasil::db::repository::user_repo::create_with_options(
-        state.writer_db(),
-        "disabled-launcher",
-        "disabled-launcher@example.com",
-        &password_hash,
-        aster_yggdrasil_model::types::user::UserRole::User,
-        aster_yggdrasil_model::types::user::UserStatus::Disabled,
-        false,
-    )
-    .await
-    .unwrap();
+async fn web_login_answers_disabled_accounts_like_unknown_names() {
+    let state = common::setup().await;
     let app = create_test_app!(state);
-    let username = "disabled-launcher@example.com";
+    let admin = setup_admin!(app);
+    disabled_account(&app, &admin, "disabled-player").await;
 
-    // Two guesses, then the owner retries with the right password: the
-    // failures are cleared, so two more guesses still stay below the
-    // threshold.
-    for _ in 0..2 {
+    let unknown = web_login(&app, "nobody-at-all", "wrong-password").await;
+    assert_eq!(unknown.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(unknown.1, AsterErrorCode::AuthCredentialsFailed.as_str());
+    for password in ["wrong-password", "password1234"] {
+        let disabled = web_login(&app, "disabled-player", password).await;
         assert_eq!(
-            ygg_authenticate(&app, username, "wrong-password").await.0,
-            StatusCode::FORBIDDEN
+            (disabled.0, &disabled.1),
+            (unknown.0, &unknown.1),
+            "{password}"
         );
     }
-    for _ in 0..4 {
-        let (status, error, _) = ygg_authenticate(&app, username, "password1234").await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(error, "ForbiddenOperationException");
+}
+
+/// A disabled account's right password counts toward the backoff as an unknown name's guesses
+/// do, on the web login and on `authenticate`: the transcripts cannot be told apart.
+#[actix_web::test]
+async fn disabled_accounts_feed_the_backoff_like_unknown_names() {
+    let state = setup_with_backoff().await;
+    let app = create_test_app!(state);
+    let admin = setup_admin!(app);
+    disabled_account(&app, &admin, "disabled-web").await;
+    disabled_account(&app, &admin, "off-launcher").await;
+
+    let mut web = Vec::new();
+    for identifier in ["disabled-web", "nobody-web"] {
+        let mut transcript = Vec::new();
+        for _ in 0..4 {
+            transcript.push(web_login(&app, identifier, "password1234").await);
+        }
+        web.push(transcript);
     }
-    for _ in 0..2 {
+    let mut launcher = Vec::new();
+    for username in [
+        "off-launcher@example.com",
+        "ghost-launcher@example.com",
+    ] {
+        let mut transcript = Vec::new();
+        for _ in 0..4 {
+            transcript.push(ygg_authenticate(&app, username, "password1234").await);
+        }
+        launcher.push(transcript);
+    }
+
+    for transcript in &web {
+        assert!(
+            transcript[..3]
+                .iter()
+                .all(|attempt| attempt.0 == StatusCode::UNAUTHORIZED),
+            "{transcript:?}"
+        );
         assert_eq!(
-            ygg_authenticate(&app, username, "wrong-password").await.0,
-            StatusCode::FORBIDDEN
+            transcript[3].0,
+            StatusCode::TOO_MANY_REQUESTS,
+            "{transcript:?}"
         );
     }
-    // Web login: same rule, the policy rejection repeats without backoff.
-    for _ in 0..4 {
-        let (status, code, _) = web_login(&app, username, "password1234").await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(code, AsterErrorCode::AuthUserDisabled.as_str());
+    for transcript in &launcher {
+        assert!(
+            transcript[..3]
+                .iter()
+                .all(|attempt| attempt.0 == StatusCode::FORBIDDEN),
+            "{transcript:?}"
+        );
+        assert_eq!(
+            transcript[3].0,
+            StatusCode::TOO_MANY_REQUESTS,
+            "{transcript:?}"
+        );
     }
+    assert_eq!(without_retry_after(&web[0]), without_retry_after(&web[1]));
+    assert_eq!(
+        without_retry_after(&launcher[0]),
+        without_retry_after(&launcher[1])
+    );
 }
