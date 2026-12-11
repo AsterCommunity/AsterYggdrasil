@@ -8,7 +8,7 @@ use super::{
 use crate::config::RuntimeConfig;
 use crate::db::repository::background_task_repo;
 use crate::errors::Result;
-use crate::runtime::{RuntimeConfigRuntimeState, TaskRuntimeState};
+use crate::runtime::TaskRuntimeState;
 use aster_yggdrasil_model::entities::background_task;
 use aster_yggdrasil_model::types::task::{BackgroundTaskStatus, StoredTaskResult, StoredTaskSteps};
 
