@@ -11,16 +11,20 @@ mod common;
 
 use actix_web::http::StatusCode;
 use actix_web::test;
+use aster_forge_auth::sessions::Actor;
 use aster_yggdrasil::db::repository::{
-    minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
-    texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
+    account_profile_repo, minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
+    texture_library_round_repo, wardrobe_item_repo,
 };
-use aster_yggdrasil::entities::{minecraft_texture, user, user_profile};
+use aster_yggdrasil::entities::{account_profile, minecraft_texture};
+use aster_yggdrasil::runtime::AccountRuntimeState as _;
 use aster_yggdrasil::runtime::AppState;
+use aster_yggdrasil::services::ops::audit::AuditRequestInfo;
 use aster_yggdrasil::services::texture::{
     self, AdminTextureLibraryListFilter, TextureListPosition, WardrobeTextureListFilter,
 };
-use aster_yggdrasil::types::user::{AvatarSource, UserRole};
+use aster_yggdrasil::services::user::admin::{self, AdminUpdateUserInput};
+use aster_yggdrasil::types::user::UserRole;
 use aster_yggdrasil::types::yggdrasil::{
     MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus, MinecraftTextureModel,
     MinecraftTextureType, MinecraftTextureVisibility,
@@ -62,49 +66,46 @@ impl Fixture {
     }
 
     async fn user(&self, username: &str) -> i64 {
-        user_repo::create(
-            self.state.writer_db(),
+        common::accounts::create_account(
+            &self.state,
             username,
             &format!("{username}@example.test"),
-            "hash",
             UserRole::User,
         )
         .await
-        .unwrap()
-        .id
+        .id()
     }
 
     async fn set_profile_display_name(&self, user_id: i64, display_name: &str) {
-        let now = Utc::now();
-        match user_profile_repo::find_by_user_id(self.state.writer_db(), user_id)
+        let profile = account_profile_repo::find_by_id(self.state.writer_db(), user_id)
             .await
             .unwrap()
-        {
-            Some(existing) => {
-                let mut active: user_profile::ActiveModel = existing.into();
-                active.display_name = Set(Some(display_name.to_string()));
-                active.updated_at = Set(now);
-                user_profile_repo::update(self.state.writer_db(), active)
-                    .await
-                    .unwrap();
-            }
-            None => {
-                user_profile_repo::create(
-                    self.state.writer_db(),
-                    user_profile::ActiveModel {
-                        user_id: Set(user_id),
-                        display_name: Set(Some(display_name.to_string())),
-                        avatar_source: Set(AvatarSource::None),
-                        avatar_key: Set(None),
-                        avatar_version: Set(0),
-                        created_at: Set(now),
-                        updated_at: Set(now),
-                    },
-                )
-                .await
-                .unwrap();
-            }
-        }
+            .expect("every test account has its profile row");
+        let mut active: account_profile::ActiveModel = profile.into();
+        active.display_name = Set(Some(display_name.to_string()));
+        active.updated_at = Set(Utc::now());
+        account_profile_repo::update(self.state.writer_db(), active)
+            .await
+            .unwrap();
+    }
+
+    /// Renames account `user_id` as an administrator on the command line would.
+    async fn rename_user(&self, user_id: i64, username: &str) {
+        admin::update_user(
+            &self.state,
+            Actor::Offline,
+            user_id,
+            AdminUpdateUserInput {
+                username: Some(username.to_string()),
+                ..Default::default()
+            },
+            &AuditRequestInfo {
+                ip_address: None,
+                user_agent: None,
+            },
+        )
+        .await
+        .expect("the account should rename");
     }
 
     async fn tag(&self, name: &str) -> i64 {
@@ -471,11 +472,18 @@ async fn wildcards_quotes_and_sql_are_literal_text() {
         .collect::<Vec<_>>();
         assert_eq!(fx.public(q).await, expected, "{q:?}");
     }
-    let users = user::Entity::find()
-        .all(fx.state.writer_db())
+    let accounts = fx
+        .state
+        .accounts()
+        .accounts()
+        .count_in(
+            fx.state.writer_db(),
+            &aster_forge_auth::accounts::AccountFilter::default(),
+            None,
+        )
         .await
-        .expect("users table must survive SQL-looking queries");
-    assert_eq!(users.len(), 1);
+        .expect("the account table must survive SQL-looking queries");
+    assert_eq!(accounts, 1);
 }
 
 #[actix_web::test]
@@ -693,12 +701,7 @@ async fn indexes_follow_inserts_updates_and_deletes() {
     assert!(fx.public("ember").await.is_empty(), "tag renamed away");
     assert_eq!(fx.public("frost").await, vec![texture_id], "tag renamed to");
 
-    let mut account: user::ActiveModel = user_repo::find_by_id(fx.state.writer_db(), owner)
-        .await
-        .unwrap()
-        .into();
-    account.username = Set("glacierowner".to_string());
-    account.update(fx.state.writer_db()).await.unwrap();
+    fx.rename_user(owner, "glacierowner").await;
     assert!(
         fx.public("phoenixowner").await.is_empty(),
         "user renamed away"

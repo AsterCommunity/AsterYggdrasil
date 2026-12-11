@@ -92,3 +92,53 @@ pub async fn account_by_identifier(state: &AppState, identifier: &str) -> Option
         .expect("the sign-in lookup should run")?;
     account_by_id(state, login.account().id().get()).await
 }
+
+/// Whether `token` is a live launcher session: Forge's check on every request that carries it.
+pub async fn launcher_token_live(state: &AppState, token: &str) -> bool {
+    state
+        .accounts()
+        .sessions()
+        .bearer(token)
+        .await
+        .expect("the bearer session lookup should run")
+        .is_some()
+}
+
+/// How many live launcher sessions the account `identifier` names has.
+pub async fn live_launcher_sessions(state: &AppState, identifier: &str) -> usize {
+    let account = account_by_identifier(state, identifier)
+        .await
+        .expect("the account exists and may sign in");
+    state
+        .accounts()
+        .sessions()
+        .list_in(state.writer_db(), account.account_id())
+        .await
+        .expect("the live sessions should list")
+        .into_iter()
+        .filter(|session| {
+            session.credential == aster_forge_auth::sessions::SessionCredential::Bearer
+        })
+        .count()
+}
+
+/// The Yggdrasil protocol state of the live launcher session `token`.
+pub async fn launcher_session_extras(
+    state: &AppState,
+    token: &str,
+) -> aster_yggdrasil_model::entities::yggdrasil_session_extra::Model {
+    let request = state
+        .accounts()
+        .sessions()
+        .bearer(token)
+        .await
+        .expect("the bearer session lookup should run")
+        .expect("the launcher session is live");
+    aster_yggdrasil::db::repository::yggdrasil_session_repo::find_by_session_id(
+        state.writer_db(),
+        request.session().as_str(),
+    )
+    .await
+    .expect("the launcher session extras should read")
+    .expect("a live launcher session has its extras")
+}

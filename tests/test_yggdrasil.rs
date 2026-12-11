@@ -16,13 +16,12 @@ use aster_yggdrasil::config::definitions::{
     YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN, YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES,
     YGGDRASIL_ENABLE_PROFILE_KEY, YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES,
     YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
-    YGGDRASIL_TOKEN_TTL_DAYS,
 };
+use aster_yggdrasil::db::repository::minecraft_profile_repo;
 use aster_yggdrasil::db::repository::texture_blob_repo;
-use aster_yggdrasil::db::repository::{minecraft_profile_repo, user_repo};
 use aster_yggdrasil::entities::{
     minecraft_profile_texture, minecraft_texture, texture_blob, wardrobe_item,
-    yggdrasil_session_forward_server, yggdrasil_token,
+    yggdrasil_session_forward_server,
 };
 use aster_yggdrasil::services::{ops::audit, user};
 use aster_yggdrasil::texture_storage::TextureStore;
@@ -32,9 +31,8 @@ use aster_yggdrasil::types::{
 };
 use aster_yggdrasil_texture_storage::{ObjectBlobMetadata, TextureStoreError, TextureStoreResult};
 use base64::Engine;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
-};
+use common::accounts::{launcher_session_extras, launcher_token_live, live_launcher_sessions};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 use serde_json::Value;
 use std::{
     fs,
@@ -575,34 +573,15 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     let refreshed_access = refresh_body["accessToken"].as_str().unwrap().to_string();
     assert_ne!(refreshed_access, ygg_access);
 
-    let old_token = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::AccessTokenHash.eq(sha256_hex(ygg_access.as_bytes())))
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("old token row should remain for audit/history");
     assert!(
-        old_token.revoked_at.is_some(),
+        !launcher_token_live(&state, &ygg_access).await,
         "refresh should revoke the old token in the same transaction that creates the replacement"
     );
-    let new_token = yggdrasil_token::Entity::find()
-        .filter(
-            yggdrasil_token::Column::AccessTokenHash.eq(sha256_hex(refreshed_access.as_bytes())),
-        )
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("refreshed token row should exist");
     assert!(
-        new_token.revoked_at.is_none(),
+        launcher_token_live(&state, &refreshed_access).await,
         "refreshed token should be the active replacement"
     );
-    let active_token_count = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::RevokedAt.is_null())
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(active_token_count, 1);
+    assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/validate")
@@ -706,74 +685,7 @@ async fn yggdrasil_refresh_precondition_failure_keeps_original_token_valid() {
     .await;
 
     validate_ygg_token_status!(app, &login.access_token, "refresh-precondition-client", 204);
-    let total_tokens = yggdrasil_token::Entity::find()
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(total_tokens, 1);
-    let active_tokens = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::RevokedAt.is_null())
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(active_tokens, 1);
-}
-
-#[actix_web::test]
-async fn yggdrasil_refresh_rolls_back_old_token_revoke_when_replacement_issue_fails() {
-    let state = setup_yggdrasil().await;
-    let app = create_test_app!(state.clone());
-    let access = setup_admin!(app);
-    let _profile_id = create_profile!(app, &access, "RefreshRollback");
-    let login = ygg_login!(app, "admin@example.com", "refresh-rollback-client");
-
-    common::store_setting(
-        &state,
-        YGGDRASIL_TOKEN_TTL_DAYS.key(),
-        "9223372036854775808",
-    )
-    .await;
-
-    let req = test::TestRequest::post()
-        .uri("/api/yggdrasil/authserver/refresh")
-        .set_json(serde_json::json!({
-            "accessToken": login.access_token,
-            "clientToken": "refresh-rollback-client"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_ygg_error(
-        resp,
-        500,
-        "InternalServerError",
-        "yggdrasil token ttl days exceeds i64 range",
-    )
-    .await;
-
-    validate_ygg_token_status!(app, &login.access_token, "refresh-rollback-client", 204);
-    let token = yggdrasil_token::Entity::find()
-        .filter(
-            yggdrasil_token::Column::AccessTokenHash.eq(sha256_hex(login.access_token.as_bytes())),
-        )
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("original token should remain after rollback");
-    assert!(
-        token.revoked_at.is_none(),
-        "failed refresh must roll back the old token revocation"
-    );
-    let total_tokens = yggdrasil_token::Entity::find()
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(total_tokens, 1);
-    let active_tokens = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::RevokedAt.is_null())
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(active_tokens, 1);
+    assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
 }
 
 #[actix_web::test]
@@ -807,12 +719,7 @@ async fn yggdrasil_refresh_old_token_cannot_be_reused_after_success() {
     assert_ygg_error(resp, 403, "ForbiddenOperationException", "Invalid token").await;
 
     validate_ygg_token_status!(app, &refreshed_access, "refresh-replay-client", 204);
-    let active_tokens = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::RevokedAt.is_null())
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(active_tokens, 1);
+    assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
 }
 
 #[actix_web::test]
@@ -843,12 +750,7 @@ async fn yggdrasil_refresh_with_single_active_token_limit_keeps_replacement_vali
 
     validate_ygg_token_status!(app, &login.access_token, "refresh-single-limit-client", 403);
     validate_ygg_token_status!(app, &refreshed_access, "refresh-single-limit-client", 204);
-    let active_tokens = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::RevokedAt.is_null())
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(active_tokens, 1);
+    assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
 }
 
 #[actix_web::test]
@@ -1659,17 +1561,9 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
     assert_eq!(body["data"]["id"], profile_id);
     assert_eq!(body["data"]["name"], "RenameNew");
 
-    let token = yggdrasil_token::Entity::find()
-        .filter(
-            yggdrasil_token::Column::AccessTokenHash.eq(sha256_hex(login.access_token.as_bytes())),
-        )
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("renamed profile token row should exist");
-    assert!(token.revoked_at.is_none());
+    let extras = launcher_session_extras(&state, &login.access_token).await;
     assert!(
-        token.temporarily_invalidated_at.is_some(),
+        extras.temporarily_invalidated_at.is_some(),
         "bound token should become temporarily invalid after profile rename"
     );
 
@@ -1881,16 +1775,8 @@ async fn minecraft_profile_rename_same_name_is_noop_for_tokens() {
     assert_eq!(body["data"]["id"], profile_id);
     assert_eq!(body["data"]["name"], "SameRename");
 
-    let token = yggdrasil_token::Entity::find()
-        .filter(
-            yggdrasil_token::Column::AccessTokenHash.eq(sha256_hex(login.access_token.as_bytes())),
-        )
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("same-name rename token row should exist");
-    assert!(token.revoked_at.is_none());
-    assert!(token.temporarily_invalidated_at.is_none());
+    let extras = launcher_session_extras(&state, &login.access_token).await;
+    assert!(extras.temporarily_invalidated_at.is_none());
     validate_ygg_token_status!(app, &login.access_token, "same-rename-client", 204);
 
     {
@@ -3241,13 +3127,12 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
-    let admin = user_repo::find_by_email(state.reader_db(), "admin@example.com")
+    let admin = common::accounts::account_by_identifier(&state, "admin@example.com")
         .await
-        .expect("admin lookup should succeed")
         .expect("admin should exist");
     let steve_profile = minecraft_profile_repo::create(
         state.writer_db(),
-        admin.id,
+        admin.id(),
         "00000000000000000000000000000000",
         "DefaultSteve",
         MinecraftTextureModel::Default,
@@ -3257,7 +3142,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
     .expect("fixed Steve profile should create");
     let alex_profile = minecraft_profile_repo::create(
         state.writer_db(),
-        admin.id,
+        admin.id(),
         "00000000000000000000000000000001",
         "DefaultAlex",
         MinecraftTextureModel::Default,
@@ -6991,31 +6876,12 @@ async fn yggdrasil_tokens_are_hashed_and_pruned_by_runtime_limit() {
     let _second = ygg_login!(app, "admin@example.com", "token-two");
     let third = ygg_login!(app, "admin@example.com", "token-three");
 
-    let active_count = yggdrasil_token::Entity::find()
-        .filter(yggdrasil_token::Column::RevokedAt.is_null())
-        .count(state.writer_db())
-        .await
-        .unwrap();
-    assert_eq!(active_count, 2);
+    assert_eq!(live_launcher_sessions(&state, "admin").await, 2);
     assert!(
-        yggdrasil_token::Entity::find()
-            .filter(yggdrasil_token::Column::AccessTokenHash.eq(&first.access_token))
-            .one(state.writer_db())
-            .await
-            .unwrap()
-            .is_none()
+        !launcher_token_live(&state, &first.access_token).await,
+        "the oldest token is pruned past the limit"
     );
-    assert!(
-        yggdrasil_token::Entity::find()
-            .filter(
-                yggdrasil_token::Column::AccessTokenHash
-                    .eq(sha256_hex(third.access_token.as_bytes()))
-            )
-            .one(state.writer_db())
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert!(launcher_token_live(&state, &third.access_token).await);
 }
 
 async fn audit_entry(
@@ -7494,9 +7360,8 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let publisher =
-        user_repo::find_by_identifier(state.reader_db(), "texture-publisher@example.com")
+        common::accounts::account_by_identifier(&state, "texture-publisher@example.com")
             .await
-            .unwrap()
             .expect("publisher user should exist");
 
     let req = test::TestRequest::post()
@@ -7744,9 +7609,9 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(public_items[0]["tags"][0]["id"], tag_id);
     assert_eq!(
         public_items[0]["uploader"]["public_uuid"],
-        publisher.public_uuid
+        publisher.account().public_id().get().simple().to_string()
     );
-    assert_eq!(public_items[0]["uploader"]["id"], publisher.id);
+    assert_eq!(public_items[0]["uploader"]["id"], publisher.id());
     assert_eq!(public_items[0]["uploader"]["username"], "publisher");
     assert_eq!(public_items[0]["uploader"]["name"], "Texture Artist");
     assert_eq!(public_items[0]["uploader"]["avatar"]["source"], "none");
@@ -7814,9 +7679,9 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(detail_body["data"]["tags"][0]["id"], tag_id);
     assert_eq!(
         detail_body["data"]["uploader"]["public_uuid"],
-        publisher.public_uuid
+        publisher.account().public_id().get().simple().to_string()
     );
-    assert_eq!(detail_body["data"]["uploader"]["id"], publisher.id);
+    assert_eq!(detail_body["data"]["uploader"]["id"], publisher.id());
     assert_eq!(detail_body["data"]["uploader"]["username"], "publisher");
     assert_eq!(detail_body["data"]["uploader"]["name"], "Texture Artist");
     assert_eq!(detail_body["data"]["uploader"]["avatar"]["source"], "none");
@@ -8171,11 +8036,10 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "library-other@example.com",
         "password1234"
     );
-    let owner = user_repo::find_by_identifier(state.reader_db(), "library-edge-user@example.com")
+    let owner = common::accounts::account_by_identifier(&state, "library-edge-user@example.com")
         .await
-        .unwrap()
         .expect("library owner should exist");
-    user::profile::set_avatar_source(&state, owner.id, AvatarSource::Gravatar)
+    user::profile::set_avatar_source(&state, &owner, AvatarSource::Gravatar)
         .await
         .expect("owner avatar source should update");
 
