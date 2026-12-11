@@ -210,3 +210,87 @@ async fn composite_foreign_keys_match_one_parent_and_skip_any_null_component() {
     verification.checked = false;
     assert!(!verification_ready(&verification));
 }
+
+#[test]
+fn restrict_and_no_action_are_one_action_only_when_a_side_is_mysql() {
+    use super::foreign_keys::ForeignKeyAction::{Cascade, NoAction, Restrict};
+    use sea_orm::DatabaseBackend::{MySql, Postgres, Sqlite};
+
+    for (source, target, same) in [
+        (Sqlite, MySql, true),
+        (Postgres, MySql, true),
+        (MySql, Sqlite, true),
+        (MySql, Postgres, true),
+        (MySql, MySql, true),
+        (Sqlite, Postgres, false),
+        (Postgres, Sqlite, false),
+        (Sqlite, Sqlite, false),
+        (Postgres, Postgres, false),
+    ] {
+        assert_eq!(
+            Restrict.kept_by(NoAction, source, target),
+            same,
+            "{source:?} -> {target:?}"
+        );
+        assert_eq!(
+            NoAction.kept_by(Restrict, source, target),
+            same,
+            "{source:?} -> {target:?}"
+        );
+        assert!(Restrict.kept_by(Restrict, source, target));
+        assert!(!Restrict.kept_by(Cascade, source, target));
+        assert!(!Cascade.kept_by(NoAction, source, target));
+    }
+}
+
+#[tokio::test]
+async fn a_sqlite_restrict_key_matches_the_same_key_read_from_mysql() {
+    use std::collections::BTreeMap;
+
+    use sea_orm::{MockDatabase, Value};
+
+    let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+    for sql in [
+        "CREATE TABLE users (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE user_profiles (id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT)",
+    ] {
+        db.execute_unprepared(sql).await.unwrap();
+    }
+    let plans = [TablePlan {
+        name: "user_profiles".into(),
+        columns: vec![],
+        primary_key: vec!["id".into()],
+        source_rows: 0,
+        sequence_reset: false,
+    }];
+    let source = load_foreign_keys(&db, DbBackend::Sqlite, &plans)
+        .await
+        .unwrap();
+    assert_eq!(source.len(), 1);
+    // MySQL 8 reports the declared RESTRICT; a key declared NO ACTION is the same action there.
+    for delete_rule in ["RESTRICT", "NO ACTION"] {
+        // Mock rows read by index in key order, hence the numbered names.
+        let key_columns = BTreeMap::from([
+            ("c0_table_name", Value::from("user_profiles")),
+            ("c1_constraint_name", Value::from("fk_user_profiles_users")),
+            ("c2_column_name", Value::from("id")),
+            ("c3_referenced_table_name", Value::from("users")),
+            ("c4_referenced_column_name", Value::from("id")),
+            ("c5_delete_rule", Value::from(delete_rule)),
+            ("c6_update_rule", Value::from("NO ACTION")),
+        ]);
+        let mysql = MockDatabase::new(DbBackend::MySql)
+            .append_query_results([vec![BTreeMap::from([("count", Value::from(0_i64))])]])
+            .append_query_results([vec![key_columns]])
+            .into_connection();
+        let target = load_foreign_keys(&mysql, DbBackend::MySql, &plans)
+            .await
+            .unwrap();
+        assert_eq!(target.len(), 1);
+        assert!(
+            target[0].matches(&source[0], DbBackend::Sqlite, DbBackend::MySql),
+            "{delete_rule}"
+        );
+    }
+    db.close().await.unwrap();
+}

@@ -19,8 +19,79 @@ pub(super) struct ForeignKey {
     pub(super) referenced_table: String,
     pub(super) referenced_columns: Vec<String>,
     pub(super) on_delete_columns: Vec<String>,
-    pub(super) on_delete: String,
-    pub(super) on_update: String,
+    pub(super) on_delete: ForeignKeyAction,
+    pub(super) on_update: ForeignKeyAction,
+}
+
+impl ForeignKey {
+    /// Whether this target key is the source's `expected` key: the same columns, parent and
+    /// actions, where the actions compare as [`ForeignKeyAction::kept_by`] says.
+    pub(super) fn matches(
+        &self,
+        expected: &Self,
+        source_backend: DbBackend,
+        target_backend: DbBackend,
+    ) -> bool {
+        self.table == expected.table
+            && self.columns == expected.columns
+            && self.referenced_table == expected.referenced_table
+            && self.referenced_columns == expected.referenced_columns
+            && self.on_delete_columns == expected.on_delete_columns
+            && expected
+                .on_delete
+                .kept_by(self.on_delete, source_backend, target_backend)
+            && expected
+                .on_update
+                .kept_by(self.on_update, source_backend, target_backend)
+    }
+}
+
+/// A referential action, as the catalogs name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ForeignKeyAction {
+    NoAction,
+    Restrict,
+    Cascade,
+    SetNull,
+    SetDefault,
+}
+
+impl ForeignKeyAction {
+    /// Reads a PostgreSQL `pg_constraint` action code or a MySQL/SQLite action name.
+    fn parse(action: &str) -> Result<Self> {
+        Ok(match action.to_ascii_uppercase().as_str() {
+            "A" | "NO ACTION" => Self::NoAction,
+            "R" | "RESTRICT" => Self::Restrict,
+            "C" | "CASCADE" => Self::Cascade,
+            "N" | "SET NULL" => Self::SetNull,
+            "D" | "SET DEFAULT" => Self::SetDefault,
+            _ => {
+                return Err(AsterError::validation_error(
+                    "unsupported foreign key action",
+                ));
+            }
+        })
+    }
+
+    /// Whether a target key declaring `target` keeps what a source key declaring `self`
+    /// enforced.
+    ///
+    /// PostgreSQL and SQLite check RESTRICT at once and NO ACTION at the end of the statement,
+    /// so between them the two stay distinct. MySQL has one action for both and reports
+    /// whichever was declared, so when either side is MySQL the pair is the same action.
+    pub(super) fn kept_by(
+        self,
+        target: Self,
+        source_backend: DbBackend,
+        target_backend: DbBackend,
+    ) -> bool {
+        self == target
+            || ((source_backend == DbBackend::MySql || target_backend == DbBackend::MySql)
+                && matches!(
+                    (self, target),
+                    (Self::Restrict, Self::NoAction) | (Self::NoAction, Self::Restrict)
+                ))
+    }
 }
 
 pub(super) async fn load_foreign_keys<C>(
@@ -92,13 +163,11 @@ where
                         } else {
                             vec![]
                         },
-                        on_delete: normalize_foreign_key_action(
-                            backend,
+                        on_delete: ForeignKeyAction::parse(
                             &row.try_get_by_index::<String>(5)
                                 .map_aster_err(migration_database_error)?,
                         )?,
-                        on_update: normalize_foreign_key_action(
-                            backend,
+                        on_update: ForeignKeyAction::parse(
                             &row.try_get_by_index::<String>(6)
                                 .map_aster_err(migration_database_error)?,
                         )?,
@@ -158,13 +227,11 @@ where
                         } else {
                             vec![]
                         },
-                        on_delete: normalize_foreign_key_action(
-                            backend,
+                        on_delete: ForeignKeyAction::parse(
                             &row.try_get_by_index::<String>(5)
                                 .map_aster_err(migration_database_error)?,
                         )?,
-                        on_update: normalize_foreign_key_action(
-                            backend,
+                        on_update: ForeignKeyAction::parse(
                             &row.try_get_by_index::<String>(6)
                                 .map_aster_err(migration_database_error)?,
                         )?,
@@ -205,25 +272,6 @@ where
             key
         })
         .collect())
-}
-
-fn normalize_foreign_key_action(backend: DbBackend, action: &str) -> Result<String> {
-    // Only MySQL defines RESTRICT and NO ACTION as the same action.
-    // PostgreSQL catalog codes and SQLite statement-time distinctions survive.
-    Ok(match action.to_ascii_uppercase().as_str() {
-        "R" | "RESTRICT" if backend == DbBackend::MySql => "NO ACTION",
-        "A" | "NO ACTION" => "NO ACTION",
-        "R" | "RESTRICT" => "RESTRICT",
-        "C" | "CASCADE" => "CASCADE",
-        "N" | "SET NULL" => "SET NULL",
-        "D" | "SET DEFAULT" => "SET DEFAULT",
-        _ => {
-            return Err(AsterError::validation_error(
-                "unsupported foreign key action",
-            ));
-        }
-    }
-    .into())
 }
 
 async fn load_sqlite_foreign_keys<C>(db: &C, plans: &[TablePlan]) -> Result<Vec<ForeignKey>>
@@ -314,13 +362,11 @@ where
                 columns: vec![column],
                 referenced_table,
                 referenced_columns: vec![referenced_column],
-                on_delete: normalize_foreign_key_action(
-                    DbBackend::Sqlite,
+                on_delete: ForeignKeyAction::parse(
                     &row.try_get::<String>("", "on_delete")
                         .map_aster_err(migration_database_error)?,
                 )?,
-                on_update: normalize_foreign_key_action(
-                    DbBackend::Sqlite,
+                on_update: ForeignKeyAction::parse(
                     &row.try_get::<String>("", "on_update")
                         .map_aster_err(migration_database_error)?,
                 )?,

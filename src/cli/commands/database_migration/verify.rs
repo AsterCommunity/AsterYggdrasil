@@ -163,14 +163,7 @@ where
     let mut matched = vec![false; foreign_keys.len()];
     for expected in expected_keys {
         if let Some(index) = foreign_keys.iter().enumerate().position(|(index, key)| {
-            !matched[index]
-                && key.table == expected.table
-                && key.columns == expected.columns
-                && key.referenced_table == expected.referenced_table
-                && key.referenced_columns == expected.referenced_columns
-                && key.on_delete_columns == expected.on_delete_columns
-                && key.on_delete == expected.on_delete
-                && key.on_update == expected.on_update
+            !matched[index] && key.matches(&expected, source.get_database_backend(), target_backend)
         }) {
             matched[index] = true;
         } else {
