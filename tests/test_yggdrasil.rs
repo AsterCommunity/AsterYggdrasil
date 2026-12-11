@@ -2315,6 +2315,23 @@ async fn yggdrasil_join_ignores_forwarded_ip_from_untrusted_peer() {
     assert_eq!(resp.status(), 200);
 }
 
+/// Stores `private_key_pem` as the signing key, sealed, with its public key when it is a valid
+/// key: the pair a rotation stores (the metadata publishes the stored public key).
+async fn store_signature_key(state: &aster_yggdrasil::runtime::AppState, private_key_pem: &str) {
+    use aster_yggdrasil::services::yggdrasil::signature;
+    let sealed = signature::seal_private_key(&common::secret_keys(), private_key_pem)
+        .expect("the test signing key should seal");
+    common::store_setting(state, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &sealed).await;
+    if let Ok(public_key_pem) = signature::public_key_pem_from_private_key_pem(private_key_pem) {
+        common::store_setting(
+            state,
+            aster_yggdrasil::config::yggdrasil::YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(),
+            &public_key_pem,
+        )
+        .await;
+    }
+}
+
 #[actix_web::test]
 async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
     let state = common::setup_with_memory_cache().await;
@@ -2322,7 +2339,7 @@ async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
     let private_key =
         aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
             .expect("test signature key should generate");
-    common::store_setting(&state, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &private_key).await;
+    store_signature_key(&state, &private_key).await;
 
     let app = create_test_app!(state);
     let access = setup_admin!(app);
@@ -2632,7 +2649,10 @@ async fn yggdrasil_startup_generates_persistent_signature_key_once() {
         .expect("signature key config query should succeed")
         .expect("signature key config should exist");
 
-    assert!(stored.value.contains("BEGIN PRIVATE KEY"));
+    assert!(
+        !stored.value.contains("PRIVATE KEY"),
+        "the signing key is stored sealed"
+    );
     assert_eq!(
         YGGDRASIL_SIGNATURE_PRIVATE_KEY
             .read(&**state.runtime_config().values())
@@ -2648,7 +2668,7 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
     let private_key =
         aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
             .expect("test signature key should generate");
-    common::store_setting(&state, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &private_key).await;
+    store_signature_key(&state, &private_key).await;
     common::store_setting(
         &state,
         YGGDRASIL_PUBLIC_BASE_URL.key(),
@@ -2715,7 +2735,7 @@ async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
     let private_key =
         aster_yggdrasil::services::yggdrasil::signature::generate_private_key_pem(2048)
             .expect("test signature key should generate");
-    common::store_setting(&state, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &private_key).await;
+    store_signature_key(&state, &private_key).await;
 
     let app = create_test_app!(state);
     let access = setup_admin!(app);
@@ -2758,7 +2778,7 @@ async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
 #[actix_web::test]
 async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error() {
     let state = setup_yggdrasil().await;
-    common::store_setting(&state, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), "not a pem").await;
+    store_signature_key(&state, "not a pem").await;
 
     let app = create_test_app!(state);
     let access = setup_admin!(app);
@@ -2791,17 +2811,28 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
 }
 
 #[actix_web::test]
-async fn yggdrasil_profile_textures_invalid_public_base_urls_fall_back_to_public_site_url() {
+async fn yggdrasil_invalid_public_base_urls_are_refused_and_textures_use_the_public_site_url() {
     let state = setup_yggdrasil().await;
-    common::store_setting(
-        &state,
-        YGGDRASIL_PUBLIC_BASE_URL.key(),
-        r#"["ftp://invalid.example.test","not-a-url",""]"#,
-    )
-    .await;
-
     let app = create_test_app!(state);
     let access = setup_admin!(app);
+
+    // The typed setting refuses invalid entries when it is written, so the texture URLs keep
+    // using the public site URL.
+    let req = test::TestRequest::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PUBLIC_BASE_URL.key()
+        ))
+        .insert_header(common::bearer_header(&access))
+        .set_json(serde_json::json!({
+            "value": ["ftp://invalid.example.test", "not-a-url", ""]
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "bad_request");
+
     let profile_id = create_profile!(&app, &access, "RelativeSkin");
     let login = ygg_login!(&app, "admin@example.com", "relative-texture-client");
 
