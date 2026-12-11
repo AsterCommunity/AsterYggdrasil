@@ -43,6 +43,7 @@ pub fn forge_migrations() -> ForgeMigrations {
         .extend(aster_forge_mail::migrations())
         .extend(aster_forge_audit::migrations())
         .extend(aster_forge_auth::accounts::migrations())
+        .extend(aster_forge_auth::verification::migrations())
 }
 
 impl Migrator {
