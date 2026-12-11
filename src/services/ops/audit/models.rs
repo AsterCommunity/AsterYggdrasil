@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 /// Acting user summary joined into audit entries; `None` on the wire when the
@@ -86,14 +85,14 @@ pub struct AuditPresentation {
     pub detail: Option<AuditPresentationMessage>,
 }
 
-impl From<user::Model> for AuditUserSummary {
-    fn from(model: user::Model) -> Self {
+impl From<&crate::services::user::account::AccountUser> for AuditUserSummary {
+    fn from(user: &crate::services::user::account::AccountUser) -> Self {
         Self {
-            id: model.id,
-            username: model.username,
-            email: model.email,
-            role: model.role,
-            status: model.status,
+            id: user.id(),
+            username: user.username().to_owned(),
+            email: user.email().to_owned(),
+            role: user.role(),
+            status: user.user_status(),
         }
     }
 }

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{Account, AccountStatus, AccountStore, EmailStanding};
 use aster_yggdrasil_model::entities::account_profile;
-use aster_yggdrasil_model::types::user::UserRole;
+use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use sea_orm::ConnectionTrait;
 
 use crate::db::repository::account_profile_repo;
@@ -120,6 +120,15 @@ impl AccountUser {
     #[must_use]
     pub const fn status(&self) -> AccountStatus {
         self.account.status()
+    }
+
+    /// Active or disabled, as Yggdrasil's API names it.
+    #[must_use]
+    pub const fn user_status(&self) -> UserStatus {
+        match self.account.status() {
+            AccountStatus::Active => UserStatus::Active,
+            AccountStatus::Disabled => UserStatus::Disabled,
+        }
     }
 
     /// Whether a password change is due before anything else.

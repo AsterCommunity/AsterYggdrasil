@@ -4,10 +4,7 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::db::repository::{
-    auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
-    user_repo, yggdrasil_token_repo,
-};
+use crate::db::repository::{background_task_repo, minecraft_profile_repo, minecraft_texture_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::ops::audit::{self, AuditLogEntry};
@@ -205,12 +202,21 @@ pub struct AdminOverviewResp {
 /// per-service statuses, latest system health, the 7-day activity trend, and
 /// the most recent audit entries.
 pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
-    let total_users = user_repo::count_all(state.reader_db()).await?;
+    let total_users = state
+        .accounts
+        .accounts()
+        .count_in(
+            state.reader_db(),
+            &aster_forge_auth::accounts::AccountFilter::default(),
+            None,
+        )
+        .await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    let active_session_count = auth_session_repo::count_active(state.reader_db()).await?;
-    let active_yggdrasil_token_count =
-        yggdrasil_token_repo::count_active(state.reader_db()).await?;
+    // TODO(forge-session-counts): Forge's `Sessions` has no count of live sessions per kind
+    // (forge-gaps/session-counts); these two stay unresolved until it does.
+    let active_session_count = forge_session_counts::browser(state.reader_db()).await?;
+    let active_yggdrasil_token_count = forge_session_counts::bearer(state.reader_db()).await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;

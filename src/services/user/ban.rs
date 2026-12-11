@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::db::repository::{user_ban_repo, user_repo};
+use crate::db::repository::{account_profile_repo, user_ban_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, PermissionRegistryRuntimeState};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
@@ -318,7 +318,7 @@ where
         // scope serialize here instead of both passing the duplicate-scope
         // check and stacking two effective bans the revoke path cannot
         // fully lift.
-        user_repo::lock_by_id(txn, input.target_user_id)
+        account_profile_repo::lock_by_id(txn, input.target_user_id)
             .await?
             .ok_or_else(|| {
                 AsterError::record_not_found(format!("user #{}", input.target_user_id))
@@ -380,7 +380,7 @@ where
         // the ban so the patch decision serializes against concurrent
         // revokes/patches instead of racing them.
         let stale = user_ban(txn, ban_id).await?;
-        user_repo::lock_by_id(txn, stale.user_id).await?;
+        account_profile_repo::lock_by_id(txn, stale.user_id).await?;
         let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
             .await?
             .ok_or_else(|| {
@@ -398,7 +398,7 @@ where
 
         // Lock the target user before the duplicate-scope recheck so two
         // concurrent patches serialize (same invariant as the create path).
-        user_repo::lock_by_id(txn, ban.user_id).await?;
+        account_profile_repo::lock_by_id(txn, ban.user_id).await?;
         let previous_scopes = ban_scopes(&ban)?;
         let next_scopes = match input.scopes {
             Some(scopes) => normalize_scopes(state.permission_registry(), scopes)?,
@@ -526,7 +526,7 @@ where
         // order, so a patch racing a revoke either completes before it or
         // sees the revoked row.
         let stale = user_ban(txn, ban_id).await?;
-        user_repo::lock_by_id(txn, stale.user_id).await?;
+        account_profile_repo::lock_by_id(txn, stale.user_id).await?;
         let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
             .await?
             .ok_or_else(|| {
