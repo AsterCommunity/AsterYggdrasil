@@ -142,4 +142,15 @@ async fn a_dispatch_pass_sends_queued_mail_and_audits_it() {
         .expect("the audit log should read");
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].entity_id, Some(id));
+    // The mail entry carries the row's key, linking it to the request entry that queued it,
+    // and no request IP of its own.
+    let details: serde_json::Value = serde_json::from_str(
+        entries[0]
+            .details
+            .as_deref()
+            .expect("the mail entry should have details"),
+    )
+    .expect("the details should be JSON");
+    assert_eq!(details["correlation_id"], "test-login-code-1");
+    assert_eq!(entries[0].ip_address, None);
 }

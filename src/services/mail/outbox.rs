@@ -127,6 +127,7 @@ impl OutboxMailHandler {
             outbox_id: Some(context.id),
             attempt_count: Some(attempt_count),
             error,
+            correlation_id: Some(context.idempotency_key.as_str()),
         }
     }
 }

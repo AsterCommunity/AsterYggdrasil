@@ -241,10 +241,13 @@ pub fn microsoft_external_auth_provider_model(
 }
 
 pub fn configure_oidc_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost:8080"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
+        ));
 }
 
 pub async fn start_oidc_login<S, B, E>(

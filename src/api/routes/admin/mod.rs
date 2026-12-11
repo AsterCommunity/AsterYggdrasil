@@ -267,7 +267,6 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::RateLimitConfig;
     use actix_web::{App, HttpRequest, test};
 
     const PROBE_PATH: &str = "/__resource-map-probe";
@@ -291,13 +290,7 @@ mod tests {
     }
 
     async fn resolved_patterns(paths: &[&str]) -> Vec<Option<String>> {
-        let rate_limits = IpRateLimits::from_config(
-            &RateLimitConfig {
-                enabled: false,
-                ..Default::default()
-            },
-            &[],
-        );
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = test::init_service(
             App::new()
                 .service(routes(&rate_limits))

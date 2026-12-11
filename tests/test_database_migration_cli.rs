@@ -794,7 +794,7 @@ async fn sqlite_resume_continues_after_a_committed_batch_without_duplicates() {
 #[tokio::test]
 async fn failed_resume_checkpoint_and_error_output_never_store_database_credentials() {
     let (_source_guard, source) = temp_sqlite_url("migration-redaction-source");
-    let admin_url = common::postgres_test_database_url().await;
+    let admin_url = common::database::postgres_test_database_url().await;
     let admin = Database::connect(&admin_url).await.unwrap();
     let role = format!("migration_redaction_{}", uuid::Uuid::new_v4().simple());
     let password = format!("migration-test-{}", uuid::Uuid::new_v4().simple());
@@ -1041,8 +1041,8 @@ async fn cross_backend_e2e(target: String) {
 
 async fn cross_backend_chain(source_backend: &str, target_backend: &str) {
     let source = match source_backend {
-        "postgres" => common::postgres_test_database_url().await,
-        "mysql" => common::mysql_test_database_url().await,
+        "postgres" => common::database::postgres_test_database_url().await,
+        "mysql" => common::database::mysql_test_database_url().await,
         _ => panic!("unsupported source fixture backend"),
     };
     let (_sqlite_guard, sqlite) = temp_sqlite_url("migration-chain-seed");
@@ -1065,8 +1065,8 @@ async fn cross_backend_chain(source_backend: &str, target_backend: &str) {
     }
 
     let (target_guard, target) = match target_backend {
-        "postgres" => (None, common::postgres_test_database_url().await),
-        "mysql" => (None, common::mysql_test_database_url().await),
+        "postgres" => (None, common::database::postgres_test_database_url().await),
+        "mysql" => (None, common::database::mysql_test_database_url().await),
         "sqlite" => {
             let (guard, url) = temp_sqlite_url("migration-chain-target");
             (Some(guard), url)
@@ -1091,8 +1091,8 @@ async fn cross_backend_resume(source_backend: &str, target_backend: &str) {
             let (guard, url) = temp_sqlite_url("migration-resume-cross-source");
             (Some(guard), url)
         }
-        "postgres" => (None, common::postgres_test_database_url().await),
-        "mysql" => (None, common::mysql_test_database_url().await),
+        "postgres" => (None, common::database::postgres_test_database_url().await),
+        "mysql" => (None, common::database::mysql_test_database_url().await),
         _ => panic!("unsupported source fixture backend"),
     };
     let _source_guard = source_guard;
@@ -1112,8 +1112,8 @@ async fn cross_backend_resume(source_backend: &str, target_backend: &str) {
     }
 
     let (target_guard, target) = match target_backend {
-        "postgres" => (None, common::postgres_test_database_url().await),
-        "mysql" => (None, common::mysql_test_database_url().await),
+        "postgres" => (None, common::database::postgres_test_database_url().await),
+        "mysql" => (None, common::database::mysql_test_database_url().await),
         "sqlite" => {
             let (guard, url) = temp_sqlite_url("migration-resume-cross-target");
             (Some(guard), url)
@@ -1146,7 +1146,7 @@ async fn cross_backend_resume(source_backend: &str, target_backend: &str) {
 
 #[tokio::test]
 async fn sqlite_to_postgres_copies_all_product_data_and_redacts_credentials() {
-    let target = common::empty_postgres_test_database_url().await;
+    let target = common::database::empty_postgres_test_database_url().await;
     let db = Database::connect(&target).await.unwrap();
     let row = db.query_one_raw(Statement::from_string(sea_orm::DbBackend::Postgres,
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='users'"
@@ -1163,7 +1163,7 @@ async fn sqlite_to_postgres_resumes_after_a_committed_batch() {
 
 #[tokio::test]
 async fn sqlite_to_mysql_copies_all_product_data_and_redacts_credentials() {
-    cross_backend_e2e(common::mysql_test_database_url().await).await;
+    cross_backend_e2e(common::database::mysql_test_database_url().await).await;
 }
 
 #[tokio::test]
@@ -1281,7 +1281,7 @@ async fn sqlite_to_postgres_supports_nonpositive_ids_and_resets_sequence_to_firs
     let db = seed_database(&source, 0).await;
     db.execute_unprepared("INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,session_version,created_at,updated_at) VALUES (0,'zero','zero','zero@example.test','hash','user','active',1,'2026-11-28T00:00:00Z','2026-11-28T00:00:00Z')").await.unwrap();
     db.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let output = run_migration(&source, &target, &[]).await;
     assert!(
         output.status.success(),
@@ -1388,19 +1388,19 @@ async fn sqlite_apply_excludes_another_process_and_releases_lock() {
 
 #[tokio::test]
 async fn postgres_apply_excludes_another_process_and_releases_lock() {
-    assert_target_apply_exclusion(&common::postgres_test_database_url().await).await;
+    assert_target_apply_exclusion(&common::database::postgres_test_database_url().await).await;
 }
 
 #[tokio::test]
 async fn mysql_apply_excludes_another_process_and_releases_lock() {
-    assert_target_apply_exclusion(&common::mysql_test_database_url().await).await;
+    assert_target_apply_exclusion(&common::database::mysql_test_database_url().await).await;
 }
 
 #[tokio::test]
 async fn verify_only_rejects_unfinished_finalization_after_last_committed_batch() {
     let (_guard, source) = temp_sqlite_url("migration-finalize-source");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     // The fixture has one batch per table; follow the product table registry
     // rather than a historical count that drifts when new tables are added.
     let last_batch = TABLES.len().to_string();
@@ -1471,7 +1471,7 @@ async fn mysql_preserves_zero_ids_and_rejects_nontransactional_checkpoints() {
     let source_db = seed_database(&source, 0).await;
     source_db.execute_unprepared("INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,session_version,created_at,updated_at) VALUES (0,'zero','zero','zero@example.test','hash','user','active',1,'2026-11-28T00:00:00Z','2026-11-28T00:00:00Z')").await.unwrap();
     source_db.close().await.unwrap();
-    let target = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     let failed = run_migration(&source, &target, &[("ASTER_CLI_FAIL_AFTER_BATCHES", "1")]).await;
     assert!(!failed.status.success());
     let db = Database::connect(&target).await.unwrap();
@@ -1516,7 +1516,7 @@ async fn mysql_preserves_zero_ids_and_rejects_nontransactional_checkpoints() {
 
 #[tokio::test]
 async fn postgres_alias_and_dbname_option_cannot_target_the_source_database() {
-    let source = common::postgres_test_database_url().await;
+    let source = common::database::postgres_test_database_url().await;
     migrated_database(&source).await.close().await.unwrap();
     let mut target = url::Url::parse(&source).unwrap();
     target.set_host(Some("localhost")).unwrap();
@@ -1638,7 +1638,7 @@ async fn mysql_rejects_overlength_values_without_advancing_the_batch() {
         ))
         .await
         .unwrap();
-    let target = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     let failed = run_migration(&source, &target, &[]).await;
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("auth_sessions"));
@@ -1698,7 +1698,7 @@ async fn mysql_rejects_overlength_values_without_advancing_the_batch() {
 async fn postgres_nonowner_verification_checks_every_foreign_key() {
     let (_guard, source) = temp_sqlite_url("migration-pg-reader");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let initial = assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     let role = format!("migration_reader_{}", uuid::Uuid::new_v4().simple());
@@ -1754,7 +1754,7 @@ async fn postgres_nonowner_verification_checks_every_foreign_key() {
 async fn mysql_timestamp_precision_zero_rejects_fractional_values() {
     let (_guard, source) = temp_sqlite_url("migration-precision-source");
     let db = seed_database(&source, 1).await;
-    let target = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     let target_db = migrated_database(&target).await;
     target_db
         .execute_unprepared("ALTER TABLE users MODIFY created_at DATETIME(0) NOT NULL")
@@ -1951,7 +1951,7 @@ async fn json_numbers_larger_than_u64_survive_sqlite_to_postgres() {
         .await
         .unwrap();
     db.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let target_db = migrated_database(&target).await;
     target_db.execute_unprepared("ALTER TABLE external_auth_providers ALTER COLUMN options TYPE jsonb USING options::jsonb").await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
@@ -2069,7 +2069,7 @@ async fn altered_expression_index_and_partial_unique_index_are_rejected() {
 async fn postgres_partial_unique_index_is_rejected_without_counting_consumed_rows() {
     let (_guard, source) = temp_sqlite_url("migration-partial-pg-source");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON contact_verification_tokens(user_id) WHERE consumed_at IS NULL").await.unwrap();
@@ -2097,7 +2097,7 @@ async fn postgres_partial_unique_index_is_rejected_without_counting_consumed_row
 async fn postgres_unique_include_columns_do_not_change_key_but_invalid_indexes_do() {
     let (_guard, source) = temp_sqlite_url("migration-pg-index-validity-source");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared("DROP INDEX idx_users_username_unique")
@@ -2145,7 +2145,7 @@ async fn postgres_target_refuses_submicrosecond_loss_and_exact_decimal_sources()
         .execute_unprepared("UPDATE users SET created_at='2026-11-28T01:02:03.123456789Z'")
         .await
         .unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let failed = run_migration(&source, &target, &[]).await;
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("timestamp precision"));
@@ -2260,7 +2260,7 @@ async fn superseded_zero_progress_checkpoint_does_not_block_current_verification
 async fn mysql_prefix_and_mixed_function_unique_indexes_are_rejected() {
     let (_guard, source) = temp_sqlite_url("migration-mysql-index-semantics");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     for (definition, expected) in [
@@ -2305,7 +2305,7 @@ async fn mysql_prefix_and_mixed_function_unique_indexes_are_rejected() {
 async fn postgres_custom_expression_unique_index_is_explicitly_rejected() {
     let (_guard, source) = temp_sqlite_url("migration-pg-expression-index");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared(
@@ -2369,7 +2369,7 @@ async fn sqlite_string_literal_cannot_impersonate_required_index_column() {
 async fn verification_rejects_changed_foreign_key_actions() {
     let (_guard, source) = temp_sqlite_url("migration-fk-action");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared("ALTER TABLE user_profiles DROP CONSTRAINT fk_user_profiles_user")
@@ -2409,8 +2409,8 @@ async fn verification_rejects_changed_foreign_key_actions() {
 async fn mysql_cross_database_foreign_keys_are_explicitly_rejected() {
     let (_guard, source) = temp_sqlite_url("migration-cross-db-fk");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::mysql_test_database_url().await;
-    let legacy = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
+    let legacy = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     assert_ready_report(&run_migration(&source, &legacy, &[]).await);
     let legacy_name = url::Url::parse(&legacy)
@@ -2451,7 +2451,7 @@ async fn mysql_cross_database_foreign_keys_are_explicitly_rejected() {
 async fn mysql_json_refuses_numeric_rewrite_and_preserves_exact_integers() {
     let (_guard, source) = temp_sqlite_url("migration-mysql-json-precision");
     let source_db = seed_database(&source, 1).await;
-    let target = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     let target_db = migrated_database(&target).await;
     target_db
         .execute_unprepared(
@@ -2506,7 +2506,7 @@ async fn mysql_json_refuses_numeric_rewrite_and_preserves_exact_integers() {
 async fn postgres_password_rotation_keeps_durable_resume_identity() {
     let (_guard, source) = temp_sqlite_url("migration-rotated-credential");
     seed_database(&source, 2).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let admin = Database::connect(&target).await.unwrap();
     let role = format!("migration_rotate_{}", uuid::Uuid::new_v4().simple());
     let first = format!("first-{}", uuid::Uuid::new_v4().simple());
@@ -2568,7 +2568,7 @@ async fn postgres_password_rotation_keeps_durable_resume_identity() {
 async fn postgres_unsupported_null_uniqueness_and_match_full_are_rejected() {
     let (_guard, source) = temp_sqlite_url("migration-pg-semantics");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared(
@@ -2611,9 +2611,9 @@ async fn postgres_unsupported_null_uniqueness_and_match_full_are_rejected() {
 async fn postgres_generated_columns_are_computed_by_the_target() {
     let (_guard, sqlite) = temp_sqlite_url("migration-generated-seed");
     seed_database(&sqlite, 1).await.close().await.unwrap();
-    let source = common::postgres_test_database_url().await;
+    let source = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&sqlite, &source, &[]).await);
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let source_db = Database::connect(&source).await.unwrap();
     let target_db = migrated_database(&target).await;
     for db in [&source_db, &target_db] {
@@ -2637,7 +2637,7 @@ async fn postgres_generated_columns_are_computed_by_the_target() {
 async fn mysql_same_named_unique_index_on_another_table_is_not_skipped() {
     let (_guard, source) = temp_sqlite_url("migration-mysql-index-name");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared(
@@ -2713,7 +2713,7 @@ async fn sqlite_nullable_declared_primary_key_is_rejected_before_target_writes()
 async fn invalid_boolean_values_roll_back_the_batch_on_sqlite_and_mysql_sources() {
     let (_guard, source) = temp_sqlite_url("migration-bool-source");
     let db = seed_database(&source, 1).await;
-    let mysql = common::mysql_test_database_url().await;
+    let mysql = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&source, &mysql, &[]).await);
     let mysql_db = Database::connect(&mysql).await.unwrap();
     for (url, db) in [(&source, &db), (&mysql, &mysql_db)] {
@@ -2820,7 +2820,7 @@ async fn sqlite_nested_file_uri_is_rejected_before_opening_either_endpoint() {
 async fn postgres_resume_binds_role_selected_schema_and_allows_password_rotation() {
     let (_guard, fixture) = temp_sqlite_url("migration-schema-fixture");
     seed_database(&fixture, 2).await.close().await.unwrap();
-    let source = common::postgres_test_database_url().await;
+    let source = common::database::postgres_test_database_url().await;
     let db = Database::connect(&source).await.unwrap();
     let roles = [
         format!("migration_a_{}", uuid::Uuid::new_v4().simple()),
@@ -2886,7 +2886,7 @@ async fn postgres_resume_binds_role_selected_schema_and_allows_password_rotation
 async fn postgres_row_security_cannot_hide_target_rows_from_verification() {
     let (_guard, source) = temp_sqlite_url("migration-rls-source");
     let source_db = seed_database(&source, 2).await;
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     source_db
         .execute_unprepared("DELETE FROM users WHERE id=2")
@@ -2946,8 +2946,8 @@ async fn postgres_row_security_cannot_hide_target_rows_from_verification() {
 async fn postgres_verification_cannot_reuse_one_foreign_key_for_two_source_keys() {
     let (_guard, fixture) = temp_sqlite_url("migration-fk-multiset-fixture");
     seed_database(&fixture, 1).await.close().await.unwrap();
-    let source = common::postgres_test_database_url().await;
-    let target = common::postgres_test_database_url().await;
+    let source = common::database::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     for url in [&source, &target] {
         assert_ready_report(&run_migration(&fixture, url, &[]).await);
     }
@@ -3011,7 +3011,7 @@ async fn postgres_verification_cannot_reuse_one_foreign_key_for_two_source_keys(
 async fn postgres_expression_index_must_reference_the_exact_quoted_column() {
     let (_guard, source) = temp_sqlite_url("migration-quoted-column");
     seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared(
@@ -3111,7 +3111,7 @@ async fn sqlite_ambiguous_and_memory_targets_fail_without_writing_to_source_or_t
 async fn postgres_nan_cannot_silently_become_sqlite_null() {
     let (_fixture_guard, fixture) = temp_sqlite_url("migration-nan-fixture");
     seed_database(&fixture, 1).await.close().await.unwrap();
-    let source = common::postgres_test_database_url().await;
+    let source = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&fixture, &source, &[]).await);
     let db = Database::connect(&source).await.unwrap();
     db.execute_unprepared("ALTER TABLE user_profiles ADD COLUMN fixture_value DOUBLE PRECISION")
@@ -3283,7 +3283,7 @@ async fn postgres_jsonb_refuses_nested_duplicate_members_but_json_preserves_them
         )
         .await
         .unwrap();
-    let target = common::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared(
         "ALTER TABLE external_auth_providers ALTER COLUMN options TYPE jsonb USING options::jsonb",
@@ -3328,7 +3328,7 @@ async fn postgres_jsonb_refuses_nested_duplicate_members_but_json_preserves_them
 async fn mysql_unsigned_boolean_rejects_non_boolean_values_and_preserves_null_zero_one() {
     let (_guard, seed) = temp_sqlite_url("migration-unsigned-bool-seed");
     seed_database(&seed, 3).await.close().await.unwrap();
-    let source = common::mysql_test_database_url().await;
+    let source = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&seed, &source, &[]).await);
     let db = Database::connect(&source).await.unwrap();
     db.execute_unprepared(
@@ -3385,8 +3385,8 @@ async fn mysql_unsigned_boolean_rejects_non_boolean_values_and_preserves_null_ze
 async fn postgres_foreign_key_delete_column_sets_must_match() {
     let (_guard, seed) = temp_sqlite_url("migration-fk-delete-columns");
     seed_database(&seed, 1).await.close().await.unwrap();
-    let source = common::postgres_test_database_url().await;
-    let target = common::postgres_test_database_url().await;
+    let source = common::database::postgres_test_database_url().await;
+    let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&seed, &source, &[]).await);
     assert_ready_report(&run_migration(&seed, &target, &[]).await);
     let source_db = Database::connect(&source).await.unwrap();
@@ -3460,8 +3460,8 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
 async fn mysql_same_backend_verification_detects_changed_unique_key_collation() {
     let (_guard, seed) = temp_sqlite_url("migration-mysql-collation");
     seed_database(&seed, 1).await.close().await.unwrap();
-    let source = common::mysql_test_database_url().await;
-    let target = common::mysql_test_database_url().await;
+    let source = common::database::mysql_test_database_url().await;
+    let target = common::database::mysql_test_database_url().await;
     for url in [&source, &target] {
         assert_ready_report(&run_migration(&seed, url, &[]).await);
     }

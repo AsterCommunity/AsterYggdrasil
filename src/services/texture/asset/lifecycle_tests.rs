@@ -818,7 +818,7 @@ async fn delete_recording_orphan_cleanup(
                     crate::errors::AsterError::validation_error("abort teardown"),
                 ),
                 TransactionEnding::UnknownCommitOutcome => {
-                    aster_forge_db::transaction::test_support::fail_commit(txn).await?;
+                    aster_forge_db::testing::commit_failure::fail_commit(txn).await?;
                     Ok(())
                 }
                 TransactionEnding::Commit => Ok(()),
