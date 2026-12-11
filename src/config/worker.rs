@@ -27,6 +27,14 @@ impl Default for WorkerConfig {
     }
 }
 
+/// The worker's shutdown budget (drain plus cancellation) is over 24 hours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "worker.drain_timeout_secs + worker.cancellation_timeout_secs must not exceed 24 hours \
+     (86400 seconds)"
+)]
+pub struct ShutdownBudgetTooLong;
+
 impl aster_forge_config::ValidatableConfig for WorkerConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
         if self
@@ -34,10 +42,10 @@ impl aster_forge_config::ValidatableConfig for WorkerConfig {
             .checked_add(self.cancellation_timeout_secs)
             .is_none_or(|sum| sum > 86_400)
         {
-            return Err(aster_forge_config::ConfigCoreError::InvalidSetting {
-                field: "worker.drain_timeout_secs + worker.cancellation_timeout_secs",
-                problem: aster_forge_config::ConfigSettingProblem::Invalid,
-            });
+            return Err(aster_forge_config::ConfigCoreError::invalid_section(
+                "worker",
+                ShutdownBudgetTooLong,
+            ));
         }
         Ok(())
     }

@@ -22,6 +22,7 @@
 		"auth_registration_disabled": "当前不允许注册新账号。",
 		"auth_password_policy_failed": "密码不符合安全要求。",
 		"auth_password_change_required": "请先修改密码后再继续。",
+		"auth_password_change_waiver_unsupported": "无法取消已要求的改密，用户设置新密码后会自动解除。",
 		"auth_access_review_required": "请先检查账号访问后再继续。",
 		"auth_access_review_not_due": "当前无需检查账号访问。",
 		"auth_recent_sign_in_required": "登录时间过久，请重新登录后继续。",

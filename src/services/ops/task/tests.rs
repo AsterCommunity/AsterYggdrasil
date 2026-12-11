@@ -284,7 +284,7 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     assert_eq!(second.display_name, "Runtime task");
     assert_eq!(
         second.dedupe_key.as_deref(),
-        Some("schedule:aster_yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
+        Some("schedule:com.astercosm.yggdrasil:audit-cleanup:2026-06-26T00:00:00Z")
     );
 }
 

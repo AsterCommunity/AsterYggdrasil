@@ -2,8 +2,17 @@ use super::SecretsConfig;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-fn parse(master_key: &str) -> Result<SecretsConfig, toml::de::Error> {
-    toml::from_str(&format!("master_key = {master_key:?}\n"))
+/// The section read the way the loader reads `config.toml` (the `config` crate over the TOML
+/// text), so an error is the one an operator sees. `toml::from_str`'s own error quotes the
+/// offending source line, which the loader never shows.
+fn parse(master_key: &str) -> Result<SecretsConfig, config::ConfigError> {
+    config::Config::builder()
+        .add_source(config::File::from_str(
+            &format!("master_key = {master_key:?}\n"),
+            config::FileFormat::Toml,
+        ))
+        .build()?
+        .try_deserialize()
 }
 
 #[test]

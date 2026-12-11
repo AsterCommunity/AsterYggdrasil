@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Runs one ignored seeded-adoption test of this crate on copies of the pre-adoption databases
-# (tmp/ygg-pre-adoption-db, see its MANIFEST.md).
+# Runs one ignored seeded-adoption test of a workspace crate on copies of the pre-adoption
+# databases (tmp/ygg-pre-adoption-db, see its MANIFEST.md).
 #
 #   YGG_SEED_DIR=/path/to/ygg-pre-adoption-db \
 #   crates/aster_yggdrasil_migration/scripts/check-seeded-adoption.sh <test path> \
 #       [sqlite|postgres|mysql|all] [seeded|collision]
 #
-# <test path> is the test's path in the crate, e.g.
-# infra_adoption_tests::seeded::seeded_database_imports_the_infrastructure_tables.
+# <test path> is the test's path starting with its crate, e.g.
+# aster_yggdrasil_migration::infra_adoption_tests::seeded::seeded_database_imports_the_infrastructure_tables
+# (the adoption migrations) or
+# aster_yggdrasil::runtime::startup::common::seeded_tests::a_seeded_pre_adoption_database_starts_and_starts_again
+# (the product's startup path on the upgraded database).
 # The variant picks the database: `seeded` (the default) the pre-adoption database, `collision`
 # the username collision variant (MANIFEST §15): `sqlite/ygg-username-collision.db`, and on
 # PostgreSQL the dump with the two case-only names of `seeded-collision.postgres.sql` added. MySQL
@@ -22,6 +25,12 @@ usage="usage: $0 <test path> [sqlite|postgres|mysql|all] [seeded|collision]"
 test_path="${1:?$usage}"
 backend="${2:-all}"
 variant="${3:-seeded}"
+package="${test_path%%::*}"
+test_in_package="${test_path#*::}"
+if [[ "$package" == "$test_path" || -z "$package" ]]; then
+    echo "<test path> starts with its crate, e.g. aster_yggdrasil_migration::…" >&2
+    exit 2
+fi
 case "$variant" in
     seeded | collision) ;;
     *)
@@ -47,7 +56,7 @@ run_test() {
     echo "== $test_path ($variant) on ${1%%:*}"
     # shellcheck disable=SC2086
     YGG_SEEDED_DATABASE_URL="$1" cargo nextest run ${YGG_CARGO_ARGS:-} --profile ci \
-        -p aster_yggdrasil_migration --run-ignored only -E "test(=$test_path)"
+        -p "$package" --lib --run-ignored only -E "test(=$test_in_package)"
 }
 
 port_of() {

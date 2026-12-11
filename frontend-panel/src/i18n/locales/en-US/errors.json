@@ -22,6 +22,7 @@
 		"auth_registration_disabled": "New account registration is disabled.",
 		"auth_password_policy_failed": "The password does not meet the security policy.",
 		"auth_password_change_required": "Change your password before continuing.",
+		"auth_password_change_waiver_unsupported": "A required password change can't be cleared. It clears once the user sets a new password.",
 		"auth_access_review_required": "Review your account's access before continuing.",
 		"auth_access_review_not_due": "No access review is due.",
 		"auth_recent_sign_in_required": "Sign in again to continue: your sign-in is too old for this.",

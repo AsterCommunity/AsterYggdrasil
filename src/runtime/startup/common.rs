@@ -198,15 +198,18 @@ async fn create_runtime_cache(
 }
 
 #[cfg(test)]
+mod seeded_tests;
+
+#[cfg(test)]
 mod observability_startup_tests {
     use super::prepare_common_state;
     use crate::config::Config;
     use std::{path::PathBuf, sync::Arc};
 
-    struct TestRuntimeRoot(PathBuf);
+    pub(super) struct TestRuntimeRoot(PathBuf);
 
     impl TestRuntimeRoot {
-        fn create() -> Self {
+        pub(super) fn create() -> Self {
             let root = std::env::temp_dir().join(format!(
                 "aster-yggdrasil-runtime-test-{}",
                 uuid::Uuid::new_v4()
@@ -215,7 +218,7 @@ mod observability_startup_tests {
             Self(root)
         }
 
-        fn path(&self) -> &std::path::Path {
+        pub(super) fn path(&self) -> &std::path::Path {
             &self.0
         }
     }
@@ -226,7 +229,7 @@ mod observability_startup_tests {
         }
     }
 
-    fn isolated_config(root: &std::path::Path) -> Config {
+    pub(super) fn isolated_config(root: &std::path::Path) -> Config {
         let mut config = Config::default();
         config.database.url = Some(
             format!(
@@ -377,16 +380,19 @@ mod tests {
         config
     }
 
+    /// A single instance starts with Redis down: the Redis cache serves from its local fallback
+    /// and reconnects by itself when Redis answers (Forge's `FallbackToMemory`), so the backend
+    /// stays the Redis one instead of being swapped for a memory cache until restart.
     #[tokio::test]
-    async fn single_profile_falls_back_to_memory_when_redis_is_unavailable() {
+    async fn single_profile_starts_on_the_redis_fallback_when_redis_is_unavailable() {
         let cache = create_runtime_cache(
             &redis_config(DeploymentProfile::Single),
             &aster_forge_metrics::NoopMetrics::arc(),
         )
         .await
-        .expect("single profile should fall back to memory cache");
+        .expect("single profile should start on the local fallback");
 
-        assert_eq!(cache.backend_name(), "memory");
+        assert_eq!(cache.backend_name(), "redis");
     }
 
     #[tokio::test]

@@ -90,6 +90,7 @@ define_error_codes! {
     AuthUserDisabled => "auth.user_disabled",
     AuthPendingActivation => "auth.pending_activation",
     AuthPasswordChangeRequired => "auth.password_change_required",
+    AuthPasswordChangeWaiverUnsupported => "auth.password_change_waiver_unsupported",
     AuthAccessReviewRequired => "auth.access_review_required",
     AuthAccessReviewNotDue => "auth.access_review_not_due",
     // TODO(forge-689): answered (409) once the consumer has AsterForge #700: a sign-in (password,

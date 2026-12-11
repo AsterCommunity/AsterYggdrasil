@@ -328,7 +328,7 @@ pub async fn get_user(state: web::Data<AppState>, path: web::Path<i64>) -> Resul
     request_body = UpdateAdminUserReq,
     responses(
         (status = 200, description = "User updated", body = inline(ApiResponse<user::admin::AdminUserInfo>)),
-        (status = 400, description = "Validation error"),
+        (status = 400, description = "Validation error; `auth.password_change_waiver_unsupported` when `must_change_password` is `false` (nothing in the request is applied)"),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "User not found"),
