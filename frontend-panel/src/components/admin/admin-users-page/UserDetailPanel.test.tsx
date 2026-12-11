@@ -448,14 +448,18 @@ describe("UserDetailPanel", () => {
 		expect(onUpdate).toHaveBeenCalledWith(7, { must_change_password: true });
 	});
 
-	it("can clear an existing force password change flag", () => {
+	it("does not offer clearing a required password change", () => {
 		const { onUpdate } = renderPanel({ must_change_password: true });
 
-		fireEvent.click(
-			screen.getByRole("switch", { name: "下次登录必须修改密码" }),
-		);
+		const toggle = screen.getByRole("switch", { name: "下次登录必须修改密码" });
+		expect(toggle).toBeChecked();
+		expect(toggle).toBeDisabled();
+		fireEvent.click(toggle);
 
-		expect(onUpdate).toHaveBeenCalledWith(7, { must_change_password: false });
+		expect(onUpdate).not.toHaveBeenCalled();
+		expect(
+			screen.getByText("已要求用户修改密码，用户设置新密码后自动解除。"),
+		).toBeInTheDocument();
 	});
 
 	it("revokes sessions from the security action", () => {

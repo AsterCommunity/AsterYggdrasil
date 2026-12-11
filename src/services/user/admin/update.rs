@@ -68,6 +68,15 @@ struct ParsedChanges {
 
 impl ParsedChanges {
     async fn parse<S: SharedRuntimeState>(state: &S, input: &AdminUpdateUserInput) -> Result<Self> {
+        // Forge's administration has no change that waives a required password change: it clears
+        // when the account sets a new password. Asking to clear it refuses the whole request
+        // before anything is hashed or written.
+        if input.must_change_password == Some(false) {
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthPasswordChangeWaiverUnsupported,
+                "a required password change can't be cleared; it clears when the user sets a new password",
+            ));
+        }
         let username = input
             .username
             .as_deref()

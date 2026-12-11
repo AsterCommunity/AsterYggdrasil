@@ -64,7 +64,7 @@
 			"forcePasswordChange": "Require password change at next sign-in",
 			"createForcePasswordChangeDescription": "When enabled, the user can only enter the password-change flow on first sign-in. If the password is generated, the backend forces this on.",
 			"forcePasswordChangeDescription": "When enabled, the user can only access password change, profile, and logout flows until the password is changed.",
-			"forcePasswordChangeEnabled": "Password change is required.",
+			"forcePasswordChangeEnabled": "Password change is required. It clears once the user sets a new password.",
 			"forcePasswordChangeDisabled": "Password change is not required at next sign-in.",
 			"passwordConfirmMismatch": "Passwords do not match.",
 			"passwordResetSuccess": "Password reset",
