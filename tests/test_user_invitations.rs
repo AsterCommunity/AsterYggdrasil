@@ -4,9 +4,9 @@
 mod common;
 
 use actix_web::test;
-use aster_forge_mail::MailTemplateCode;
-use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
-use aster_yggdrasil::entities::{mail_outbox, user_invitation};
+use aster_forge_mail::{MailOutboxEntry, MailOutboxStore};
+use aster_yggdrasil::config::mail::MailTemplate;
+use aster_yggdrasil::entities::user_invitation;
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil::types::user::UserInvitationStatus;
 use chrono::{DateTime, Duration, Utc};
@@ -116,11 +116,9 @@ async fn count_invitations_by_status(
         .expect("invitation count should succeed")
 }
 
-async fn latest_invitation_outbox(db: &sea_orm::DatabaseConnection) -> mail_outbox::Model {
-    mail_outbox::Entity::find()
-        .filter(mail_outbox::Column::TemplateCode.eq(MailTemplateCode::UserInvitation))
-        .order_by_desc(mail_outbox::Column::Id)
-        .one(db)
+async fn latest_invitation_outbox(store: &MailOutboxStore) -> MailOutboxEntry {
+    store
+        .find_latest(&[MailTemplate::UserInvitation.code()])
         .await
         .expect("mail outbox lookup should succeed")
         .expect("user invitation outbox row should exist")
@@ -142,10 +140,9 @@ async fn expire_invitation(db: &sea_orm::DatabaseConnection, id: i64) {
 
 #[actix_web::test]
 async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
-    let state = common::setup().await;
+    let (state, mailbox) = common::setup_with_mailbox().await;
     let db = state.writer_db().clone();
-    let runtime_config = state.runtime_config.clone();
-    let mail_sender = state.mail_sender.clone();
+    let state_for_mail = state.clone();
     state
         .runtime_config
         .values()
@@ -173,9 +170,9 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
         .expect("new pending invitation should be listed");
     assert!(listed.get("invitation_url").is_none());
 
-    let outbox = latest_invitation_outbox(&db).await;
+    let outbox = latest_invitation_outbox(state_for_mail.mail_outbox_store()).await;
     assert_eq!(outbox.to_address, "invited@example.com");
-    assert_eq!(outbox.template_code, MailTemplateCode::UserInvitation);
+    assert_eq!(outbox.template_code, MailTemplate::UserInvitation.code());
     assert!(
         outbox.payload_json.as_ref().contains(&token),
         "stored payload should contain the plaintext token only for mail delivery"
@@ -183,10 +180,8 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     let pending_row = latest_invitation_row(&db, "invited@example.com").await;
     assert_ne!(pending_row.token_hash, token);
 
-    common::flush_mail_outbox_with(&db, &runtime_config, &mail_sender).await;
-    let memory_sender = aster_forge_mail::memory_sender_ref(&mail_sender)
-        .expect("memory mail sender should be available in tests");
-    let message = memory_sender
+    common::flush_mail_outbox(&state_for_mail).await;
+    let message = mailbox
         .last_message()
         .expect("invitation email should be sent");
     assert_eq!(message.to.address, "invited@example.com");
@@ -227,7 +222,7 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
 #[actix_web::test]
 async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
+    let outbox_store = state.mail_outbox_store().clone();
     state
         .runtime_config
         .values()
@@ -247,7 +242,7 @@ async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
         .with_timezone(&Utc);
     assert_eq!(expires_at - created_at, Duration::seconds(3600));
 
-    let outbox = latest_invitation_outbox(&db).await;
+    let outbox = latest_invitation_outbox(&outbox_store).await;
     let payload: Value =
         serde_json::from_str(outbox.payload_json.as_ref()).expect("payload should be JSON");
     assert_eq!(payload["expires_in"], "1 hour");
@@ -362,7 +357,6 @@ async fn test_invitation_revoke_blocks_accept_and_rejects_non_pending_revoke() {
 #[actix_web::test]
 async fn test_invitation_create_and_revoke_audit_invitation_entity() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
 
