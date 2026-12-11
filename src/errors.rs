@@ -595,7 +595,8 @@ impl From<aster_forge_db::DbError> for AsterError {
 
 /// Forge's account and session store, by variant: its database failures keep Forge's outcome
 /// classification, an exhausted session version or a lost name claim asks the client to retry
-/// later (retryable), and everything else (a row the store never writes, the clock, signing) is internal.
+/// later (retryable), and everything else (a row the store never writes, the clock, signing, a
+/// lifecycle decision the store can't carry out) is internal.
 impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
     fn from(value: aster_forge_auth::accounts::AccountStoreError) -> Self {
         use aster_forge_auth::accounts::AccountStoreError;
@@ -609,6 +610,7 @@ impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
             | AccountStoreError::CursorOrderMismatch { .. }
             | AccountStoreError::Clock(_)
             | AccountStoreError::AfterInsert(_)
+            | AccountStoreError::LifecycleMismatch
             | AccountStoreError::Signing(_) => Self::internal_error(value.to_string()),
         }
     }
@@ -655,6 +657,7 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
             | FlowError::KeyTaken
             | FlowError::PasswordWork(_)
             | FlowError::ConflictingChanges
+            | FlowError::LifecycleMismatch
             | FlowError::Disabled
             | FlowError::NotAwaitingActivation => Self::internal_error(value.to_string()),
         }

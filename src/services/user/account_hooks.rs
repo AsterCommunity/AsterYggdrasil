@@ -9,10 +9,12 @@
 use std::sync::Arc;
 
 use aster_forge_audit::AuditLogCreate;
+use aster_forge_auth::accounts::lifecycle::{
+    AccountEvent, AdminAction, AdminChange, ExpiredRegistration, Permission,
+};
 use aster_forge_auth::accounts::{Account, AccountStore, DeletedAccount};
 use aster_forge_auth::flows::{
-    AccountEvent, AccountHooks, AdminAction, AdminChange, AuditedAccount, FlowAudit, FlowMail,
-    LinkMail, MailFlow,
+    AccountHooks, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow,
 };
 use aster_forge_auth::stage::{Account as AccountStage, Identity};
 use aster_forge_auth::{AccountId, AuthTxn};
@@ -23,7 +25,7 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil_model::types::user::UserRole;
 use serde::Serialize;
 
-use super::admin_guard::{self, GuardVerdict, GuardedAction};
+use super::admin_guard::{self, GuardedAction};
 use crate::config::RuntimeConfig;
 use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
@@ -292,16 +294,16 @@ impl AccountHooks for YggdrasilAccountHooks {
         &self,
         txn: &AuthTxn<'_, AccountStage>,
         account: &Account,
-    ) -> Result<bool> {
+    ) -> Result<ExpiredRegistration> {
         let txn = txn.transaction();
         let id = account.id().get();
         // A Minecraft profile was granted to it (by an administrator): keep the account.
         let profiles = minecraft_profile_repo::count_by_user_ids(&txn, &[id]).await?;
         if profiles.get(&id).copied().unwrap_or(0) > 0 {
-            return Ok(false);
+            return Ok(ExpiredRegistration::Keep);
         }
         account_profile_repo::delete_by_id(&txn, id).await?;
-        Ok(true)
+        Ok(ExpiredRegistration::Remove)
     }
 
     async fn remove_credentials_in(
@@ -374,7 +376,7 @@ impl AccountHooks for YggdrasilAccountHooks {
         txn: &AuthTxn<'_, AccountStage>,
         _actor: Option<AccountId>,
         target: &Account,
-    ) -> Result<bool> {
+    ) -> Result<Permission> {
         let verdict = admin_guard::verdict_in(
             &txn.transaction(),
             &self.accounts,
@@ -382,7 +384,7 @@ impl AccountHooks for YggdrasilAccountHooks {
             GuardedAction::Delete,
         )
         .await?;
-        Ok(verdict == GuardVerdict::Allowed)
+        Ok(verdict.into())
     }
 
     async fn may_release_name_in(
@@ -390,9 +392,9 @@ impl AccountHooks for YggdrasilAccountHooks {
         _txn: &AuthTxn<'_, AccountStage>,
         _actor: Option<AccountId>,
         _target: &DeletedAccount,
-    ) -> Result<bool> {
+    ) -> Result<Permission> {
         // Only administrators reach the release (the route's guard); any of them may.
-        Ok(true)
+        Ok(Permission::Allowed)
     }
 
     async fn may_administer_in(
@@ -401,7 +403,7 @@ impl AccountHooks for YggdrasilAccountHooks {
         _actor: Option<AccountId>,
         target: &Account,
         change: &AdminChange<'_>,
-    ) -> Result<bool> {
+    ) -> Result<Permission> {
         match admin_guard::guarded_change(change) {
             Some(action) => {
                 let verdict = admin_guard::verdict_in(
@@ -411,9 +413,9 @@ impl AccountHooks for YggdrasilAccountHooks {
                     action,
                 )
                 .await?;
-                Ok(verdict == GuardVerdict::Allowed)
+                Ok(verdict.into())
             }
-            None => Ok(true),
+            None => Ok(Permission::Allowed),
         }
     }
 
