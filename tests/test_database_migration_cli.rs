@@ -2426,10 +2426,12 @@ async fn verification_rejects_changed_foreign_key_actions() {
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_user")
-        .await
-        .unwrap();
-    db.execute_unprepared("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_user FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE SET NULL ON UPDATE SET NULL").await.unwrap();
+    db.execute_unprepared(
+        "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_account",
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE SET NULL ON UPDATE SET NULL").await.unwrap();
     let output = run_cli(
         &[
             "database-migrate",
@@ -2473,10 +2475,12 @@ async fn mysql_cross_database_foreign_keys_are_explicitly_rejected() {
         .trim_start_matches('/')
         .to_owned();
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("ALTER TABLE account_profiles DROP FOREIGN KEY fk_account_profiles_user")
-        .await
-        .unwrap();
-    db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_user FOREIGN KEY(id) REFERENCES `{legacy_name}`.aster_forge_auth_accounts(id) ON DELETE CASCADE ON UPDATE CASCADE")).await.unwrap();
+    db.execute_unprepared(
+        "ALTER TABLE account_profiles DROP FOREIGN KEY fk_account_profiles_account",
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id) REFERENCES `{legacy_name}`.aster_forge_auth_accounts(id) ON DELETE CASCADE ON UPDATE CASCADE")).await.unwrap();
     let output = run_cli(
         &[
             "database-migrate",
@@ -2495,9 +2499,11 @@ async fn mysql_cross_database_foreign_keys_are_explicitly_rejected() {
         String::from_utf8_lossy(&output.stderr)
             .contains("cross-database foreign keys are unsupported")
     );
-    db.execute_unprepared("ALTER TABLE account_profiles DROP FOREIGN KEY fk_account_profiles_user")
-        .await
-        .unwrap();
+    db.execute_unprepared(
+        "ALTER TABLE account_profiles DROP FOREIGN KEY fk_account_profiles_account",
+    )
+    .await
+    .unwrap();
     db.close().await.unwrap();
 }
 
@@ -3474,7 +3480,7 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
         for sql in [
             "ALTER TABLE aster_forge_auth_accounts ADD CONSTRAINT fixture_parent_pair UNIQUE(id,session_version)",
             "ALTER TABLE account_profiles ADD COLUMN fixture_child_version BIGINT DEFAULT 1",
-            "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_user",
+            "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_account",
         ] {
             db.execute_unprepared(sql).await.unwrap();
         }
@@ -3490,7 +3496,7 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
         ("SET NULL(user_id)", "SET NULL(user_id)", true),
     ] {
         for (db, action) in [(&source_db, source_action), (&target_db, target_action)] {
-            db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_user FOREIGN KEY(id,fixture_child_version) REFERENCES aster_forge_auth_accounts(id,session_version) ON DELETE {action}")).await.unwrap();
+            db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id,fixture_child_version) REFERENCES aster_forge_auth_accounts(id,session_version) ON DELETE {action}")).await.unwrap();
         }
         let output = run_cli(
             &[
@@ -3525,7 +3531,7 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
         );
         for db in [&source_db, &target_db] {
             db.execute_unprepared(
-                "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_user",
+                "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_account",
             )
             .await
             .unwrap();
