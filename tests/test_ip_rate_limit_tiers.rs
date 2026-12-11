@@ -559,18 +559,10 @@ async fn api_rejections_have_no_side_effects() {
     let limited = send(&app, patch("rejected")).await;
     assert_web_limited("profile update past the burst", &limited);
 
-    let admin =
-        aster_yggdrasil::db::repository::user_repo::find_by_username(state.writer_db(), "admin")
-            .await
-            .unwrap()
-            .expect("admin should exist");
-    let profile = aster_yggdrasil::db::repository::user_profile_repo::find_by_user_id(
-        state.writer_db(),
-        admin.id,
-    )
-    .await
-    .unwrap()
-    .expect("admin profile should exist after the admitted updates");
+    let admin = common::accounts::account_by_identifier(&state, "admin")
+        .await
+        .expect("admin should exist");
+    let profile = admin.profile();
     assert_eq!(
         profile.display_name.as_deref(),
         Some(format!("admitted-{BURST}").as_str()),
