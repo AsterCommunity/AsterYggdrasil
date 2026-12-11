@@ -822,7 +822,7 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
     aster_yggdrasil_migration::Migrator::run(
         fx.state.writer_db(),
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .expect("the search migration must re-apply");

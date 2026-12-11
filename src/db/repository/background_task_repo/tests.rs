@@ -28,7 +28,7 @@ async fn build_test_db() -> sea_orm::DatabaseConnection {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         crate::runtime::clock::system_clock(),
-        &crate::runtime::test_support::client_secret_keys(),
+        &crate::runtime::test_support::secret_keys(),
     )
     .await
     .expect("background task repo test migrations should succeed");

@@ -145,6 +145,9 @@ export default function ResetPasswordPage() {
 		(state) => state.confirmPasswordReset,
 	);
 	const branding = useFrontendConfigStore((state) => state.branding);
+	const mailDeliveryConfigured = useFrontendConfigStore(
+		(state) => state.mailDeliveryConfigured,
+	);
 	const token = readToken(search);
 	const [state, dispatch] = useReducer(reducer, {
 		...initialState,
@@ -277,7 +280,9 @@ export default function ResetPasswordPage() {
 		? status === "invalid"
 			? t("login.resetPasswordInvalidDescription")
 			: t("login.resetPasswordDescription")
-		: t("login.passwordResetRequestDescription");
+		: mailDeliveryConfigured
+			? t("login.passwordResetRequestDescription")
+			: t("login.passwordResetUnavailableDescription");
 
 	return (
 		<PublicEntryShell
@@ -396,6 +401,17 @@ export default function ResetPasswordPage() {
 									: t("login.resetPasswordSubmit")}
 							</Button>
 						</form>
+					) : !mailDeliveryConfigured ? (
+						<div className="mt-7 grid gap-3">
+							<Button
+								type="button"
+								className={authPrimaryButtonClassName}
+								onClick={() => navigate(publicPaths.login)}
+							>
+								<Icon name="SignIn" className="size-4" />
+								{t("login.backToLogin")}
+							</Button>
+						</div>
 					) : (
 						<form className="mt-7 grid gap-4" onSubmit={submitRequest}>
 							<AuthIconTextField

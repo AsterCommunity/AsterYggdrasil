@@ -14,7 +14,7 @@ use aster_forge_config::system::SystemConfigStore;
 use aster_forge_mail::{
     MailOutboxConsumer, MailOutboxCreate, MailOutboxDelivery, MailOutboxDispatchConfig,
     MailOutboxDispatchContext, MailOutboxEntry, MailOutboxHandler, MailOutboxRetryPolicy,
-    MailOutboxStore, MailRuntimeSettings, MailSender, MailSupersede,
+    MailOutboxStore, MailSender, MailSupersede,
 };
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 
@@ -176,9 +176,9 @@ impl MailOutboxHandler for OutboxMailHandler {
             template_code = %row.template_code,
             "delivering one mail outbox row"
         );
-        let settings = MailRuntimeSettings::clone(&self.runtime_config.mail_settings());
+        let settings = self.runtime_config.mail_settings();
         delivery
-            .send(&settings, rendered)
+            .send(settings.sender(), rendered)
             .await
             .map_err(sender::map_mail_delivery_error)
     }

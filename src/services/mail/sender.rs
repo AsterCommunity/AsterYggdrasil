@@ -9,15 +9,24 @@ use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::MailRuntimeState;
 use aster_forge_mail::{
-    MailDeliveryError, MailRecipient, MailRuntimeSettings, MailSendTimeout, MailSender,
-    RenderedMail,
+    MailDeliveryError, MailRecipient, MailSendTimeout, MailSender, RenderedMail,
 };
+use aster_yggdrasil_migration::secrets::SecretKeys;
 
 /// SMTP sender that re-reads mail settings from the runtime config on every
-/// use, so config changes apply without rebuilding the sender.
-pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>) -> Arc<dyn MailSender> {
+/// use, so config changes apply without rebuilding the sender. The SMTP password is opened here,
+/// where Forge builds the transport from these settings, and nowhere else; one that does not open
+/// (startup refuses a wrong `secrets.master_key`, so only a damaged row) leaves the password unset,
+/// which Forge refuses to send with while a username is set.
+pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>, keys: SecretKeys) -> Arc<dyn MailSender> {
     aster_forge_mail::smtp_sender(
-        move || MailRuntimeSettings::clone(&runtime_config.mail_settings()),
+        move || {
+            let settings = runtime_config.mail_settings();
+            settings.open(&keys).unwrap_or_else(|error| {
+                tracing::warn!(%error, "the SMTP password did not open; sending without it");
+                settings.sender().clone()
+            })
+        },
         MailSendTimeout::DEFAULT,
     )
 }
@@ -29,8 +38,8 @@ pub async fn send_rendered(
     to: MailRecipient,
     rendered: RenderedMail,
 ) -> Result<()> {
-    let settings = MailRuntimeSettings::clone(&state.runtime_config().mail_settings());
-    aster_forge_mail::send_rendered_with(state.mail_sender(), &settings, to, rendered)
+    let settings = state.runtime_config().mail_settings();
+    aster_forge_mail::send_rendered_with(state.mail_sender(), settings.sender(), to, rendered)
         .await
         .map_err(map_mail_delivery_error)
 }

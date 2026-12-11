@@ -9,7 +9,7 @@ use aster_forge_db_migration::{
 use aster_forge_test::database::TestDatabase;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 
-use crate::test_support::{client_secret_keys, system_clock, test_database};
+use crate::test_support::{secret_keys, system_clock, test_database};
 use crate::{MigrateError, Migrator, database_migration_lock_options, forge_migrations};
 
 /// A database and a pool on it.
@@ -56,14 +56,14 @@ pub(super) async fn migrate_until(db: &DatabaseConnection, stop: ProductMigratio
 
 /// The production run of every pending migration, with the test master key.
 pub(super) async fn migrate(db: &DatabaseConnection) -> Result<ForgeReady, MigrateError> {
-    Migrator::run(db, system_clock(), &client_secret_keys()).await
+    Migrator::run(db, system_clock(), &secret_keys()).await
 }
 
 /// The migration failure behind a run that failed in its first step.
 pub(super) fn migrations_error(error: MigrateError) -> ForgeMigrationsError {
     match error {
         MigrateError::Migrations(error) => error,
-        MigrateError::SealClientSecrets(error) => panic!("the migrations ran: {error:?}"),
+        MigrateError::SealStagedSecrets(error) => panic!("the migrations ran: {error:?}"),
     }
 }
 

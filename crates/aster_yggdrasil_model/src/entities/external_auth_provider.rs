@@ -45,7 +45,7 @@ pub struct Model {
     /// OAuth client id registered at the provider.
     pub client_id: String,
     /// The OAuth client secret, sealed with the master key and bound to this provider's id
-    /// (`aster_yggdrasil_migration::provider_secrets`); `None` when none is configured. Never
+    /// (`aster_yggdrasil_migration::secrets`); `None` when none is configured. Never
     /// serialized to clients and redacted from debug output.
     #[serde(skip_serializing)]
     pub sealed_client_secret: Option<String>,

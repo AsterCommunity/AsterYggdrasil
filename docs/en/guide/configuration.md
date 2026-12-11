@@ -68,8 +68,8 @@ yggdrasil_signature_public_key
 yggdrasil_signature_private_key
 ```
 
-`yggdrasil_signature_private_key` cannot be written through the normal config update endpoint. Admins
-should rotate signing keys through the Yggdrasil config action; the action updates both public/private
+The signing key pair (`yggdrasil_signature_private_key`, `yggdrasil_signature_public_key`) cannot be
+written through the normal config update endpoint. Admins should rotate signing keys through the Yggdrasil config action; the action updates both public/private
 key runtime snapshots and publishes a Forge config-sync reload hint.
 
 The public texture library also uses runtime config:
@@ -218,24 +218,26 @@ rotate_yggdrasil_signature_key
 After rotation:
 
 - Newly generated textures properties use the new private key.
-- Metadata derives and returns the new public key.
+- Metadata returns the new public key, stored with the private key.
 - Existing tokens do not need to be reissued; signatures are generated when profile properties are built and are not stored in tokens.
 - If launchers or servers cached old metadata, verification may fail briefly until metadata is fetched again.
 
 ## Master Key
 
-`[secrets] master_key` encrypts the secrets stored in the database (the external sign-in providers' client secrets). It is generated on the first start and written to `config.toml`.
+`[secrets] master_key` encrypts the secrets stored in the database: the SMTP password, the Yggdrasil signing key and the external sign-in providers' client secrets. It is generated on the first start and written to `config.toml`.
 
-- Every instance using the same database needs the same key; keep it with your backups. Losing it loses those secrets (set them again in the admin panel).
+- Every instance using the same database needs the same key; keep it with your backups. Losing it loses those secrets: set the SMTP password and the client secrets again in the admin panel, and rotate the signing key. A stored secret the key does not open refuses startup, naming `secrets.master_key`.
 - It must be 32 to 1024 printable ASCII characters with no leading or trailing whitespace; a weak or malformed key refuses startup, naming `secrets.master_key`.
 - `database-migrate` takes the same key (`--master-key` or `ASTER_CLI_MASTER_KEY`); the server on the target must use it too.
 
 ## Sensitive Config
 
-`yggdrasil_signature_private_key` is sensitive:
+`mail_smtp_password` and `yggdrasil_signature_private_key` are stored encrypted (sealed settings):
 
-- It cannot be directly changed from the frontend.
+- The admin API never returns them; it reports only whether each is set (`sealed`: `set` / `not_set`).
+- The SMTP password is write-only: typing a value replaces it, "Clear" removes it.
+- The signing key cannot be directly changed from the frontend.
 - It must not appear in normal API responses, audit details, or error messages.
 - It should be changed only through the rotate action.
 
-`yggdrasil_signature_public_key` mainly exists as a fallback when no private key is available. In normal operation, the public key derived from the private key is authoritative.
+`yggdrasil_signature_public_key` is what the metadata publishes. Startup and the rotate action keep it matching the private key.

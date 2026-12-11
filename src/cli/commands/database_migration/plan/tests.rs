@@ -4,7 +4,7 @@ use super::validate_source_tables;
 fn a_source_with_unsealed_client_secrets_is_refused_naming_the_fix() {
     let existing = vec![
         "account_profiles".to_owned(),
-        aster_yggdrasil_migration::provider_secrets::STAGED.to_owned(),
+        aster_yggdrasil_migration::secrets::STAGED.to_owned(),
     ];
 
     let error = validate_source_tables(&["account_profiles"], &existing)
@@ -33,7 +33,7 @@ fn the_copy_starts_with_forge_tables_and_never_copies_the_staging_table() {
         "users",
         "user_profiles",
         "external_auth_identities",
-        aster_yggdrasil_migration::provider_secrets::STAGED,
+        aster_yggdrasil_migration::secrets::STAGED,
     ] {
         assert!(!order.contains(&gone), "{gone} is not copied");
     }

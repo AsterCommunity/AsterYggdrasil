@@ -63,7 +63,7 @@ yggdrasil_signature_public_key
 yggdrasil_signature_private_key
 ```
 
-`yggdrasil_signature_private_key` 不能通过普通配置更新接口直接写入。管理员应使用 Yggdrasil 配置 action 轮换签名 key；轮换会同时更新 public/private key 的 runtime snapshot，并通过 Forge config sync 发布 reload hint。
+签名密钥对（`yggdrasil_signature_private_key`、`yggdrasil_signature_public_key`）不能通过普通配置更新接口直接写入。管理员应使用 Yggdrasil 配置 action 轮换签名 key；轮换会同时更新 public/private key 的 runtime snapshot，并通过 Forge config sync 发布 reload hint。
 
 公共材质库也使用运行时配置：
 
@@ -209,24 +209,26 @@ rotate_yggdrasil_signature_key
 轮换后：
 
 - 新生成的 textures property 会使用新私钥签名。
-- metadata 会派生并返回新公钥。
+- metadata 返回与私钥一同保存的新公钥。
 - 旧 token 不需要重发；签名是每次生成 profile property 时计算的，不是持久存储在 token 里。
 - 如果启动器或服务端缓存了旧 metadata，可能短时间验签失败，应重新获取 metadata。
 
 ## 主密钥
 
-`[secrets] master_key` 用来加密存放在数据库里的密钥（外部登录提供方的 client secret）。首次启动时生成并写入 `config.toml`。
+`[secrets] master_key` 用来加密存放在数据库里的密钥：SMTP 密码、Yggdrasil 签名密钥和外部登录提供方的 client secret。首次启动时生成并写入 `config.toml`。
 
-- 使用同一数据库的所有实例必须使用同一把密钥，请和备份一起保存。丢失后这些密钥随之失效（需在管理面板重新填写）。
+- 使用同一数据库的所有实例必须使用同一把密钥，请和备份一起保存。丢失后这些密钥随之失效：需在管理面板重新填写 SMTP 密码和 client secret，并轮换签名密钥。主密钥打不开已存的密钥时会拒绝启动，并指出 `secrets.master_key`。
 - 长度 32 到 1024 个可打印 ASCII 字符，首尾不能有空白；弱密钥或格式错误会拒绝启动，并指出 `secrets.master_key`。
 - `database-migrate` 需要同一把密钥（`--master-key` 或 `ASTER_CLI_MASTER_KEY`），目标库上的服务也必须使用它。
 
 ## 敏感配置
 
-`yggdrasil_signature_private_key` 是敏感配置：
+`mail_smtp_password` 和 `yggdrasil_signature_private_key` 加密存储（sealed 配置）：
 
-- 不允许前端直接改。
+- 管理 API 从不返回它们的值，只报告是否已设置（`sealed`：`set` / `not_set`）。
+- SMTP 密码只能写入：输入新值即替换，“清除”即删除。
+- 签名密钥不允许前端直接改。
 - 不应出现在普通 API 响应、audit details 或错误信息中。
 - 需要变更时只能走 rotate action。
 
-`yggdrasil_signature_public_key` 主要作为没有私钥时的 fallback 语义。正常情况下应以 private key 派生出的 public key 为准。
+`yggdrasil_signature_public_key` 是 metadata 发布的公钥，启动和轮换 action 会让它始终与私钥匹配。

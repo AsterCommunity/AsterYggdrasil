@@ -39,10 +39,11 @@ fn deprecated_keys_are_not_registered() {
 }
 
 /// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106
-/// rows), so each stored row stays readable under its key; the address-in-use mail adds two.
+/// rows), so each stored row stays readable under its key; the address-in-use and the
+/// sign-in-method-added mails add two each.
 #[test]
 fn every_earlier_key_is_still_declared() {
-    assert_eq!(CONFIG_REGISTRY.definitions().len(), 108);
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 110);
     for key in [
         "public_site_url",
         "branding_title",
@@ -108,14 +109,27 @@ fn the_seeded_defaults_keep_their_stored_form() {
     }
 }
 
+/// The secrets are stored sealed (and so sensitive), and the registry's sealed settings are
+/// exactly the ones the migration crate seals and opens (`SealedSetting`).
 #[test]
-fn secrets_are_sensitive() {
+fn secrets_are_sealed() {
     for key in [
         MAIL_SMTP_PASSWORD.key(),
         YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
     ] {
-        assert!(CONFIG_REGISTRY.get(key).unwrap().is_sensitive(), "{key}");
+        let definition = CONFIG_REGISTRY.get(key).unwrap();
+        assert!(definition.is_sealed() && definition.is_sensitive(), "{key}");
     }
+    let sealed: BTreeSet<_> = CONFIG_REGISTRY
+        .definitions()
+        .filter(|definition| definition.is_sealed())
+        .map(|definition| definition.key())
+        .collect();
+    let known: BTreeSet<_> = aster_yggdrasil_migration::secrets::SealedSetting::ALL
+        .into_iter()
+        .map(aster_yggdrasil_migration::secrets::SealedSetting::key)
+        .collect();
+    assert_eq!(sealed, known);
 }
 
 /// The product's own setting types store what they read back.

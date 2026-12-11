@@ -4,7 +4,8 @@ use sea_orm_migration::SchemaManager;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement};
 
 use crate::Migrator;
-use crate::test_support::{client_secret_keys, seeded_database, system_clock};
+use crate::secrets::{SealedSecretSubject, SealedSetting};
+use crate::test_support::{secret_keys, seeded_database, system_clock};
 
 /// `column` as text on every backend, so stored values compare exactly across the import.
 fn text(backend: DatabaseBackend, column: &str) -> String {
@@ -103,7 +104,7 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     assert_eq!(config_before.len(), 106, "MANIFEST §13");
     assert_eq!(outbox_before.len(), 14, "MANIFEST §11");
 
-    Migrator::run(&db, system_clock(), &client_secret_keys())
+    Migrator::run(&db, system_clock(), &secret_keys())
         .await
         .unwrap();
 
@@ -120,9 +121,33 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     // §12: every audit row, with its action, actor, entity and timestamp.
     assert_eq!(audit(&db, "aster_forge_audit_logs").await, audit_before);
 
-    // §13: every key keeps its value, the changed ones included.
-    let config_after = config(&db, "aster_forge_system_config").await;
-    assert_eq!(config_after, config_before);
+    // §13: every key keeps its value, the changed ones included; the signing key is stored
+    // sealed now and opens to the same PEM, so signatures still verify against the unchanged
+    // public key the metadata publishes (the SMTP password is not set: it stays empty).
+    let mut config_after = config(&db, "aster_forge_system_config").await;
+    let signing_key = SealedSetting::SignaturePrivateKey.key();
+    let sealed = config_after.remove(signing_key).unwrap();
+    let mut expected = config_before.clone();
+    let plaintext = expected.remove(signing_key).unwrap();
+    assert!(
+        plaintext.contains("PRIVATE KEY"),
+        "the seeded key is a plaintext PEM"
+    );
+    assert!(!sealed.contains("PRIVATE KEY"));
+    let opened = secret_keys()
+        .open(
+            SealedSecretSubject::Setting(SealedSetting::SignaturePrivateKey),
+            &sealed,
+        )
+        .unwrap();
+    assert_eq!(opened, plaintext);
+    assert_eq!(config_after, expected);
+    assert_eq!(
+        config_after
+            .get(SealedSetting::SmtpPassword.key())
+            .map(String::as_str),
+        Some("")
+    );
     for (key, value) in [
         ("branding_title", "Seed Craft Test Site"),
         ("auth_allow_user_registration", "true"),
@@ -167,9 +192,15 @@ async fn seeded_database_imports_the_infrastructure_tables() {
         "{scheduled:?}"
     );
 
-    // A restart finds nothing left to import.
-    Migrator::run(&db, system_clock(), &client_secret_keys())
+    // A restart finds nothing left to import, and the sealed key stays byte for byte.
+    Migrator::run(&db, system_clock(), &secret_keys())
         .await
         .unwrap();
+    assert_eq!(
+        config(&db, "aster_forge_system_config")
+            .await
+            .get(signing_key),
+        Some(&sealed)
+    );
     db.close().await.unwrap();
 }

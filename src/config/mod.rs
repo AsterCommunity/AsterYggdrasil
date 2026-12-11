@@ -35,6 +35,9 @@ pub mod loader;
 pub mod local_email_policy;
 /// SMTP and mail-sending runtime configuration helpers.
 pub mod mail;
+/// The switches whose flows only work through mail, and their write checks against the SMTP
+/// settings.
+pub mod mail_only;
 /// Prometheus metrics runtime configuration helpers.
 pub mod metrics;
 /// Background work settings: task dispatch, retries, retention and maintenance.

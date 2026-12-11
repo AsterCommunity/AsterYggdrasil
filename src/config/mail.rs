@@ -1,12 +1,17 @@
 //! Mail runtime settings: the SMTP settings and the editable templates.
 
-use aster_forge_config::system::{ConfigKey, ConfigReadError, SyncConfigSnapshot};
+use aster_forge_config::system::{
+    ConfigKey, ConfigReadError, ConfigValueLookup, SealedSecret, SyncConfigSnapshot,
+};
 use aster_forge_mail::{
     DEFAULT_MAIL_SECURITY, DEFAULT_MAIL_SMTP_PORT, MailFromAddress, MailFromName,
     MailRuntimeSettings, MailTemplateBody, MailTemplateCode, MailTemplateSubject, SmtpHost,
     SmtpPort,
 };
 use aster_forge_utils::setting::Switch;
+use aster_yggdrasil_migration::secrets::{
+    OpenSecretError, SealedSecretSubject, SealedSetting, SecretKeys,
+};
 
 use crate::config::definitions::{
     CONFIG_CATEGORY_MAIL_CONFIG, CONFIG_CATEGORY_MAIL_TEMPLATE, Product,
@@ -19,7 +24,8 @@ aster_forge_config::define_config_group! {
     pub const MAIL_SMTP_HOST: SmtpHost = ("mail_smtp_host", SmtpHost::default)
         .i18n("settings_item_mail_smtp_host_label", "settings_item_mail_smtp_host_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
-        .described("SMTP server hostname used for transactional email delivery");
+        .described("SMTP server hostname used for transactional email delivery")
+        .validated_with(crate::config::mail_only::check_smtp_host);
     /// SMTP server port used for transactional email delivery.
     pub const MAIL_SMTP_PORT: SmtpPort = ("mail_smtp_port", || DEFAULT_MAIL_SMTP_PORT)
         .i18n("settings_item_mail_smtp_port_label", "settings_item_mail_smtp_port_desc")
@@ -30,17 +36,18 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_mail_smtp_username_label", "settings_item_mail_smtp_username_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
         .described("SMTP username for authenticated mail delivery");
-    /// SMTP password for authenticated mail delivery.
-    pub const MAIL_SMTP_PASSWORD: String = ("mail_smtp_password", String::new)
+    /// SMTP password for authenticated mail delivery, stored sealed with `secrets.master_key`
+    /// (`SealedSetting::SmtpPassword`) and opened only where the SMTP transport is built.
+    pub const MAIL_SMTP_PASSWORD: SealedSecret = ("mail_smtp_password", SealedSecret::default)
         .i18n("settings_item_mail_smtp_password_label", "settings_item_mail_smtp_password_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
-        .described("SMTP password for authenticated mail delivery")
-        .sensitive();
+        .described("SMTP password for authenticated mail delivery (write-only, stored encrypted)");
     /// From address used for transactional email delivery.
     pub const MAIL_FROM_ADDRESS: MailFromAddress = ("mail_from_address", MailFromAddress::default)
         .i18n("settings_item_mail_from_address_label", "settings_item_mail_from_address_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
-        .described("From address used for transactional email delivery");
+        .described("From address used for transactional email delivery")
+        .validated_with(crate::config::mail_only::check_from_address);
     /// Display name used for transactional email delivery.
     pub const MAIL_FROM_NAME: MailFromName = ("mail_from_name", || DEFAULT_MAIL_FROM_NAME)
         .i18n("settings_item_mail_from_name_label", "settings_item_mail_from_name_desc")
@@ -447,21 +454,77 @@ impl MailTemplate {
     }
 }
 
+/// The SMTP settings as stored: every setting but the password in Forge's runtime form, and the
+/// password sealed. The password is opened only where the SMTP transport is built
+/// ([`Self::open`]), so the settings cache never holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MailSettings {
+    /// Every setting but the password: `smtp_password` is always empty.
+    sender: MailRuntimeSettings,
+    /// The sealed password.
+    smtp_password: SealedSecret,
+}
+
+impl MailSettings {
+    /// Whether an SMTP host and a from address are set (Forge's rule).
+    #[must_use]
+    pub fn is_configured(&self) -> bool {
+        self.sender.is_configured()
+    }
+
+    /// Whether a delivery may be attempted: configured, and the username and the password both set
+    /// or both unset. Forge's `MailRuntimeSettings::is_ready_for_delivery` rule, with the
+    /// password's presence read from the sealed setting instead of the plaintext.
+    #[must_use]
+    pub fn is_ready_for_delivery(&self) -> bool {
+        self.is_configured()
+            && self.sender.smtp_username.trim().is_empty()
+                == self.smtp_password.envelope().is_none()
+    }
+
+    /// The settings a message is addressed with (the from address and name): the password is
+    /// never in them.
+    #[must_use]
+    pub const fn sender(&self) -> &MailRuntimeSettings {
+        &self.sender
+    }
+
+    /// The settings with the password opened, for building the SMTP transport.
+    ///
+    /// # Errors
+    ///
+    /// The [`OpenSecretError`] of a password that does not open with `keys`.
+    pub fn open(&self, keys: &SecretKeys) -> Result<MailRuntimeSettings, OpenSecretError> {
+        let mut settings = self.sender.clone();
+        if let Some(envelope) = self.smtp_password.envelope() {
+            settings.smtp_password = keys.open(
+                SealedSecretSubject::Setting(SealedSetting::SmtpPassword),
+                envelope.as_str(),
+            )?;
+        }
+        Ok(settings)
+    }
+}
+
 /// The SMTP settings the stored values give.
 ///
 /// # Errors
 /// Returns the [`ConfigReadError`] of a stored value that does not parse.
-pub fn build_mail_settings(
-    values: &SyncConfigSnapshot<Product>,
-) -> Result<MailRuntimeSettings, ConfigReadError> {
-    Ok(MailRuntimeSettings {
-        smtp_host: MAIL_SMTP_HOST.read(values)?.into_string(),
-        smtp_port: MAIL_SMTP_PORT.read(values)?,
-        smtp_username: MAIL_SMTP_USERNAME.read(values)?,
+pub fn build_mail_settings<L>(values: &L) -> Result<MailSettings, ConfigReadError>
+where
+    L: ConfigValueLookup<Product> + ?Sized,
+{
+    Ok(MailSettings {
+        sender: MailRuntimeSettings {
+            smtp_host: MAIL_SMTP_HOST.read(values)?.into_string(),
+            smtp_port: MAIL_SMTP_PORT.read(values)?,
+            smtp_username: MAIL_SMTP_USERNAME.read(values)?,
+            smtp_password: String::new(),
+            from_address: MAIL_FROM_ADDRESS.read(values)?.into_string(),
+            from_name: MAIL_FROM_NAME.read(values)?.into_string(),
+            encryption_enabled: MAIL_SECURITY.read(values)?.get(),
+        },
         smtp_password: MAIL_SMTP_PASSWORD.read(values)?,
-        from_address: MAIL_FROM_ADDRESS.read(values)?.into_string(),
-        from_name: MAIL_FROM_NAME.read(values)?.into_string(),
-        encryption_enabled: MAIL_SECURITY.read(values)?.get(),
     })
 }
 

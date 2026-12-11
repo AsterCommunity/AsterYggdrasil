@@ -114,7 +114,7 @@ pub(super) async fn load_source_plans(source: &DatabaseConnection) -> Result<Vec
 }
 
 fn validate_source_tables(copy_order: &[&'static str], existing_tables: &[String]) -> Result<()> {
-    use aster_yggdrasil_migration::provider_secrets::STAGED;
+    use aster_yggdrasil_migration::secrets::STAGED;
     if existing_tables.iter().any(|table| table == STAGED) {
         return Err(AsterError::validation_error(format!(
             "source database still holds unsealed external sign-in client secrets ({STAGED}); \

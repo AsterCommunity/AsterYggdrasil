@@ -12,12 +12,10 @@
 //!   `allowed_domains` is) and `trusted_tenant` (a Microsoft Entra tenant ID) are added, empty:
 //!   no release stored either. The tenant a Microsoft provider is configured with (`options`)
 //!   stays as it is; it is not a trusted tenant.
-//! - `client_secret` (plaintext) goes: a non-empty secret moves to
-//!   `external_auth_client_secrets_to_seal`, where it awaits its seal by
-//!   [`crate::provider_secrets::seal_staged_client_secrets`], the second step of the same
+//! - `client_secret` (plaintext) goes: a non-empty secret is staged in
+//!   [`crate::secrets::STAGED`], where it awaits its seal by the second step of the same
 //!   [`crate::Migrator::run`], which has the master key; `sealed_client_secret` takes the
-//!   envelope. An empty secret was "not configured"
-//!   and stays so.
+//!   envelope. An empty secret was "not configured" and stays so.
 //! - On MySQL the provider's key columns (`provider_kind`, `key`: the unique index the routes
 //!   look providers up by) compare byte for byte (`utf8mb4_0900_bin`), as on the other backends.
 //!   Values unique under the old case-insensitive collation stay unique.
@@ -32,7 +30,9 @@ use aster_forge_db::ExecuteSql as _;
 use aster_forge_db_migration::ByteExactColumns;
 use sea_orm_migration::prelude::*;
 
-use crate::provider_secrets::{PROVIDERS, SEALED_CLIENT_SECRET, STAGED};
+use sea_orm_migration::sea_orm::StatementBuilder;
+
+use crate::secrets::{PROVIDERS, SEALED_CLIENT_SECRET, SealedSecretSubject, stage};
 
 /// The legacy plaintext secret column.
 const CLIENT_SECRET: &str = "client_secret";
@@ -113,36 +113,34 @@ async fn account_creation(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     drop_column(manager, AUTO_PROVISION).await
 }
 
-/// Every non-empty plaintext secret moved to the staging table, then the plaintext column
-/// dropped.
+/// Every non-empty plaintext secret staged for its seal ([`crate::secrets::stage`]), then the
+/// plaintext column dropped.
 async fn stage_client_secrets(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if !manager.has_column(PROVIDERS, CLIENT_SECRET).await? {
         return Ok(());
     }
-    manager
-        .create_table(
-            Table::create()
-                .table(Alias::new(STAGED))
-                .if_not_exists()
-                .col(
-                    ColumnDef::new(Alias::new("provider_id"))
-                        .big_integer()
-                        .not_null()
-                        .primary_key(),
-                )
-                .col(ColumnDef::new(Alias::new(CLIENT_SECRET)).text().not_null())
-                .to_owned(),
-        )
-        .await?;
-    manager
-        .get_connection()
-        .execute_sql(&format!(
-            "INSERT INTO {STAGED} (provider_id, {CLIENT_SECRET}) \
-             SELECT p.id, p.{CLIENT_SECRET} FROM {PROVIDERS} p \
-             WHERE p.{CLIENT_SECRET} IS NOT NULL AND p.{CLIENT_SECRET} <> '' \
-             AND NOT EXISTS (SELECT 1 FROM {STAGED} s WHERE s.provider_id = p.id)"
-        ))
-        .await?;
+    let db = manager.get_connection();
+    let select = Query::select()
+        .columns([Alias::new("id"), Alias::new(CLIENT_SECRET)])
+        .from(Alias::new(PROVIDERS))
+        .and_where(Expr::col(Alias::new(CLIENT_SECRET)).is_not_null())
+        .and_where(Expr::col(Alias::new(CLIENT_SECRET)).ne(""))
+        .order_by(Alias::new("id"), Order::Asc)
+        .to_owned();
+    let secrets = db
+        .query_all_raw(StatementBuilder::build(&select, &db.get_database_backend()))
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok((
+                SealedSecretSubject::ProviderClientSecret {
+                    provider_id: row.try_get_by_index(0)?,
+                },
+                row.try_get_by_index(1)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, DbErr>>()?;
+    stage(manager, &secrets).await?;
     drop_column(manager, CLIENT_SECRET).await
 }
 

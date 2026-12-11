@@ -167,6 +167,9 @@ pub struct AdminUpdateUserInput {
     pub status: Option<UserStatus>,
     /// `true` requires a password change at the next sign-in and ends every session.
     pub must_change_password: Option<bool>,
+    /// `true` activates an account awaiting activation without its mail (its address becomes
+    /// assumed); any other account is left as it is.
+    pub activate: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default)]

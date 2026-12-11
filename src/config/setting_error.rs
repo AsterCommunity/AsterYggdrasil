@@ -73,13 +73,24 @@ pub enum SettingValueProblem {
     /// Credentials allowed with every origin (`*`).
     #[error("cannot allow credentials while every origin ('*') is allowed")]
     CredentialsWithWildcard,
-    /// Not an RSA private key in PEM (PKCS#8 or PKCS#1).
-    #[error("must be an RSA private key PEM (PKCS#8 or PKCS#1)")]
-    NotRsaPrivateKey,
     /// Not an RSA public key in PEM (SPKI or PKCS#1).
     #[error("must be an RSA public key PEM (SPKI or PKCS#1)")]
     NotRsaPublicKey,
     /// Not a preview background spelling.
     #[error("must be transparent, none, white, black, #RRGGBB or #RRGGBBAA")]
     NotABackground,
+    /// A switch whose flow sends mail, turned on while mail delivery is not configured.
+    #[error(
+        "cannot be turned on while mail delivery is not configured: set mail_smtp_host and \
+         mail_from_address first"
+    )]
+    NeedsMailDelivery,
+    /// Mail delivery left unconfigured while a switch whose flow sends mail is on.
+    #[error(
+        "cannot leave mail delivery unconfigured while {switch} is on: turn {switch} off first"
+    )]
+    MailOnlySwitchOn {
+        /// The switch that is on.
+        switch: &'static str,
+    },
 }

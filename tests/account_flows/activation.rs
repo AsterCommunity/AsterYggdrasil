@@ -17,7 +17,7 @@ async fn activation_takes_the_password_signs_in_and_proves_the_address() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
 
@@ -124,7 +124,7 @@ async fn registration_with_activation_hides_a_taken_address() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
 
@@ -156,7 +156,7 @@ async fn activation_resend_answers_alike_for_every_identifier() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
     register(&app, "resend_user", "resend@example.org").await;
@@ -178,4 +178,50 @@ async fn activation_resend_answers_alike_for_every_identifier() {
     assert_eq!(unknown.status, 200, "{}", unknown.body);
     assert_eq!(known.status, unknown.status);
     assert_eq!(known.body, unknown.body, "the same answer");
+}
+
+/// An account stuck awaiting activation (its mail never arrives) is recovered by an administrator:
+/// `PATCH /admin/users/{id}` with `activate: true` makes its address assumed, and it signs in.
+/// Activating any other account changes nothing.
+#[actix_web::test]
+async fn an_administrator_activates_an_account_awaiting_activation() {
+    let state = crate::common::setup().await;
+    let app = create_test_app!(state);
+    let admin = setup_admin!(app);
+    set_config(
+        &app,
+        &admin,
+        "auth_register_activation_enabled",
+        json!("true"),
+    )
+    .await;
+    register(&app, "stuck_user", "stuck@example.org").await;
+    let view = admin_view(&app, &admin, "stuck_user")
+        .await
+        .expect("account");
+    assert_eq!(view["email_standing"], "awaiting_activation");
+    let id = view["id"].as_i64().expect("id");
+    let uri = format!("/api/v1/admin/users/{id}");
+
+    let activated = super::call(
+        &app,
+        super::request(Method::PATCH, &uri, Some(&admin))
+            .set_json(json!({ "activate": true }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(activated.status, 200, "{}", activated.body);
+    assert_eq!(activated.body["data"]["email_standing"], "assumed");
+    let signed_in = login(&app, "stuck_user", PASSWORD).await;
+    assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+
+    let again = super::call(
+        &app,
+        super::request(Method::PATCH, &uri, Some(&admin))
+            .set_json(json!({ "activate": true }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(again.status, 200, "nothing to do: {}", again.body);
+    assert_eq!(again.body["data"]["email_standing"], "assumed");
 }

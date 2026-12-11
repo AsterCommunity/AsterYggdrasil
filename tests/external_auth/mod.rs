@@ -28,8 +28,13 @@ pub async fn insert_provider(
     let Some(secret) = client_secret else {
         return provider;
     };
-    let sealed = common::client_secret_keys()
-        .seal(provider.id, secret)
+    let sealed = common::secret_keys()
+        .seal(
+            aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
+                provider_id: provider.id,
+            },
+            secret,
+        )
         .expect("the test client secret should seal");
     let mut active = provider.into_active_model();
     active.sealed_client_secret = Set(Some(sealed));

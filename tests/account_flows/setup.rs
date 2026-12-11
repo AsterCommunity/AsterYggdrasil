@@ -3,7 +3,8 @@
 //! overwrites the URL.
 
 use actix_web::http::Method;
-use sea_orm::{ConnectionTrait, DbBackend, Statement};
+use aster_forge_db::ExecuteSql;
+use sea_orm::{ConnectionTrait, DbBackend};
 use serde_json::json;
 
 use super::{PASSWORD, post, send};
@@ -42,8 +43,9 @@ async fn profile_inserts_fail(db: &sea_orm::DatabaseConnection, fail: bool) {
         ],
         (other, _) => panic!("no test trigger for {other:?}"),
     };
+    // MySQL runs CREATE/DROP TRIGGER only outside the prepared-statement protocol (error 1295).
     for sql in statements {
-        db.execute_raw(Statement::from_string(backend, sql))
+        db.execute_unprepared_sql(&sql, None)
             .await
             .expect("test trigger statement");
     }

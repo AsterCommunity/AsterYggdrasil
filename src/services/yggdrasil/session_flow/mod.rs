@@ -30,7 +30,9 @@ pub use session::{forwarded_texture_url, has_joined, join};
 pub use token::{LauncherSession, launcher_session_for_protocol};
 
 use crate::db::repository::minecraft_profile_repo;
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{
+    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
+};
 use aster_yggdrasil_protocol::YggdrasilProfile;
 
 /// Resolves profiles for a batch of player names (the Yggdrasil
@@ -105,7 +107,7 @@ pub async fn profile_by_uuid<S>(
     unsigned: bool,
 ) -> std::result::Result<Option<YggdrasilProfile>, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: AppConfigRuntimeState + CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     tracing::debug!(
         profile_uuid = uuid,

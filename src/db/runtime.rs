@@ -7,7 +7,7 @@ use aster_forge_db::schema::ForgeReady;
 use aster_forge_db_migration::ForgeMigrationsErrorKind;
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_yggdrasil_migration::MigrateError;
-use aster_yggdrasil_migration::provider_secrets::{ClientSecretKeys, SealStagedSecretsError};
+use aster_yggdrasil_migration::secrets::{SealStagedSecretsError, SecretKeys};
 
 /// Database handles close only after every component that may touch them has
 /// stopped. Queue consumers and the leased scheduled group exist only on roles
@@ -60,7 +60,7 @@ pub struct PreparedDatabase {
 /// Opens the writer, runs the migrations on it under the cross-process lock,
 /// refuses a schema whose texture search indexes are missing, then attaches
 /// the reader. `clock` is the process's one clock, which the stores built from
-/// the result read; `keys` seal the client secrets a migration staged.
+/// the result read; `keys` seal the secrets a migration staged.
 ///
 /// # Errors
 /// Returns the open failure, the migration failure (its operator detail is
@@ -69,7 +69,7 @@ pub async fn prepare_database(
     config: &aster_forge_db::DatabaseConfig,
     metrics: &SharedMetricsRecorder,
     clock: Clock,
-    keys: &ClientSecretKeys,
+    keys: &SecretKeys,
 ) -> Result<PreparedDatabase> {
     let writer = crate::db::connection::open(config, metrics).await?;
     let ready = match aster_yggdrasil_migration::Migrator::run(writer.writer(), clock, keys).await {
@@ -81,9 +81,9 @@ pub async fn prepare_database(
                     detail = %failed.operator_detail(),
                     "startup migrations failed"
                 ),
-                MigrateError::SealClientSecrets(failed) => tracing::error!(
+                MigrateError::SealStagedSecrets(failed) => tracing::error!(
                     error = ?failed,
-                    "sealing the staged client secrets failed"
+                    "sealing the staged secrets failed"
                 ),
             }
             // Startup stops here: close the writer's pool rather than drop it open.
@@ -116,10 +116,10 @@ pub(crate) fn migration_error(error: &MigrateError) -> AsterError {
             }
             ForgeMigrationsErrorKind::Failed => AsterError::database_operation(failed.to_string()),
         },
-        MigrateError::SealClientSecrets(SealStagedSecretsError::Seal { .. }) => {
-            AsterError::config_error(error.to_string())
-        }
-        MigrateError::SealClientSecrets(SealStagedSecretsError::Database(_)) => {
+        MigrateError::SealStagedSecrets(
+            SealStagedSecretsError::Seal { .. } | SealStagedSecretsError::UnknownSubject { .. },
+        ) => AsterError::config_error(error.to_string()),
+        MigrateError::SealStagedSecrets(SealStagedSecretsError::Database(_)) => {
             AsterError::database_operation(error.to_string())
         }
     }
@@ -200,7 +200,7 @@ mod tests {
             &config,
             &aster_forge_metrics::NoopMetrics::arc(),
             crate::runtime::clock::system_clock(),
-            &crate::runtime::test_support::client_secret_keys(),
+            &crate::runtime::test_support::secret_keys(),
         )
         .await
         .expect("database handles should prepare")
@@ -227,7 +227,7 @@ mod tests {
             &config,
             &aster_forge_metrics::NoopMetrics::arc(),
             crate::runtime::clock::system_clock(),
-            &crate::runtime::test_support::client_secret_keys(),
+            &crate::runtime::test_support::secret_keys(),
         )
         .await
         .expect("a fresh database should prepare")
@@ -243,7 +243,7 @@ mod tests {
             &config,
             &aster_forge_metrics::NoopMetrics::arc(),
             crate::runtime::clock::system_clock(),
-            &crate::runtime::test_support::client_secret_keys(),
+            &crate::runtime::test_support::secret_keys(),
         )
         .await
         .err()

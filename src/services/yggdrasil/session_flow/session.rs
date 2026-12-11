@@ -194,7 +194,7 @@ async fn local_has_joined<S>(
     ip: Option<&str>,
 ) -> std::result::Result<Option<YggdrasilProfile>, YggdrasilError>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
+    S: AppConfigRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     tracing::debug!(
@@ -608,7 +608,8 @@ where
         .map(|payload| base64::engine::general_purpose::STANDARD.encode(payload))
         .map_err(|error| format!("failed to serialize rewritten textures property: {error}"))?;
     let signature =
-        signature::sign_texture_property(&policy, &encoded).map_err(|error| error.to_string())?;
+        signature::sign_texture_property(&policy, &state.config().secrets.keys(), &encoded)
+            .map_err(|error| error.to_string())?;
     let Some(signature) = signature else {
         return Err(
             "forwarded texture URL rewrite requires a configured Yggdrasil signature private key"

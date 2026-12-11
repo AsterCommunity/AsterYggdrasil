@@ -66,6 +66,21 @@ describe("ResetPasswordPage", () => {
 		expect(await screen.findByText("login route")).toBeInTheDocument();
 	});
 
+	it("offers no reset by mail when the site sends no mail", async () => {
+		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		renderResetPasswordPage();
+
+		expect(
+			await screen.findByText(
+				"This site does not send mail, so a password can't be reset by mail. Ask an administrator to set a temporary password for you.",
+			),
+		).toBeInTheDocument();
+		expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Back to login" }));
+		expect(await screen.findByText("login route")).toBeInTheDocument();
+		expect(authServiceMock.requestPasswordReset).not.toHaveBeenCalled();
+	});
+
 	it("blocks reset email requests until the email is valid", async () => {
 		renderResetPasswordPage();
 

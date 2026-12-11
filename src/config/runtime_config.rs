@@ -14,7 +14,6 @@ use aster_forge_config::system::{
     ConfigReadError, ConfigSource, DerivedConfig, Loaded, SyncConfigSnapshot, SyncRuntimeConfig,
     SystemConfigEntry,
 };
-use aster_forge_mail::MailRuntimeSettings;
 use aster_forge_middleware::cors::RuntimeCorsPolicy;
 use aster_forge_utils::avatar::GravatarBaseUrl;
 use aster_forge_utils::url::PublicSiteOrigins;
@@ -57,7 +56,7 @@ struct Derived {
     captcha: DerivedConfig<RuntimeCaptchaPolicy>,
     local_email_policy: DerivedConfig<LocalEmailPolicy>,
     cors: DerivedConfig<RuntimeCorsPolicy>,
-    mail_settings: DerivedConfig<MailRuntimeSettings>,
+    mail_settings: DerivedConfig<mail::MailSettings>,
     mail_templates: DerivedConfig<MailTemplates>,
     yggdrasil: DerivedConfig<RuntimeYggdrasilPolicy>,
     texture_library: DerivedConfig<RuntimeTextureLibraryPolicy>,
@@ -146,9 +145,9 @@ impl RuntimeConfig {
         self.derived.cors.get()
     }
 
-    /// The SMTP settings.
+    /// The SMTP settings, the password sealed.
     #[must_use]
-    pub fn mail_settings(&self) -> Arc<MailRuntimeSettings> {
+    pub fn mail_settings(&self) -> Arc<mail::MailSettings> {
         self.derived.mail_settings.get()
     }
 

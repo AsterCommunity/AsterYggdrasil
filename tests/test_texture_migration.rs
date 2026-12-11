@@ -119,7 +119,7 @@ async fn exercise_upgrade(url: &str) {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .unwrap();
@@ -228,7 +228,7 @@ async fn exercise_upgrade(url: &str) {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .unwrap();
@@ -309,7 +309,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         let result = aster_yggdrasil_migration::Migrator::run(
             &waiter,
             aster_yggdrasil::runtime::clock::system_clock(),
-            &common::client_secret_keys(),
+            &common::secret_keys(),
         )
         .await;
         (waiter, result)
@@ -338,7 +338,7 @@ async fn exercise_migration_lock_contention(url: &str) {
     aster_yggdrasil_migration::Migrator::run(
         &database,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .unwrap();
@@ -353,7 +353,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         aster_yggdrasil_migration::Migrator::run(
             &database,
             aster_yggdrasil::runtime::clock::system_clock(),
-            &common::client_secret_keys(),
+            &common::secret_keys(),
         ),
     )
     .await
@@ -369,7 +369,7 @@ async fn exercise_migration_lock_contention(url: &str) {
         aster_yggdrasil_migration::Migrator::run(
             &database,
             aster_yggdrasil::runtime::clock::system_clock(),
-            &common::client_secret_keys(),
+            &common::secret_keys(),
         ),
     )
     .await
@@ -402,7 +402,7 @@ async fn empty_texture_upgrade_is_restartable() {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .unwrap();
@@ -431,7 +431,7 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
     let error = aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .unwrap_err();
@@ -468,7 +468,7 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
         aster_yggdrasil_migration::Migrator::run(
             &db,
             aster_yggdrasil::runtime::clock::system_clock(),
-            &common::client_secret_keys()
+            &common::secret_keys()
         )
         .await
         .is_err()
@@ -495,7 +495,7 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .unwrap();

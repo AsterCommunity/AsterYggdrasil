@@ -32,7 +32,7 @@ use super::normalize::{
     normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
     parse_allowed_domains,
 };
-use super::provider_config::{client_secret_keys, driver_config, trusted_tenant};
+use super::provider_config::{driver_config, trusted_tenant};
 use super::{
     AdminExternalAuthProviderInfo, CreateExternalAuthProviderInput, ExternalAuthProviderKindInfo,
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
@@ -615,7 +615,7 @@ pub async fn create_provider(
         ..Default::default()
     };
     let client_secret = normalize_secret_create(input.client_secret);
-    let keys = client_secret_keys(state.config());
+    let keys = state.config().secrets.keys();
     let provider = with_transaction(state.writer_db(), async |txn| {
         let provider = external_auth_provider_repo::create(txn, model).await?;
         // The envelope is bound to the provider's id, so it is written once the row has one.
@@ -638,11 +638,17 @@ pub async fn create_provider(
 
 /// `secret` sealed for the provider `provider_id`.
 fn seal(
-    keys: &aster_yggdrasil_migration::provider_secrets::ClientSecretKeys,
+    keys: &aster_yggdrasil_migration::secrets::SecretKeys,
     provider_id: i64,
     secret: &str,
 ) -> Result<String> {
-    keys.seal(provider_id, secret).map_err(|error| {
+    keys.seal(
+        aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
+            provider_id,
+        },
+        secret,
+    )
+    .map_err(|error| {
         AsterError::internal_error(format!(
             "sealing the client secret of external sign-in provider #{provider_id} failed: {error}"
         ))
@@ -722,7 +728,7 @@ pub async fn update_provider(
         SecretChange::Keep => {}
         SecretChange::Clear => active.sealed_client_secret = Set(None),
         SecretChange::Replace(secret) => {
-            let keys = client_secret_keys(state.config());
+            let keys = state.config().secrets.keys();
             active.sealed_client_secret = Set(Some(seal(&keys, existing.id, &secret)?));
         }
     }

@@ -1,7 +1,6 @@
 use super::{
     DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS, DEFAULT_YGGDRASIL_SERVER_NAME, PublicBaseUrls,
-    RuntimeYggdrasilPolicy, SignaturePrivateKeyPem, SignaturePublicKeyPem, SkinDomains,
-    TexturePublicBaseUrl,
+    RuntimeYggdrasilPolicy, SignaturePublicKeyPem, SkinDomains, TexturePublicBaseUrl,
 };
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::snapshot;
@@ -21,7 +20,7 @@ fn the_policy_has_the_declared_defaults() {
     );
     assert_eq!(policy.skin_domains, [".minecraft.net", ".mojang.com"]);
     assert!(policy.public_base_urls.is_empty());
-    assert_eq!(policy.signature_private_key, "");
+    assert!(policy.signature_private_key.envelope().is_none());
     assert_eq!(policy.uploadable_textures_value(), "skin,cape");
 }
 
@@ -108,24 +107,24 @@ fn base_urls_are_http_without_query_or_fragment() {
     );
 }
 
-/// A key that is not an RSA PEM is refused without quoting it; empty means not configured.
+/// The signing key is stored sealed: a plaintext PEM is refused without quoting it, an envelope
+/// is read, empty means not configured; a public key must be an RSA PEM.
 #[test]
-fn signing_keys_must_be_rsa_pem_or_empty() {
-    assert_eq!(
-        "  ".parse::<SignaturePrivateKeyPem>().unwrap(),
-        SignaturePrivateKeyPem::default()
-    );
-    let error = "-----BEGIN PRIVATE KEY-----\nsecret-material\n-----END PRIVATE KEY-----"
-        .parse::<SignaturePrivateKeyPem>()
-        .unwrap_err();
-    assert!(!format!("{error} {error:?}").contains("secret-material"));
-    assert!("not a key".parse::<SignaturePublicKeyPem>().is_err());
+fn the_signing_key_is_stored_sealed() {
+    let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[(
+        YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
+        "v1:AAECAwQFBgcICQoL:c2VhbGVkLCAxNiBieXRlcw",
+    )]))
+    .unwrap();
+    assert!(policy.signature_private_key.envelope().is_some());
     let read_error = RuntimeYggdrasilPolicy::build(&snapshot(&[(
         YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
-        "not a key",
+        "-----BEGIN PRIVATE KEY-----\nsecret-material\n-----END PRIVATE KEY-----",
     )]))
     .unwrap_err();
     assert_eq!(read_error.key(), YGGDRASIL_SIGNATURE_PRIVATE_KEY.key());
+    assert!(!format!("{read_error} {read_error:?}").contains("secret-material"));
+    assert!("not a key".parse::<SignaturePublicKeyPem>().is_err());
 }
 
 #[test]

@@ -350,6 +350,7 @@
 		"activateRegisterAgain": "Register again",
 		"forgotPassword": "Forgot password?",
 		"passwordResetRequestDescription": "Enter your account email and we will send a password reset message. To prevent account enumeration, the response does not reveal whether the account exists.",
+		"passwordResetUnavailableDescription": "This site does not send mail, so a password can't be reset by mail. Ask an administrator to set a temporary password for you.",
 		"passwordResetRequestSubmit": "Send reset email",
 		"passwordResetRequestSubmitting": "Sending",
 		"passwordResetRequested": "If the email exists, a reset message will be sent to that address.",

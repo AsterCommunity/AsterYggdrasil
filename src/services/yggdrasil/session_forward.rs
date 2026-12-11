@@ -565,7 +565,7 @@ mod tests {
         aster_yggdrasil_migration::Migrator::run(
             &db,
             crate::runtime::clock::system_clock(),
-            &crate::runtime::test_support::client_secret_keys(),
+            &crate::runtime::test_support::secret_keys(),
         )
         .await
         .expect("test database migrations should run");

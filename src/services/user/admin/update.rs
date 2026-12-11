@@ -63,6 +63,7 @@ struct ParsedChanges {
     password: Option<NewPasswordHash>,
     status: Option<UserStatus>,
     require_password_change: bool,
+    activate: bool,
 }
 
 impl ParsedChanges {
@@ -113,11 +114,17 @@ impl ParsedChanges {
             password,
             status: input.status,
             require_password_change: input.must_change_password == Some(true),
+            activate: input.activate == Some(true),
         })
     }
 
     fn changes(&self) -> Vec<AdminChange<'_>> {
         let mut changes = Vec::new();
+        // An account stuck awaiting activation (its activation mail can't arrive) is recovered
+        // here; Forge applies a batch in its canonical order, so a rename may come with it.
+        if self.activate {
+            changes.push(AdminChange::Activate);
+        }
         if let Some(status) = self.status {
             changes.push(AdminChange::Status(account_status(status)));
         }

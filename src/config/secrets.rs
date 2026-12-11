@@ -1,13 +1,14 @@
 //! `[secrets]` section: the master key every product secret stored at rest is sealed with.
 //!
 //! One key serves every purpose; each purpose seals with its own `SecretContext`, which derives
-//! an independent subkey (the external sign-in providers' client secrets in
-//! `aster_yggdrasil_migration::provider_secrets`). The key is generated on first start and
-//! written to the configuration file; every instance sharing a database must use the same key,
-//! and losing it loses every sealed secret.
+//! an independent subkey (`aster_yggdrasil_migration::secrets`: the external sign-in providers'
+//! client secrets, the SMTP password and the Yggdrasil signing key). The key is generated on
+//! first start and written to the configuration file; every instance sharing a database must use
+//! the same key, and losing it loses every sealed secret.
 
 use aster_forge_config::ValidatableConfig;
 use aster_forge_crypto::MasterKey;
+use aster_yggdrasil_migration::secrets::SecretKeys;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The configuration key, for the generated secrets and operator messages.
@@ -32,6 +33,14 @@ impl Default for SecretsConfig {
         Self {
             master_key: MasterKey::generate(),
         }
+    }
+}
+
+impl SecretsConfig {
+    /// The keys every product secret is sealed and opened with.
+    #[must_use]
+    pub fn keys(&self) -> SecretKeys {
+        SecretKeys::new(self.master_key.clone())
     }
 }
 
