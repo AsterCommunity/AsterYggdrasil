@@ -563,13 +563,11 @@ mod tests {
         AdminOverviewServiceStatusKind, AdminOverviewSystemHealthStatus, RECENT_ACTIVITY_LIMIT,
         overview,
     };
-    // TODO(forge-session-counts): the session and launcher token fixtures below
-    // (`insert_session`, `insert_yggdrasil_token`) move to Forge's sessions with the count API.
     use crate::db::repository::{
-        auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
-        yggdrasil_token_repo,
+        background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
     };
     use crate::runtime::{AppState, test_support};
+    use crate::services::auth::local::{PasswordSignIn, sign_in_with_password, sign_out};
     use crate::services::ops::task::types::{
         RuntimeSystemHealthComponent, RuntimeSystemHealthResult, RuntimeSystemHealthStatus,
     };
@@ -577,17 +575,20 @@ mod tests {
         RuntimeTaskRunOutcome, SystemRuntimeTaskKind, record_runtime_task_run,
     };
     use crate::services::user::account::AccountUser;
-    use aster_forge_audit::AuditLogCreate;
+    use crate::services::yggdrasil::session_flow::{self, LauncherSignIn};
+    use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
     use aster_forge_db::clock::Clock;
     use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_forge_utils::time::ManualClock;
-    use aster_yggdrasil_model::entities::{auth_session, background_task, minecraft_profile};
+    use aster_yggdrasil_model::entities::{background_task, minecraft_profile};
     use aster_yggdrasil_model::types::{
         audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
         task::BackgroundTaskStatus, task::StoredTaskPayload, task::StoredTaskResult,
         user::UserRole, yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
         yggdrasil::MinecraftTextureVisibility,
     };
+    use aster_yggdrasil_protocol::{YggdrasilAuthenticateReq, YggdrasilTokenReq};
+
     async fn test_state() -> AppState {
         test_state_on(test_support::connect_in_memory().await).await
     }
@@ -745,56 +746,44 @@ mod tests {
         .expect("admin overview test dated texture timestamp should update");
     }
 
-    async fn insert_session(
-        state: &AppState,
-        user_id: i64,
-        id: &str,
-        refresh_expires_at: chrono::DateTime<Utc>,
-        revoked_at: Option<chrono::DateTime<Utc>>,
-    ) {
-        let now = Utc::now();
-        auth_session_repo::create(
-            state.writer_db(),
-            auth_session::ActiveModel {
-                id: Set(id.to_string()),
-                user_id: Set(user_id),
-                current_refresh_jti: Set(format!("{id}-refresh")),
-                previous_refresh_jti: Set(None),
-                refresh_expires_at: Set(refresh_expires_at),
-                user_agent: Set(None),
-                ip_address: Set(None),
-                created_at: Set(now),
-                last_seen_at: Set(now),
-                revoked_at: Set(revoked_at),
-            },
+    /// Signs `user` in to the panel with its password, as a browser does; returns the session's
+    /// access token.
+    async fn sign_in_panel(state: &AppState, user: &AccountUser) -> String {
+        let request = actix_web::test::TestRequest::default().to_http_request();
+        let signed_in = sign_in_with_password(
+            state,
+            user.username(),
+            test_support::TEST_ACCOUNT_PASSWORD,
+            &request,
         )
         .await
-        .expect("admin overview test session should insert");
+        .expect("admin overview test panel sign-in should run");
+        let PasswordSignIn::SignedIn(bundle) = signed_in else {
+            panic!("admin overview test panel sign-in should not back off");
+        };
+        bundle.access_token
     }
 
-    async fn insert_yggdrasil_token(
-        state: &AppState,
-        user_id: i64,
-        access_hash: &str,
-        selected_profile_id: Option<i64>,
-        expires_at: chrono::DateTime<Utc>,
-    ) {
-        let now = Utc::now();
-        yggdrasil_token_repo::create(
-            state.writer_db(),
-            yggdrasil_token_repo::CreateYggdrasilToken {
-                user_id,
-                access_token_hash: access_hash,
-                client_token: access_hash,
-                selected_profile_id,
-                issued_at: now,
-                expires_at,
-                user_agent: None,
-                ip_address: None,
-            },
-        )
-        .await
-        .expect("admin overview test yggdrasil token should insert");
+    /// Signs `user` in from a launcher (Yggdrasil `authenticate`); returns the token pair.
+    async fn sign_in_launcher(state: &AppState, user: &AccountUser) -> YggdrasilTokenReq {
+        let request = actix_web::test::TestRequest::default().to_http_request();
+        let body = YggdrasilAuthenticateReq {
+            username: user.username().to_string(),
+            password: test_support::TEST_ACCOUNT_PASSWORD.to_string(),
+            client_token: None,
+            request_user: false,
+            agent: None,
+        };
+        let signed_in = session_flow::authenticate(state, body, &request)
+            .await
+            .expect("admin overview test launcher sign-in should run");
+        let LauncherSignIn::Done(response) = signed_in else {
+            panic!("admin overview test launcher sign-in should not back off");
+        };
+        YggdrasilTokenReq {
+            access_token: response.access_token,
+            client_token: Some(response.client_token),
+        }
     }
 
     async fn insert_task(state: &AppState, status: BackgroundTaskStatus, display_name: &str) {
@@ -1020,15 +1009,20 @@ mod tests {
         request: AuditLogCreate,
     ) {
         audit_clock.set(created_at);
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            state
-                .audit_store()
-                .create_in(txn, request)
-                .await
-                .map_err(crate::errors::AsterError::from)
-        })
-        .await
-        .expect("admin overview test audit log should insert");
+        let outcome =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                state
+                    .audit_store()
+                    .create_in(txn, request)
+                    .await
+                    .map_err(crate::errors::AsterError::from)
+            })
+            .await
+            .expect("admin overview test audit log should insert");
+        assert!(
+            matches!(outcome, AuditLogCreateOutcome::Created(_)),
+            "admin overview test audit log should be a new row"
+        );
     }
 
     fn audit_entity_type_for_action(action: AuditAction) -> AuditEntityType {
@@ -1046,25 +1040,10 @@ mod tests {
     async fn overview_counts_existing_domain_records() {
         let state = test_state().await;
         let user = insert_user(&state, "overview-user").await;
-        let profile = insert_profile(&state, user.id(), "OverviewPlayer").await;
+        insert_profile(&state, user.id(), "OverviewPlayer").await;
         insert_texture(&state, user.id(), "overview-texture.png").await;
-        let now = Utc::now();
-        insert_session(
-            &state,
-            user.id(),
-            "overview-session",
-            now + Duration::hours(1),
-            None,
-        )
-        .await;
-        insert_yggdrasil_token(
-            &state,
-            user.id(),
-            "overview-token",
-            Some(profile.id),
-            now + Duration::hours(1),
-        )
-        .await;
+        sign_in_panel(&state, &user).await;
+        sign_in_launcher(&state, &user).await;
 
         let response = overview(&state).await.unwrap();
 
@@ -1438,86 +1417,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn overview_excludes_expired_revoked_and_temporarily_invalidated_auth_records() {
-        let state = test_state().await;
+    async fn overview_counts_only_live_sessions() {
+        let (state, clock) = audit_test_state().await;
         let user = insert_user(&state, "auth-boundary").await;
-        let profile = insert_profile(&state, user.id(), "BoundaryPlayer").await;
-        let now = Utc::now();
 
-        insert_session(
-            &state,
-            user.id(),
-            "active-session",
-            now + Duration::hours(1),
-            None,
-        )
-        .await;
-        insert_session(
-            &state,
-            user.id(),
-            "expired-session",
-            now - Duration::seconds(1),
-            None,
-        )
-        .await;
-        insert_session(
-            &state,
-            user.id(),
-            "revoked-session",
-            now + Duration::hours(1),
-            Some(now),
-        )
-        .await;
+        // Sessions issued now expire once the clock passes the longest lifetime a setting allows.
+        sign_in_panel(&state, &user).await;
+        sign_in_launcher(&state, &user).await;
+        clock.advance(Duration::days(400));
 
-        insert_yggdrasil_token(
-            &state,
-            user.id(),
-            "active-token",
-            Some(profile.id),
-            now + Duration::hours(1),
-        )
-        .await;
-        insert_yggdrasil_token(
-            &state,
-            user.id(),
-            "expired-token",
-            Some(profile.id),
-            now - Duration::seconds(1),
-        )
-        .await;
-        insert_yggdrasil_token(
-            &state,
-            user.id(),
-            "revoked-token",
-            Some(profile.id),
-            now + Duration::hours(1),
-        )
-        .await;
-        yggdrasil_token_repo::revoke_by_access_hash(state.writer_db(), "revoked-token")
+        sign_in_panel(&state, &user).await;
+        let signed_out = sign_in_panel(&state, &user).await;
+        let request = actix_web::test::TestRequest::default().to_http_request();
+        assert!(
+            sign_out(&state, &signed_out, &request).await.unwrap(),
+            "the second panel session should sign out"
+        );
+
+        sign_in_launcher(&state, &user).await;
+        let invalidated = sign_in_launcher(&state, &user).await;
+        session_flow::invalidate(&state, invalidated)
             .await
-            .unwrap();
-        insert_yggdrasil_token(
-            &state,
-            user.id(),
-            "temporarily-invalid-token",
-            Some(profile.id),
-            now + Duration::hours(1),
-        )
-        .await;
-        yggdrasil_token_repo::temporarily_invalidate_all_for_selected_profile(
-            state.writer_db(),
-            profile.id,
-        )
-        .await
-        .unwrap();
-        insert_yggdrasil_token(
-            &state,
-            user.id(),
-            "active-token-after-invalidation",
-            None,
-            now + Duration::hours(1),
-        )
-        .await;
+            .expect("the second launcher session should be invalidated");
 
         let response = overview(&state).await.unwrap();
 

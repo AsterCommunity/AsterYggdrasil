@@ -53,7 +53,7 @@ async fn processed_temp_file_is_removed_on_success_and_failure() {
         UserRole::User,
     )
     .await
-    .id;
+    .id();
 
     // Valid header with a body the sanitizer rejects after it has already
     // created the processed output file.
