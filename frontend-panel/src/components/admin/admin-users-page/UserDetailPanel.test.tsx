@@ -453,7 +453,7 @@ describe("UserDetailPanel", () => {
 
 		const toggle = screen.getByRole("switch", { name: "下次登录必须修改密码" });
 		expect(toggle).toBeChecked();
-		expect(toggle).toBeDisabled();
+		expect(toggle).toHaveAttribute("aria-disabled", "true");
 		fireEvent.click(toggle);
 
 		expect(onUpdate).not.toHaveBeenCalled();
