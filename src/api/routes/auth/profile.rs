@@ -44,7 +44,7 @@ pub async fn request_email_change(
         ensure_cookie_write_allowed(state.get_ref(), &req)?;
     }
     let info = local::request_email_change(state.get_ref(), user.id(), &body.new_email).await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id());
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log(
         state.get_ref(),
         &audit_ctx,
@@ -85,7 +85,7 @@ pub async fn resend_email_change(
     }
     let result = local::resend_email_change(state.get_ref(), user.id()).await?;
     if let Some(info) = result {
-        let audit_ctx = audit::AuditContext::from_request(&req, info.id);
+        let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, info.id);
         audit::log(
             state.get_ref(),
             &audit_ctx,

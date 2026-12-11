@@ -318,7 +318,7 @@ pub async fn confirm_contact_verification(
         Err(error) => return Err(error),
     };
 
-    let audit_ctx = audit::AuditContext::from_request(&req, result.user_id);
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, result.user_id);
     let action = match result.purpose {
         VerificationPurpose::RegisterActivation => audit::AuditAction::UserConfirmRegistration,
         VerificationPurpose::ContactChange => audit::AuditAction::UserConfirmEmailChange,
@@ -388,7 +388,7 @@ pub async fn request_password_reset(
     validate_request(&*body)?;
     let result = local::request_password_reset(state.get_ref(), &body.email).await?;
     if let Some(user) = result.user {
-        let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+        let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
         audit::log(
             state.get_ref(),
             &audit_ctx,
@@ -428,7 +428,7 @@ pub async fn confirm_password_reset(
     validate_request(&*body)?;
     let user =
         local::confirm_password_reset(state.get_ref(), &body.token, &body.new_password).await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     audit::log(
         state.get_ref(),
         &audit_ctx,
@@ -498,7 +498,7 @@ pub async fn accept_user_invitation(
     let user =
         user::invitation::accept_invitation(state.get_ref(), &path, &body.username, &body.password)
             .await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     audit::log(
         state.get_ref(),
         &audit_ctx,

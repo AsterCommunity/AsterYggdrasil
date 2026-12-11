@@ -127,7 +127,8 @@ pub async fn create_user(
     )
     .await?;
     let user = &output.user;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -183,7 +184,7 @@ pub async fn create_user_invitation(
     let admin_user_id = current_admin_user_id(&req)?;
     let invitation =
         user::invitation::create_invitation(state.get_ref(), &body.email, admin_user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, admin_user_id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, admin_user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -250,7 +251,8 @@ pub async fn revoke_user_invitation(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let invitation = user::invitation::revoke_invitation(state.get_ref(), *path).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -356,7 +358,8 @@ pub async fn update_user(
         },
     )
     .await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     let action = if body.status == Some(UserStatus::Disabled) {
         audit::AuditAction::AdminDisableUser
     } else {
@@ -405,7 +408,8 @@ pub async fn revoke_user_sessions(
     let user_id = *path;
     tracing::debug!(user_id, "admin revoking user sessions");
     let removed = user::admin::revoke_user_sessions(state.get_ref(), user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -448,7 +452,8 @@ pub async fn delete_user(
     let user_id = *path;
     tracing::debug!(user_id, "admin deleting user");
     let output = user::admin::delete_user(state.get_ref(), user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
