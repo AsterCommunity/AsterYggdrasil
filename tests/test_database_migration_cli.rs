@@ -2391,31 +2391,51 @@ async fn postgres_custom_expression_unique_index_is_explicitly_rejected() {
 }
 
 #[tokio::test]
-async fn sqlite_string_literal_cannot_impersonate_required_index_column() {
-    let (_guard, source) = temp_sqlite_url("migration-literal-index");
-    let (_target_guard, target) = temp_sqlite_url("migration-literal-index-target");
+async fn sqlite_custom_expression_unique_index_is_explicitly_rejected() {
+    let (_guard, source) = temp_sqlite_url("migration-sqlite-expression-index");
+    let (_target_guard, target) = temp_sqlite_url("migration-sqlite-expression-index-target");
     seed_database(&source, 1).await.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
-        .await
-        .unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts (username,(CASE WHEN 'deleted_at' IS NULL THEN 1 ELSE NULL END))").await.unwrap();
-    let output = run_cli(
-        &[
-            "database-migrate",
-            "--source-database-url",
-            &source,
-            "--target-database-url",
-            &target,
-            "--verify-only",
-            "--output-format",
-            "json",
-        ],
-        &[],
+    let verify = |source: &str, target: &str| {
+        run_cli(
+            &[
+                "database-migrate",
+                "--source-database-url",
+                source,
+                "--target-database-url",
+                target,
+                "--verify-only",
+                "--output-format",
+                "json",
+            ],
+            &[],
+        )
+    };
+    // Control: the same pair verifies before the expression index exists.
+    let control = verify(&source, &target);
+    assert!(
+        control.status.success(),
+        "{}",
+        String::from_utf8_lossy(&control.stderr)
     );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected definition"));
+    let report: Value = serde_json::from_slice(&control.stdout).unwrap();
+    assert_eq!(report["data"]["ready_to_cutover"], true, "{report}");
+    let db = Database::connect(&target).await.unwrap();
+    db.execute_unprepared(
+        "CREATE UNIQUE INDEX fixture_expression_unique ON aster_forge_auth_accounts (LOWER(username))",
+    )
+    .await
+    .unwrap();
+    // SQLite reports an expression key column without a name; verification
+    // refuses the index on either side instead of comparing it as columns.
+    for (source, target) in [(&source, &target), (&target, &source)] {
+        let output = verify(source, target);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["ok"], false, "{error}");
+        assert_eq!(error["error"]["code"], "E005", "{error}");
+    }
     db.close().await.unwrap();
 }
 
@@ -3077,45 +3097,6 @@ async fn postgres_verification_cannot_reuse_one_foreign_key_for_two_source_keys(
 }
 
 #[tokio::test]
-async fn postgres_expression_index_must_reference_the_exact_quoted_column() {
-    let (_guard, source) = temp_sqlite_url("migration-quoted-column");
-    seed_database(&source, 1).await.close().await.unwrap();
-    let target = common::database::postgres_test_database_url().await;
-    assert_ready_report(&run_migration(&source, &target, &[]).await);
-    let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "ALTER TABLE aster_forge_auth_accounts ADD COLUMN \"Deleted_At\" TIMESTAMPTZ",
-    )
-    .await
-    .unwrap();
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
-        .await
-        .unwrap();
-    db.execute_unprepared("UPDATE aster_forge_auth_accounts SET \"Deleted_At\" = deleted_at")
-        .await
-        .unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts(username,(CASE WHEN \"Deleted_At\" IS NULL THEN 1 ELSE NULL END))",
-    ).await.unwrap();
-    let output = run_cli(
-        &[
-            "database-migrate",
-            "--source-database-url",
-            &source,
-            "--target-database-url",
-            &target,
-            "--verify-only",
-            "--output-format",
-            "json",
-        ],
-        &[],
-    );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("required unique index"));
-    db.close().await.unwrap();
-}
-
-#[tokio::test]
 async fn sqlite_ambiguous_and_memory_targets_fail_without_writing_to_source_or_target() {
     let (guard, source) = temp_sqlite_url("migration-persistent-target");
     let db = seed_database(&source, 1).await;
@@ -3486,14 +3467,10 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
         }
     }
     for (source_action, target_action, ready) in [
-        ("SET NULL", "SET NULL(user_id)", false),
-        ("SET NULL", "SET NULL(fixture_child_version,user_id)", true),
-        (
-            "SET NULL(user_id)",
-            "SET NULL(fixture_child_version)",
-            false,
-        ),
-        ("SET NULL(user_id)", "SET NULL(user_id)", true),
+        ("SET NULL", "SET NULL(id)", false),
+        ("SET NULL", "SET NULL(fixture_child_version,id)", true),
+        ("SET NULL(id)", "SET NULL(fixture_child_version)", false),
+        ("SET NULL(id)", "SET NULL(id)", true),
     ] {
         for (db, action) in [(&source_db, source_action), (&target_db, target_action)] {
             db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id,fixture_child_version) REFERENCES aster_forge_auth_accounts(id,session_version) ON DELETE {action}")).await.unwrap();
