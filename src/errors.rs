@@ -608,6 +608,53 @@ impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
     }
 }
 
+/// Forge's account flows, by variant: a product hook's own error comes back as it was, the
+/// stores' database failures keep Forge's outcome classification, a busy password worker asks the
+/// client to retry, a new address taken meanwhile is the address-exists answer, and everything
+/// else (a corrupt row, a refused key, a flow Yggdrasil never switches off) is internal.
+impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
+    fn from(value: aster_forge_auth::flows::FlowError<AsterError>) -> Self {
+        use aster_forge_audit::AuditLogStoreError;
+        use aster_forge_auth::credentials::PasswordWorkError;
+        use aster_forge_auth::flows::FlowError;
+        use aster_forge_auth::verification::{CooldownStoreError, VerificationStoreError};
+        use aster_forge_db::lock::StampError;
+        use aster_forge_mail::MailOutboxStoreError;
+        match value {
+            FlowError::Hook(error) => error,
+            FlowError::Accounts(error) => Self::from(error),
+            FlowError::Tokens(VerificationStoreError::Database(error))
+            | FlowError::Cooldowns(CooldownStoreError::Database(error))
+            | FlowError::Outbox(
+                MailOutboxStoreError::Database(error)
+                | MailOutboxStoreError::AfterInsert(StampError::Database(error)),
+            )
+            | FlowError::Audit(
+                AuditLogStoreError::Database(error)
+                | AuditLogStoreError::AfterInsert(StampError::Database(error)),
+            )
+            | FlowError::Database(error) => Self::from(error),
+            FlowError::PasswordWork(PasswordWorkError::Busy) => {
+                Self::runtime_unavailable_retryable(value.to_string())
+            }
+            FlowError::AddressTakenMeanwhile => Self::validation_error_code(
+                crate::api::error_code::AsterErrorCode::AuthEmailExists,
+                "email already in use",
+            ),
+            FlowError::Tokens(_)
+            | FlowError::Cooldowns(_)
+            | FlowError::Outbox(_)
+            | FlowError::Audit(_)
+            | FlowError::DeliveryKey(_)
+            | FlowError::KeyTaken
+            | FlowError::PasswordWork(_)
+            | FlowError::ConflictingChanges
+            | FlowError::Disabled
+            | FlowError::NotAwaitingActivation => Self::internal_error(value.to_string()),
+        }
+    }
+}
+
 /// Opening the database at startup: a refused configuration or an
 /// unsupported server is a configuration error, an unreachable server a
 /// connection error.

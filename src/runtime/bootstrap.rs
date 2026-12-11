@@ -13,6 +13,8 @@ use std::sync::Arc;
 pub struct BootstrappedRuntime {
     /// Prepared product runtime state.
     pub state: crate::runtime::AppState,
+    /// The account flows' worker, which the role's components run.
+    pub flow_worker: crate::runtime::accounts::FlowWorker,
     _logging: aster_forge_logging::LoggingGuard,
 }
 
@@ -39,10 +41,11 @@ pub async fn bootstrap(
         .init(notes)
         .map_err(|error| crate::errors::AsterError::config_error(error.to_string()))?;
 
-    let state = crate::runtime::startup::common::prepare_common_state(config).await?;
+    let prepared = crate::runtime::startup::common::prepare_common_state(config).await?;
 
     Ok(BootstrappedRuntime {
-        state,
+        state: prepared.state,
+        flow_worker: prepared.flow_worker,
         _logging: logging,
     })
 }

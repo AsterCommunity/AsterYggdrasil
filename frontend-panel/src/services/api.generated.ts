@@ -6966,7 +6966,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
+        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "runtime_task_unactivated_account_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.

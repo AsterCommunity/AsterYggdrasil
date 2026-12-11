@@ -5,9 +5,7 @@ use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::AccountKernel;
-use crate::services::mail::outbox::{
-    MailOutbox, OutboxMailHandler, OutboxMailHandlerParts, mail_outbox,
-};
+use crate::services::mail::outbox::MailOutbox;
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
@@ -118,6 +116,9 @@ pub struct AppStateParts {
     pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
     /// Forge's scheduled task store.
     pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
+    /// The mail outbox dispatcher, built before the account kernel, whose flows notify its
+    /// wakeup.
+    pub mail_outbox: MailOutbox,
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
@@ -144,17 +145,6 @@ impl AppState {
         );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
-        let mail_outbox = mail_outbox(
-            parts.mail_outbox_store.clone(),
-            OutboxMailHandler::new(OutboxMailHandlerParts {
-                runtime_config: Arc::clone(&parts.runtime_config),
-                system_config: parts.system_config.clone(),
-                mail_sender: Arc::clone(&parts.mail_sender),
-                audit_writer: Arc::clone(&parts.audit_writer),
-                audit_store: parts.audit_store.clone(),
-            }),
-        );
-
         Ok(Self {
             db_handles: parts.db_handles,
             config: parts.config,
@@ -169,7 +159,7 @@ impl AppState {
             audit_store: parts.audit_store,
             system_config: parts.system_config,
             mail_outbox_store: parts.mail_outbox_store,
-            mail_outbox,
+            mail_outbox: parts.mail_outbox,
             clock: parts.clock,
             runtime_lease_store: parts.runtime_lease_store,
             scheduled_task_store: parts.scheduled_task_store,

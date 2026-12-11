@@ -301,6 +301,10 @@ mod tests {
                 SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
                 TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
             ),
+            (
+                SystemRuntimeTaskKind::UnactivatedAccountCleanup,
+                TaskPresentationCode::RuntimeTaskUnactivatedAccountCleanup,
+            ),
         ] {
             let presentation = build_task_presentation(
                 &TaskPayload::SystemRuntime(RuntimeTaskPayload {

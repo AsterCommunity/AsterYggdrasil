@@ -3,18 +3,29 @@ use std::sync::Arc;
 use crate::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
+use crate::runtime::accounts::{AccountKernel, AccountKernelInputs, FlowWorker};
 use crate::runtime::{AppState, AppStateParts};
+use crate::services::mail::outbox::{OutboxMailHandler, OutboxMailHandlerParts, mail_outbox};
 use crate::texture_storage;
 use aster_forge_audit::AuditLogStore;
 use aster_forge_config::system::{SystemConfigStore, SystemConfigStoreConfig};
 use aster_forge_db::schema::ForgeStore;
 use aster_forge_mail::MailOutboxStore;
 
+/// The state every serve role shares, and the account flows' worker, which the role's
+/// components run.
+pub struct PreparedState {
+    /// The assembled state.
+    pub state: AppState,
+    /// The account flows' worker ([`crate::runtime::accounts::flow_worker_component`]).
+    pub flow_worker: FlowWorker,
+}
+
 /// Builds the [`AppState`] shared by every serve role: prepares the runtime
 /// temp dir, re-runs config validation at the runtime entry, then wires
 /// database handles, runtime config, cache, texture storage, mail, audit,
 /// metrics, and config sync into one assembled state.
-pub async fn prepare_common_state(config: Arc<Config>) -> Result<AppState> {
+pub async fn prepare_common_state(config: Arc<Config>) -> Result<PreparedState> {
     aster_forge_runtime::ensure_runtime_temp_dir(&config.server.temp_dir)
         .await
         .map_err(|error| {
@@ -47,7 +58,7 @@ async fn prepare_state(
     config: Arc<Config>,
     metrics: &aster_forge_metrics::SharedMetricsRecorder,
     config_sync: aster_forge_config::system::ConfigSyncRuntime,
-) -> Result<AppState> {
+) -> Result<PreparedState> {
     let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
         Arc::new(aster_forge_utils::time::SystemClock);
     let clock = aster_forge_db::clock::Clock::new(Arc::clone(&time_source));
@@ -82,28 +93,42 @@ async fn prepare_state(
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
-    let accounts = crate::runtime::accounts::AccountKernel::connect(
-        &database.ready,
-        crate::runtime::accounts::AccountKernelInputs {
-            auth: &config.auth,
-            registration_window: crate::runtime::accounts::registration_window(&runtime_config)?,
-            rate_limit_enabled: config.rate_limit.enabled,
-            cache: Arc::clone(&cache),
-            time_source: Arc::clone(&time_source),
-        },
-    )
-    .await?;
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
         &config.rate_limit,
-        time_source,
+        Arc::clone(&time_source),
     )
     .await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = Arc::new(aster_forge_audit::AuditWriter::new(audit_store.clone()));
     let mail_sender = crate::services::mail::sender::runtime_sender(runtime_config.clone());
-    AppState::from_parts(AppStateParts {
+    let mail_outbox = mail_outbox(
+        mail_outbox_store.clone(),
+        OutboxMailHandler::new(OutboxMailHandlerParts {
+            runtime_config: Arc::clone(&runtime_config),
+            system_config: system_config.clone(),
+            mail_sender: Arc::clone(&mail_sender),
+            audit_writer: Arc::clone(&audit_writer),
+            audit_store: audit_store.clone(),
+        }),
+    );
+    let (accounts, flow_worker) = AccountKernel::connect(
+        &database.ready,
+        AccountKernelInputs {
+            auth: &config.auth,
+            master_key: &config.secrets.master_key,
+            runtime_config: &runtime_config,
+            runtime_id: config_sync.runtime_id().clone(),
+            audit_store: &audit_store,
+            mail_wakeup: mail_outbox.wakeup().clone(),
+            rate_limit_enabled: config.rate_limit.enabled,
+            cache: Arc::clone(&cache),
+            time_source,
+        },
+    )
+    .await?;
+    let state = AppState::from_parts(AppStateParts {
         db_handles,
         config,
         runtime_config,
@@ -125,9 +150,11 @@ async fn prepare_state(
             &database.ready,
             (),
         )?,
+        mail_outbox,
         rate_limiter,
         accounts,
-    })
+    })?;
+    Ok(PreparedState { state, flow_worker })
 }
 
 async fn create_runtime_cache(
@@ -208,7 +235,8 @@ mod observability_startup_tests {
 
         let state = prepare_common_state(Arc::new(config))
             .await
-            .expect("runtime state should prepare with an isolated SQLite database");
+            .expect("runtime state should prepare with an isolated SQLite database")
+            .state;
 
         #[cfg(feature = "metrics")]
         assert!(

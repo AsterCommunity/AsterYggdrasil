@@ -5,6 +5,7 @@
 pub mod shared;
 
 mod contact_verification;
+mod flow_policy;
 mod password_change;
 mod registration;
 mod session;
@@ -18,6 +19,7 @@ pub use contact_verification::{
     confirm_password_reset, request_email_change, request_password_reset, resend_email_change,
     resend_register_activation,
 };
+pub use flow_policy::flow_policy;
 pub use password_change::{change_password, change_password_with_audit};
 pub use registration::{
     RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,

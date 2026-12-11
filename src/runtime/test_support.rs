@@ -14,11 +14,12 @@ use aster_forge_mail::MailOutboxStore;
 use aster_forge_mail::testing::MemoryMailSender;
 use aster_forge_utils::id::RuntimeId;
 
-use super::accounts::{AccountKernel, AccountKernelInputs, registration_window};
+use super::accounts::{AccountKernel, AccountKernelInputs, FlowWorker};
 use super::state::{AppState, AppStateParts};
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
 use crate::config::{Config, PRODUCT_NAMESPACE, RuntimeConfig};
+use crate::services::mail::outbox::{OutboxMailHandler, OutboxMailHandlerParts, mail_outbox};
 
 /// A GCRA limiter on its own memory cache, as startup builds one on the
 /// configured cache.
@@ -75,11 +76,31 @@ pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>
 }
 
 /// [`setup_state_with_config`] whose mail goes to `mailbox`, for tests that read what was sent.
+/// The account flows' worker runs on the test's runtime until the runtime ends.
 pub async fn setup_state_with_mailbox(
     database: TestDatabase,
     config: Arc<Config>,
     mailbox: MemoryMailSender,
 ) -> AppState {
+    let (state, flow_worker) = state_and_flow_worker(database, config, mailbox).await;
+    tokio::spawn(flow_worker.run(std::future::pending()));
+    state
+}
+
+/// The test state and the account flows' worker, not yet running, for tests that run it as
+/// startup does (the role's components).
+pub async fn setup_state_and_flow_worker(
+    database: TestDatabase,
+    config: Arc<Config>,
+) -> (AppState, FlowWorker) {
+    state_and_flow_worker(database, config, MemoryMailSender::default()).await
+}
+
+async fn state_and_flow_worker(
+    database: TestDatabase,
+    config: Arc<Config>,
+    mailbox: MemoryMailSender,
+) -> (AppState, FlowWorker) {
     let TestDatabase { db, ready, clock } = database;
     let system_config = system_config_store(&ready);
     let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
@@ -113,7 +134,34 @@ pub async fn setup_state_with_mailbox(
     )
     .await
     .expect("the test rate limiter should start");
-    let accounts = account_kernel(&ready, &config, &runtime_config, Arc::clone(&cache)).await;
+    let audit_writer = Arc::new(AuditWriter::new(audit_store.clone()));
+    let mail_sender = mailbox.sender();
+    let mail_outbox = mail_outbox(
+        mail_outbox_store.clone(),
+        OutboxMailHandler::new(OutboxMailHandlerParts {
+            runtime_config: Arc::clone(&runtime_config),
+            system_config: system_config.clone(),
+            mail_sender: Arc::clone(&mail_sender),
+            audit_writer: Arc::clone(&audit_writer),
+            audit_store: audit_store.clone(),
+        }),
+    );
+    let (accounts, flow_worker) = AccountKernel::connect(
+        &ready,
+        AccountKernelInputs {
+            auth: &config.auth,
+            master_key: &config.secrets.master_key,
+            runtime_config: &runtime_config,
+            runtime_id: RuntimeId::generate(),
+            audit_store: &audit_store,
+            mail_wakeup: mail_outbox.wakeup().clone(),
+            rate_limit_enabled: config.rate_limit.enabled,
+            cache: Arc::clone(&cache),
+            time_source: Arc::new(aster_forge_utils::time::SystemClock),
+        },
+    )
+    .await
+    .expect("the account kernel should connect in test state");
 
     let state = AppState::from_parts(AppStateParts {
         db_handles,
@@ -122,10 +170,10 @@ pub async fn setup_state_with_mailbox(
         cache,
         texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
             .expect("test object storage should initialize"),
-        mail_sender: mailbox.sender(),
+        mail_sender,
         config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: Arc::new(AuditWriter::new(audit_store.clone())),
+        audit_writer,
         audit_store,
         system_config,
         mail_outbox_store,
@@ -134,6 +182,7 @@ pub async fn setup_state_with_mailbox(
             .expect("the test runtime lease store should connect"),
         scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
             .expect("the test scheduled task store should connect"),
+        mail_outbox,
         rate_limiter,
         accounts,
     })
@@ -148,29 +197,7 @@ pub async fn setup_state_with_mailbox(
         .await
         .expect("test audit writer should start");
 
-    state
-}
-
-/// Forge's account kernel on a migrated test database, as startup connects it.
-pub async fn account_kernel(
-    ready: &ForgeReady,
-    config: &Config,
-    runtime_config: &RuntimeConfig,
-    cache: Arc<dyn aster_forge_cache::CacheBackend>,
-) -> AccountKernel {
-    AccountKernel::connect(
-        ready,
-        AccountKernelInputs {
-            auth: &config.auth,
-            registration_window: registration_window(runtime_config)
-                .expect("the default activation lifetime is a registration window"),
-            rate_limit_enabled: config.rate_limit.enabled,
-            cache,
-            time_source: Arc::new(aster_forge_utils::time::SystemClock),
-        },
-    )
-    .await
-    .expect("the account kernel should connect in test state")
+    (state, flow_worker)
 }
 
 /// Forge's system config store on a migrated test database, with the product registry, as

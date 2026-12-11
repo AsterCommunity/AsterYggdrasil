@@ -22,7 +22,11 @@ use crate::runtime::role::{RoleHealth, ServeRole};
 use crate::services::mail::outbox::OutboxMailHandler;
 
 /// Assembles and runs the Forge runtime from prepared product state.
-pub async fn run(state: crate::runtime::AppState, role: ServeRole) -> io::Result<()> {
+pub async fn run(
+    state: crate::runtime::AppState,
+    flow_worker: crate::runtime::accounts::FlowWorker,
+    role: ServeRole,
+) -> io::Result<()> {
     let host = state.config.server.host.clone();
     let port = state.config.server.port;
     let workers = http_worker_count(state.config.server.workers, role.serves_api());
@@ -43,7 +47,7 @@ pub async fn run(state: crate::runtime::AppState, role: ServeRole) -> io::Result
     let metrics_data: web::Data<dyn aster_forge_metrics::MetricsRecorder> =
         web::Data::from(state.get_ref().metrics.clone());
     let app_state = state.get_ref();
-    let components = RoleComponents::new(&state, role).map_err(io::Error::other)?;
+    let components = RoleComponents::new(&state, flow_worker, role).map_err(io::Error::other)?;
 
     let runtime = aster_forge_runtime::AsterRuntime::builder()
         .component(crate::api::http::http_component(
@@ -73,12 +77,13 @@ pub async fn run(state: crate::runtime::AppState, role: ServeRole) -> io::Result
 
 /// The components a role runs besides its HTTP service, registered in this order: maintenance,
 /// the task consumers and the leased scheduled group (task-consuming roles), the mail outbox
-/// (task-consuming roles), audit, the database, and the role marker.
+/// (task-consuming roles), the account flows' worker, audit, the database, and the role marker.
 struct RoleComponents {
     maintenance: BackgroundTaskComponent,
     consumers: Option<BackgroundTaskComponent>,
     scheduled: Option<BackgroundTaskComponent>,
     mail: Option<MailOutboxComponent<OutboxMailHandler>>,
+    account_flows: BackgroundTaskComponent,
     audit: aster_forge_audit::AuditComponent<AppState>,
     database: aster_forge_runtime::DatabaseRuntimeComponent,
     /// The queue consumers' and the mail outbox runner's statuses, for the role's health.
@@ -94,7 +99,11 @@ impl RoleComponents {
     ///
     /// # Errors
     /// Returns the task error when the task consumer's lease policy is refused.
-    fn new(state: &web::Data<AppState>, role: ServeRole) -> crate::errors::Result<Self> {
+    fn new(
+        state: &web::Data<AppState>,
+        flow_worker: crate::runtime::accounts::FlowWorker,
+        role: ServeRole,
+    ) -> crate::errors::Result<Self> {
         let app_state = state.get_ref();
         let consumers = role
             .consumes_tasks()
@@ -120,6 +129,7 @@ impl RoleComponents {
             consumers,
             scheduled,
             mail,
+            account_flows: crate::runtime::accounts::flow_worker_component(flow_worker),
             audit: crate::services::ops::audit::runtime::audit_runtime_component(
                 app_state,
                 audit_after,
@@ -148,6 +158,7 @@ impl RuntimeComponentBundle for RoleComponents {
             registry.register_bundle(mail);
         }
         registry
+            .register_bundle(self.account_flows)
             .register_bundle(self.audit)
             .register_bundle(self.database);
         register_role_marker(registry, self.initialized);
@@ -219,6 +230,7 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT,
                 crate::components::SCHEDULED_TASKS_COMPONENT,
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT,
+                crate::components::ACCOUNT_FLOWS_COMPONENT,
                 aster_forge_audit::AUDIT_COMPONENT,
                 aster_forge_runtime::DATABASE_COMPONENT,
                 "process_role",
@@ -231,6 +243,7 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT.to_string(),
                 crate::components::SCHEDULED_TASKS_COMPONENT.to_string(),
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT.to_string(),
+                crate::components::ACCOUNT_FLOWS_COMPONENT.to_string(),
                 aster_forge_audit::AUDIT_COMPONENT.to_string(),
             ],
         );
@@ -257,6 +270,7 @@ mod tests {
             &registry,
             vec![
                 aster_forge_tasks::BACKGROUND_TASKS_COMPONENT.to_string(),
+                crate::components::ACCOUNT_FLOWS_COMPONENT.to_string(),
                 aster_forge_audit::AUDIT_COMPONENT.to_string(),
             ],
         );
@@ -285,6 +299,7 @@ mod tests {
                 crate::components::TASK_CONSUMERS_COMPONENT.to_string(),
                 crate::components::SCHEDULED_TASKS_COMPONENT.to_string(),
                 aster_forge_mail::MAIL_OUTBOX_COMPONENT.to_string(),
+                crate::components::ACCOUNT_FLOWS_COMPONENT.to_string(),
                 aster_forge_audit::AUDIT_COMPONENT.to_string(),
             ],
         );
@@ -312,9 +327,14 @@ mod tests {
     }
 
     async fn role_registry(role: ServeRole) -> aster_forge_runtime::RuntimeComponentRegistry {
-        let state: AppState = crate::runtime::test_support::setup_state().await;
-        let components = super::RoleComponents::new(&actix_web::web::Data::new(state), role)
-            .expect("the role's components should build");
+        let (state, flow_worker) = crate::runtime::test_support::setup_state_and_flow_worker(
+            crate::runtime::test_support::connect_in_memory().await,
+            std::sync::Arc::new(crate::config::Config::default()),
+        )
+        .await;
+        let components =
+            super::RoleComponents::new(&actix_web::web::Data::new(state), flow_worker, role)
+                .expect("the role's components should build");
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
         registry.register_bundle(components);
         registry

@@ -17,12 +17,14 @@ fn database_shutdown_dependencies(consumes_tasks: bool) -> &'static [&'static st
             crate::components::TASK_CONSUMERS_COMPONENT,
             crate::components::SCHEDULED_TASKS_COMPONENT,
             aster_forge_mail::MAIL_OUTBOX_COMPONENT,
+            crate::components::ACCOUNT_FLOWS_COMPONENT,
             aster_forge_audit::AUDIT_COMPONENT,
         ]
     } else {
         // An api-only role runs no mail outbox component.
         &[
             aster_forge_tasks::BACKGROUND_TASKS_COMPONENT,
+            crate::components::ACCOUNT_FLOWS_COMPONENT,
             aster_forge_audit::AUDIT_COMPONENT,
         ]
     }

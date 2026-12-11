@@ -76,6 +76,7 @@
 				"runtime_task_auth_session_cleanup": "Auth session cleanup",
 				"runtime_task_background_task_dispatch": "Background task dispatch",
 				"runtime_task_contact_verification_token_cleanup": "Contact verification token cleanup",
+				"runtime_task_unactivated_account_cleanup": "Unactivated account cleanup",
 				"runtime_task_external_auth_flow_cleanup": "External auth flow cleanup",
 				"runtime_task_mail_outbox_dispatch": "Mail outbox dispatch",
 				"runtime_task_system_health_check": "System health check",

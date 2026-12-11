@@ -328,6 +328,7 @@ async fn save_config(
             })
             .await?;
         state.runtime_config().values().apply(saved.clone());
+        state.accounts().refresh_flow_policy(state.runtime_config());
         state
             .config_sync()
             .publish_reload([saved.key.clone()])

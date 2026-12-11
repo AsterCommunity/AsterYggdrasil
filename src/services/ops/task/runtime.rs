@@ -64,8 +64,12 @@ pub enum SystemRuntimeTaskKind {
     YggdrasilStorageConsistencyCheck,
     /// Removes orphaned texture objects left by failed uploads.
     YggdrasilTextureCleanup,
-    /// Deletes expired contact verification tokens.
+    /// Deletes expired contact verification tokens. No longer scheduled: Forge's account flows
+    /// own the links; kept so stored runs still decode.
     ContactVerificationTokenCleanup,
+    /// Removes the accounts whose registration window ended without an activation, and frees
+    /// the names their registrations held.
+    UnactivatedAccountCleanup,
 }
 
 aster_forge_tasks::runtime_task_registry! {
@@ -122,6 +126,11 @@ aster_forge_tasks::runtime_task_registry! {
                 wire: "contact-verification-token-cleanup",
                 display: "Contact verification token cleanup",
                 presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
+            },
+            super::SystemRuntimeTaskKind::UnactivatedAccountCleanup => {
+                wire: "unactivated-account-cleanup",
+                display: "Unactivated account cleanup",
+                presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskUnactivatedAccountCleanup,
             },
         }
     }
@@ -738,6 +747,7 @@ mod wire_tests {
             SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
             SystemRuntimeTaskKind::YggdrasilTextureCleanup,
             SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
+            SystemRuntimeTaskKind::UnactivatedAccountCleanup,
         ];
         let mut seen = std::collections::HashSet::new();
         for kind in kinds {

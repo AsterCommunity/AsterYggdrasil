@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::components::{SCHEDULED_TASKS_COMPONENT, TASK_CONSUMERS_COMPONENT};
 use crate::errors::Result;
-use crate::runtime::{AppState, SharedRuntimeState};
+use crate::runtime::{AccountRuntimeState as _, AppState, SharedRuntimeState};
 use crate::services::ops::task::{
     FallbackTaskConsumer, RuntimeTaskRunOutcome, SystemRuntimeTaskKind,
 };
@@ -17,6 +17,9 @@ use aster_forge_tasks::{BackgroundTaskComponent, BackgroundTasks};
 use aster_forge_utils::reverse_dns::ReverseDns;
 
 const MAINTENANCE_CLEANUP_JITTER_CAP: Duration = Duration::from_secs(30);
+/// How many expired registrations one cleanup run releases at most; the next run goes on.
+const UNACTIVATED_ACCOUNT_CLEANUP_BATCH: std::num::NonZeroU32 =
+    std::num::NonZeroU32::new(500).expect("the unactivated account cleanup batch is not zero");
 /// The lease the leased scheduled maintenance group runs under: one holder in the cluster.
 const BACKGROUND_TASK_RUNTIME_LEASE_ID: ReverseDns =
     ReverseDns::new("com.astercosm.yggdrasil.background-tasks");
@@ -129,10 +132,10 @@ pub fn scheduled_tasks_component(
                             run_yggdrasil_texture_cleanup,
                         );
                         runtime.scheduled(
-                            SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
+                            SystemRuntimeTaskKind::UnactivatedAccountCleanup,
                             maintenance_cleanup_interval_for_web_state,
                             Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                            run_contact_verification_token_cleanup,
+                            run_unactivated_account_cleanup,
                         );
                     })
                     .await;
@@ -304,22 +307,30 @@ async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> RuntimeTa
     }
 }
 
-async fn run_contact_verification_token_cleanup(
-    state: web::Data<AppState>,
-) -> RuntimeTaskRunOutcome {
-    match crate::services::auth::local::cleanup_expired_contact_verification_tokens(state.get_ref())
+async fn run_unactivated_account_cleanup(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
+    match state
+        .accounts()
+        .flows()
+        .delete_unactivated(UNACTIVATED_ACCOUNT_CLEANUP_BATCH)
         .await
     {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired contact verification tokens");
+        Ok(removed) if removed.accounts > 0 || removed.holds > 0 || removed.skipped > 0 => {
+            tracing::info!(
+                accounts = removed.accounts,
+                holds = removed.holds,
+                kept = removed.kept,
+                skipped = removed.skipped,
+                "removed unactivated registrations"
+            );
             RuntimeTaskRunOutcome::succeeded(Some(format!(
-                "cleaned up {count} expired contact verification tokens"
+                "removed {} unactivated accounts, released {} other names, kept {}, skipped {}",
+                removed.accounts, removed.holds, removed.kept, removed.skipped
             )))
         }
         Ok(_) => RuntimeTaskRunOutcome::quiet(),
         Err(error) => RuntimeTaskRunOutcome::failed(
-            Some("Contact verification token cleanup failed".to_string()),
-            error.to_string(),
+            Some("Unactivated account cleanup failed".to_string()),
+            crate::errors::AsterError::from(error).to_string(),
         ),
     }
 }
