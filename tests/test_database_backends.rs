@@ -605,49 +605,6 @@ async fn assert_rewritten_permission_rows(db: &DatabaseConnection, backend: DbBa
     );
 }
 
-/// Asserts the rows match the legacy seed exactly after `down` runs.
-async fn assert_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend) {
-    let operator_scopes = db
-        .query_all_raw(Statement::from_string(
-            backend,
-            "SELECT scope FROM user_operator_scopes ORDER BY scope",
-        ))
-        .await
-        .expect("operator scopes should query after rollback");
-    let operator_scopes: Vec<String> = operator_scopes
-        .into_iter()
-        .map(|row| {
-            row.try_get_by_index::<String>(0)
-                .expect("operator scope value should decode")
-        })
-        .collect();
-    assert_eq!(
-        operator_scopes,
-        vec!["overview".to_string(), "users".to_string()],
-        "operator scopes should fold back to legacy short names"
-    );
-
-    let ban_scopes = db
-        .query_all_raw(Statement::from_string(
-            backend,
-            "SELECT scopes FROM user_bans WHERE user_id = 1",
-        ))
-        .await
-        .expect("ban scopes should query after rollback");
-    let ban_scopes: Vec<String> = ban_scopes
-        .into_iter()
-        .map(|row| {
-            row.try_get_by_index::<String>(0)
-                .expect("ban scopes value should decode")
-        })
-        .collect();
-    assert_eq!(
-        ban_scopes,
-        vec![r#"["texture_upload","yggdrasil_access"]"#.to_string()],
-        "ban scope arrays should fold back to legacy short names"
-    );
-}
-
 async fn assert_operator_scope_column_width(
     db: &DatabaseConnection,
     backend: DbBackend,
