@@ -205,16 +205,16 @@ async fn spawned_queue_consumer_executes_enqueued_preview_and_reports_ready() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 202);
 
-    let statuses = aster_yggdrasil::services::ops::task::consumer_statuses();
-    assert_eq!(statuses.len(), 1, "one fallback lane, one runner status");
-    let stop = tokio_util::sync::CancellationToken::new();
-    let mut tasks = aster_forge_tasks::BackgroundTasks::new();
-    aster_yggdrasil::services::ops::task::spawn_consumers(
+    // The role's queue consumer component, registered as a server process registers it: its
+    // runners start on registration and stop on the registry's shutdown token.
+    let component = aster_yggdrasil::runtime::tasks::task_consumers_component(
         actix_web::web::Data::new(state.clone()),
-        statuses.clone(),
-        stop.clone(),
-        &mut tasks,
-    );
+    )
+    .expect("the queue consumer component should build");
+    let statuses = component.consumer_statuses();
+    assert_eq!(statuses.len(), 1, "one fallback lane, one runner status");
+    let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
+    registry.register_bundle(component);
 
     // The runner's startup claim must pick the enqueued task up without any
     // explicit wakeup and drive it to a successful preview render.
@@ -248,10 +248,18 @@ async fn spawned_queue_consumer_executes_enqueued_preview_and_reports_ready() {
         "a claiming runner must report ready for health probes"
     );
 
-    stop.cancel();
-    tasks.shutdown().await;
+    registry.shutdown_token().cancel();
+    let stopped = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while statuses
+            .iter()
+            .any(aster_forge_tasks::TaskRuntimeStatus::ready)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
     assert!(
-        statuses.iter().all(|status| !status.ready()),
+        stopped.is_ok(),
         "stopped runners must leave readiness so orchestrators rotate the instance"
     );
 }

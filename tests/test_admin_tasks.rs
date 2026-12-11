@@ -181,25 +181,22 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let creator_token = register_user!(
+    let _creator_token = register_user!(
         app,
         "task-creator",
         "task-creator@example.com",
         "password1234"
     );
-    let creator = aster_yggdrasil::services::auth::local::current_user_from_token(
-        &state_for_insert,
-        &creator_token,
-    )
-    .await
-    .expect("creator user should resolve");
+    let creator = common::accounts::account_by_identifier(&state_for_insert, "task-creator")
+        .await
+        .expect("creator user should resolve");
 
     let retry_task_id = insert_task(
         &state_for_insert,
         TestTaskInsert::new(BackgroundTaskStatus::Failed, "Retryable task")
             .finished_at(Utc::now() - Duration::minutes(10))
             .failure_can_retry(Some(true))
-            .creator_user_id(creator.id),
+            .creator_user_id(creator.id()),
     )
     .await;
     let cleanup_task_id = insert_task(
@@ -220,7 +217,7 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
     assert_eq!(body["data"]["items"][0]["id"], retry_task_id);
     assert_eq!(body["data"]["items"][0]["status"], "failed");
     assert_eq!(body["data"]["items"][0]["can_retry"], true);
-    assert_eq!(body["data"]["items"][0]["creator_user_id"], creator.id);
+    assert_eq!(body["data"]["items"][0]["creator_user_id"], creator.id());
     assert_eq!(
         body["data"]["items"][0]["creator"]["username"],
         "task-creator"
