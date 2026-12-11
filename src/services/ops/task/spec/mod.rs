@@ -227,7 +227,11 @@ mod tests {
         );
         let adapter = TaskSpecAdapter::<SystemRuntimeTask>::new();
         let error = adapter.decode_payload(&bad_payload).unwrap_err();
-        assert!(error.to_string().contains("parse payload for task #7"));
+        // Forge's codec error names the step; the task id is a field, not text.
+        assert!(
+            error.to_string().contains("parsing the stored payload"),
+            "{error}"
+        );
 
         let bad_result = task_model(
             BackgroundTaskKind::SystemRuntime,
@@ -238,7 +242,10 @@ mod tests {
             Some(StoredTaskResult("not json".to_string())),
         );
         let error = adapter.decode_result(&bad_result).unwrap_err();
-        assert!(error.to_string().contains("parse result for task #7"));
+        assert!(
+            error.to_string().contains("parsing the stored result"),
+            "{error}"
+        );
     }
 
     #[test]

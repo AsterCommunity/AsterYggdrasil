@@ -821,6 +821,7 @@ async fn delete_recording_orphan_cleanup(
 }
 
 #[tokio::test]
+#[ignore = "PostgreSQL only: Forge's testing::commit_failure::fail_commit ends a COMMIT only on PostgreSQL, and lib tests run on SQLite"]
 async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
     let (state, owner, root) = state_and_owner().await;
     let asset = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
