@@ -95,7 +95,7 @@ pub async fn change_password(
     responses(
         (status = 200, description = "Review finished; this session goes on with fresh cookies and every other session ended", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "The session ended; sign in again"),
-        (status = 409, description = "No access review is due"),
+        (status = 409, description = "`auth.access_review_not_due`: no access review is due; the session and its cookies stay as they are"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
