@@ -358,10 +358,7 @@ async fn disabled_accounts_feed_the_backoff_like_unknown_names() {
         web.push(transcript);
     }
     let mut launcher = Vec::new();
-    for username in [
-        "off-launcher@example.com",
-        "ghost-launcher@example.com",
-    ] {
+    for username in ["off-launcher@example.com", "ghost-launcher@example.com"] {
         let mut transcript = Vec::new();
         for _ in 0..4 {
             transcript.push(ygg_authenticate(&app, username, "password1234").await);
