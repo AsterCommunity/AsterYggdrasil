@@ -406,7 +406,7 @@ pub async fn submit_texture_library_review(
         .into_user();
     let texture =
         texture::submit_texture_library_review(state.get_ref(), user.id(), texture_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -461,7 +461,7 @@ pub async fn withdraw_texture_library_submission(
     let texture =
         texture::withdraw_texture_library_submission(state.get_ref(), user.id(), texture_id)
             .await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -560,7 +560,7 @@ pub async fn upload_wardrobe_texture(
         "wardrobe texture upload completed"
     );
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -640,7 +640,7 @@ pub async fn delete_wardrobe_texture(
         "deleted current user wardrobe texture"
     );
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,

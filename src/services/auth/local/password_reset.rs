@@ -102,7 +102,7 @@ where
     S: SharedRuntimeState,
 {
     super::validate_password(new_password)?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     match state
         .accounts()
         .flows()

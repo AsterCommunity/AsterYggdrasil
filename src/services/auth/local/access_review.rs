@@ -34,7 +34,7 @@ pub async fn finish_access_review<S>(
 where
     S: SharedRuntimeState,
 {
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     let lifetimes = token_lifetimes(state.runtime_config())?;
     match state
         .accounts()

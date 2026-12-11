@@ -30,7 +30,7 @@ where
     S: SharedRuntimeState,
 {
     super::validate_password(new)?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     let lifetimes = token_lifetimes(state.runtime_config())?;
     let request = PasswordChangeRequest {
         proof,

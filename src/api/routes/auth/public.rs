@@ -193,7 +193,7 @@ pub async fn resend_register_activation(
     local::request_activation(
         state.get_ref(),
         &body.identifier,
-        audit::AuditRequestInfo::from_request(&req),
+        audit::AuditRequestInfo::from_request(state.get_ref(), &req),
     )?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "If the account can be reactivated, an activation email will be sent".to_string(),
@@ -258,7 +258,7 @@ pub async fn request_password_reset(
     local::request_password_reset(
         state.get_ref(),
         &body.email,
-        audit::AuditRequestInfo::from_request(&req),
+        audit::AuditRequestInfo::from_request(state.get_ref(), &req),
     )?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "If the account is eligible, a password reset email will be sent".to_string(),
@@ -379,7 +379,7 @@ pub async fn accept_user_invitation(
             .await?;
     audit::log(
         state.get_ref(),
-        &audit::AuditContext::from_request(&req, user_id),
+        &audit::AuditContext::from_request(state.get_ref(), &req, user_id),
         audit::AuditAction::UserRegister,
         audit::AuditEntityType::User,
         Some(user_id),

@@ -90,7 +90,8 @@ pub async fn retry_task(
 ) -> Result<HttpResponse> {
     let task_id = *path;
     tracing::debug!(task_id, "admin retry task request received");
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     let task = task::retry_task_for_admin_with_audit(state.get_ref(), task_id, &ctx).await?;
     tracing::debug!(
         task_id = task.id,
@@ -138,7 +139,8 @@ pub async fn cleanup_tasks(
         },
     )
     .await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,

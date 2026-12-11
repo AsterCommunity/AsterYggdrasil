@@ -54,7 +54,7 @@ pub async fn confirm_activation<S>(
 where
     S: SharedRuntimeState,
 {
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     // The sign-in backoff counts a wrong password against the same source as a sign-in.
     let source = super::sign_in::RequestClient::of(state, req).backoff_source()?;
     match state
