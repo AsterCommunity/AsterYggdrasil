@@ -345,7 +345,6 @@ async fn audit_wrapped_mutations_keep_primary_config_behavior() {
 async fn the_smtp_password_is_sealed_and_write_only() {
     use super::SealedValueState;
     use crate::config::mail::MAIL_SMTP_PASSWORD;
-    use crate::runtime::{AppConfigRuntimeState as _, RuntimeConfigRuntimeState as _};
 
     let state = build_test_state().await;
     let initial = get_by_key(&state, MAIL_SMTP_PASSWORD.key()).await.unwrap();

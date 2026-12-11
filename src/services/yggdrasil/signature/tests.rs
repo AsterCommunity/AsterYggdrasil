@@ -288,3 +288,59 @@ async fn a_plaintext_key_is_never_stored() {
     .await;
     assert!(refused.is_err());
 }
+
+/// MANIFEST §13 on a restored pre-adoption database: after the upgrade the stored key is
+/// sealed, startup opens it without touching the published public key, and a property signed
+/// with it verifies against that public key.
+#[tokio::test]
+#[ignore = "needs a restored pre-adoption database: YGG_SEEDED_DATABASE_URL"]
+async fn the_seeded_signing_key_still_verifies_after_the_upgrade() {
+    let url = std::env::var("YGG_SEEDED_DATABASE_URL").expect("YGG_SEEDED_DATABASE_URL");
+    let mut options = sea_orm::ConnectOptions::new(url);
+    options.max_connections(1);
+    let db = sea_orm::Database::connect(options).await.unwrap();
+    let keys = secret_keys();
+    let ready =
+        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock(), &keys)
+            .await
+            .unwrap();
+    let store = crate::runtime::test_support::system_config_store(&ready);
+    crate::services::ops::config::ensure_defaults(&store)
+        .await
+        .unwrap();
+    let public_key = stored_value(&store, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()).await;
+    assert!(
+        public_key.contains("BEGIN PUBLIC KEY"),
+        "the seeded public key"
+    );
+
+    // A start with another master key is refused, naming it, and changes nothing.
+    let sealed = stored_value(&store, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await;
+    let refused = ensure_signature_key(&store, &db, &SecretKeys::new(MasterKey::generate()))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message().contains("secrets.master_key"),
+        "{refused}"
+    );
+    assert_eq!(
+        stored_value(&store, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await,
+        sealed
+    );
+
+    assert!(!ensure_signature_key(&store, &db, &keys).await.unwrap());
+    assert_eq!(
+        stored_value(&store, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()).await,
+        public_key,
+        "the published key is unchanged"
+    );
+
+    let runtime_config =
+        crate::config::RuntimeConfig::load_at_startup(store.list_all().await.unwrap()).unwrap();
+    let policy = runtime_config.yggdrasil();
+    let signature = sign_texture_property(&policy, &keys, "payload")
+        .unwrap()
+        .expect("the seeded key signs");
+    assert!(verifies(&public_key, "payload", &signature));
+    db.close().await.unwrap();
+}
