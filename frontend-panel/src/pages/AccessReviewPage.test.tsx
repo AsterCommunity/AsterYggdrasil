@@ -116,29 +116,6 @@ describe("AccessReviewPage", () => {
 		expect(authServiceMock.me).not.toHaveBeenCalled();
 	});
 
-	it("asks to finish from the reset's session when this one is another", async () => {
-		authServiceMock.finishAccessReview.mockRejectedValue(
-			new ApiError(
-				"auth.access_review_not_reset_session",
-				"finish the review from the reset's session",
-			),
-		);
-		setReviewState(true);
-		renderPage();
-
-		fireEvent.click(
-			await screen.findByRole("button", { name: "Finish review" }),
-		);
-
-		await waitFor(() =>
-			expect(toastMock.error).toHaveBeenCalledWith(
-				"Finish from the session you reset your password in, or reset it again.",
-			),
-		);
-		expect(useAuthStore.getState().accessReviewRequired).toBe(true);
-		expect(screen.queryByText("account route")).not.toBeInTheDocument();
-	});
-
 	it("sends an ended session to sign in again", async () => {
 		authServiceMock.finishAccessReview.mockRejectedValue(
 			new ApiError("auth.sign_in_again", "sign in again"),

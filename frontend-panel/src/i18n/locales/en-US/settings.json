@@ -446,6 +446,7 @@
 		"emailChangeSubmit": "Send confirmation",
 		"emailChangeRequested": "Confirmation email sent. Check the new inbox.",
 		"emailChangeResend": "Resend confirmation",
+		"emailChangeUnavailable": "This site does not send mail, so the address can't be changed here: the new address has to be confirmed by mail. Ask an administrator to change it.",
 		"emailChangeResent": "Confirmation email resent.",
 		"emailChangePendingHint": "A confirmation link was sent to {{email}}. Your sign-in email will not change until you open it while signed in.",
 		"emailChangeConfirmed": "Email updated.",

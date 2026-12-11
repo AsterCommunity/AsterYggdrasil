@@ -29,6 +29,9 @@ pub struct PublicBranding {
     pub allow_user_registration: bool,
     /// Whether passkey login is offered on sign-in surfaces.
     pub passkey_login_enabled: bool,
+    /// Whether mail delivery is configured: without it the entry points that only work
+    /// through mail (a password reset by mail, an email change) are not offered.
+    pub mail_delivery_configured: bool,
 }
 
 /// Captcha policy as applied to each unauthenticated flow.
@@ -111,6 +114,7 @@ pub fn get_public_branding(state: &impl RuntimeConfigRuntimeState) -> PublicBran
         site_urls: site_url::public_site_urls(runtime_config),
         allow_user_registration: auth_policy.allow_user_registration,
         passkey_login_enabled: auth_policy.passkey_login_enabled,
+        mail_delivery_configured: runtime_config.mail_settings().is_configured(),
     }
 }
 

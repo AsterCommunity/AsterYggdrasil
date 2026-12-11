@@ -182,6 +182,23 @@ describe("LoginPage", () => {
 		);
 	});
 
+	it("links to the password reset only when the site sends mail", async () => {
+		renderLoginPage();
+		expect(
+			await screen.findByRole("link", { name: "login.forgotPassword" }),
+		).toBeInTheDocument();
+	});
+
+	it("hides the password reset link when the site sends no mail", async () => {
+		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		renderLoginPage();
+
+		expect(await screen.findByLabelText("login.password")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("link", { name: "login.forgotPassword" }),
+		).not.toBeInTheDocument();
+	});
+
 	it.each([
 		[
 			"/app/login?external_auth=error&code=external_auth.state_expired",

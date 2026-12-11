@@ -25,7 +25,6 @@
 		"auth_access_review_required": "请先检查账号访问后再继续。",
 		"auth_access_review_not_due": "当前无需检查账号访问。",
 		"auth_recent_sign_in_required": "登录时间过久，请重新登录后继续。",
-		"auth_access_review_not_reset_session": "请在重置密码的那个会话中完成检查，或重新重置密码。",
 		"auth_access_review_pending": "请在重置密码的那个会话中完成账号访问检查，或重新重置密码。",
 		"auth_user_disabled": "账号已被禁用。",
 		"auth_credentials_failed": "账号或密码不正确。",

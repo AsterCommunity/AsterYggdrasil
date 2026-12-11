@@ -14,6 +14,7 @@ const frontendConfig = {
 	version: 1,
 	branding: {
 		allow_user_registration: true,
+		mail_delivery_configured: false,
 		passkey_login_enabled: false,
 		description: "A test Yggdrasil server",
 		favicon_url: "/test-icon.svg",
@@ -61,6 +62,7 @@ describe("frontendConfigStore cache", () => {
 
 		expect(useFrontendConfigStore.getState()).toMatchObject({
 			allowUserRegistration: true,
+			mailDeliveryConfigured: false,
 			passkeyLoginEnabled: false,
 			isLoaded: true,
 			yggdrasil: {
@@ -70,6 +72,22 @@ describe("frontendConfigStore cache", () => {
 		expect(useFrontendConfigStore.getState().branding.title).toBe(
 			"TestYggdrasil",
 		);
+	});
+
+	it("offers the mail entry points when a cached config predates the mail flag", async () => {
+		const { mail_delivery_configured: _, ...olderBranding } =
+			frontendConfig.branding;
+		localStorage.setItem(
+			STORAGE_KEYS.cachedFrontendConfig,
+			JSON.stringify({
+				config: { ...frontendConfig, branding: olderBranding },
+				cachedAt: 123,
+			}),
+		);
+
+		const { useFrontendConfigStore } = await loadStore();
+
+		expect(useFrontendConfigStore.getState().mailDeliveryConfigured).toBe(true);
 	});
 
 	it("removes malformed JSON cache entries during startup", async () => {

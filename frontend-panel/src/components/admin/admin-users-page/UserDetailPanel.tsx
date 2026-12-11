@@ -30,12 +30,14 @@ const DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE =
 	MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS[0];
 
 type BusyField =
+	| "activating"
 	| "revokingSessions"
 	| "savingForcePasswordChange"
 	| "savingPassword"
 	| "savingProfile";
 
 type UserDetailDraftState = {
+	activating: boolean;
 	confirmPassword: string;
 	email: string;
 	password: string;
@@ -76,6 +78,7 @@ type UserDetailPanelProps = {
 
 function createUserDraftState(user: AdminUserInfo): UserDetailDraftState {
 	return {
+		activating: false,
 		confirmPassword: "",
 		email: user.email,
 		password: "",
@@ -225,6 +228,7 @@ export function UserDetailPanel({
 	const previousMinecraftProfileUserIdRef = useRef(user.id);
 	const [profilesLoading, setProfilesLoading] = useState(true);
 	const {
+		activating,
 		confirmPassword,
 		confirmPasswordError,
 		email,
@@ -248,6 +252,7 @@ export function UserDetailPanel({
 		status !== user.status;
 	const profileInvalid = !username.trim() || !email.trim();
 	const busy =
+		activating ||
 		savingProfile ||
 		savingPassword ||
 		revokingSessions ||
@@ -375,6 +380,14 @@ export function UserDetailPanel({
 		});
 	};
 
+	const handleActivate = async () => {
+		await runPanelAction(
+			"activating",
+			async () => onUpdate(user.id, { activate: true }),
+			t("admin.users.activated"),
+		);
+	};
+
 	const handleForcePasswordChangeToggle = async (value: boolean) => {
 		if (value === user.must_change_password) return;
 		await runPanelAction(
@@ -433,6 +446,10 @@ export function UserDetailPanel({
 								}
 							/>
 							<UserDetailSecuritySection
+								activating={activating}
+								awaitingActivation={
+									user.email_standing === "awaiting_activation"
+								}
 								confirmPassword={confirmPassword}
 								confirmPasswordError={confirmPasswordError}
 								mustChangePassword={user.must_change_password}
@@ -456,6 +473,7 @@ export function UserDetailPanel({
 								onForcePasswordChangeToggle={(value) =>
 									void handleForcePasswordChangeToggle(value)
 								}
+								onActivate={() => void handleActivate()}
 								onSessionRevoke={() => void handleSessionRevoke()}
 							/>
 							<UserDetailBanSection userId={user.id} />

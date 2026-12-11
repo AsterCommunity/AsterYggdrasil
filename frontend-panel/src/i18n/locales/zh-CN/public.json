@@ -350,6 +350,7 @@
 		"activateRegisterAgain": "重新注册",
 		"forgotPassword": "忘记密码？",
 		"passwordResetRequestDescription": "输入账号邮箱，我们会发送一封密码重置邮件。为了防止枚举，提交后不会暴露账号是否存在。",
+		"passwordResetUnavailableDescription": "本站未配置邮件发送，无法通过邮件重置密码。请联系管理员为你设置临时密码。",
 		"passwordResetRequestSubmit": "发送重置邮件",
 		"passwordResetRequestSubmitting": "发送中",
 		"passwordResetRequested": "如果邮箱存在，重置邮件会发送到该地址。",

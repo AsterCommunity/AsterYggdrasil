@@ -82,4 +82,18 @@ pub enum SettingValueProblem {
     /// Not a preview background spelling.
     #[error("must be transparent, none, white, black, #RRGGBB or #RRGGBBAA")]
     NotABackground,
+    /// A switch whose flow sends mail, turned on while mail delivery is not configured.
+    #[error(
+        "cannot be turned on while mail delivery is not configured: set mail_smtp_host and \
+         mail_from_address first"
+    )]
+    NeedsMailDelivery,
+    /// Mail delivery left unconfigured while a switch whose flow sends mail is on.
+    #[error(
+        "cannot leave mail delivery unconfigured while {switch} is on: turn {switch} off first"
+    )]
+    MailOnlySwitchOn {
+        /// The switch that is on.
+        switch: &'static str,
+    },
 }

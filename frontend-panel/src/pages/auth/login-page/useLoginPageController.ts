@@ -144,6 +144,9 @@ export function useLoginPageController() {
 	const allowUserRegistration = useFrontendConfigStore(
 		(state) => state.allowUserRegistration,
 	);
+	const mailDeliveryConfigured = useFrontendConfigStore(
+		(state) => state.mailDeliveryConfigured,
+	);
 	const passkeyLoginEnabled = useFrontendConfigStore(
 		(state) => state.passkeyLoginEnabled,
 	);
@@ -325,6 +328,7 @@ export function useLoginPageController() {
 		passkeySubmitting,
 		passkeySupported,
 		showPasskeyLogin: passkeyLoginEnabled,
+		showPasswordReset: mailDeliveryConfigured,
 		submitDisabled,
 		submitLabel: t("nav.login"),
 		passwordScore: 0,

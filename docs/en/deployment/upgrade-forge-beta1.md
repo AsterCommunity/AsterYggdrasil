@@ -29,9 +29,12 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **The devices list shows live sessions only.** Signed-out and expired sessions no longer appear.
 - **Sign-in refusals are one answer.** A wrong password, an unknown account, a disabled account and one awaiting activation all answer "invalid credentials".
 - **Legacy password hashes are upgraded** at the next sign-in.
+- **Without mail delivery, mail-only actions are not offered.** While no SMTP host and from address are configured, the sign-in page has no "forgot password" link, the reset page says a reset by mail is unavailable (ask an administrator for a temporary password), and account settings hide the email change (cancelling a change started earlier stays).
 
 ## What changes for administrators
 
+- **Settings that only work through mail need mail delivery.** Turning on registration activation (`auth_register_activation_enabled`) or email sign-in codes (`auth_email_code_login_enabled`) is refused until mail delivery is configured (`mail_smtp_host` and `mail_from_address`), and clearing either mail setting is refused while one of those switches is on; the error names the setting to change first.
+- **Such a switch stored on without mail delivery is turned off by the upgrade**, with a warning in the server log naming it. In that state it never worked: activation mails were never sent and new accounts stayed awaiting activation. Accounts already awaiting activation are recovered from the admin user page with **Activate account**, which accepts their address without a mail and lets them sign in.
 - **The first account is no longer special.** Administrators manage each other; only the last active administrator cannot be disabled, demoted or deleted.
 - **Deleting a user is two steps.** The account's sessions, launcher sessions, passkeys and linked sign-ins end at once and its name is free; a background task (`account_purge` in the task list) then removes its Minecraft profiles, textures and avatar.
 - **Administrative changes are audited by the account kernel**, with the administrator as actor, in the same transaction as the change.

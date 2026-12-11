@@ -58,6 +58,7 @@ mod m20261211_000006_import_external_identities;
 mod m20261211_000007_external_auth_provider_policy;
 mod m20261211_000008_drop_external_auth_operator_scope;
 pub mod provider_secrets;
+mod m20261212_000001_mail_only_switches;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
@@ -111,6 +112,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000006_import_external_identities::Migration),
             Box::new(m20261211_000007_external_auth_provider_policy::Migration),
             Box::new(m20261211_000008_drop_external_auth_operator_scope::Migration),
+            Box::new(m20261212_000001_mail_only_switches::Migration),
         ]
     }
 }

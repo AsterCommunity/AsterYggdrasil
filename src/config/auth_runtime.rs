@@ -53,7 +53,8 @@ aster_forge_config::define_config_group! {
     pub const AUTH_REGISTER_ACTIVATION_ENABLED: Switch = ("auth_register_activation_enabled", || Switch::from(false))
         .i18n("settings_item_auth_register_activation_enabled_label", "settings_item_auth_register_activation_enabled_desc")
         .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
-        .described("Require activation before newly registered users can sign in");
+        .described("Require activation before newly registered users can sign in")
+        .validated_with(crate::config::mail_only::check_register_activation);
     /// How long a registration waits for its activation, in seconds (10 minutes to 30 days).
     /// Forge's account store reads it once at startup, so a change applies after a restart.
     pub const AUTH_REGISTER_ACTIVATION_TTL_SECS: RegistrationWindow = ("auth_register_activation_ttl_secs", RegistrationWindow::secs::<86_400>)
@@ -90,7 +91,8 @@ aster_forge_config::define_config_group! {
     pub const AUTH_EMAIL_CODE_LOGIN_ENABLED: Switch = ("auth_email_code_login_enabled", || Switch::from(false))
         .i18n("settings_item_auth_email_code_login_enabled_label", "settings_item_auth_email_code_login_enabled_desc")
         .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
-        .described("Enable email code login when mail plumbing is provided by the project");
+        .described("Enable email code login when mail plumbing is provided by the project")
+        .validated_with(crate::config::mail_only::check_email_code_login);
     /// Enable passkey login when passkey plumbing is provided by the project.
     pub const AUTH_PASSKEY_LOGIN_ENABLED: Switch = ("auth_passkey_login_enabled", || Switch::from(true))
         .i18n("settings_item_auth_passkey_login_enabled_label", "settings_item_auth_passkey_login_enabled_desc")
