@@ -365,16 +365,10 @@ async fn build_state(
     .expect("integration test AppState should build");
 
     // Mail goes to the in-memory mailbox; SMTP settings only have to be complete for the
-    // outbox to deliver.
-    let values = state.runtime_config.values();
-    values.apply(system_config_model(
-        MAIL_SMTP_HOST.key(),
-        "smtp.example.com",
-    ));
-    values.apply(system_config_model(
-        MAIL_FROM_ADDRESS.key(),
-        "noreply@example.com",
-    ));
+    // outbox to deliver. They are stored, as an administrator saves them, so the mail-only
+    // switches (activation, sign-in codes) accept being turned on.
+    store_setting(&state, MAIL_SMTP_HOST.key(), "smtp.example.com").await;
+    store_setting(&state, MAIL_FROM_ADDRESS.key(), "noreply@example.com").await;
 
     // The runtime component bundle never runs in this process, so start the
     // writer here for audit-writing endpoints under test.
