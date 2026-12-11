@@ -46,6 +46,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
   - a trusted Microsoft tenant is stored as its tenant UUID; enable the `xms_edov` optional claim in the app registration;
   - provider routes are admin-only: operators lose the external-auth provider scope;
   - provider client secrets are stored encrypted.
+  - an external sign-in provider whose stored options are corrupt refuses sign-in until an administrator fixes it: the provider list marks its options as unreadable, and saving the provider's options again repairs it.
 - **The users list shows each account's email standing** (awaiting activation, unchecked, assumed, confirmed) instead of a count of active sessions.
 - **Mail audit entries carry `details.correlation_id`.**
 - **Permanent mail failures are not retried.** A mail the SMTP server refuses permanently (a 5xx reply other than an authentication failure), or one with an unparsable recipient, fails on its first attempt.
