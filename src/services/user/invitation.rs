@@ -88,7 +88,7 @@ where
     let token_hash = hash::sha256_hex(token.as_bytes());
     let now = Utc::now();
     let ttl_secs = u64_to_i64(
-        crate::config::definitions::AUTH_USER_INVITATION_TTL_SECS
+        crate::config::auth_runtime::AUTH_USER_INVITATION_TTL_SECS
             .read(&**state.runtime_config().values())?
             .as_secs(),
         "user invitation ttl",

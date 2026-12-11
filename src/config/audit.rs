@@ -9,10 +9,30 @@ use aster_forge_config::system::{
     ConfigReadError, ConfigValueType, SettingValue, SyncConfigSnapshot,
     parse_string_enum_set_selection,
 };
-use aster_forge_utils::setting::{Bounded, Bounds, CountBounds};
+use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Switch};
 use aster_yggdrasil_model::types::audit::AuditAction;
 
-use crate::config::definitions::{AUDIT_LOG_ENABLED, AUDIT_LOG_RECORDED_ACTIONS, Product};
+use crate::config::definitions::{CONFIG_CATEGORY_AUDIT_LOG, Product};
+
+aster_forge_config::define_config_group! {
+    /// The audit log settings.
+    pub group Audit: ConfigGroup<Product>;
+    /// Enable audit log recording.
+    pub const AUDIT_LOG_ENABLED: Switch = ("audit_log_enabled", || Switch::from(true))
+        .i18n("settings_item_audit_log_enabled_label", "settings_item_audit_log_enabled_desc")
+        .in_category(CONFIG_CATEGORY_AUDIT_LOG)
+        .described("Enable audit log recording");
+    /// Audit log retention in days.
+    pub const AUDIT_LOG_RETENTION_DAYS: AuditRetentionDays = ("audit_log_retention_days", AuditRetentionDays::new::<180>)
+        .i18n("settings_item_audit_log_retention_days_label", "settings_item_audit_log_retention_days_desc")
+        .in_category(CONFIG_CATEGORY_AUDIT_LOG)
+        .described("Audit log retention in days");
+    /// Audit action allowlist stored as a JSON string array.
+    pub const AUDIT_LOG_RECORDED_ACTIONS: RecordedAuditActions = ("audit_log_recorded_actions", RecordedAuditActions::all)
+        .i18n("settings_item_audit_log_recorded_actions_label", "settings_item_audit_log_recorded_actions_desc")
+        .in_category(CONFIG_CATEGORY_AUDIT_LOG)
+        .described("Audit action allowlist stored as a JSON string array");
+}
 
 /// Number of `u64` words needed to hold one bitmask bit per [`AuditAction`]
 /// variant (`AuditAction::COUNT` divided by `u64::BITS`, rounded up).

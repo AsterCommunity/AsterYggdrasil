@@ -3,9 +3,10 @@ use std::collections::HashMap;
 use aster_forge_middleware::cors::CorsAllowedOrigins;
 
 use super::{CorsOrigins, build_cors_policy};
-use crate::config::definitions::{
-    CONFIG_REGISTRY, CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED, CORS_MAX_AGE_SECS,
+use crate::config::cors::{
+    CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED, CORS_MAX_AGE_SECS,
 };
+use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::test_support::snapshot;
 
 #[test]

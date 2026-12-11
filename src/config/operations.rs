@@ -2,14 +2,57 @@
 //! the maintenance sweep.
 
 use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
-use aster_forge_utils::setting::{Bounded, Bounds, CountBounds};
+use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive};
 
 use crate::config::definitions::{
-    BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS, BACKGROUND_TASK_DISPATCH_INTERVAL_SECS,
-    BACKGROUND_TASK_MAX_ATTEMPTS, BACKGROUND_TASK_MAX_CONCURRENCY,
-    MAIL_OUTBOX_DISPATCH_INTERVAL_SECS, MAINTENANCE_CLEANUP_INTERVAL_SECS, Product,
-    TASK_LIST_MAX_LIMIT, TASK_RETENTION_HOURS,
+    CONFIG_CATEGORY_RUNTIME_MAIL, CONFIG_CATEGORY_RUNTIME_MAINTENANCE,
+    CONFIG_CATEGORY_RUNTIME_TASKS, Product,
 };
+
+aster_forge_config::define_config_group! {
+    /// The background work settings.
+    pub group Operations: ConfigGroup<Product>;
+    /// Seconds between mail outbox dispatch polls.
+    pub const MAIL_OUTBOX_DISPATCH_INTERVAL_SECS: Bounded<Positive> = ("mail_outbox_dispatch_interval_secs", Bounded::new::<5>)
+        .i18n("settings_item_mail_outbox_dispatch_interval_secs_label", "settings_item_mail_outbox_dispatch_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_MAIL)
+        .described("Seconds between mail outbox dispatch polls");
+    /// Default interval for project background task dispatch loops.
+    pub const BACKGROUND_TASK_DISPATCH_INTERVAL_SECS: Bounded<Positive> = ("background_task_dispatch_interval_secs", Bounded::new::<5>)
+        .i18n("settings_item_background_task_dispatch_interval_secs_label", "settings_item_background_task_dispatch_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Default interval for project background task dispatch loops");
+    /// Maximum idle backoff interval for background task dispatch loops.
+    pub const BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS: Bounded<Positive> = ("background_task_dispatch_idle_max_interval_secs", Bounded::new::<60>)
+        .i18n("settings_item_background_task_dispatch_idle_max_interval_secs_label", "settings_item_background_task_dispatch_idle_max_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Maximum idle backoff interval for background task dispatch loops");
+    /// Maximum number of generic background tasks processed concurrently.
+    pub const BACKGROUND_TASK_MAX_CONCURRENCY: Bounded<Positive> = ("background_task_max_concurrency", Bounded::new::<4>)
+        .i18n("settings_item_background_task_max_concurrency_label", "settings_item_background_task_max_concurrency_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Maximum number of generic background tasks processed concurrently");
+    /// Default max attempts for retryable project background tasks.
+    pub const BACKGROUND_TASK_MAX_ATTEMPTS: TaskAttempts = ("background_task_max_attempts", TaskAttempts::new::<3>)
+        .i18n("settings_item_background_task_max_attempts_label", "settings_item_background_task_max_attempts_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Default max attempts for retryable project background tasks");
+    /// How long completed background task records and artifacts are retained.
+    pub const TASK_RETENTION_HOURS: TaskRetentionHours = ("task_retention_hours", TaskRetentionHours::new::<24>)
+        .i18n("settings_item_task_retention_hours_label", "settings_item_task_retention_hours_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("How long completed background task records and artifacts are retained");
+    /// Maximum page size accepted by background task list APIs.
+    pub const TASK_LIST_MAX_LIMIT: Bounded<Positive> = ("task_list_max_limit", Bounded::new::<100>)
+        .i18n("settings_item_task_list_max_limit_label", "settings_item_task_list_max_limit_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Maximum page size accepted by background task list APIs");
+    /// Default interval for project maintenance cleanup loops.
+    pub const MAINTENANCE_CLEANUP_INTERVAL_SECS: Bounded<Positive> = ("maintenance_cleanup_interval_secs", Bounded::new::<3600>)
+        .i18n("settings_item_maintenance_cleanup_interval_secs_label", "settings_item_maintenance_cleanup_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_MAINTENANCE)
+        .described("Default interval for project maintenance cleanup loops");
+}
 
 /// The attempts a background task gets: 1 to `i32::MAX`, the width of the stored counter.
 #[derive(Debug)]

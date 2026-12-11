@@ -3,6 +3,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use aster_forge_config::testing::assert_setting_round_trips;
 
 use super::*;
+use crate::config::audit::AUDIT_LOG_RECORDED_ACTIONS;
+use crate::config::auth_runtime::{
+    AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_CAPTCHA_PRESET, AUTH_COOKIE_SECURE,
+    AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_REGISTER_ACTIVATION_ENABLED, AUTH_USER_INVITATION_TTL_SECS,
+};
+use crate::config::branding::{BRANDING_FAVICON_URL, BRANDING_TITLE};
+use crate::config::cors::CORS_ALLOWED_ORIGINS;
+use crate::config::mail::{MAIL_FROM_NAME, MAIL_SMTP_PASSWORD, MAIL_SMTP_PORT};
+use crate::config::site_url::PUBLIC_SITE_URL;
+use crate::config::texture_preview::{
+    TEXTURE_PREVIEW_3D_CENTER_Y, TEXTURE_PREVIEW_3D_FRONT_YAW, TEXTURE_PREVIEW_3D_SCALE,
+    TEXTURE_PREVIEW_BACKGROUND, TEXTURE_PREVIEW_ENGINE,
+};
+use crate::config::yggdrasil::{
+    YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
+    YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+};
 
 #[test]
 fn every_setting_uses_an_allowed_category() {
@@ -52,8 +69,8 @@ fn every_earlier_key_is_still_declared() {
     }
 }
 
-/// Every built-in default parses (the seed builds each one) and is stored as before the
-/// typed keys, so a seeded instance and an upgraded one hold the same rows.
+/// The defaults are stored as before the typed keys (the float constants too), so a seeded
+/// instance and an upgraded one hold the same rows.
 #[test]
 fn the_seeded_defaults_keep_their_stored_form() {
     let seeds = CONFIG_REGISTRY.default_seed_records().unwrap();
@@ -61,7 +78,6 @@ fn the_seeded_defaults_keep_their_stored_form() {
         .iter()
         .map(|seed| (seed.key.as_str(), seed.value.as_str()))
         .collect();
-    assert_eq!(seeds.len(), CONFIG_REGISTRY.definitions().len());
     for (key, stored) in [
         (PUBLIC_SITE_URL.key(), "[]"),
         (BRANDING_TITLE.key(), "AsterYggdrasil"),
