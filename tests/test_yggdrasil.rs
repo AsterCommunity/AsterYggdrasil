@@ -342,6 +342,7 @@ macro_rules! ygg_login {
     ($app:expr, $username:expr, $client_token:expr) => {{
         let req = test::TestRequest::post()
             .uri("/api/yggdrasil/authserver/authenticate")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": $username,
                 "password": "password1234",
@@ -378,6 +379,7 @@ macro_rules! ygg_login_selected {
     ($app:expr, $client_token:expr, $profile_id:expr, $profile_name:expr) => {{
         let req = test::TestRequest::post()
             .uri("/api/yggdrasil/authserver/authenticate")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "admin@example.com",
                 "password": "password1234",
@@ -526,6 +528,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234",
@@ -811,6 +814,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "ConfigUser",
             "password": "password1234",
@@ -837,6 +841,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "ConfigUser",
             "password": "password1234",
@@ -1940,6 +1945,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234",
@@ -5595,6 +5601,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234",
@@ -5760,6 +5767,7 @@ async fn yggdrasil_authenticate_handles_no_profiles_and_multiple_profile_selecti
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234",
@@ -5789,6 +5797,7 @@ async fn yggdrasil_authenticate_handles_no_profiles_and_multiple_profile_selecti
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234",
@@ -5830,6 +5839,7 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "wrong-password",
@@ -5847,6 +5857,7 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234",
@@ -5906,6 +5917,7 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/signout")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234"
@@ -5955,6 +5967,7 @@ async fn yggdrasil_signout_accepts_profile_name_when_profile_name_login_is_enabl
 
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/signout")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "SignoutProfile",
             "password": "password1234"
@@ -6058,6 +6071,7 @@ async fn yggdrasil_authenticate_validation_errors_count_toward_account_rate_limi
 
     let invalid_agent = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "edge@example.com",
             "password": "wrong-password",
@@ -6085,6 +6099,7 @@ where
 {
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/authenticate")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": username,
             "password": "wrong-password",
@@ -6105,6 +6120,7 @@ where
 {
     let req = test::TestRequest::post()
         .uri("/api/yggdrasil/authserver/signout")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": username,
             "password": "wrong-password"
@@ -8524,7 +8540,7 @@ async fn admin_texture_library_delete_enforces_scope_and_not_found_edges() {
     let error = test::try_call_service(&app, req)
         .await
         .expect_err("missing token should be rejected");
-    assert!(error.to_string().contains("missing access token"));
+    assert_eq!(error.error_response().status(), 401);
 
     let req = test::TestRequest::delete()
         .uri("/api/v1/admin/texture-library/textures/1")

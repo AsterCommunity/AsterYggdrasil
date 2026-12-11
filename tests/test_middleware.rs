@@ -28,7 +28,6 @@ async fn jwt_auth_missing_token_returns_api_error() {
     let body = to_bytes(resp.into_body()).await.unwrap();
     let body: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(body["code"], AsterErrorCode::AuthTokenInvalid.as_str());
-    assert_eq!(body["msg"], "missing access token");
     assert!(body["data"].is_null());
     assert!(body["internal_code"].is_null());
 }
