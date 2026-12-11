@@ -57,7 +57,7 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
     browser: BrowserProofs<'_>,
 ) -> Result<()> {
     let link = pending_link(pending)?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     match state
         .accounts()
         .external()
@@ -91,7 +91,7 @@ pub async fn confirm_mail_step<S: SharedRuntimeState>(
     browser: BrowserProofs<'_>,
 ) -> Result<MailStepOutcome> {
     let link = pending_link(pending)?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     match state
         .accounts()
         .external()

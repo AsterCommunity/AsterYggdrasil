@@ -154,7 +154,7 @@ pub async fn finish_login<S: SharedRuntimeState>(
     let profile = driver
         .exchange_callback(&config, callback.exchange(code.to_owned()))
         .await?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     match external.finish_callback(callback, &profile, &info).await? {
         ExternalSignIn::SignedIn {
             first_factor,
@@ -171,7 +171,7 @@ pub async fn finish_login<S: SharedRuntimeState>(
             .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
             audit::log(
                 state,
-                &audit::AuditContext::from_request(req, session.user.id),
+                &audit::AuditContext::from_request(state, req, session.user.id),
                 audit::AuditAction::UserExternalAuthLogin,
                 audit::AuditEntityType::AuthSession,
                 None,

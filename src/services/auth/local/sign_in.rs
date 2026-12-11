@@ -178,7 +178,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     if verified.needs_rehash() {
         rehash_after_sign_in(state, &verified, password).await;
     }
-    let audit_ctx = audit::AuditContext::from_request(req, bundle.user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, bundle.user.id);
     audit::log(
         state,
         &audit_ctx,
@@ -289,7 +289,7 @@ pub async fn refresh<S: SharedRuntimeState>(
     )
     .await?;
     let bundle = bundle(state, issued.into_tokens(), lifetimes).await?;
-    let audit_ctx = audit::AuditContext::from_request(req, bundle.user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, bundle.user.id);
     audit::log(
         state,
         &audit_ctx,
@@ -328,7 +328,7 @@ pub async fn sign_out<S: SharedRuntimeState>(
     };
     if signed_out {
         let account = live.account();
-        let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
+        let audit_ctx = audit::AuditContext::from_request(state, req, account.id().get());
         audit::log(
             state,
             &audit_ctx,

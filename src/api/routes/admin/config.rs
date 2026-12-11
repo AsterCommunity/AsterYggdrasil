@@ -166,7 +166,7 @@ pub async fn set_config(
         has_visibility = body.visibility.is_some(),
         "admin setting config entry"
     );
-    let ctx = audit::AuditContext::from_request(&req, user_id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user_id);
     let result = config::set_with_audit_and_visibility_result(
         state.get_ref(),
         &key,
@@ -210,7 +210,7 @@ pub async fn delete_config(
     let user_id = current_admin_user_id(&req)?;
     let key = path.into_inner();
     tracing::debug!(admin_user_id = user_id, key, "admin deleting config entry");
-    let ctx = audit::AuditContext::from_request(&req, user_id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user_id);
     config::delete_with_audit(state.get_ref(), &key, &ctx).await?;
     tracing::debug!(admin_user_id = user_id, key, "admin deleted config entry");
     Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
@@ -251,7 +251,7 @@ pub async fn execute_config_action(
         has_values = body.values.as_ref().is_some_and(|values| !values.is_empty()),
         "admin executing config action"
     );
-    let ctx = audit::AuditContext::from_request(&req, user_id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user_id);
     let action_result = config::execute_action_with_audit(
         state.get_ref(),
         config::ExecuteConfigActionInput {

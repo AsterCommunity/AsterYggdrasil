@@ -264,7 +264,7 @@ where
     let bundle = sign_in_registered(state, registrant.username.as_str(), password, req).await?;
     audit::log(
         state,
-        &audit::AuditContext::from_request(req, account_id),
+        &audit::AuditContext::from_request(state, req, account_id),
         audit::AuditAction::SystemSetup,
         audit::AuditEntityType::User,
         Some(account_id),
@@ -344,7 +344,7 @@ where
     let (registered, _) = register_in(state, &registrant, &password_hash, registration)
         .await?
         .ok_or_else(|| AsterError::internal_error("self-service registration has no refusal"))?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     let flows = state.accounts().flows();
     match registered {
         Registered::Created {
