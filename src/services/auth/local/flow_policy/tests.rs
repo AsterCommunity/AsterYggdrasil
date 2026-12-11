@@ -11,7 +11,7 @@ fn the_default_settings_give_a_policy() {
 /// cooldowns (MANIFEST §13): the flows take them.
 #[test]
 fn the_pre_adoption_lifetimes_give_a_policy() {
-    use crate::config::definitions::{
+    use crate::config::auth_runtime::{
         AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
         AUTH_REGISTER_ACTIVATION_TTL_SECS,
     };

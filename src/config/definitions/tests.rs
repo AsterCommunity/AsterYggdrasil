@@ -6,7 +6,8 @@ use super::*;
 use crate::config::audit::AUDIT_LOG_RECORDED_ACTIONS;
 use crate::config::auth_runtime::{
     AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_CAPTCHA_PRESET, AUTH_COOKIE_SECURE,
-    AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_REGISTER_ACTIVATION_ENABLED, AUTH_USER_INVITATION_TTL_SECS,
+    AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_REGISTER_ACTIVATION_ENABLED,
+    AUTH_REGISTER_ACTIVATION_TTL_SECS, AUTH_USER_INVITATION_TTL_SECS,
 };
 use crate::config::branding::{BRANDING_FAVICON_URL, BRANDING_TITLE};
 use crate::config::cors::CORS_ALLOWED_ORIGINS;
@@ -38,10 +39,10 @@ fn deprecated_keys_are_not_registered() {
 }
 
 /// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106
-/// rows), so each stored row stays readable under its key.
+/// rows), so each stored row stays readable under its key; the address-in-use mail adds two.
 #[test]
 fn every_earlier_key_is_still_declared() {
-    assert_eq!(CONFIG_REGISTRY.definitions().len(), 106);
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 108);
     for key in [
         "public_site_url",
         "branding_title",
