@@ -6,7 +6,7 @@ use aster_forge_runtime::RuntimeComponentRegistry;
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 use super::{audit_runtime_component, lifecycle_audit_entry};
-use crate::config::definitions::AUDIT_LOG_ENABLED;
+use crate::config::audit::AUDIT_LOG_ENABLED;
 use crate::config::test_support::entry;
 use crate::runtime::test_support;
 

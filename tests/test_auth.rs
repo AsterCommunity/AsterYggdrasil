@@ -148,7 +148,7 @@ fn configure_passkey_public_site_url(state: &aster_yggdrasil::runtime::AppState)
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost:8080"]"#,
         ));
 }
@@ -469,7 +469,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
 
     let stored = state
         .system_config()
-        .find(aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key())
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key())
         .await
         .unwrap()
         .expect("public_site_url config should be stored");
@@ -478,7 +478,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     assert_eq!(
         state
             .runtime_config
-            .get(aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key())
+            .get(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key())
             .as_deref(),
         Some(r#"["https://skin.example.test"]"#)
     );
@@ -491,7 +491,7 @@ async fn register_skips_activation_when_activation_is_disabled() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
             "false",
         ));
     let app = create_test_app!(state.clone());
@@ -534,7 +534,7 @@ async fn auth_captcha_policy_and_challenge_are_public() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ));
     let app = create_test_app!(state);
@@ -578,7 +578,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ));
     let app = create_test_app!(state);
@@ -644,7 +644,7 @@ async fn auth_captcha_disabled_keeps_password_flows_compatible() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
             "false",
         ));
     let app = create_test_app!(state);
@@ -673,24 +673,24 @@ async fn auth_captcha_respects_password_flow_switches() {
     let state = common::setup().await;
     for (key, value) in [
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED
                 .key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
             "true",
         ),
     ] {
@@ -737,7 +737,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost:8080"]"#,
         ));
     let app = create_test_app!(state.clone());
@@ -833,7 +833,7 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
 
     let stored = state
         .system_config()
-        .find(aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key())
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key())
         .await
         .unwrap()
         .expect("public_site_url config should be stored");
@@ -1090,7 +1090,7 @@ async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_e
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://example.com"]"#,
         ));
     let app = create_test_app!(state);
@@ -1247,7 +1247,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_PASSKEY_LOGIN_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_PASSKEY_LOGIN_ENABLED.key(),
             "false",
         ));
 

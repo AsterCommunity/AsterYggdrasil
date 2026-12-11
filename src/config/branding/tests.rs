@@ -1,9 +1,7 @@
 use super::{
-    Branding, BrandingAssetUrl, BrandingTitle, DEFAULT_BRANDING_DESCRIPTION,
-    DEFAULT_BRANDING_FAVICON_URL, DEFAULT_BRANDING_TITLE,
-};
-use crate::config::definitions::{
-    BRANDING_DESCRIPTION, BRANDING_TITLE, BRANDING_WORDMARK_DARK_URL,
+    BRANDING_DESCRIPTION, BRANDING_TITLE, BRANDING_WORDMARK_DARK_URL, BrandingAssetUrl,
+    BrandingTitle, DEFAULT_BRANDING_DESCRIPTION, DEFAULT_BRANDING_FAVICON_URL,
+    DEFAULT_BRANDING_TITLE, SiteBranding,
 };
 use crate::config::test_support::snapshot;
 
@@ -16,10 +14,10 @@ fn missing_and_empty_values_read_as_the_defaults() {
             (BRANDING_DESCRIPTION.key(), ""),
         ]),
     ] {
-        let branding = Branding::build(&values).unwrap();
-        assert_eq!(branding.title, DEFAULT_BRANDING_TITLE);
-        assert_eq!(branding.description, DEFAULT_BRANDING_DESCRIPTION);
-        assert_eq!(branding.favicon_url, DEFAULT_BRANDING_FAVICON_URL);
+        let branding = SiteBranding::build(&values).unwrap();
+        assert_eq!(branding.title, DEFAULT_BRANDING_TITLE.as_str());
+        assert_eq!(branding.description, DEFAULT_BRANDING_DESCRIPTION.as_str());
+        assert_eq!(branding.favicon_url, DEFAULT_BRANDING_FAVICON_URL.as_str());
         assert_eq!(branding.wordmark_dark_url, "");
     }
 }
@@ -27,7 +25,7 @@ fn missing_and_empty_values_read_as_the_defaults() {
 /// The pre-adoption fixture's title and description (MANIFEST §13) read back unchanged.
 #[test]
 fn stored_values_are_read_trimmed() {
-    let branding = Branding::build(&snapshot(&[
+    let branding = SiteBranding::build(&snapshot(&[
         (BRANDING_TITLE.key(), " Seed Craft Test Site "),
         (
             BRANDING_DESCRIPTION.key(),
@@ -46,12 +44,12 @@ fn stored_values_are_read_trimmed() {
 
 #[test]
 fn a_legacy_template_description_reads_as_the_default() {
-    let branding = Branding::build(&snapshot(&[(
+    let branding = SiteBranding::build(&snapshot(&[(
         BRANDING_DESCRIPTION.key(),
         "Reusable Aster service foundation",
     )]))
     .unwrap();
-    assert_eq!(branding.description, DEFAULT_BRANDING_DESCRIPTION);
+    assert_eq!(branding.description, DEFAULT_BRANDING_DESCRIPTION.as_str());
 }
 
 #[test]

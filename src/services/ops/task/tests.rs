@@ -169,7 +169,7 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
         .runtime_config()
         .values()
         .apply(crate::config::test_support::entry(
-            crate::config::definitions::TASK_RETENTION_HOURS.key(),
+            crate::config::operations::TASK_RETENTION_HOURS.key(),
             "48",
         ));
 

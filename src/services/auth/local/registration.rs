@@ -26,7 +26,9 @@ use utoipa::ToSchema;
 
 use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, CONFIG_REGISTRY, PUBLIC_SITE_URL};
+use crate::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
+use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
