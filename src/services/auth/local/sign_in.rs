@@ -34,6 +34,10 @@ use crate::services::user::account::AccountUser;
 
 /// What a password sign-in ended with.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one outcome per request, moved straight into the response"
+)]
 pub enum PasswordSignIn {
     /// Signed in: a new session.
     SignedIn(AuthTokenBundle),
