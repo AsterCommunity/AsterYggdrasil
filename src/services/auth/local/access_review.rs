@@ -7,51 +7,32 @@
 //! TODO(forge-689): written against the planned `AccountFlows::finish_access_review`
 //! (AsterForge #689, PR #700); it compiles once the consumer has it.
 
-use aster_forge_auth::flows::AccessReviewFinish;
 use aster_forge_auth::sessions::AccessReviewProof;
 
 use super::session::AuthTokenBundle;
-use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
-use crate::runtime::accounts::token_lifetimes;
-use crate::services::ops::audit::AuditRequestInfo;
 use actix_web::HttpRequest;
 
 /// Finishes the access review of the session `proof` stands for and answers this session's new
 /// token pair. The lifetimes are read at the issue (#175).
 ///
+/// TODO(forge-689): compile stub (lead plan Revision 14), never shipped: it answers
+/// "unavailable" until `AccountFlows::finish_access_review` is on the consumer; the flow call
+/// written against it is on PR4b's branch.
+///
 /// # Errors
 ///
-/// [`AsterErrorCode::AuthSignInAgain`] when the session ended meanwhile;
-/// [`AsterErrorCode::AuthAccessReviewNotDue`] when no review is due (the client goes on into the
-/// app); the database error.
+/// Always "unavailable" for now.
 pub async fn finish_access_review<S>(
-    state: &S,
-    proof: &AccessReviewProof,
-    req: &HttpRequest,
+    _state: &S,
+    _proof: &AccessReviewProof,
+    _req: &HttpRequest,
 ) -> Result<AuthTokenBundle>
 where
     S: SharedRuntimeState,
 {
-    let info = AuditRequestInfo::from_request(req);
-    let lifetimes = token_lifetimes(state.runtime_config())?;
-    match state
-        .accounts()
-        .flows()
-        .finish_access_review(state.accounts().sessions(), proof, lifetimes, &info)
-        .await?
-    {
-        AccessReviewFinish::Finished(issued) => {
-            super::sign_in::bundle(state, issued.into_tokens(), lifetimes).await
-        }
-        AccessReviewFinish::NothingToDo => Err(AsterError::conflict_code(
-            AsterErrorCode::AuthAccessReviewNotDue,
-            "no access review is due",
-        )),
-        AccessReviewFinish::SignInAgain => Err(AsterError::auth_unauthorized_code(
-            AsterErrorCode::AuthSignInAgain,
-            "sign in again to finish the review",
-        )),
-    }
+    Err(AsterError::runtime_unavailable_retryable(
+        "finishing the access review is unavailable until AsterForge #689",
+    ))
 }

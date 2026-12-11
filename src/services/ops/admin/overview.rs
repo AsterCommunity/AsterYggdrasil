@@ -213,10 +213,10 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
         .await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    // TODO(forge-session-counts): Forge's `Sessions` has no count of live sessions per kind
-    // (forge-gaps/session-counts); these two stay unresolved until it does.
-    let active_session_count = forge_session_counts::browser(state.reader_db()).await?;
-    let active_yggdrasil_token_count = forge_session_counts::bearer(state.reader_db()).await?;
+    // TODO(forge-698): `Sessions::count_live(SessionKind::Browser|Bearer)` (AsterForge #698)
+    // replaces these two compile stubs once it is on the consumer.
+    let active_session_count = todo_forge_698()?;
+    let active_yggdrasil_token_count = todo_forge_698()?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -541,6 +541,14 @@ fn unknown_system_health(
         task_id,
         summary,
     }
+}
+
+/// TODO(forge-698): compile stub (lead plan Revision 14), never shipped: the overview answers
+/// "unavailable" until Forge's live session counts are on the consumer.
+fn todo_forge_698() -> Result<u64> {
+    Err(AsterError::runtime_unavailable_retryable(
+        "live session counts are unavailable until AsterForge #698",
+    ))
 }
 
 #[cfg(test)]
