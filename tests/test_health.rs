@@ -33,7 +33,7 @@ async fn probe_app_with_role(
 
 fn role_health(role: ServeRole, initialized: bool) -> RoleHealth {
     let consumers = if role.consumes_tasks() {
-        vec![aster_forge_tasks::TaskRuntimeStatus::default()]
+        vec![aster_forge_tasks::TaskRuntimeStatus::unstarted()]
     } else {
         Vec::new()
     };

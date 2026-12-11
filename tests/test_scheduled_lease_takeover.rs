@@ -279,7 +279,8 @@ async fn standby_takes_over_scheduled_lease_after_holder_failure() {
     let queue_task_id = insert_due_queue_task(&state).await;
     let queue_consumer = aster_yggdrasil::services::ops::task::FallbackTaskConsumer::new(
         web::Data::new(state.clone()),
-    );
+    )
+    .expect("the fallback consumer should build");
     let claimed = aster_forge_tasks::TaskConsumer::claim(&queue_consumer, 4)
         .await
         .expect("queue consumers must claim independently of the runtime lease");

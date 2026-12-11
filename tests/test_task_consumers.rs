@@ -52,6 +52,7 @@ async fn insert_due_task(state: &aster_yggdrasil::runtime::AppState, name: &str)
 
 fn consumer(state: &aster_yggdrasil::runtime::AppState) -> FallbackTaskConsumer {
     FallbackTaskConsumer::new(actix_web::web::Data::new(state.clone()))
+        .expect("the fallback consumer should build")
 }
 
 async fn claim(
