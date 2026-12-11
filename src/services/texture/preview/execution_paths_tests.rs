@@ -138,27 +138,14 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
     let _ = std::fs::remove_file(&temp_png);
 
     let hash = "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aabb7788ccdd99ee";
-    // minecraft_texture.user_id -> users.id (FK): seed the owner row.
-    use aster_yggdrasil_model::entities::user;
-    use sea_orm::{ActiveModelTrait as UserActive, Set as UserSet, Unchanged as UserUnchanged};
-    user::ActiveModel {
-        id: UserUnchanged(1),
-        public_uuid: UserSet("exec-paths-owner-uuid".to_string()),
-        username: UserSet("exec-paths-owner".to_string()),
-        email: UserSet("exec-paths-owner@example.test".to_string()),
-        password_hash: UserSet("not-a-real-hash".to_string()),
-        role: UserSet(aster_yggdrasil_model::types::user::UserRole::Admin),
-        status: UserSet(aster_yggdrasil_model::types::user::UserStatus::Active),
-        must_change_password: UserSet(false),
-        session_version: UserSet(1),
-        email_verified_at: UserSet(None),
-        pending_email: UserSet(None),
-        created_at: UserSet(chrono::Utc::now()),
-        updated_at: UserSet(chrono::Utc::now()),
-    }
-    .insert(state.writer_db())
-    .await
-    .expect("owner user should insert");
+    // minecraft_texture.user_id -> the account's profile row (FK): seed the owner.
+    let owner = crate::runtime::test_support::create_account(
+        &state,
+        "exec-owner",
+        "exec-paths-owner@example.test",
+        aster_yggdrasil_model::types::user::UserRole::Admin,
+    )
+    .await;
     let blob = crate::db::repository::texture_blob_repo::create(
         state.writer_db(),
         crate::db::repository::texture_blob_repo::CreateTextureBlob {
@@ -175,7 +162,7 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
             txn,
             crate::db::repository::minecraft_texture_repo::CreateMinecraftTexture {
                 blob_id: blob.id,
-                user_id: 1,
+                user_id: owner.id(),
                 texture_type: aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin,
                 width: 64,
                 height: 64,
