@@ -319,3 +319,88 @@ pub async fn error_code<B: MessageBody>(resp: ServiceResponse<B>) -> String {
         .expect("an error answers its code")
         .to_string()
 }
+
+/// The signed-in account (`GET /auth/me`) of `access_token`.
+pub async fn current_user<S, B, E>(app: &S, access_token: &str) -> Value
+where
+    S: actix_web::dev::Service<actix_http::Request, Response = ServiceResponse<B>, Error = E>,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = test::TestRequest::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(("Cookie", common::access_cookie_header(access_token)))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    body["data"].clone()
+}
+
+/// The linked sign-ins (`GET /auth/external-auth/links`) of the account of `access_token`.
+pub async fn links<S, B, E>(app: &S, access_token: &str) -> Vec<Value>
+where
+    S: actix_web::dev::Service<actix_http::Request, Response = ServiceResponse<B>, Error = E>,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = test::TestRequest::get()
+        .uri("/api/v1/auth/external-auth/links")
+        .insert_header(("Cookie", common::access_cookie_header(access_token)))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    body["data"]["items"]
+        .as_array()
+        .expect("the links are a page")
+        .clone()
+}
+
+/// Changes the provider `provider_id` through the administrators' route.
+pub async fn update_provider<S, B, E>(app: &S, admin_token: &str, provider_id: i64, change: Value)
+where
+    S: actix_web::dev::Service<actix_http::Request, Response = ServiceResponse<B>, Error = E>,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = test::TestRequest::patch()
+        .uri(&format!(
+            "/api/v1/admin/external-auth/providers/{provider_id}"
+        ))
+        .insert_header(("Cookie", common::access_cookie_header(admin_token)))
+        .insert_header(common::csrf_header_for(admin_token))
+        .set_json(change)
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), 200);
+}
+
+/// Disables the account `user_id` through the administrators' route.
+pub async fn disable_account<S, B, E>(app: &S, admin_token: &str, user_id: i64)
+where
+    S: actix_web::dev::Service<actix_http::Request, Response = ServiceResponse<B>, Error = E>,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = test::TestRequest::patch()
+        .uri(&format!("/api/v1/admin/users/{user_id}"))
+        .insert_header(("Cookie", common::access_cookie_header(admin_token)))
+        .insert_header(common::csrf_header_for(admin_token))
+        .peer_addr(PEER.parse().expect("the test peer address parses"))
+        .set_json(serde_json::json!({ "status": "disabled" }))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), 200);
+}
+
+/// Opens or closes registration on this instance's runtime settings.
+pub fn set_registration_open(state: &aster_yggdrasil::runtime::AppState, open: bool) {
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
+            if open { "true" } else { "false" },
+        ));
+}
