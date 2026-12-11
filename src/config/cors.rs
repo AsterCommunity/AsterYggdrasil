@@ -10,11 +10,37 @@ use aster_forge_config::system::{
     ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue, SyncConfigSnapshot,
 };
 use aster_forge_middleware::cors::{CorsAllowedOrigins, RuntimeCorsPolicy};
+use aster_forge_utils::setting::{Bounded, NonNegative};
 
-use crate::config::definitions::{
-    CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED, CORS_MAX_AGE_SECS, Product,
-};
+use crate::config::definitions::{CONFIG_CATEGORY_NETWORK_CORS, Product};
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
+
+aster_forge_config::define_config_group! {
+    /// The CORS settings.
+    pub group Cors: ConfigGroup<Product>;
+    /// Enable runtime CORS handling for cross-origin browser requests.
+    pub const CORS_ENABLED: bool = ("cors_enabled", || false)
+        .i18n("settings_item_cors_enabled_label", "settings_item_cors_enabled_desc")
+        .in_category(CONFIG_CATEGORY_NETWORK_CORS)
+        .described("Enable runtime CORS handling for cross-origin browser requests");
+    /// Comma-separated CORS origin whitelist.
+    pub const CORS_ALLOWED_ORIGINS: CorsOrigins = ("cors_allowed_origins", CorsOrigins::default)
+        .i18n("settings_item_cors_allowed_origins_label", "settings_item_cors_allowed_origins_desc")
+        .in_category(CONFIG_CATEGORY_NETWORK_CORS)
+        .described("Comma-separated CORS origin whitelist")
+        .validated_with(check_origins_against_credentials);
+    /// Whether CORS responses include Access-Control-Allow-Credentials.
+    pub const CORS_ALLOW_CREDENTIALS: bool = ("cors_allow_credentials", || false)
+        .i18n("settings_item_cors_allow_credentials_label", "settings_item_cors_allow_credentials_desc")
+        .in_category(CONFIG_CATEGORY_NETWORK_CORS)
+        .described("Whether CORS responses include Access-Control-Allow-Credentials")
+        .validated_with(check_credentials_against_origins);
+    /// CORS preflight cache duration in seconds.
+    pub const CORS_MAX_AGE_SECS: Bounded<NonNegative> = ("cors_max_age_secs", Bounded::new::<3600>)
+        .i18n("settings_item_cors_max_age_secs_label", "settings_item_cors_max_age_secs_desc")
+        .in_category(CONFIG_CATEGORY_NETWORK_CORS)
+        .described("CORS preflight cache duration in seconds");
+}
 
 /// The name of `cors_allowed_origins` in a refusal.
 const ORIGINS_SETTING: &str = "cors_allowed_origins";

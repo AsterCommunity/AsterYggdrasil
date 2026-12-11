@@ -1,5 +1,5 @@
 use super::{DEFAULT_MAIL_FROM_NAME, MailTemplate, MailTemplates, build_mail_settings};
-use crate::config::definitions::{
+use crate::config::mail::{
     MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_SECURITY, MAIL_SMTP_HOST, MAIL_SMTP_PORT,
 };
 use crate::config::test_support::snapshot;
@@ -9,7 +9,7 @@ fn the_mail_settings_have_secure_defaults() {
     let settings = build_mail_settings(&snapshot(&[])).unwrap();
     assert!(settings.encryption_enabled);
     assert_eq!(settings.smtp_port, aster_forge_mail::DEFAULT_MAIL_SMTP_PORT);
-    assert_eq!(settings.from_name, DEFAULT_MAIL_FROM_NAME);
+    assert_eq!(settings.from_name, DEFAULT_MAIL_FROM_NAME.as_str());
     assert!(!settings.is_configured());
 }
 

@@ -11,7 +11,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::AUTH_USER_INVITATION_TTL_SECS;
+use crate::config::auth_runtime::AUTH_USER_INVITATION_TTL_SECS;
 use crate::config::site_url;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_invitation_repo;

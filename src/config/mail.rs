@@ -2,26 +2,149 @@
 
 use aster_forge_config::system::{ConfigKey, ConfigReadError, SyncConfigSnapshot};
 use aster_forge_mail::{
-    MailRuntimeSettings, MailTemplateBody, MailTemplateCode, MailTemplateSubject,
+    DEFAULT_MAIL_SECURITY, DEFAULT_MAIL_SMTP_PORT, MailFromAddress, MailFromName,
+    MailRuntimeSettings, MailTemplateBody, MailTemplateCode, MailTemplateSubject, SmtpHost,
+    SmtpPort,
 };
+use aster_forge_utils::setting::Switch;
 
 use crate::config::definitions::{
-    MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_SECURITY, MAIL_SMTP_HOST, MAIL_SMTP_PASSWORD,
-    MAIL_SMTP_PORT, MAIL_SMTP_USERNAME, MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML,
-    MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT, MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML,
-    MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT, MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_HTML,
-    MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_SUBJECT,
-    MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML,
-    MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT, MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML,
-    MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT, MAIL_TEMPLATE_PASSWORD_RESET_HTML,
-    MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML, MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT,
-    MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT, MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML,
-    MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT, MAIL_TEMPLATE_USER_INVITATION_HTML,
-    MAIL_TEMPLATE_USER_INVITATION_SUBJECT, Product, built_in,
+    CONFIG_CATEGORY_MAIL_CONFIG, CONFIG_CATEGORY_MAIL_TEMPLATE, Product,
 };
 
+aster_forge_config::define_config_group! {
+    /// The SMTP and mail template settings.
+    pub group Mail: ConfigGroup<Product>;
+    /// SMTP server hostname used for transactional email delivery.
+    pub const MAIL_SMTP_HOST: SmtpHost = ("mail_smtp_host", SmtpHost::default)
+        .i18n("settings_item_mail_smtp_host_label", "settings_item_mail_smtp_host_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("SMTP server hostname used for transactional email delivery");
+    /// SMTP server port used for transactional email delivery.
+    pub const MAIL_SMTP_PORT: SmtpPort = ("mail_smtp_port", || DEFAULT_MAIL_SMTP_PORT)
+        .i18n("settings_item_mail_smtp_port_label", "settings_item_mail_smtp_port_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("SMTP server port used for transactional email delivery");
+    /// SMTP username for authenticated mail delivery.
+    pub const MAIL_SMTP_USERNAME: String = ("mail_smtp_username", String::new)
+        .i18n("settings_item_mail_smtp_username_label", "settings_item_mail_smtp_username_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("SMTP username for authenticated mail delivery");
+    /// SMTP password for authenticated mail delivery.
+    pub const MAIL_SMTP_PASSWORD: String = ("mail_smtp_password", String::new)
+        .i18n("settings_item_mail_smtp_password_label", "settings_item_mail_smtp_password_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("SMTP password for authenticated mail delivery")
+        .sensitive();
+    /// From address used for transactional email delivery.
+    pub const MAIL_FROM_ADDRESS: MailFromAddress = ("mail_from_address", MailFromAddress::default)
+        .i18n("settings_item_mail_from_address_label", "settings_item_mail_from_address_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("From address used for transactional email delivery");
+    /// Display name used for transactional email delivery.
+    pub const MAIL_FROM_NAME: MailFromName = ("mail_from_name", || DEFAULT_MAIL_FROM_NAME)
+        .i18n("settings_item_mail_from_name_label", "settings_item_mail_from_name_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("Display name used for transactional email delivery");
+    /// Whether SMTP uses encryption. Port 465 uses implicit TLS; other ports use STARTTLS when enabled.
+    pub const MAIL_SECURITY: Switch = ("mail_security", || Switch::from(DEFAULT_MAIL_SECURITY))
+        .i18n("settings_item_mail_security_label", "settings_item_mail_security_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
+        .described("Whether SMTP uses encryption. Port 465 uses implicit TLS; other ports use STARTTLS when enabled");
+    /// Subject template for registration activation emails.
+    pub const MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT: MailTemplateSubject = ("mail_template_register_activation_subject", || MailTemplate::RegisterActivation.default_subject())
+        .i18n("settings_item_mail_template_register_activation_subject_label", "settings_item_mail_template_register_activation_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for registration activation emails");
+    /// HTML template for registration activation emails.
+    pub const MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML: MailTemplateBody = ("mail_template_register_activation_html", || MailTemplate::RegisterActivation.default_body())
+        .i18n("settings_item_mail_template_register_activation_html_label", "settings_item_mail_template_register_activation_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for registration activation emails");
+    /// Subject template for contact change confirmation emails.
+    pub const MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_SUBJECT: MailTemplateSubject = ("mail_template_contact_change_confirmation_subject", || MailTemplate::ContactChangeConfirmation.default_subject())
+        .i18n("settings_item_mail_template_contact_change_confirmation_subject_label", "settings_item_mail_template_contact_change_confirmation_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for contact change confirmation emails");
+    /// HTML template for contact change confirmation emails.
+    pub const MAIL_TEMPLATE_CONTACT_CHANGE_CONFIRMATION_HTML: MailTemplateBody = ("mail_template_contact_change_confirmation_html", || MailTemplate::ContactChangeConfirmation.default_body())
+        .i18n("settings_item_mail_template_contact_change_confirmation_html_label", "settings_item_mail_template_contact_change_confirmation_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for contact change confirmation emails");
+    /// Subject template for password reset emails.
+    pub const MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT: MailTemplateSubject = ("mail_template_password_reset_subject", || MailTemplate::PasswordReset.default_subject())
+        .i18n("settings_item_mail_template_password_reset_subject_label", "settings_item_mail_template_password_reset_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for password reset emails");
+    /// HTML template for password reset emails.
+    pub const MAIL_TEMPLATE_PASSWORD_RESET_HTML: MailTemplateBody = ("mail_template_password_reset_html", || MailTemplate::PasswordReset.default_body())
+        .i18n("settings_item_mail_template_password_reset_html_label", "settings_item_mail_template_password_reset_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for password reset emails");
+    /// Subject template for password reset notice emails.
+    pub const MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT: MailTemplateSubject = ("mail_template_password_reset_notice_subject", || MailTemplate::PasswordResetNotice.default_subject())
+        .i18n("settings_item_mail_template_password_reset_notice_subject_label", "settings_item_mail_template_password_reset_notice_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for password reset notice emails");
+    /// HTML template for password reset notice emails.
+    pub const MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML: MailTemplateBody = ("mail_template_password_reset_notice_html", || MailTemplate::PasswordResetNotice.default_body())
+        .i18n("settings_item_mail_template_password_reset_notice_html_label", "settings_item_mail_template_password_reset_notice_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for password reset notice emails");
+    /// Subject template for contact change notice emails.
+    pub const MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_SUBJECT: MailTemplateSubject = ("mail_template_contact_change_notice_subject", || MailTemplate::ContactChangeNotice.default_subject())
+        .i18n("settings_item_mail_template_contact_change_notice_subject_label", "settings_item_mail_template_contact_change_notice_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for contact change notice emails");
+    /// HTML template for contact change notice emails.
+    pub const MAIL_TEMPLATE_CONTACT_CHANGE_NOTICE_HTML: MailTemplateBody = ("mail_template_contact_change_notice_html", || MailTemplate::ContactChangeNotice.default_body())
+        .i18n("settings_item_mail_template_contact_change_notice_html_label", "settings_item_mail_template_contact_change_notice_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for contact change notice emails");
+    /// Subject template for external auth email verification emails.
+    pub const MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_SUBJECT: MailTemplateSubject = ("mail_template_external_auth_email_verification_subject", || MailTemplate::ExternalAuthEmailVerification.default_subject())
+        .i18n("settings_item_mail_template_external_auth_email_verification_subject_label", "settings_item_mail_template_external_auth_email_verification_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for external auth email verification emails");
+    /// HTML template for external auth email verification emails.
+    pub const MAIL_TEMPLATE_EXTERNAL_AUTH_EMAIL_VERIFICATION_HTML: MailTemplateBody = ("mail_template_external_auth_email_verification_html", || MailTemplate::ExternalAuthEmailVerification.default_body())
+        .i18n("settings_item_mail_template_external_auth_email_verification_html_label", "settings_item_mail_template_external_auth_email_verification_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for external auth email verification emails");
+    /// Subject template for login email code messages.
+    pub const MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT: MailTemplateSubject = ("mail_template_login_email_code_subject", || MailTemplate::LoginEmailCode.default_subject())
+        .i18n("settings_item_mail_template_login_email_code_subject_label", "settings_item_mail_template_login_email_code_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for login email code messages");
+    /// HTML template for login email code messages.
+    pub const MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML: MailTemplateBody = ("mail_template_login_email_code_html", || MailTemplate::LoginEmailCode.default_body())
+        .i18n("settings_item_mail_template_login_email_code_html_label", "settings_item_mail_template_login_email_code_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for login email code messages");
+    /// Subject template for user invitation emails.
+    pub const MAIL_TEMPLATE_USER_INVITATION_SUBJECT: MailTemplateSubject = ("mail_template_user_invitation_subject", || MailTemplate::UserInvitation.default_subject())
+        .i18n("settings_item_mail_template_user_invitation_subject_label", "settings_item_mail_template_user_invitation_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for user invitation emails");
+    /// HTML template for user invitation emails.
+    pub const MAIL_TEMPLATE_USER_INVITATION_HTML: MailTemplateBody = ("mail_template_user_invitation_html", || MailTemplate::UserInvitation.default_body())
+        .i18n("settings_item_mail_template_user_invitation_html_label", "settings_item_mail_template_user_invitation_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for user invitation emails");
+    /// Subject template for the notice that an address is already in use.
+    pub const MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_SUBJECT: MailTemplateSubject = ("mail_template_email_address_in_use_subject", || MailTemplate::EmailAddressInUse.default_subject())
+        .i18n("settings_item_mail_template_email_address_in_use_subject_label", "settings_item_mail_template_email_address_in_use_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for the notice that an address is already in use");
+    /// HTML template for the notice that an address is already in use.
+    pub const MAIL_TEMPLATE_EMAIL_ADDRESS_IN_USE_HTML: MailTemplateBody = ("mail_template_email_address_in_use_html", || MailTemplate::EmailAddressInUse.default_body())
+        .i18n("settings_item_mail_template_email_address_in_use_html_label", "settings_item_mail_template_email_address_in_use_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for the notice that an address is already in use");
+}
+
 /// The sender name stored when nothing else is configured.
-pub const DEFAULT_MAIL_FROM_NAME: &str = "AsterYggdrasil";
+pub const DEFAULT_MAIL_FROM_NAME: MailFromName = MailFromName::from_static("AsterYggdrasil");
 
 /// One of the mails AsterYggdrasil sends: its outbox code, its editable subject and body
 /// settings, and their bundled defaults.
@@ -123,15 +246,157 @@ impl MailTemplate {
     }
 
     /// The bundled subject, from `mail_templates/`.
+    ///
+    /// Each arm is a `const { }` block, so a bundled subject that breaks the subject rules
+    /// fails to compile instead of panicking when it is first read. The files end with a line
+    /// break, which the constant trims.
     #[must_use]
-    pub fn default_subject(self) -> MailTemplateSubject {
-        built_in(self.bundled_subject())
+    pub const fn default_subject(self) -> MailTemplateSubject {
+        match self {
+            Self::RegisterActivation => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/register_activation.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::ContactChangeConfirmation => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/contact_change_confirmation.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::PasswordReset => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/password_reset.subject.txt").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::PasswordResetNotice => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/password_reset_notice.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::ContactChangeNotice => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/contact_change_notice.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::ExternalAuthEmailVerification => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/external_auth_email_verification.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::LoginEmailCode => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/login_email_code.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::UserInvitation => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/user_invitation.subject.txt").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::EmailAddressInUse => {
+                const {
+                    MailTemplateSubject::from_static(
+                        include_str!("mail_templates/email_address_in_use.subject.txt")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+        }
     }
 
-    /// The bundled HTML body, from `mail_templates/`.
+    /// The bundled HTML body, from `mail_templates/`, checked when compiling as
+    /// [`Self::default_subject`] is.
     #[must_use]
-    pub fn default_body(self) -> MailTemplateBody {
-        built_in(self.bundled_body())
+    pub const fn default_body(self) -> MailTemplateBody {
+        match self {
+            Self::RegisterActivation => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/register_activation.html").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::ContactChangeConfirmation => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/contact_change_confirmation.html")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::PasswordReset => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/password_reset.html").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::PasswordResetNotice => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/password_reset_notice.html").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::ContactChangeNotice => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/contact_change_notice.html").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::ExternalAuthEmailVerification => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/external_auth_email_verification.html")
+                            .trim_ascii_end(),
+                    )
+                }
+            }
+            Self::LoginEmailCode => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/login_email_code.html").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::UserInvitation => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/user_invitation.html").trim_ascii_end(),
+                    )
+                }
+            }
+            Self::EmailAddressInUse => {
+                const {
+                    MailTemplateBody::from_static(
+                        include_str!("mail_templates/email_address_in_use.html").trim_ascii_end(),
+                    )
+                }
+            }
+        }
     }
 
     const fn index(self) -> usize {
@@ -146,52 +411,6 @@ impl MailTemplate {
             Self::UserInvitation => 7,
             Self::EmailAddressInUse => 8,
         }
-    }
-
-    fn bundled_subject(self) -> &'static str {
-        match self {
-            Self::RegisterActivation => {
-                include_str!("mail_templates/register_activation.subject.txt")
-            }
-            Self::ContactChangeConfirmation => {
-                include_str!("mail_templates/contact_change_confirmation.subject.txt")
-            }
-            Self::PasswordReset => include_str!("mail_templates/password_reset.subject.txt"),
-            Self::PasswordResetNotice => {
-                include_str!("mail_templates/password_reset_notice.subject.txt")
-            }
-            Self::ContactChangeNotice => {
-                include_str!("mail_templates/contact_change_notice.subject.txt")
-            }
-            Self::ExternalAuthEmailVerification => {
-                include_str!("mail_templates/external_auth_email_verification.subject.txt")
-            }
-            Self::LoginEmailCode => include_str!("mail_templates/login_email_code.subject.txt"),
-            Self::UserInvitation => include_str!("mail_templates/user_invitation.subject.txt"),
-            Self::EmailAddressInUse => {
-                include_str!("mail_templates/email_address_in_use.subject.txt")
-            }
-        }
-        .trim_end_matches(['\r', '\n'])
-    }
-
-    fn bundled_body(self) -> &'static str {
-        match self {
-            Self::RegisterActivation => include_str!("mail_templates/register_activation.html"),
-            Self::ContactChangeConfirmation => {
-                include_str!("mail_templates/contact_change_confirmation.html")
-            }
-            Self::PasswordReset => include_str!("mail_templates/password_reset.html"),
-            Self::PasswordResetNotice => include_str!("mail_templates/password_reset_notice.html"),
-            Self::ContactChangeNotice => include_str!("mail_templates/contact_change_notice.html"),
-            Self::ExternalAuthEmailVerification => {
-                include_str!("mail_templates/external_auth_email_verification.html")
-            }
-            Self::LoginEmailCode => include_str!("mail_templates/login_email_code.html"),
-            Self::UserInvitation => include_str!("mail_templates/user_invitation.html"),
-            Self::EmailAddressInUse => include_str!("mail_templates/email_address_in_use.html"),
-        }
-        .trim_end_matches(['\r', '\n'])
     }
 }
 

@@ -33,7 +33,7 @@ use aster_forge_validation::identity::username::UsernamePolicy;
 use secrecy::ExposeSecret as _;
 
 use crate::components::ACCOUNT_FLOWS_COMPONENT;
-use crate::config::definitions::{
+use crate::config::auth_runtime::{
     AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_REFRESH_TOKEN_TTL_SECS, AUTH_REGISTER_ACTIVATION_TTL_SECS,
 };
 use crate::config::{AuthConfig, JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};

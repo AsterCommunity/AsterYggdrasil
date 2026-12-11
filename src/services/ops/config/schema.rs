@@ -1,8 +1,8 @@
+use crate::config::audit::AUDIT_LOG_RECORDED_ACTIONS;
+use crate::config::auth_runtime::AUTH_CAPTCHA_PRESET;
 use crate::config::auth_runtime::CaptchaRenderPreset;
-use crate::config::definitions::{
-    AUDIT_LOG_RECORDED_ACTIONS, AUTH_CAPTCHA_PRESET, CONFIG_REGISTRY, TEXTURE_PREVIEW_ENGINE,
-    TEXTURE_PREVIEW_PROFILE,
-};
+use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::texture_preview::{TEXTURE_PREVIEW_ENGINE, TEXTURE_PREVIEW_PROFILE};
 use crate::config::texture_preview::{TexturePreviewEngine, TexturePreviewQualityProfile};
 use aster_forge_config::system::ConfigValueType;
 use aster_yggdrasil_model::types::audit::AuditAction;

@@ -10,7 +10,7 @@ use aster_forge_utils::idempotency_key::IdempotencyKey;
 
 use super::{MAIL_OUTBOX_AFTER, mail_runtime_component};
 use crate::config::Config;
-use crate::config::definitions::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
+use crate::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
 use crate::config::test_support::entry;
 use crate::runtime::role::ServeRole;
 use crate::runtime::{AppState, test_support};

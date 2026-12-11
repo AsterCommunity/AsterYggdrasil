@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::{
     CaptchaRenderPreset, RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeEmailCodeLoginPolicy,
 };
-use crate::config::definitions::{
+use crate::config::auth_runtime::{
     AUTH_ALLOW_USER_REGISTRATION, AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_LENGTH, AUTH_CAPTCHA_PRESET,
     AUTH_CAPTCHA_TTL_SECS, AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS, AUTH_COOKIE_SECURE,
     AUTH_EMAIL_CODE_LOGIN_TTL_SECS, AUTH_PASSWORD_RESET_TTL_SECS, AUTH_REGISTER_ACTIVATION_ENABLED,

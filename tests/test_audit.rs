@@ -7,7 +7,7 @@ use actix_web::test;
 use aster_forge_mail::{
     MailDeliveryError, MailMessage, MailSendResult, MailSender, MailTemplateCode, StoredMailPayload,
 };
-use aster_yggdrasil::config::definitions::BRANDING_TITLE;
+use aster_yggdrasil::config::branding::BRANDING_TITLE;
 use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::{audit_log, background_task};
 use aster_yggdrasil::runtime::AppState;

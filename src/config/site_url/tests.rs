@@ -2,7 +2,7 @@ use super::{
     public_app_url, public_app_url_or_path, public_site_url_for_request, public_site_urls,
 };
 use crate::config::RuntimeConfig;
-use crate::config::definitions::PUBLIC_SITE_URL;
+use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::entry;
 
 fn config(origins: &str) -> RuntimeConfig {

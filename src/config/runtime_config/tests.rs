@@ -2,17 +2,19 @@ use aster_forge_config::system::ConfigSource;
 use aster_yggdrasil_model::types::audit::AuditAction;
 
 use super::RuntimeConfig;
+use crate::config::audit::AUDIT_LOG_ENABLED;
+use crate::config::auth_runtime::AUTH_ACCESS_TOKEN_TTL_SECS;
+use crate::config::branding::BRANDING_TITLE;
 use crate::config::branding::DEFAULT_BRANDING_TITLE;
-use crate::config::definitions::{
-    AUDIT_LOG_ENABLED, AUTH_ACCESS_TOKEN_TTL_SECS, BRANDING_TITLE, CORS_ALLOW_CREDENTIALS,
-    CORS_ALLOWED_ORIGINS, CORS_ENABLED, MAIL_SMTP_PORT, PUBLIC_SITE_URL,
-};
+use crate::config::cors::{CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED};
+use crate::config::mail::MAIL_SMTP_PORT;
+use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::entry;
 
 #[test]
 fn an_empty_table_loads_the_declared_defaults() {
     let config = RuntimeConfig::load_at_startup(Vec::new()).unwrap();
-    assert_eq!(config.branding().title, DEFAULT_BRANDING_TITLE);
+    assert_eq!(config.branding().title, DEFAULT_BRANDING_TITLE.as_str());
     assert!(config.audit_log().should_record(AuditAction::ConfigUpdate));
     assert!(config.public_site_origins().as_slice().is_empty());
     assert_eq!(
@@ -70,7 +72,7 @@ fn derived_values_follow_the_cache() {
     assert_eq!(config.branding().title, "Second");
     assert!(!config.audit_log().should_record(AuditAction::ConfigUpdate));
     config.values().remove(BRANDING_TITLE.key());
-    assert_eq!(config.branding().title, DEFAULT_BRANDING_TITLE);
+    assert_eq!(config.branding().title, DEFAULT_BRANDING_TITLE.as_str());
 }
 
 /// While running, a refused value keeps the last good derived value.
