@@ -267,10 +267,8 @@ function useAdminUsersPageController() {
 	const revokeDialog = useConfirmDialog<AdminUserInfo>((target) => {
 		void runRevocation(target.id, async () => {
 			try {
-				const result = await adminUserService.revokeSessions(target.id);
-				toast.success(
-					t("admin.users.sessionsRevoked", { count: result.removed }),
-				);
+				await adminUserService.revokeSessions(target.id);
+				toast.success(t("admin.users.sessionsRevoked"));
 			} catch (error) {
 				handleApiError(error);
 			}

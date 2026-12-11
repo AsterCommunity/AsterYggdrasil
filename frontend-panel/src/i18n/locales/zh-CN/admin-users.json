@@ -98,7 +98,7 @@
 			"revokeSessions": "注销会话",
 			"revokeSessionsTitle": "注销 {{name}} 的全部会话？",
 			"revokeSessionsDescription": "用户需要重新登录；账号、角色档案和材质绑定不会被删除。",
-			"sessionsRevoked": "已注销 {{count}} 个会话",
+			"sessionsRevoked": "已结束该用户的所有会话",
 			"bans": {
 				"section": "能力封禁",
 				"sectionDescription": "按业务能力限制该用户的操作范围。公共材质库浏览不在封禁范围内。",

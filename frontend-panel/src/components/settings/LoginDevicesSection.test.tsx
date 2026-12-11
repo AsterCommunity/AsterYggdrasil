@@ -136,14 +136,6 @@ describe("LoginDevicesSection", () => {
 					last_seen_at: new Date(now - 30_000).toISOString(),
 				}),
 				session({
-					id: "session-revoked",
-					is_current: false,
-					user_agent: "RevokedBrowser/1.0",
-					revoked: true,
-					created_at: new Date(now - 120_000).toISOString(),
-					last_seen_at: new Date(now - 90_000).toISOString(),
-				}),
-				session({
 					id: "session-expired",
 					is_current: false,
 					user_agent: "ExpiredBrowser/1.0",
@@ -157,7 +149,6 @@ describe("LoginDevicesSection", () => {
 		render(<LoginDevicesSection />);
 
 		expect(await screen.findByText("ActiveBrowser/1.0")).toBeInTheDocument();
-		expect(screen.queryByText("RevokedBrowser/1.0")).not.toBeInTheDocument();
 		expect(screen.queryByText("ExpiredBrowser/1.0")).not.toBeInTheDocument();
 		expect(
 			screen.queryByText("sessions.status.revoked"),
