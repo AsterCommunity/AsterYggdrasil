@@ -184,6 +184,7 @@ async fn execute_mail_action(
                             outbox_id: None,
                             attempt_count: None,
                             error: None,
+                            correlation_id: None,
                         },
                     )
                     .await;
@@ -203,6 +204,7 @@ async fn execute_mail_action(
                             outbox_id: None,
                             attempt_count: None,
                             error: Some(&error_message),
+                            correlation_id: None,
                         },
                     )
                     .await;
