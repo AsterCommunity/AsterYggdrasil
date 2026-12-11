@@ -419,24 +419,22 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::rename_profile;
-    use crate::db::repository::{minecraft_profile_repo, user_repo};
+    use crate::db::repository::minecraft_profile_repo;
     use aster_yggdrasil_model::types::{user::UserRole, yggdrasil::MinecraftTextureModel};
 
     #[tokio::test]
     async fn rename_reports_the_name_it_actually_replaced() {
         let state = crate::runtime::test_support::setup_state().await;
-        let user = user_repo::create(
-            state.writer_db(),
+        let user = crate::runtime::test_support::create_account(
+            &state,
             "renamer",
             "renamer@example.test",
-            "hash",
             UserRole::User,
         )
-        .await
-        .unwrap();
+        .await;
         let snapshot = minecraft_profile_repo::create(
             state.writer_db(),
-            user.id,
+            user.id(),
             "33333333333333333333333333333333",
             "NameA",
             MinecraftTextureModel::Default,

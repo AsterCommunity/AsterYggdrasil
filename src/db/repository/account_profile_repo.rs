@@ -43,7 +43,8 @@ pub async fn find_by_ids<C: ConnectionTrait>(
     Ok(rows.into_iter().map(|row| (row.id, row)).collect())
 }
 
-/// Locks one account's profile row, after Forge's lock of the account.
+/// Locks one account's profile row: after Forge's lock of the account when the transaction takes
+/// one (the hooks), or alone where Yggdrasil serializes its own writes on the row (bans).
 pub async fn lock_by_id<T: InTransaction>(
     txn: &T,
     id: i64,

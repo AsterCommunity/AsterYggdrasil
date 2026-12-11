@@ -299,43 +299,38 @@ mod tests {
         list_all, list_by_profile, list_by_texture_id, rebind_if_current, upsert_for_profile,
     };
     use crate::db::repository::{
-        minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo, user_repo,
+        minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo,
     };
     use crate::errors::AsterError;
-    use aster_forge_db::DatabaseConfig;
     use aster_yggdrasil_model::types::{
         user::UserRole,
         yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
     };
 
     struct Fixture {
+        /// Keeps the state (and its database) alive for the fixture's connection.
+        _state: crate::runtime::AppState,
         db: sea_orm::DatabaseConnection,
         user_id: i64,
     }
 
     impl Fixture {
         async fn new() -> Self {
-            let db = crate::db::connection::open_test_writer(&DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            })
-            .await
-            .expect("profile texture repo test DB should connect");
-            aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock())
-                .await
-                .expect("profile texture repo test migrations should succeed");
-            let user_id = user_repo::create(
-                &db,
+            let state = crate::runtime::test_support::setup_state().await;
+            let user_id = crate::runtime::test_support::create_account(
+                &state,
                 "binding-owner",
                 "binding-owner@example.test",
-                "hash",
                 UserRole::User,
             )
             .await
-            .unwrap()
-            .id;
-            Self { db, user_id }
+            .id();
+            let db = state.writer_db().clone();
+            Self {
+                _state: state,
+                db,
+                user_id,
+            }
         }
 
         async fn profile(&self, uuid_digit: char, name: &str) -> i64 {

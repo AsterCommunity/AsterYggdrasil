@@ -5,7 +5,7 @@ mod common;
 
 use actix_web::test;
 use aster_yggdrasil::config::definitions::BRANDING_TITLE;
-use aster_yggdrasil::db::repository::{background_task_repo, system_config_repo, user_repo};
+use aster_yggdrasil::db::repository::{background_task_repo, user_repo};
 use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
@@ -60,9 +60,10 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
         "external_auth_providers",
         "external_auth_identities",
         "external_auth_login_flows",
-        "system_config",
-        "audit_logs",
+        "aster_forge_system_config",
+        "aster_forge_audit_logs",
         "background_tasks",
+        "aster_forge_migrations",
         "seaql_migrations",
     ] {
         assert!(
@@ -208,7 +209,9 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
     assert_background_task_display_name_column_len(state.writer_db(), backend).await;
     assert_background_task_display_name_accepts_expanded_len(state.writer_db()).await;
 
-    let configs = system_config_repo::find_all(state.writer_db())
+    let configs = state
+        .system_config()
+        .list_all()
         .await
         .expect("system config defaults should query");
     assert!(
@@ -322,14 +325,14 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
 
 #[actix_web::test]
 async fn test_postgres_smoke_foundation_contracts() {
-    let database_url = common::postgres_test_database_url().await;
+    let database_url = common::database::postgres_test_database_url().await;
 
     exercise_foundation_api_smoke(&database_url, DbBackend::Postgres).await;
 }
 
 #[actix_web::test]
 async fn test_mysql_smoke_foundation_contracts() {
-    let database_url = common::mysql_test_database_url().await;
+    let database_url = common::database::mysql_test_database_url().await;
 
     exercise_foundation_api_smoke(&database_url, DbBackend::MySql).await;
 }
@@ -705,12 +708,12 @@ async fn test_sqlite_permission_id_migration_rewrite() {
 
 #[actix_web::test]
 async fn test_postgres_permission_id_migration_rewrite() {
-    let database_url = common::empty_postgres_test_database_url().await;
+    let database_url = common::database::empty_postgres_test_database_url().await;
     exercise_permission_id_migration_rewrite(&database_url, DbBackend::Postgres).await;
 }
 
 #[actix_web::test]
 async fn test_mysql_permission_id_migration_rewrite() {
-    let database_url = common::empty_mysql_test_database_url().await;
+    let database_url = common::database::empty_mysql_test_database_url().await;
     exercise_permission_id_migration_rewrite(&database_url, DbBackend::MySql).await;
 }

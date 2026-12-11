@@ -28,6 +28,9 @@ pub struct MailAuditInput<'a> {
     pub attempt_count: Option<i32>,
     /// Failure detail for delivery-failure records.
     pub error: Option<&'a str>,
+    /// The outbox row's idempotency key, linking the entry to the request entry that queued
+    /// the mail; `None` for direct sends.
+    pub correlation_id: Option<&'a str>,
 }
 
 /// Records a mail-send audit entry through the best-effort audit writer.
@@ -82,6 +85,7 @@ fn mail_details(input: MailAuditInput<'_>) -> Option<serde_json::Value> {
         outbox_id: input.outbox_id,
         attempt_count: input.attempt_count,
         error: error.as_deref(),
+        correlation_id: input.correlation_id,
     })
 }
 
@@ -107,6 +111,7 @@ mod tests {
             outbox_id: None,
             attempt_count: None,
             error: Some(&long_value),
+            correlation_id: None,
         })
         .expect("mail audit details should serialize");
 

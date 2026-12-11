@@ -1,7 +1,7 @@
 //! Blob publication, reference accounting and stale-worker boundaries.
 
 use super::tests::{png, test_state};
-use crate::db::repository::{minecraft_texture_repo, texture_blob_repo, user_repo};
+use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::services::texture::*;
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::types::{
@@ -16,16 +16,14 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 async fn state_and_owner() -> (crate::runtime::AppState, i64, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("ygg-blob-lifecycle-{}", uuid::Uuid::new_v4()));
     let state = test_state(root.to_string_lossy().into_owned()).await;
-    let user = user_repo::create(
-        state.writer_db(),
+    let user = crate::runtime::test_support::create_account(
+        &state,
         "blob-owner",
         "blob-owner@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
-    (state, user.id, root)
+    .await;
+    (state, user.id(), root)
 }
 
 async fn upload(
@@ -317,15 +315,13 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
         MinecraftTextureLibraryStatus, MinecraftTextureReportReason,
     };
     let (state, owner, root) = state_and_owner().await;
-    let reporter = user_repo::create(
-        state.writer_db(),
+    let reporter = crate::runtime::test_support::create_account(
+        &state,
         "reporter",
         "reporter@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     update_wardrobe_texture_metadata(
         &state,
@@ -346,7 +342,7 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
         .unwrap();
     let report = create_texture_library_report(
         &state,
-        reporter.id,
+        reporter.id(),
         stored.texture.id,
         MinecraftTextureReportReason::Other,
         None,
@@ -390,24 +386,20 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         MinecraftTextureReportReason, MinecraftTextureReportStatus,
     };
     let (state, owner, root) = state_and_owner().await;
-    let first_reporter = user_repo::create(
-        state.writer_db(),
+    let first_reporter = crate::runtime::test_support::create_account(
+        &state,
         "first-reporter",
         "first-reporter@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
-    let second_reporter = user_repo::create(
-        state.writer_db(),
+    .await;
+    let second_reporter = crate::runtime::test_support::create_account(
+        &state,
         "second-reporter",
         "second-reporter@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     update_wardrobe_texture_metadata(
         &state,
@@ -429,7 +421,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         .unwrap();
     let old_report = create_texture_library_report(
         &state,
-        first_reporter.id,
+        first_reporter.id(),
         stored.texture.id,
         MinecraftTextureReportReason::Other,
         None,
@@ -449,7 +441,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         .unwrap();
     let current_report = create_texture_library_report(
         &state,
-        second_reporter.id,
+        second_reporter.id(),
         stored.texture.id,
         MinecraftTextureReportReason::Other,
         None,
@@ -818,7 +810,7 @@ async fn delete_recording_orphan_cleanup(
                     crate::errors::AsterError::validation_error("abort teardown"),
                 ),
                 TransactionEnding::UnknownCommitOutcome => {
-                    aster_forge_db::transaction::test_support::fail_commit(txn).await?;
+                    aster_forge_db::testing::commit_failure::fail_commit(txn).await?;
                     Ok(())
                 }
                 TransactionEnding::Commit => Ok(()),

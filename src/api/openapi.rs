@@ -194,7 +194,6 @@ use utoipa::{Modify, OpenApi};
             crate::api::dto::ActionMessageResp,
             crate::api::dto::LoginReq,
             crate::api::dto::RefreshReq,
-            crate::api::dto::LogoutReq,
             crate::api::dto::LogoutResp,
             crate::api::dto::UpdateProfileReq,
             crate::api::dto::UpdateAvatarSourceReq,
@@ -378,7 +377,6 @@ use utoipa::{Modify, OpenApi};
             aster_forge_tasks::TaskStepInfo,
             aster_forge_tasks::TaskStepStatus,
 
-            aster_yggdrasil_model::entities::auth_session::Model,
             aster_yggdrasil_model::entities::background_task::Model,
             aster_yggdrasil_model::entities::external_auth_provider::Model,
             aster_yggdrasil_model::entities::minecraft_profile::Model,
@@ -386,7 +384,6 @@ use utoipa::{Modify, OpenApi};
             aster_yggdrasil_model::entities::minecraft_texture::Model,
             aster_yggdrasil_model::entities::minecraft_texture_tag::Model,
             aster_yggdrasil_model::entities::minecraft_texture_tag_binding::Model,
-            aster_yggdrasil_model::entities::user::Model,
 
             aster_yggdrasil_model::types::user::UserRole,
             aster_yggdrasil_model::types::permission::PermissionId,

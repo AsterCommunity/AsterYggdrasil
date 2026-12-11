@@ -152,10 +152,13 @@ async fn external_auth_provider_lists_are_paginated() {
 #[actix_web::test]
 async fn external_auth_start_returns_authorization_url() {
     let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost:8080"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
+        ));
     oauth2_provider_model("example", true)
         .insert(state.db_handles.writer())
         .await

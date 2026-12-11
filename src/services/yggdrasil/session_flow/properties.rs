@@ -19,7 +19,8 @@ pub(super) async fn profile_with_properties<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    if let Some(properties) = super::cache::get_profile_properties(state, profile, signed).await {
+    let cached = super::cache::lookup_profile_properties(state, profile, signed).await;
+    if let Some(properties) = cached.value {
         tracing::debug!(
             profile_id = profile.id,
             profile_uuid = %profile.uuid,
@@ -82,12 +83,13 @@ where
         );
     }
 
-    super::cache::set_profile_properties(state, profile, signed, &properties).await;
+    let stored = super::cache::fill_profile_properties(state, cached.fill, &properties).await;
     tracing::debug!(
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         signed,
-        "cached yggdrasil profile properties"
+        stored,
+        "filled yggdrasil profile properties cache"
     );
 
     Ok(YggdrasilProfile {
@@ -95,13 +97,6 @@ where
         name: profile.name.clone(),
         properties: Some(properties),
     })
-}
-
-pub(crate) async fn invalidate_profile_properties_cache<S>(state: &S, profile_id: i64)
-where
-    S: CacheRuntimeState,
-{
-    super::cache::invalidate_profile_properties(state, profile_id).await;
 }
 
 fn texture_property_value(

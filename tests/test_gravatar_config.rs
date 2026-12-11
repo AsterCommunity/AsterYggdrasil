@@ -5,7 +5,7 @@ mod common;
 
 use actix_web::test;
 use aster_yggdrasil::config::definitions::GRAVATAR_BASE_URL;
-use aster_yggdrasil::db::repository::{system_config_repo, user_repo};
+use aster_yggdrasil::db::repository::user_repo;
 use aster_yggdrasil::entities::user;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::user::profile::{self, AvatarAudience};
@@ -194,15 +194,11 @@ async fn gravatar_config_runtime_blank_value_falls_back_to_default() {
     let app = create_test_app!(state);
     let _token = setup_admin!(app);
 
-    let config = system_config_repo::upsert(
-        state_for_assert.writer_db(),
-        GRAVATAR_BASE_URL.key(),
-        "   ",
-        1,
-    )
-    .await
-    .expect("blank gravatar config should save for legacy-data simulation");
-    state_for_assert.runtime_config().apply(config);
+    // A blank stored value, as legacy data may hold, applied without the write path's checks.
+    state_for_assert
+        .runtime_config()
+        .values()
+        .apply(common::system_config_model(GRAVATAR_BASE_URL.key(), "   "));
 
     let url = set_gravatar_and_load_url(&state_for_assert).await;
     assert!(

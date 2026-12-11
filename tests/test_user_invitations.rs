@@ -6,7 +6,7 @@ mod common;
 use actix_web::test;
 use aster_forge_mail::MailTemplateCode;
 use aster_yggdrasil::config::{auth_runtime, local_email_policy, site_url};
-use aster_yggdrasil::entities::{audit_log, mail_outbox, user_invitation};
+use aster_yggdrasil::entities::{mail_outbox, user_invitation};
 use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil::types::user::UserInvitationStatus;
 use chrono::{DateTime, Duration, Utc};
@@ -146,10 +146,13 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     let db = state.writer_db().clone();
     let runtime_config = state.runtime_config.clone();
     let mail_sender = state.mail_sender.clone();
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["https://drive.example.test"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["https://drive.example.test"]"#,
+        ));
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
@@ -225,10 +228,13 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
 async fn test_invitation_uses_configured_ttl_for_expiry_and_mail_text() {
     let state = common::setup().await;
     let db = state.writer_db().clone();
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_USER_INVITATION_TTL_SECS.key(),
-        "3600",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_USER_INVITATION_TTL_SECS.key(),
+            "3600",
+        ));
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
@@ -381,15 +387,8 @@ async fn test_invitation_create_and_revoke_audit_invitation_entity() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let entries = audit_log::Entity::find()
-        .filter(audit_log::Column::Action.is_in([
-            AuditAction::AdminCreateInvitation,
-            AuditAction::AdminRevokeInvitation,
-        ]))
-        .order_by_asc(audit_log::Column::Id)
-        .all(&db)
-        .await
-        .expect("audit log query should succeed");
+    let mut entries = common::audit_entries(&state, AuditAction::AdminCreateInvitation).await;
+    entries.extend(common::audit_entries(&state, AuditAction::AdminRevokeInvitation).await);
 
     let create = entries
         .iter()
@@ -543,10 +542,13 @@ async fn test_invitations_require_admin_but_accept_when_public_registration_disa
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            "false",
+        ));
     admin_create_user!(
         app,
         admin_token,
@@ -593,10 +595,13 @@ async fn test_invitation_accept_respects_captcha_policy() {
     let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
-        "true",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            "true",
+        ));
 
     let invitation = create_invitation!(app, admin_token, "captcha-invite@example.com");
     let token = extract_invitation_token(&invitation);
@@ -609,10 +614,13 @@ async fn test_invitation_accept_respects_captcha_policy() {
     assert_eq!(row.status, UserInvitationStatus::Pending);
     assert!(row.accepted_user_id.is_none());
 
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
+            "false",
+        ));
     let invitation = create_invitation!(app, admin_token, "captcha-switch@example.com");
     let token = extract_invitation_token(&invitation);
 
@@ -629,10 +637,13 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
 
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
-        r#"["allowed.test"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
+            r#"["allowed.test"]"#,
+        ));
 
     let (status, body) = create_invitation_with_status!(app, admin_token, "blocked@example.com");
     assert_eq!(status, 400);
@@ -641,10 +652,13 @@ async fn test_invitation_respects_local_email_policy_on_create_and_accept() {
     let invitation = create_invitation!(app, admin_token, "policy@allowed.test");
     let token = extract_invitation_token(&invitation);
 
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
-        r#"["policy@allowed.test"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
+            r#"["policy@allowed.test"]"#,
+        ));
 
     let (status, body) = accept_invitation_with_status!(app, &token, "policy_user", "password123");
     assert_eq!(status, 400);

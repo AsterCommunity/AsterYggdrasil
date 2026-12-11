@@ -4,10 +4,7 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::db::repository::{
-    auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
-    user_repo, yggdrasil_token_repo,
-};
+use crate::db::repository::{background_task_repo, minecraft_profile_repo, minecraft_texture_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::ops::audit::{self, AuditLogEntry};
@@ -205,12 +202,21 @@ pub struct AdminOverviewResp {
 /// per-service statuses, latest system health, the 7-day activity trend, and
 /// the most recent audit entries.
 pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
-    let total_users = user_repo::count_all(state.reader_db()).await?;
+    let total_users = state
+        .accounts
+        .accounts()
+        .count_in(
+            state.reader_db(),
+            &aster_forge_auth::accounts::AccountFilter::default(),
+            None,
+        )
+        .await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    let active_session_count = auth_session_repo::count_active(state.reader_db()).await?;
-    let active_yggdrasil_token_count =
-        yggdrasil_token_repo::count_active(state.reader_db()).await?;
+    // TODO(forge-session-counts): Forge's `Sessions` has no count of live sessions per kind
+    // (forge-gaps/session-counts); these two stay unresolved until it does.
+    let active_session_count = forge_session_counts::browser(state.reader_db()).await?;
+    let active_yggdrasil_token_count = forge_session_counts::bearer(state.reader_db()).await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -549,9 +555,11 @@ mod tests {
         AdminOverviewServiceStatusKind, AdminOverviewSystemHealthStatus, RECENT_ACTIVITY_LIMIT,
         overview,
     };
+    // TODO(forge-session-counts): the session and launcher token fixtures below
+    // (`insert_session`, `insert_yggdrasil_token`) move to Forge's sessions with the count API.
     use crate::db::repository::{
         auth_session_repo, background_task_repo, minecraft_profile_repo, minecraft_texture_repo,
-        user_repo, yggdrasil_token_repo,
+        yggdrasil_token_repo,
     };
     use crate::runtime::{AppState, test_support};
     use crate::services::ops::task::types::{
@@ -560,16 +568,17 @@ mod tests {
     use crate::services::ops::task::{
         RuntimeTaskRunOutcome, SystemRuntimeTaskKind, record_runtime_task_run,
     };
+    use crate::services::user::account::AccountUser;
     use aster_forge_audit::AuditLogCreate;
     use aster_forge_db::clock::Clock;
     use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_forge_utils::time::ManualClock;
-    use aster_yggdrasil_model::entities::{auth_session, background_task, minecraft_profile, user};
+    use aster_yggdrasil_model::entities::{auth_session, background_task, minecraft_profile};
     use aster_yggdrasil_model::types::{
         audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
         task::BackgroundTaskStatus, task::StoredTaskPayload, task::StoredTaskResult,
-        user::UserRole, user::UserStatus, yggdrasil::MinecraftTextureModel,
-        yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
+        user::UserRole, yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
+        yggdrasil::MinecraftTextureVisibility,
     };
     async fn test_state() -> AppState {
         test_state_on(test_support::connect_in_memory().await).await
@@ -601,44 +610,14 @@ mod tests {
         test_support::setup_state_with_config(database, config).await
     }
 
-    async fn insert_user(
-        state: &AppState,
-        username: &str,
-    ) -> aster_yggdrasil_model::entities::user::Model {
-        user_repo::create(
-            state.writer_db(),
+    async fn insert_user(state: &AppState, username: &str) -> AccountUser {
+        test_support::create_account(
+            state,
             username,
             &format!("{username}@example.com"),
-            "password-hash",
             UserRole::User,
         )
         .await
-        .expect("admin overview test user should insert")
-    }
-
-    async fn insert_user_at(
-        state: &AppState,
-        username: &str,
-        created_at: chrono::DateTime<Utc>,
-    ) -> aster_yggdrasil_model::entities::user::Model {
-        user::ActiveModel {
-            public_uuid: Set(uuid::Uuid::new_v4().to_string()),
-            username: Set(username.to_string()),
-            email: Set(format!("{username}@example.com")),
-            password_hash: Set("password-hash".to_string()),
-            role: Set(UserRole::User),
-            status: Set(UserStatus::Active),
-            must_change_password: Set(false),
-            session_version: Set(0),
-            email_verified_at: Set(None),
-            pending_email: Set(None),
-            created_at: Set(created_at),
-            updated_at: Set(created_at),
-            ..Default::default()
-        }
-        .insert(state.writer_db())
-        .await
-        .expect("admin overview test dated user should insert")
     }
 
     async fn insert_profile(
@@ -1059,12 +1038,12 @@ mod tests {
     async fn overview_counts_existing_domain_records() {
         let state = test_state().await;
         let user = insert_user(&state, "overview-user").await;
-        let profile = insert_profile(&state, user.id, "OverviewPlayer").await;
-        insert_texture(&state, user.id, "overview-texture.png").await;
+        let profile = insert_profile(&state, user.id(), "OverviewPlayer").await;
+        insert_texture(&state, user.id(), "overview-texture.png").await;
         let now = Utc::now();
         insert_session(
             &state,
-            user.id,
+            user.id(),
             "overview-session",
             now + Duration::hours(1),
             None,
@@ -1072,7 +1051,7 @@ mod tests {
         .await;
         insert_yggdrasil_token(
             &state,
-            user.id,
+            user.id(),
             "overview-token",
             Some(profile.id),
             now + Duration::hours(1),
@@ -1141,17 +1120,17 @@ mod tests {
         let two_days_ago = today_start - Duration::days(2);
         let outside_window = today_start - Duration::days(8);
 
-        let old_user = insert_user_at(&state, "trend-old-user", two_days_ago).await;
-        let today_user = insert_user_at(&state, "trend-today-user", today_start).await;
-        let _outside_user = insert_user_at(&state, "trend-outside-user", outside_window).await;
+        let old_user = insert_user(&state, "trend-old-user").await;
+        let today_user = insert_user(&state, "trend-today-user").await;
+        let _outside_user = insert_user(&state, "trend-outside").await;
         let old_profile =
-            insert_profile_at(&state, old_user.id, "TrendOldProfile", two_days_ago).await;
+            insert_profile_at(&state, old_user.id(), "TrendOldProfile", two_days_ago).await;
         let today_profile =
-            insert_profile_at(&state, today_user.id, "TrendTodayProfile", today_start).await;
-        insert_texture_at(&state, old_user.id, "trend-old-texture.png", two_days_ago).await;
+            insert_profile_at(&state, today_user.id(), "TrendTodayProfile", today_start).await;
+        insert_texture_at(&state, old_user.id(), "trend-old-texture.png", two_days_ago).await;
         insert_texture_at(
             &state,
-            today_user.id,
+            today_user.id(),
             "trend-today-texture.png",
             today_start,
         )
@@ -1161,7 +1140,7 @@ mod tests {
             &audit_clock,
             900,
             AuditAction::YggdrasilAuthenticate,
-            old_user.id,
+            old_user.id(),
             Some(&old_profile),
             two_days_ago,
         )
@@ -1171,7 +1150,7 @@ mod tests {
             &audit_clock,
             901,
             AuditAction::YggdrasilJoinServer,
-            today_user.id,
+            today_user.id(),
             Some(&today_profile),
             today_start,
         )
@@ -1181,7 +1160,7 @@ mod tests {
             &audit_clock,
             904,
             AuditAction::YggdrasilRefreshToken,
-            today_user.id,
+            today_user.id(),
             Some(&today_profile),
             today_start + Duration::minutes(10),
         )
@@ -1191,7 +1170,7 @@ mod tests {
             &audit_clock,
             902,
             AuditAction::YggdrasilRefreshToken,
-            old_user.id,
+            old_user.id(),
             Some(&old_profile),
             outside_window,
         )
@@ -1453,13 +1432,13 @@ mod tests {
     #[tokio::test]
     async fn overview_excludes_expired_revoked_and_temporarily_invalidated_auth_records() {
         let state = test_state().await;
-        let user = insert_user(&state, "auth-boundary-user").await;
-        let profile = insert_profile(&state, user.id, "BoundaryPlayer").await;
+        let user = insert_user(&state, "auth-boundary").await;
+        let profile = insert_profile(&state, user.id(), "BoundaryPlayer").await;
         let now = Utc::now();
 
         insert_session(
             &state,
-            user.id,
+            user.id(),
             "active-session",
             now + Duration::hours(1),
             None,
@@ -1467,7 +1446,7 @@ mod tests {
         .await;
         insert_session(
             &state,
-            user.id,
+            user.id(),
             "expired-session",
             now - Duration::seconds(1),
             None,
@@ -1475,7 +1454,7 @@ mod tests {
         .await;
         insert_session(
             &state,
-            user.id,
+            user.id(),
             "revoked-session",
             now + Duration::hours(1),
             Some(now),
@@ -1484,7 +1463,7 @@ mod tests {
 
         insert_yggdrasil_token(
             &state,
-            user.id,
+            user.id(),
             "active-token",
             Some(profile.id),
             now + Duration::hours(1),
@@ -1492,7 +1471,7 @@ mod tests {
         .await;
         insert_yggdrasil_token(
             &state,
-            user.id,
+            user.id(),
             "expired-token",
             Some(profile.id),
             now - Duration::seconds(1),
@@ -1500,7 +1479,7 @@ mod tests {
         .await;
         insert_yggdrasil_token(
             &state,
-            user.id,
+            user.id(),
             "revoked-token",
             Some(profile.id),
             now + Duration::hours(1),
@@ -1511,7 +1490,7 @@ mod tests {
             .unwrap();
         insert_yggdrasil_token(
             &state,
-            user.id,
+            user.id(),
             "temporarily-invalid-token",
             Some(profile.id),
             now + Duration::hours(1),
@@ -1525,7 +1504,7 @@ mod tests {
         .unwrap();
         insert_yggdrasil_token(
             &state,
-            user.id,
+            user.id(),
             "active-token-after-invalidation",
             None,
             now + Duration::hours(1),

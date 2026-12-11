@@ -11,58 +11,36 @@ use std::time::Duration;
 use actix_web::http::StatusCode;
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::runtime::AppState;
 use serde_json::{Value, json};
 
 /// Rate limiting on (the backoff follows the static switch) with token
 /// buckets wide enough that only the backoff can reject, and a memory cache.
 async fn setup_with_backoff() -> AppState {
-    let base = common::setup().await;
-    let mut config = (*base.config).clone();
     let wide = aster_forge_cache::GcraLimitConfig::new(
         NonZeroU64::new(1).unwrap(),
         NonZeroU32::new(1_000).unwrap(),
     )
     .unwrap();
-    config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
-        enabled: true,
-        auth: wide,
-        public: wide,
-        api: wide,
-        write: wide,
-        ..Default::default()
-    };
-    let cache = common::test_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
+    let state = common::setup_with_config(|config| {
+        config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
+            enabled: true,
+            auth: wide,
+            public: wide,
+            api: wide,
+            write: wide,
+            ..Default::default()
+        };
+        config.cache = common::memory_cache_config();
     })
     .await;
-    let state = AppState::from_parts(AppStateParts {
-        rate_limiter: common::rate_limiter(&cache).await,
-        db_handles: base.db_handles,
-        config: std::sync::Arc::new(config),
-        runtime_config: base.runtime_config,
-        cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-            "aster_yggdrasil",
-        ),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
-    })
-    .expect("backoff test AppState should build");
-    let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost"]"#,
-        None,
-        None,
-    )
-    .await
-    .expect("public_site_url config should update");
-    state.runtime_config().apply(saved);
+    state
+        .runtime_config()
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost"]"#,
+        ));
     state
 }
 
@@ -220,19 +198,25 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
     let state = setup_with_backoff().await;
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
-        "true",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            "true",
+        ));
     for _ in 0..5 {
         let (status, code, _) = web_login(&app, "admin", "wrong-password").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(code, AsterErrorCode::AuthCaptchaRequired.as_str());
     }
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
-        "false",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            "false",
+        ));
     let (status, ..) = web_login(&app, "admin", "password1234").await;
     assert_eq!(status, StatusCode::OK);
 }

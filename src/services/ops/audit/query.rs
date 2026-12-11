@@ -4,9 +4,11 @@ use std::time::Duration;
 use super::filters::AuditLogFilters;
 use super::models::{AuditLogEntry, AuditUserSummary};
 use super::presentation::build_audit_presentation;
-use crate::db::repository::user_repo;
 use crate::errors::AsterError;
-use crate::runtime::{AuditRuntimeState, DatabaseRuntimeState, SharedRuntimeState};
+use crate::runtime::{
+    AccountRuntimeState, AuditRuntimeState, DatabaseRuntimeState, SharedRuntimeState,
+};
+use crate::services::user::account::AccountUser;
 use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrder};
 use aster_forge_audit::{
     AuditLogCursor, AuditLogFilter, AuditLogOrder, AuditLogQuery, AuditLogSortValue,
@@ -47,7 +49,7 @@ fn typed_entry(
     Ok((entry, action, entity_type))
 }
 
-async fn build_audit_entries<S: DatabaseRuntimeState>(
+async fn build_audit_entries<S: DatabaseRuntimeState + AccountRuntimeState>(
     state: &S,
     entries: Vec<aster_forge_audit::AuditLogEntry>,
 ) -> crate::errors::Result<Vec<AuditLogEntry>> {
@@ -62,10 +64,10 @@ async fn build_audit_entries<S: DatabaseRuntimeState>(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
-    let users = user_repo::find_by_ids(state.reader_db(), &user_ids)
+    let users = AccountUser::find_many(state.reader_db(), state.accounts().accounts(), &user_ids)
         .await?
-        .into_iter()
-        .map(|user| (user.id, AuditUserSummary::from(user)))
+        .iter()
+        .map(|(id, user)| (*id, AuditUserSummary::from(user)))
         .collect::<HashMap<_, _>>();
 
     let mut items = Vec::with_capacity(entries.len());
@@ -103,7 +105,7 @@ async fn build_audit_entries<S: DatabaseRuntimeState>(
 /// Does not flush the buffered audit writer first: records admitted within
 /// the last second may not be visible yet, which self-service views tolerate
 /// and admin views handle by calling [`flush_audit_writer`] before querying.
-pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState>(
+pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState + AccountRuntimeState>(
     state: &S,
     filters: AuditLogFilters,
     limit: u64,

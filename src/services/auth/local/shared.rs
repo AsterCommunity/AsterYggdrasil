@@ -59,10 +59,7 @@ impl AuthUserInfo {
             email_verified: user.email_verified(),
             role: user.role(),
             operator_scopes,
-            status: match user.status() {
-                AccountStatus::Active => UserStatus::Active,
-                AccountStatus::Disabled => UserStatus::Disabled,
-            },
+            status: user.user_status(),
             must_change_password: user.must_change_password(),
             profile,
         }
