@@ -2931,8 +2931,16 @@ export interface components {
             issuer_url?: string | null;
             /** @description Stable public identifier used in login and callback routes. */
             key: string;
-            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+            /**
+             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+             *     `options_unreadable` is set.
+             */
             options: components["schemas"]["ExternalAuthProviderOptions"];
+            /**
+             * @description The stored options are not an options document: the provider refuses every sign-in
+             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+             */
+            options_unreadable: boolean;
             /** @description Protocol family the kind implements. */
             protocol: components["schemas"]["ExternalAuthProtocol"];
             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
@@ -4215,8 +4223,16 @@ export interface components {
                 issuer_url?: string | null;
                 /** @description Stable public identifier used in login and callback routes. */
                 key: string;
-                /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                /**
+                 * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                 *     `options_unreadable` is set.
+                 */
                 options: components["schemas"]["ExternalAuthProviderOptions"];
+                /**
+                 * @description The stored options are not an options document: the provider refuses every sign-in
+                 *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                 */
+                options_unreadable: boolean;
                 /** @description Protocol family the kind implements. */
                 protocol: components["schemas"]["ExternalAuthProtocol"];
                 /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
@@ -8774,8 +8790,16 @@ export interface operations {
                             issuer_url?: string | null;
                             /** @description Stable public identifier used in login and callback routes. */
                             key: string;
-                            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                            /**
+                             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                             *     `options_unreadable` is set.
+                             */
                             options: components["schemas"]["ExternalAuthProviderOptions"];
+                            /**
+                             * @description The stored options are not an options document: the provider refuses every sign-in
+                             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                             */
+                            options_unreadable: boolean;
                             /** @description Protocol family the kind implements. */
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
@@ -8974,8 +8998,16 @@ export interface operations {
                             issuer_url?: string | null;
                             /** @description Stable public identifier used in login and callback routes. */
                             key: string;
-                            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                            /**
+                             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                             *     `options_unreadable` is set.
+                             */
                             options: components["schemas"]["ExternalAuthProviderOptions"];
+                            /**
+                             * @description The stored options are not an options document: the provider refuses every sign-in
+                             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                             */
+                            options_unreadable: boolean;
                             /** @description Protocol family the kind implements. */
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
@@ -9154,8 +9186,16 @@ export interface operations {
                             issuer_url?: string | null;
                             /** @description Stable public identifier used in login and callback routes. */
                             key: string;
-                            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                            /**
+                             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                             *     `options_unreadable` is set.
+                             */
                             options: components["schemas"]["ExternalAuthProviderOptions"];
+                            /**
+                             * @description The stored options are not an options document: the provider refuses every sign-in
+                             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                             */
+                            options_unreadable: boolean;
                             /** @description Protocol family the kind implements. */
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */

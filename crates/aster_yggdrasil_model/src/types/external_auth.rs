@@ -294,19 +294,6 @@ impl From<aster_forge_external_auth::provider::ExternalAuthProviderOptions>
     }
 }
 
-/// Parses stored provider option JSON into normalized options; malformed or
-/// empty payloads log a warning and fall back to defaults instead of failing.
-pub fn parse_external_auth_provider_options(options: &str) -> ExternalAuthProviderOptions {
-    serde_json::from_str::<ExternalAuthProviderOptions>(options)
-        .unwrap_or_else(|error| {
-            if !options.is_empty() && options != StoredExternalAuthProviderOptions::EMPTY_JSON {
-                tracing::warn!("invalid external auth provider options JSON '{options}': {error}");
-            }
-            ExternalAuthProviderOptions::default()
-        })
-        .normalized()
-}
-
 /// Serializes normalized options into the stored JSON payload wrapper.
 pub fn serialize_external_auth_provider_options(
     options: &ExternalAuthProviderOptions,

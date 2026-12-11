@@ -1,0 +1,94 @@
+use aster_forge_external_auth::provider::{
+    ExternalAuthProviderOptions, MicrosoftExternalAuthProviderOptions,
+};
+use aster_yggdrasil_model::entities::external_auth_provider;
+use aster_yggdrasil_model::types::external_auth::{
+    ExternalAuthAccountCreation, ExternalAuthProtocol, ExternalAuthProviderKind,
+    StoredExternalAuthProviderOptions,
+};
+use chrono::Utc;
+
+use super::{config_with_secret, stored_options};
+use crate::api::error_code::AsterErrorCode;
+
+fn provider_with_options(options: &str) -> external_auth_provider::Model {
+    let now = Utc::now();
+    external_auth_provider::Model {
+        id: 7,
+        key: "corp".to_string(),
+        display_name: "Corp".to_string(),
+        icon_url: None,
+        provider_kind: ExternalAuthProviderKind::Microsoft,
+        protocol: ExternalAuthProtocol::Oidc,
+        options: StoredExternalAuthProviderOptions(options.to_string()),
+        issuer_url: None,
+        authorization_url: None,
+        token_url: None,
+        userinfo_url: None,
+        client_id: "client".to_string(),
+        sealed_client_secret: None,
+        scopes: "openid".to_string(),
+        enabled: true,
+        account_creation: ExternalAuthAccountCreation::AfterMailConfirmation,
+        subject_claim: None,
+        username_claim: None,
+        display_name_claim: None,
+        email_claim: None,
+        email_verified_claim: None,
+        groups_claim: None,
+        avatar_url_claim: None,
+        allowed_domains: None,
+        authoritative_domains: None,
+        trusted_tenant: None,
+        created_at: now,
+        updated_at: now,
+    }
+}
+
+#[test]
+fn empty_or_blank_stored_options_mean_no_options() {
+    for stored in ["", "  ", StoredExternalAuthProviderOptions::EMPTY_JSON] {
+        assert_eq!(
+            stored_options(&provider_with_options(stored)).unwrap(),
+            ExternalAuthProviderOptions::default(),
+            "{stored:?}"
+        );
+    }
+}
+
+#[test]
+fn stored_options_are_read_and_normalized() {
+    let options = stored_options(&provider_with_options(
+        r#"{"microsoft":{"tenant":"  organizations  "}}"#,
+    ))
+    .unwrap();
+    assert_eq!(
+        options.microsoft,
+        Some(MicrosoftExternalAuthProviderOptions::new("organizations"))
+    );
+}
+
+#[test]
+fn corrupt_stored_options_refuse_as_a_misconfigured_provider() {
+    for stored in [r#"{"microsoft":"#, "not json", r#"{"microsoft":5}"#] {
+        let error = stored_options(&provider_with_options(stored)).unwrap_err();
+        assert_eq!(
+            error.api_error_code(),
+            AsterErrorCode::ExternalAuthProviderMisconfigured,
+            "{stored:?}"
+        );
+        assert!(
+            !error.message().contains(stored),
+            "the stored value is never answered: {stored:?}"
+        );
+    }
+}
+
+#[test]
+fn the_driver_configuration_refuses_corrupt_stored_options() {
+    let error = config_with_secret(&provider_with_options("not json"), None).unwrap_err();
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ExternalAuthProviderMisconfigured
+    );
+}

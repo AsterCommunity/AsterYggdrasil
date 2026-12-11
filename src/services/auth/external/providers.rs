@@ -32,7 +32,7 @@ use super::normalize::{
     normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
     parse_allowed_domains,
 };
-use super::provider_config::{driver_config, trusted_tenant};
+use super::provider_config::{driver_config, stored_options, trusted_tenant};
 use super::{
     AdminExternalAuthProviderInfo, CreateExternalAuthProviderInput, ExternalAuthProviderKindInfo,
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
@@ -80,11 +80,18 @@ fn provider_to_admin(
     model: external_auth_provider::Model,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let allowed_domains = parse_allowed_domains(model.allowed_domains.as_deref())?;
-    let options = admin_provider_options(
-        model.provider_kind,
-        model.options.as_ref(),
-        model.issuer_url.as_deref(),
-    )?;
+    // An unreadable row is listed, marked, with empty options: saving its options repairs it.
+    let (options, options_unreadable) = match stored_options(&model) {
+        Ok(stored) => (
+            admin_provider_options(
+                model.provider_kind,
+                stored.into(),
+                model.issuer_url.as_deref(),
+            )?,
+            false,
+        ),
+        Err(_) => (ExternalAuthProviderOptions::default(), true),
+    };
     let issuer_url = admin_issuer_url(model.provider_kind, model.issuer_url, &options);
     let authorization_url = admin_manual_endpoint(model.provider_kind, model.authorization_url);
     let token_url = admin_manual_endpoint(model.provider_kind, model.token_url);
@@ -97,6 +104,7 @@ fn provider_to_admin(
         display_name: model.display_name,
         icon_url: model.icon_url,
         options,
+        options_unreadable,
         issuer_url,
         authorization_url,
         token_url,
@@ -127,13 +135,9 @@ fn provider_to_admin(
 
 fn admin_provider_options(
     provider_kind: ExternalAuthProviderKind,
-    raw_options: &str,
+    mut options: ExternalAuthProviderOptions,
     legacy_issuer_url: Option<&str>,
 ) -> Result<ExternalAuthProviderOptions> {
-    let mut options =
-        aster_yggdrasil_model::types::external_auth::parse_external_auth_provider_options(
-            raw_options,
-        );
     if provider_kind == ExternalAuthProviderKind::Microsoft && options.microsoft.is_none() {
         let Some(legacy_issuer_url) = legacy_issuer_url else {
             return normalize_provider_options(provider_kind, options);

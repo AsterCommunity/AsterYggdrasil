@@ -29,6 +29,8 @@
 			"status": "Status",
 			"enabled": "Enabled",
 			"disabled": "Disabled",
+			"optionsUnreadable": "Options unreadable",
+			"optionsUnreadableDesc": "The stored options can't be read, so this provider refuses every sign-in. Edit the provider and save its options again.",
 			"enabledDesc": "Disabled providers are hidden from the login page. Existing account links are retained.",
 			"accountCreationImmediate": "Create the account at the first sign-in",
 			"accountCreationImmediateDesc": "When the provider vouches for the email address, the first sign-in creates the site account at once. Off: the user confirms the address by mail first. An address that already belongs to an account is never linked automatically: its owner signs in and links.",
