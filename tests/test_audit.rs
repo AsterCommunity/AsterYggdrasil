@@ -119,7 +119,7 @@ async fn queue_activation_mail(state: &AppState, key: &str, token: &str) -> i64 
         .create_in(&txn, request)
         .await
         .expect("the mail should queue");
-    txn.commit()
+    aster_forge_db::transaction::commit(txn)
         .await
         .expect("the test transaction should commit");
     outcome.entry().id
@@ -190,7 +190,7 @@ async fn insert_account_audit_entry(
         .expect("test audit log should insert")
         .entry()
         .id;
-    txn.commit()
+    aster_forge_db::transaction::commit(txn)
         .await
         .expect("the test transaction should commit");
     clock.set(now);
