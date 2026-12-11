@@ -86,7 +86,7 @@ pub(super) fn test_database_config(url: &str) -> aster_forge_db::DatabaseConfig 
 }
 
 /// Opens the writer of `url` as startup opens it, without metrics.
-pub(super) async fn open_writer(url: &str) -> aster_forge_db::DbWriter {
+pub async fn open_writer(url: &str) -> aster_forge_db::DbWriter {
     aster_yggdrasil::db::connection::open(
         &test_database_config(url),
         &aster_forge_metrics::NoopMetrics::arc(),

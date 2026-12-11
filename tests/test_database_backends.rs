@@ -5,8 +5,9 @@ mod common;
 
 use actix_web::test;
 use aster_yggdrasil::config::definitions::BRANDING_TITLE;
-use aster_yggdrasil::db::repository::{background_task_repo, user_repo};
+use aster_yggdrasil::db::repository::background_task_repo;
 use aster_yggdrasil::entities::background_task;
+use aster_yggdrasil::runtime::AccountRuntimeState as _;
 use aster_yggdrasil::types::{
     task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
     task::StoredTaskResult,
@@ -216,12 +217,20 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
         .expect("system config defaults should query");
     assert!(
         configs.iter().any(|item| item.key == BRANDING_TITLE.key()),
-        "{BRANDING_TITLE.key()} default config should be seeded"
+        "{} default config should be seeded",
+        BRANDING_TITLE.key()
     );
     assert_eq!(
-        user_repo::count_all(state.writer_db())
+        state
+            .accounts()
+            .accounts()
+            .count_in(
+                state.writer_db(),
+                &aster_forge_auth::accounts::AccountFilter::default(),
+                None
+            )
             .await
-            .expect("user count should query"),
+            .expect("account count should query"),
         0
     );
 
@@ -282,15 +291,16 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
         uuid::Uuid::new_v4()
     );
     let database_url = format!("sqlite://{database_path}");
-    let cfg = aster_yggdrasil::config::DatabaseConfig {
+    let cfg = aster_forge_db::DatabaseConfig {
         url: database_url.into(),
         pool_size: 8,
         retry_count: 0,
     };
-    let db =
-        aster_yggdrasil::db::connect_with_metrics(&cfg, aster_forge_metrics::NoopMetrics::arc())
+    let writer =
+        aster_yggdrasil::db::connection::open(&cfg, &aster_forge_metrics::NoopMetrics::arc())
             .await
             .expect("sqlite lock smoke database should connect");
+    let db = writer.writer().clone();
 
     let txn = transaction::begin_write(&db)
         .await
@@ -348,16 +358,10 @@ const MIGRATION_THROUGH_USER_BANS: &str = "m20260620_000002_user_bans";
 
 async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: DbBackend) {
     let db = match backend {
-        DbBackend::Sqlite => {
-            let cfg = aster_yggdrasil::config::DatabaseConfig {
-                url: database_url.to_string().into(),
-                pool_size: 1,
-                retry_count: 0,
-            };
-            aster_yggdrasil::db::connect_with_metrics(&cfg, aster_forge_metrics::NoopMetrics::arc())
-                .await
-                .expect("migration rewrite database should connect")
-        }
+        DbBackend::Sqlite => common::database::open_writer(database_url)
+            .await
+            .writer()
+            .clone(),
         _ => sea_orm::Database::connect(database_url)
             .await
             .expect("migration rewrite database should connect"),
