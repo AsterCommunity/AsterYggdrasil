@@ -18,6 +18,7 @@ use crate::config::definitions::{
     AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
     AUTH_REGISTER_ACTIVATION_TTL_SECS, Product,
 };
+use crate::config::RuntimeValues;
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 
@@ -44,14 +45,19 @@ const EMAIL_CODE_ATTEMPTS: CodeAttempts = CodeAttempts::new::<5>();
 ///   window); one is mailed per `auth_contact_verification_resend_cooldown_secs`.
 /// - An email change's link lives `auth_contact_change_ttl_secs`, under the same resend cooldown.
 ///
+/// Every setting is read from one snapshot, so a reload in between cannot mix two versions.
+///
 /// # Errors
 ///
 /// A configuration error naming the stored value that does not parse.
-pub fn flow_policy(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy> {
-    flow_policy_read(values).map_err(|error| AsterError::config_error(error.to_string()))
+pub fn flow_policy(values: &RuntimeValues) -> Result<FlowPolicy> {
+    flow_policy_read(&values.snapshot())
+        .map_err(|error| AsterError::config_error(error.to_string()))
 }
 
-fn flow_policy_read(values: &SyncConfigSnapshot<Product>) -> Result<FlowPolicy, ConfigReadError> {
+fn flow_policy_read(
+    values: &SyncConfigSnapshot<Product>,
+) -> std::result::Result<FlowPolicy, ConfigReadError> {
     let resend = Allowance::one_per(AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.read(values)?);
     let reset = Allowance::one_per(AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS.read(values)?);
     Ok(FlowPolicy::new(

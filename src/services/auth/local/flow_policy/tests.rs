@@ -1,4 +1,4 @@
-use super::flow_policy;
+use super::{flow_policy, flow_policy_read};
 use crate::config::RuntimeConfig;
 
 #[test]
@@ -20,5 +20,5 @@ fn the_pre_adoption_lifetimes_give_a_policy() {
         (AUTH_REGISTER_ACTIVATION_TTL_SECS.key(), "2592000"),
         (AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(), "1"),
     ]);
-    flow_policy(&values).expect("the fixture's values are a valid flow policy");
+    flow_policy_read(&values).expect("the fixture's values are a valid flow policy");
 }

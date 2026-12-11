@@ -142,6 +142,7 @@ where
 {
     let kernel = state.accounts();
     let (accounts, flows) = (kernel.accounts(), kernel.flows());
+    let system_config = state.system_config();
     with_transaction_retrying(
         &AuthConnection::new(state.writer_db()),
         &registration_retry(),
@@ -151,8 +152,7 @@ where
                 let txn = auth.transaction();
                 // The registration sentinel: two registrations on an empty instance serialize
                 // here, so only one becomes the administrator.
-                state
-                    .system_config()
+                system_config
                     .lock_key_in(&txn, AUTH_ALLOW_USER_REGISTRATION.key())
                     .await?;
                 let first = !accounts.any_ever_in(&txn).await?;

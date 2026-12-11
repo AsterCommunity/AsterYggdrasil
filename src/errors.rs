@@ -786,6 +786,21 @@ impl From<aster_forge_audit::AuditLogStoreError> for AsterError {
     }
 }
 
+/// Queueing a mail: a database failure keeps its classification (a deadlock after the insert
+/// may be retried with the transaction); a refused request is a product bug, so internal.
+impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
+    fn from(value: aster_forge_mail::MailOutboxStoreError) -> Self {
+        use aster_forge_db::lock::StampError;
+        use aster_forge_mail::MailOutboxStoreError as E;
+        match value {
+            E::Database(error) | E::AfterInsert(StampError::Database(error)) => Self::from(error),
+            E::InvalidEntry { .. } | E::IdempotencyConflict | E::Clock(_) | E::AfterInsert(_) => {
+                Self::internal_error(value.to_string())
+            }
+        }
+    }
+}
+
 /// Audit queries: a cursor from another order is the caller's mistake.
 impl From<aster_forge_audit::AuditLogQueryError> for AsterError {
     fn from(value: aster_forge_audit::AuditLogQueryError) -> Self {

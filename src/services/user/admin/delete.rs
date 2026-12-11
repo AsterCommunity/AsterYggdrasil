@@ -20,7 +20,7 @@ use super::update::{last_administrator, sign_in_again};
 use super::{DeleteAdminUserOutput, get_user};
 use crate::db::repository::{account_profile_repo, minecraft_profile_repo};
 use crate::errors::{AsterError, Result};
-use crate::runtime::SharedRuntimeState;
+use crate::runtime::{SharedRuntimeState, TaskRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::user::profile;
@@ -34,7 +34,7 @@ pub async fn delete_user<S>(
     info: &AuditRequestInfo,
 ) -> Result<DeleteAdminUserOutput>
 where
-    S: SharedRuntimeState,
+    S: SharedRuntimeState + TaskRuntimeState,
 {
     let user = get_user(state, id).await?;
     let kernel = state.accounts();

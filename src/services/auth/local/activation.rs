@@ -94,6 +94,8 @@ where
     super::sign_in::issue_panel_session(
         state,
         first_factor,
+        // Forge's lock checks the account version the link was confirmed at.
+        super::sign_in::FactorRecheck::Nothing,
         &super::sign_in::RequestClient::of(state, req),
     )
     .await

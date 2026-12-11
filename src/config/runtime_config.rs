@@ -121,9 +121,6 @@ impl RuntimeConfig {
         self.derived.auth.get()
     }
 
-    /// The email verification lifetimes and cooldowns.
-    #[must_use]
-
     /// The email-code sign-in settings.
     #[must_use]
     pub fn email_code_login(&self) -> Arc<RuntimeEmailCodeLoginPolicy> {

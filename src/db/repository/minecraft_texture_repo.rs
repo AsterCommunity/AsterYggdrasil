@@ -1088,7 +1088,7 @@ pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<Text
 /// invalidation side effects. Deleting the row and releasing its blob
 /// reference are two statements, so it takes a transaction.
 pub(crate) async fn delete_by_id_admin(
-    db: &DatabaseTransaction,
+    db: &impl aster_forge_db::transaction::InTransaction,
     id: i64,
 ) -> Result<Option<TextureAsset>> {
     let Some(texture) = find_by_id(db, id).await? else {
