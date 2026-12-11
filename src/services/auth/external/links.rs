@@ -35,6 +35,7 @@ pub async fn list_links_paginated(
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<ExternalAuthLinkInfo, DateTimeIdCursor>> {
     let limit = limit.clamp(1, 100);
+    // TODO(forge-708): take the total from `list_for_account` once Forge answers it.
     let identities = all_identities(state, AccountId::new(account)).await?;
     let total = aster_forge_utils::numbers::usize_to_u64(identities.len(), "linked identities")?;
     let after = identities
