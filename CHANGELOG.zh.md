@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **凭据与认证流程端点的按 IP 限流** — `rate_limit.auth` 档(默认每个客户端 IP 突发 5 次,之后每 2s 一次)现在真正保护 Web 登录、初始化、注册及重发激活邮件、联系方式验证、密码重置与修改、邀请、邮箱变更及重发、Passkey 登录、外部认证流程端点,以及 Yggdrasil `authenticate` 与 `signout`;此前它没有接到任何路由。超限时返回 `429` 并带 `Retry-After`(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。Yggdrasil `refresh`、`validate`、`invalidate` 保持豁免,启动器(HMCL、PCL)刷新和校验 token 不会被限流;站点会话刷新不走此档,改为较宽松的 `api` 档(#122)。客户端 IP 只采信 `network_trust.trusted_proxies` 内对端提供的 `X-Forwarded-For`;部署在反向代理之后时必须把代理列入其中,否则所有玩家会共用代理地址的桶。该限流先于验证码和登录失败退避执行,并跟随 `rate_limit.enabled`。限流状态现由所有 HTTP worker 共享,管理 API 的 `write` 档也随之按进程而非按 worker 计数。`[rate_limit.*]` 某一档只写一个字段时,另一个字段现在取该档自己的默认值(此前所有档缺省的 `burst_size` 都变成 60、`seconds_per_request` 变成 1)。共享同一出口地址(NAT、学校、局域网活动)的玩家共用一个桶,此类站点应调大 `rate_limit.auth.burst_size`。(#119)
 
+- **登录退避按标识符与客户端来源计数** — 登录退避现在按提交的标识符与客户端来源(IPv6 取 /64)分别计数,一个来源的失败不再延迟其他来源的登录。Yggdrasil `authenticate` 前的按用户名令牌桶仍跨来源生效,按 IP 的 `rate_limit.auth` 档与 Web 登录验证码不变。
+
 - **按 IP 的 `public` 与 `api` 档已生效** — `rate_limit.public`(默认突发 30 次,之后每秒一次)现在保护站点的匿名读取:材质库浏览(`texture-library/tags`、`/textures`、`/textures/{id}`)、`public/frontend-config`、`auth/check`、验证码策略与签发,以及外部认证 provider 列表。`rate_limit.api`(默认突发 120 次,之后每秒一次)现在保护 `/admin` 之外需要会话认证的站点 API:账号、权限、Minecraft 档案、衣柜、材质库复制与举报、`auth/me`、`auth/refresh`、`auth/logout`、个人资料与头像、会话、Passkey 管理和外部认证绑定;Yggdrasil 材质上传/删除 API(`PUT`/`DELETE /api/user/profile/{uuid}/{type}`)使用相同阈值、独立的桶,并返回 `TooManyRequestsException`。此前这两档没有接到任何路由。每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响;每条路由最多属于一档,限流先于认证执行。超限时返回 `429` 并带 `Retry-After`。启动器与游戏服务器流量(metadata、`join`/`hasJoined`、档案与名称查询、`minecraftservices`、token 的 refresh/validate/invalidate、材质字节)以及生成的材质预览不受任何档限制,游戏服务器从同一地址解析大量玩家时不会被限流。大量用户共享出口地址的站点应调大这两档的 `burst_size`。(#122)
 
 ### Changed
@@ -36,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **衣柜条目按拥有者与材质指纹唯一** — 迁移 `m20261130_000001_wardrobe_item_fingerprints` 新增 `wardrobe_items.fingerprint`(`{type}:{model}:{hash}`)及 `(user_id, fingerprint)` 唯一索引,覆盖 SQLite、PostgreSQL 与 MySQL。已存在的重复条目保留而不合并:texture id 最小的条目保留指纹,其余条目以 NULL 指纹照常工作。历史绑定注册扫描改为在拥有者行锁下通过「插入或取胜者」的 upsert 完成转化/改绑,扫描顺序与并发上传都不会再产生第二个条目,已有条目的展示名也不会被覆盖。把衣柜材质的模型改成拥有者已收藏的组合时返回 `400 wardrobe.texture_duplicate`。该迁移可回滚。(#91)
 
-- **账号级登录失败退避** — Web 登录与 Yggdrasil `authenticate` 按提交的标识符退避:15 分钟内第 3 次失败起拒绝 2s,逐次翻倍至 60s,以各 API 现有的限流形态返回 `429` + `Retry-After`。未知标识符与密码错误同样计数,密码正确但账号被禁用、待激活或封禁时不计数且清零;验证码先于退避校验;被拦截的尝试不计数也不延长退避;登录成功即重置。Yggdrasil `authenticate` 改为先校验密码再判断账号状态,未知、禁用、待激活、被封禁账号的拒绝耗时一致。跟随 `rate_limit.enabled`,需要 memory 或 Redis 缓存。(#96)
+- **账号级登录失败退避** — Web 登录与 Yggdrasil `authenticate` 按提交的标识符与客户端来源退避(见破坏性变更):15 分钟内第 3 次失败起拒绝 2s,逐次翻倍至 60s,以各 API 现有的限流形态返回 `429` + `Retry-After`。未知标识符与密码错误同样计数,密码正确但账号被禁用、待激活或封禁时不计数且清零;验证码先于退避校验;被拦截的尝试不计数也不延长退避;登录成功即重置。Yggdrasil `authenticate` 改为先校验密码再判断账号状态,未知、禁用、待激活、被封禁账号的拒绝耗时一致。跟随 `rate_limit.enabled`,需要 memory 或 Redis 缓存。(#96)
 
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
 
