@@ -17,7 +17,7 @@ async fn activation_takes_the_password_signs_in_and_proves_the_address() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
 
@@ -124,7 +124,7 @@ async fn registration_with_activation_hides_a_taken_address() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
 
@@ -156,7 +156,7 @@ async fn activation_resend_answers_alike_for_every_identifier() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
     register(&app, "resend_user", "resend@example.org").await;
@@ -192,7 +192,7 @@ async fn an_administrator_activates_an_account_awaiting_activation() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
     register(&app, "stuck_user", "stuck@example.org").await;

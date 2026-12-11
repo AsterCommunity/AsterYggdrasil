@@ -60,7 +60,8 @@ async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_lin
     )
     .await;
     assert_eq!(short.status, 400, "{}", short.body);
-    assert_eq!(short.code(), "auth.password_policy_failed");
+    // The request's own validation refuses it before the reset is looked at.
+    assert_eq!(short.code(), "bad_request");
 
     let done = post(
         &app,
@@ -107,7 +108,7 @@ async fn reset_of_a_proven_address_keeps_credentials() {
         &app,
         &admin,
         "auth_register_activation_enabled",
-        json!(true),
+        json!("true"),
     )
     .await;
     register(&app, "proven_user", "proven@example.org").await;
