@@ -13,6 +13,7 @@ mod token;
 
 pub use aster_yggdrasil_protocol::{YggdrasilError, YggdrasilErrorKind};
 pub use auth::{LauncherSignIn, authenticate, invalidate, refresh, signout, validate};
+pub(crate) use cache::invalidate_profile_properties;
 pub use metadata::metadata;
 pub use minecraft_services::{
     minecraft_services_player_attributes, minecraft_services_privacy_blocklist,
@@ -24,7 +25,6 @@ pub use profile::{
     create_profile, delete_profile_as_admin, delete_profile_for_user, profile_info,
     profile_summary, rename_profile, rename_profile_for_user, validate_profile_name,
 };
-pub(crate) use properties::invalidate_profile_properties_cache;
 pub(crate) use session::invalidate_session_forward_server_cache;
 pub use session::{forwarded_texture_url, has_joined, join};
 pub use token::{LauncherSession, launcher_session_for_protocol};
