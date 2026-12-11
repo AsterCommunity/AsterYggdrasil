@@ -39,6 +39,10 @@ use actix_web::HttpRequest;
 
 /// The terminal state of a self-service registration.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one outcome per request, moved straight into the response"
+)]
 pub enum RegisterOutcome {
     /// Activation is off (or this is the instance's first account): the account signed in.
     SignedIn(AuthTokenBundle),

@@ -39,6 +39,10 @@ pub struct PasswordResetResponse {
 
 /// The answer to a reset's confirmation.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one outcome per request, moved straight into the response"
+)]
 pub enum PasswordResetOutcome {
     /// The password is set and the account signed in, restricted to reviewing its access.
     SignedIn(AuthTokenBundle),
