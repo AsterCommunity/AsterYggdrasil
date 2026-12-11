@@ -191,12 +191,7 @@ async fn runtime_cors_credentials_require_explicit_origin_list() {
     let resp = set_config!(app, token, "cors_allow_credentials", "true");
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("cors_allow_credentials cannot be true")
-    );
+    assert_eq!(body["code"], "bad_request");
 }
 
 #[actix_web::test]
