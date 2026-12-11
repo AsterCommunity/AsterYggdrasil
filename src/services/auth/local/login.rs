@@ -89,7 +89,7 @@ where
         ));
     }
     let response = issue_tokens(state, user.clone(), req).await?;
-    let audit_ctx = audit::AuditContext::from_request(req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user.id);
     audit::log(
         state,
         &audit_ctx,
@@ -196,7 +196,7 @@ where
     }
 
     let response = rotate_tokens(state, user.clone(), &session, req).await?;
-    let audit_ctx = audit::AuditContext::from_request(req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user.id);
     audit::log(
         state,
         &audit_ctx,
@@ -257,7 +257,7 @@ where
         let audit_user_id = session
             .map(|session| session.user_id)
             .unwrap_or(claims.user_id);
-        let audit_ctx = audit::AuditContext::from_request(req, audit_user_id);
+        let audit_ctx = audit::AuditContext::from_request(state, req, audit_user_id);
         audit::log(
             state,
             &audit_ctx,

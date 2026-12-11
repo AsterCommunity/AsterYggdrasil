@@ -112,7 +112,7 @@ pub async fn bind_minecraft_profile_texture(
     .await
     .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     log_profile_texture_audit(
         state.get_ref(),
         &ctx,
@@ -191,7 +191,7 @@ pub async fn unbind_minecraft_profile_texture(
         .await
         .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -326,7 +326,7 @@ pub async fn create_minecraft_profile(
     validate_request(&*body)?;
     let user = local::current_user(state.get_ref(), &req).await?;
     let profile = session_flow::create_profile(state.get_ref(), user.id, &body.name).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -408,7 +408,7 @@ pub async fn rename_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     log_profile_rename_audit(state.get_ref(), &ctx, &renamed).await;
 
     tracing::debug!(
@@ -526,7 +526,7 @@ pub async fn delete_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(&req, user.id);
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id);
     log_profile_delete_audit(state.get_ref(), &ctx, &deleted).await;
 
     tracing::debug!(

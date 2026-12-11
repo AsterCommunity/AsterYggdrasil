@@ -252,7 +252,7 @@ async fn log_user_ban_audit(
     action: audit::AuditAction,
     ban: &user::ban::UserBanInfo,
 ) {
-    let ctx = audit::AuditContext::from_request(req, actor_user_id);
+    let ctx = audit::AuditContext::from_request(state, req, actor_user_id);
     audit::log_with_details(
         state,
         &ctx,

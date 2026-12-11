@@ -103,7 +103,7 @@ where
     let selected_profile = selected_profile_id
         .and_then(|id| profiles.iter().find(|profile| profile.id == id))
         .cloned();
-    let ctx = audit::AuditContext::from_request(req, login_target.user.id);
+    let ctx = audit::AuditContext::from_request(state, req, login_target.user.id);
     audit::log_with_details(
         state,
         &ctx,
@@ -239,7 +239,7 @@ where
         ),
         None => None,
     };
-    let ctx = audit::AuditContext::from_request(req, user.id);
+    let ctx = audit::AuditContext::from_request(state, req, user.id);
     audit::log_with_details(
         state,
         &ctx,

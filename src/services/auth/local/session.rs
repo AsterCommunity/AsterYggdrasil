@@ -161,7 +161,7 @@ where
         })
         .await?;
 
-    let audit_ctx = audit::AuditContext::from_request(req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user_id);
     audit::log_with_details(
         state,
         &audit_ctx,
@@ -225,7 +225,7 @@ where
     })
     .await?;
 
-    let audit_ctx = audit::AuditContext::from_request(req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user_id);
     audit::log_with_details(
         state,
         &audit_ctx,
