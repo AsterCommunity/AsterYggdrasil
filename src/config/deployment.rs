@@ -244,8 +244,10 @@ mod tests {
         assert!(
             matches!(
                 error,
-                aster_forge_config::ConfigCoreError::InvalidSetting { field, .. }
-                    if field.starts_with("worker.")
+                aster_forge_config::ConfigCoreError::InvalidSection {
+                    section: "worker",
+                    ..
+                }
             ),
             "{error:?}"
         );
