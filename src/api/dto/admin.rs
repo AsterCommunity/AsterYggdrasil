@@ -278,7 +278,9 @@ pub struct UpdateAdminUserReq {
     pub operator_scopes: Option<Vec<PermissionId>>,
     /// New account status when provided.
     pub status: Option<UserStatus>,
-    /// Force a password change at next login when provided.
+    /// `true` requires a password change at the next sign-in. `false` is refused with
+    /// `auth.password_change_waiver_unsupported` and nothing in the request is applied: a
+    /// required change clears only when the user sets a new password.
     pub must_change_password: Option<bool>,
     /// `true` activates an account awaiting activation without its mail (the address becomes
     /// assumed); any other account is left as it is.

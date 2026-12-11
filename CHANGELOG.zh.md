@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，待确认的邮箱更换被丢弃，请重新申请。待处理的邀请被清空、未发出的邀请邮件被丢弃，请重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
   - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
   - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
+  - 管理员不能再取消已要求的强制改密：`PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会被拒绝（`400 auth.password_change_waiver_unsupported`），请求中的其他改动也不会生效。用户设置新密码后该要求自动解除。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
   - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
   - 登录拒绝统一回答 `auth.credentials_failed`；被禁用和待激活的账号不再有单独的错误码。旧密码哈希在下次登录时升级。

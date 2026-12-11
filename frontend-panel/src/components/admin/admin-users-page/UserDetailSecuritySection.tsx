@@ -148,7 +148,7 @@ export function UserDetailSecuritySection({
 						<Switch
 							id="admin-user-force-password-change"
 							checked={mustChangePassword}
-							disabled={savingForcePasswordChange}
+							disabled={savingForcePasswordChange || mustChangePassword}
 							aria-label={t("admin.users.forcePasswordChange")}
 							onCheckedChange={onForcePasswordChangeToggle}
 						/>

@@ -64,7 +64,7 @@
 			"forcePasswordChange": "下次登录必须修改密码",
 			"createForcePasswordChangeDescription": "开启后用户首次登录只能进入改密流程。若密码留空生成临时密码，后端会强制开启。",
 			"forcePasswordChangeDescription": "开启后，用户在完成改密前只能访问改密、个人信息和退出相关功能。",
-			"forcePasswordChangeEnabled": "已要求用户修改密码。",
+			"forcePasswordChangeEnabled": "已要求用户修改密码，用户设置新密码后自动解除。",
 			"forcePasswordChangeDisabled": "用户下次登录不会被强制改密。",
 			"passwordConfirmMismatch": "两次输入的密码不一致。",
 			"passwordResetSuccess": "密码已重置",
