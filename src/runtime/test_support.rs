@@ -19,7 +19,9 @@ use super::state::{AppState, AppStateParts};
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
 use crate::config::{Config, PRODUCT_NAMESPACE, RuntimeConfig};
+use crate::runtime::AccountRuntimeState as _;
 use crate::services::mail::outbox::{OutboxMailHandler, OutboxMailHandlerParts, mail_outbox};
+use crate::services::user::account::AccountUser;
 
 /// A GCRA limiter on its own memory cache, as startup builds one on the
 /// configured cache.
@@ -198,6 +200,74 @@ async fn state_and_flow_worker(
         .expect("test audit writer should start");
 
     (state, flow_worker)
+}
+
+/// The password of every account [`create_account`] makes.
+pub const TEST_ACCOUNT_PASSWORD: &str = "test-account-password-1";
+
+/// An active account with its profile row, as an administrator creates one (the address assumed,
+/// no password change due), its password [`TEST_ACCOUNT_PASSWORD`]. `username` follows
+/// Yggdrasil's username policy (4 to 16 ASCII letters, digits, `-` and `_`).
+pub async fn create_account(
+    state: &AppState,
+    username: &str,
+    email: &str,
+    role: aster_yggdrasil_model::types::user::UserRole,
+) -> AccountUser {
+    use aster_forge_auth::AuthConnection;
+    use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
+    use aster_forge_validation::email::NormalizedEmail;
+
+    use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
+
+    let username = super::accounts::USERNAME_POLICY
+        .parse(username)
+        .expect("a test username follows the username policy");
+    let email = NormalizedEmail::parse(email).expect("a test address parses");
+    let password = state
+        .accounts()
+        .hasher()
+        .hash_password(TEST_ACCOUNT_PASSWORD)
+        .await
+        .expect("the test password should hash");
+    let accounts = state.accounts().accounts();
+    let id = aster_forge_db::transaction::with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> crate::errors::Result<i64> {
+            let new = NewAccount {
+                username: &username,
+                email: &email,
+                password: &password,
+                standing: NewStanding::Assumed,
+                must_change_password: false,
+            };
+            let Created::Held(created) = accounts.create(auth, new).await? else {
+                panic!("the test account's username and address are free");
+            };
+            let id = created.account().id().get();
+            account_profile_repo::create(
+                &created.auth().transaction(),
+                NewAccountProfile {
+                    id,
+                    role,
+                    display_name: None,
+                    now: created.locked_at(),
+                },
+            )
+            .await?;
+            Ok(id)
+        },
+    )
+    .await
+    .expect("the test account should be created");
+    AccountUser::find(
+        state.reader_db(),
+        accounts,
+        aster_forge_auth::AccountId::new(id),
+    )
+    .await
+    .expect("the test account should read")
+    .expect("the test account exists")
 }
 
 /// Forge's system config store on a migrated test database, with the product registry, as
