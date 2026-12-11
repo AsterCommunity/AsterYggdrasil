@@ -58,7 +58,7 @@ async fn admin_config_lists_schema_and_updates_runtime_value() {
     );
 
     let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{BRANDING_TITLE.key()}"))
+        .uri(&format!("/api/v1/admin/config/{}", BRANDING_TITLE.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "Template Title"
@@ -72,9 +72,10 @@ async fn admin_config_lists_schema_and_updates_runtime_value() {
     assert_eq!(body["data"]["warnings"].as_array().unwrap().len(), 0);
 
     assert_eq!(
-        state_for_assert
-            .runtime_config
-            .get(BRANDING_TITLE.key())
+        BRANDING_TITLE
+            .read(&**state_for_assert.runtime_config.values())
+            .ok()
+            .map(|value| value.to_string())
             .as_deref(),
         Some("Template Title")
     );
@@ -89,7 +90,8 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
 
     let req = test::TestRequest::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_PUBLIC_BASE_URL.key()}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PUBLIC_BASE_URL.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -107,7 +109,8 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
 
     let req = test::TestRequest::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key()}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -122,9 +125,10 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
         "https://cdn.example.test/env/production/textures"
     );
     assert_eq!(
-        state_for_assert
-            .runtime_config()
-            .get(YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key())
+        YGGDRASIL_TEXTURE_PUBLIC_BASE_URL
+            .read(&**state_for_assert.runtime_config().values())
+            .ok()
+            .map(|value| value.to_string())
             .as_deref(),
         Some("https://cdn.example.test/env/production/textures")
     );
@@ -132,7 +136,8 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
 
     let req = test::TestRequest::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_SKIN_DOMAINS.key()}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SKIN_DOMAINS.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -146,7 +151,8 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
 
     let req = test::TestRequest::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_PUBLIC_BASE_URL.key()}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PUBLIC_BASE_URL.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -170,7 +176,8 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     ] {
         let req = test::TestRequest::put()
             .uri(&format!(
-                "/api/v1/admin/config/{YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key()}"
+                "/api/v1/admin/config/{}",
+                YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key()
             ))
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({
@@ -182,9 +189,10 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(body["code"], "bad_request");
         assert_eq!(
-            state_for_assert
-                .runtime_config()
-                .get(YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key())
+            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL
+                .read(&**state_for_assert.runtime_config().values())
+                .ok()
+                .map(|value| value.to_string())
                 .as_deref(),
             Some("https://cdn.example.test/env/production/textures"),
             "invalid texture public base URL must not overwrite runtime config"
@@ -193,7 +201,8 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
 
     let req = test::TestRequest::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_SKIN_DOMAINS.key()}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SKIN_DOMAINS.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -221,7 +230,8 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
 
     let req = test::TestRequest::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -239,14 +249,14 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
             .contains("cannot be updated directly")
     );
 
-    let before = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY.key())
-        .expect("startup should generate signature key");
-    let before_public = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PUBLIC_KEY.key())
-        .expect("startup should derive signature public key");
+    let before = YGGDRASIL_SIGNATURE_PRIVATE_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("startup should generate signature key")
+        .to_string();
+    let before_public = YGGDRASIL_SIGNATURE_PUBLIC_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("startup should derive signature public key")
+        .to_string();
     assert!(before_public.contains("BEGIN PUBLIC KEY"));
 
     let req = test::TestRequest::post()
@@ -265,16 +275,16 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     );
     assert!(body["data"]["value"].is_null());
 
-    let after = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY.key())
-        .expect("rotated signature key should be in runtime config");
+    let after = YGGDRASIL_SIGNATURE_PRIVATE_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("rotated signature key should be in runtime config")
+        .to_string();
     assert_ne!(before, after);
     assert!(after.contains("BEGIN PRIVATE KEY"));
-    let after_public = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PUBLIC_KEY.key())
-        .expect("rotated signature public key should be in runtime config");
+    let after_public = YGGDRASIL_SIGNATURE_PUBLIC_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("rotated signature public key should be in runtime config")
+        .to_string();
     assert_ne!(before_public, after_public);
     assert!(after_public.contains("BEGIN PUBLIC KEY"));
 
