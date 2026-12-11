@@ -44,6 +44,10 @@ impl std::fmt::Debug for ExternalLoginStarted {
 
 /// What a callback ended with.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one outcome per request, moved straight into the response"
+)]
 pub enum ExternalCallbackOutcome {
     /// Signed in: a new panel session.
     SignedIn {
