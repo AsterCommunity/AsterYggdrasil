@@ -84,6 +84,9 @@ pub struct Config {
     /// Where the app (`/app/**`) and the landing page are served from.
     #[serde(default)]
     pub frontend: crate::config::frontend::FrontendConfig,
+    /// The master key product secrets are sealed with at rest.
+    #[serde(default)]
+    pub secrets: crate::config::secrets::SecretsConfig,
 }
 
 impl Config {

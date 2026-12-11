@@ -39,6 +39,13 @@ mfa_secret_key = "replace-with-another-long-random-secret"
 password_hash_max_concurrency = 2
 bootstrap_insecure_cookies = false
 
+[secrets]
+# Seals the secrets stored in the database (external sign-in client secrets).
+# Generated on first start. Every instance sharing the database uses the same
+# key; losing it loses those secrets. 32 to 1024 printable ASCII characters, no
+# surrounding whitespace, such as 64 hex characters from 32 random bytes.
+master_key = "replace-with-64-hex-characters-from-32-random-bytes"
+
 [cache]
 backend = "memory"
 endpoint = ""
