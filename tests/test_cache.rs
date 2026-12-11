@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use aster_forge_cache::{CacheConfig, CacheExt, create_cache};
+use aster_forge_cache::{
+    CacheBackend, CacheBackendFailurePolicy, CacheConfig, CacheConfigProblem, CacheError, CacheExt,
+    CacheGroup, CacheMetrics,
+};
 use testcontainers::{
     GenericImage,
     core::{IntoContainerPort, WaitFor},
@@ -18,7 +21,24 @@ fn cache_config(backend: &str, default_ttl: u64) -> CacheConfig {
     }
 }
 
-async fn wait_for_redis_cache(endpoint: String) -> Arc<dyn aster_forge_cache::CacheBackend> {
+/// Builds `config`'s cache as startup does on a deployment without a shared runtime.
+async fn create_cache(config: &CacheConfig) -> Result<Arc<dyn CacheBackend>, CacheError> {
+    aster_forge_cache::create_cache(
+        config,
+        CacheBackendFailurePolicy::ReturnError,
+        CacheMetrics::disabled(),
+    )
+    .await
+}
+
+/// [`create_cache`] for a configuration that must build.
+async fn built_cache(config: &CacheConfig) -> Arc<dyn CacheBackend> {
+    create_cache(config)
+        .await
+        .expect("the test cache should build")
+}
+
+async fn wait_for_redis_cache(endpoint: String) -> Arc<dyn CacheBackend> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let config = CacheConfig {
         backend: "redis".to_string(),
@@ -27,8 +47,7 @@ async fn wait_for_redis_cache(endpoint: String) -> Arc<dyn aster_forge_cache::Ca
     };
 
     loop {
-        let cache = create_cache(&config).await;
-        if cache.backend_name() == "redis" {
+        if let Ok(cache) = create_cache(&config).await {
             return cache;
         }
         assert!(
@@ -40,35 +59,24 @@ async fn wait_for_redis_cache(endpoint: String) -> Arc<dyn aster_forge_cache::Ca
 }
 
 #[tokio::test]
-async fn unknown_cache_backend_uses_memory_backend() {
-    let cache = create_cache(&cache_config("unknown-backend", 60)).await;
+async fn unknown_cache_backend_is_refused() {
+    let refused = create_cache(&cache_config("unknown-backend", 60))
+        .await
+        .err()
+        .expect("an unknown backend should be refused");
 
-    assert_eq!(cache.backend_name(), "memory");
-    cache.health_check().await.unwrap();
-    cache.set_bytes("stored", b"value".to_vec(), Some(60)).await;
-    assert_eq!(cache.get_bytes("stored").await, Some(b"value".to_vec()));
-    assert!(
-        cache
-            .set_bytes_if_absent("reservation", b"first".to_vec(), Some(60))
-            .await
-    );
-    assert!(
-        !cache
-            .set_bytes_if_absent("reservation", b"second".to_vec(), Some(60))
-            .await
-    );
-
-    cache.delete("reservation").await;
-    assert!(
-        cache
-            .set_bytes_if_absent("reservation", b"third".to_vec(), Some(60))
-            .await
-    );
+    assert!(matches!(
+        refused,
+        CacheError::InvalidConfiguration {
+            field: "backend",
+            problem: CacheConfigProblem::UnknownBackend,
+        }
+    ));
 }
 
 #[tokio::test]
 async fn memory_cache_round_trips_json_and_ignores_invalid_json() {
-    let cache = create_cache(&cache_config("memory", 60)).await;
+    let cache = built_cache(&cache_config("memory", 60)).await;
 
     assert_eq!(cache.backend_name(), "memory");
     cache.set("json", &vec!["alpha", "beta"], Some(60)).await;
@@ -82,30 +90,43 @@ async fn memory_cache_round_trips_json_and_ignores_invalid_json() {
 }
 
 #[tokio::test]
-async fn memory_cache_delete_and_invalidate_prefix_remove_entries_and_reservations() {
-    let cache = create_cache(&cache_config("memory", 60)).await;
+async fn memory_cache_delete_and_group_invalidation_remove_entries() {
+    let cache = built_cache(&cache_config("memory", 60)).await;
 
-    cache.set_bytes("folder:1", b"one".to_vec(), Some(60)).await;
-    cache.set_bytes("folder:2", b"two".to_vec(), Some(60)).await;
+    assert_delete_and_group_invalidation(&cache).await;
+}
+
+/// Group entries are gone after their group (or a parent group) is invalidated, plain keys are
+/// untouched by it, and `delete` removes a plain key.
+async fn assert_delete_and_group_invalidation(cache: &Arc<dyn CacheBackend>) {
+    let folders = CacheGroup::new("folder");
+    for (folder, value) in [(1, "one"), (2, "two")] {
+        let group = folders.child(folder);
+        let lookup = cache.lookup::<String>(&group, "entry").await;
+        assert_eq!(lookup.value, None);
+        assert!(cache.fill(lookup.fill, &value, Some(60)).await);
+        assert_eq!(
+            cache
+                .lookup::<String>(&group, "entry")
+                .await
+                .value
+                .as_deref(),
+            Some(value)
+        );
+    }
     cache
         .set_bytes("other:1", b"three".to_vec(), Some(60))
         .await;
-    assert!(
-        cache
-            .set_bytes_if_absent("folder:reserved", b"reserved".to_vec(), Some(60))
-            .await
-    );
 
-    cache.invalidate_prefix("folder:").await;
+    cache.invalidate_group(&folders).await;
 
-    assert_eq!(cache.get_bytes("folder:1").await, None);
-    assert_eq!(cache.get_bytes("folder:2").await, None);
+    for folder in [1, 2] {
+        let lookup = cache
+            .lookup::<String>(&folders.child(folder), "entry")
+            .await;
+        assert_eq!(lookup.value, None);
+    }
     assert_eq!(cache.get_bytes("other:1").await, Some(b"three".to_vec()));
-    assert!(
-        cache
-            .set_bytes_if_absent("folder:reserved", b"new".to_vec(), Some(60))
-            .await
-    );
 
     cache.delete("other:1").await;
     assert_eq!(cache.get_bytes("other:1").await, None);
@@ -113,7 +134,7 @@ async fn memory_cache_delete_and_invalidate_prefix_remove_entries_and_reservatio
 
 #[tokio::test]
 async fn memory_cache_set_if_absent_is_atomic_for_concurrent_callers() {
-    let cache = create_cache(&cache_config("memory", 60)).await;
+    let cache = built_cache(&cache_config("memory", 60)).await;
     let mut tasks = Vec::new();
 
     for i in 0..24 {
@@ -138,7 +159,7 @@ async fn memory_cache_set_if_absent_is_atomic_for_concurrent_callers() {
 
 #[tokio::test]
 async fn memory_cache_zero_ttl_entries_expire_immediately() {
-    let cache = create_cache(&cache_config("memory", 60)).await;
+    let cache = built_cache(&cache_config("memory", 60)).await;
 
     cache.set_bytes("expired", b"value".to_vec(), Some(0)).await;
     assert_eq!(cache.get_bytes("expired").await, None);
@@ -157,19 +178,20 @@ async fn memory_cache_zero_ttl_entries_expire_immediately() {
 }
 
 #[tokio::test]
-async fn redis_backend_with_invalid_url_falls_back_to_memory() {
-    let cache = create_cache(&CacheConfig {
+async fn redis_backend_with_invalid_url_is_refused() {
+    let refused = create_cache(&CacheConfig {
         backend: "redis".to_string(),
         endpoint: "not a redis url".into(),
         default_ttl: 60,
     })
-    .await;
+    .await
+    .err()
+    .expect("an invalid Redis URL should be refused");
 
-    assert_eq!(cache.backend_name(), "memory");
-    cache
-        .set_bytes("fallback", b"value".to_vec(), Some(60))
-        .await;
-    assert_eq!(cache.get_bytes("fallback").await, Some(b"value".to_vec()));
+    assert!(
+        !refused.is_unavailable(),
+        "an invalid URL is a configuration error: {refused}"
+    );
 }
 
 #[tokio::test]
@@ -210,16 +232,5 @@ async fn redis_cache_round_trips_against_real_redis_container() {
     );
     assert_eq!(cache.get_bytes("nonce").await, Some(b"first".to_vec()));
 
-    cache.set_bytes("folder:1", b"one".to_vec(), Some(60)).await;
-    cache.set_bytes("folder:2", b"two".to_vec(), Some(60)).await;
-    cache
-        .set_bytes("other:1", b"three".to_vec(), Some(60))
-        .await;
-    cache.invalidate_prefix("folder:").await;
-    assert_eq!(cache.get_bytes("folder:1").await, None);
-    assert_eq!(cache.get_bytes("folder:2").await, None);
-    assert_eq!(cache.get_bytes("other:1").await, Some(b"three".to_vec()));
-
-    cache.delete("other:1").await;
-    assert_eq!(cache.get_bytes("other:1").await, None);
+    assert_delete_and_group_invalidation(&cache).await;
 }
