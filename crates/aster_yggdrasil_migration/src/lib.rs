@@ -54,6 +54,7 @@ mod m20261211_000002_import_accounts;
 mod m20261211_000003_discard_short_lived_auth_state;
 mod m20261211_000004_reshape_users;
 mod m20261211_000005_session_extras;
+mod m20261211_000006_mail_only_switches;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
@@ -104,6 +105,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000003_discard_short_lived_auth_state::Migration),
             Box::new(m20261211_000004_reshape_users::Migration),
             Box::new(m20261211_000005_session_extras::Migration),
+            Box::new(m20261211_000006_mail_only_switches::Migration),
         ]
     }
 }
