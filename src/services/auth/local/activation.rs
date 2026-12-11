@@ -14,6 +14,10 @@ use actix_web::HttpRequest;
 
 /// The answer to an activation.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one outcome per request, moved straight into the response"
+)]
 pub enum ActivationOutcome {
     /// Activated and signed in.
     SignedIn(AuthTokenBundle),
