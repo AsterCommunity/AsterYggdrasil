@@ -64,6 +64,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::finish_runtime;
+    #[cfg(feature = "metrics")]
+    use aster_forge_audit::AuditFinishError;
     use aster_forge_audit::AuditWriter;
 
     /// The started audit writer of a test state; the tail stops it without
@@ -112,6 +114,15 @@ mod tests {
         assert!(recorder.provider().unwrap().shutdown_result().is_some());
     }
 
+    /// The audit tail's typed error inside the `io::Error` the shutdown tail returns.
+    #[cfg(feature = "metrics")]
+    fn audit_finish_error(error: &io::Error) -> &AuditFinishError<io::Error> {
+        error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<AuditFinishError<io::Error>>())
+            .unwrap_or_else(|| panic!("expected the audit tail's error: {error:?}"))
+    }
+
     #[cfg(feature = "metrics")]
     fn prometheus_recorder() -> aster_forge_metrics::SharedMetricsRecorder {
         let mut config = aster_forge_metrics::ObservabilityConfig::default();
@@ -133,9 +144,13 @@ mod tests {
         let error = finish_runtime_with_recovery(Ok(()), &writer, &recorder, &recovery_dir)
             .await
             .expect_err("unconfirmed audit records must fail the shutdown tail");
+        // Saved on unix; other platforms fail closed without writing.
         assert!(
-            error.to_string().contains("unconfirmed audit records"),
-            "{error}"
+            matches!(
+                audit_finish_error(&error),
+                AuditFinishError::Preserved { .. } | AuditFinishError::PreserveFailed { .. }
+            ),
+            "{error:?}"
         );
         assert!(
             recorder.provider().unwrap().shutdown_result().is_some(),
@@ -160,9 +175,12 @@ mod tests {
         let error = finish_runtime_with_recovery(Ok(()), &writer, &recorder, &recovery_dir)
             .await
             .expect_err("unconfirmed audit records must fail the shutdown tail");
+        let AuditFinishError::Preserved { path, .. } = audit_finish_error(&error) else {
+            panic!("unix drains preserve the records: {error:?}");
+        };
         assert!(
-            error.to_string().contains("saved to"),
-            "unix drains report the preservation path: {error}"
+            path.starts_with(&recovery_dir),
+            "unix drains report the preservation path: {path:?}"
         );
         assert_eq!(
             std::fs::read_dir(&recovery_dir)
