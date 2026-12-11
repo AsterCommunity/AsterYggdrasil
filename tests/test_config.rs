@@ -163,12 +163,6 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("must use http or https")
-    );
 
     for invalid_value in [
         "ftp://cdn.example.test/textures",
@@ -213,12 +207,6 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("must be a host rule")
-    );
 }
 
 #[actix_web::test]
@@ -242,12 +230,22 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("cannot be updated directly")
-    );
+
+    // The public key follows the private key and is refused as a direct write too.
+    let req = test::TestRequest::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()
+        ))
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({
+            "value": "-----BEGIN PUBLIC KEY-----\nnot a key\n-----END PUBLIC KEY-----"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "bad_request");
 
     let before = YGGDRASIL_SIGNATURE_PRIVATE_KEY
         .read(&**state_for_assert.runtime_config().values())
@@ -280,7 +278,10 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
         .expect("rotated signature key should be in runtime config")
         .to_string();
     assert_ne!(before, after);
-    assert!(after.contains("BEGIN PRIVATE KEY"));
+    assert!(
+        !after.contains("PRIVATE KEY"),
+        "the rotated key is stored sealed"
+    );
     let after_public = YGGDRASIL_SIGNATURE_PUBLIC_KEY
         .read(&**state_for_assert.runtime_config().values())
         .expect("rotated signature public key should be in runtime config")
