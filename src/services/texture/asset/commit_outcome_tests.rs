@@ -188,4 +188,3 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
     drop(state);
     fixture.cleanup().await;
 }
-
