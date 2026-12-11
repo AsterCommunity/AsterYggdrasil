@@ -10,7 +10,7 @@
 4. **检查主密钥。** 首尾带空白的主密钥会在启动时被拒绝。请去掉密钥（以及设置它的环境变量）里的空白。
 5. **按新的取值范围检查已保存的设置**（见下）。超出范围的已存值会拒绝启动，并给出键名。
 6. **从环境中删除 `ASTER__CONFIG_SYNC__TOPIC`**：配置重载主题不再是可配置项，该变量会被拒绝。
-7. **为新的主密钥 `[secrets] master_key` 做好准备。** 首次启动会生成它并保存到 `config.toml`（环境变量 `ASTER__SECRETS__MASTER_KEY` 已设置时除外）。请和数据库一起备份：共用同一个数据库的所有实例必须使用同一个密钥；密钥丢失后，用它加密保存的密钥（外部登录提供方的客户端密钥）也随之丢失，只能重新填写。`database-migrate` 需要同一个密钥，通过 `--master-key`（或 `ASTER_CLI_MASTER_KEY`）传入。
+7. **为新的主密钥 `[secrets] master_key` 做好准备。** 首次启动会生成它并保存到 `config.toml`（环境变量 `ASTER__SECRETS__MASTER_KEY` 已设置时除外）。请和数据库一起备份：共用同一个数据库的所有实例必须使用同一个密钥。SMTP 密码、Yggdrasil 签名密钥和外部登录提供方的客户端密钥都用它加密存储，首次启动会把已有的值加密。密钥丢失后，需要重新填写 SMTP 密码和客户端密钥，并轮换签名密钥（启动器随后从 metadata 获取新的公钥）；用其他密钥启动会被拒绝，并指明 `secrets.master_key`。`database-migrate` 需要同一个密钥，通过 `--master-key`（或 `ASTER_CLI_MASTER_KEY`）传入。
 
 ## 用户可见的变化
 
