@@ -5,7 +5,7 @@
 //! [`MailRuntimeSettings::is_configured`]: an SMTP host and a from address), and mail delivery
 //! cannot be unconfigured while one is on. Both sides refuse with the setting to change first.
 //! Stored values written before the rule existed are repaired once by the upgrade migration
-//! `m20261211_000006_mail_only_switches`, which uses the same rule.
+//! `m20261212_000001_mail_only_switches`, which uses the same rule.
 
 use aster_forge_config::ConfigCoreError;
 use aster_forge_config::system::{ConfigKey, ConfigValueLookup, SettingValue};
