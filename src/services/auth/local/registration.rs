@@ -176,7 +176,7 @@ where
         state.runtime_config().apply(saved);
     }
     let response = issue_tokens(state, user.clone(), req).await?;
-    let audit_ctx = audit::AuditContext::from_request(req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user.id);
     audit::log(
         state,
         &audit_ctx,
@@ -289,7 +289,7 @@ where
             .await
         })
         .await?;
-    let audit_ctx = audit::AuditContext::from_request(req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user.id);
     audit::log(
         state,
         &audit_ctx,

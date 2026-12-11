@@ -541,7 +541,7 @@ pub async fn has_joined(
         &query.username,
         &query.server_id,
         query.ip.as_deref(),
-        AuditRequestInfo::from_request(&req),
+        AuditRequestInfo::from_request(state.get_ref(), &req),
     )
     .await
     {

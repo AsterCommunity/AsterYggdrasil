@@ -522,7 +522,7 @@ async fn log_texture_library_review_audit(
     action: audit::AuditAction,
     texture: &texture::PublicTextureLibraryTextureMetadata,
 ) {
-    let ctx = audit::AuditContext::from_request(req, reviewer_user_id);
+    let ctx = audit::AuditContext::from_request(state, req, reviewer_user_id);
     audit::log_with_details(
         state,
         &ctx,
@@ -555,7 +555,7 @@ async fn log_texture_library_delete_audit(
     deleted: &texture::DeletedTextureLibraryTexture,
 ) {
     let texture = &deleted.texture;
-    let ctx = audit::AuditContext::from_request(req, actor_user_id);
+    let ctx = audit::AuditContext::from_request(state, req, actor_user_id);
     audit::log_with_details(
         state,
         &ctx,
@@ -605,7 +605,7 @@ async fn log_texture_report_audit(
     action: audit::AuditAction,
     report: &texture::TextureReportInfo,
 ) {
-    let ctx = audit::AuditContext::from_request(req, actor_user_id);
+    let ctx = audit::AuditContext::from_request(state, req, actor_user_id);
     audit::log_with_details(
         state,
         &ctx,

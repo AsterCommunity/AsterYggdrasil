@@ -129,7 +129,7 @@ where
     S: PermissionRegistryRuntimeState + SharedRuntimeState,
 {
     let user = change_password(state, user_id, current_password, new_password).await?;
-    let audit_ctx = audit::AuditContext::from_request(req, user.id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user.id);
     audit::log(
         state,
         &audit_ctx,
