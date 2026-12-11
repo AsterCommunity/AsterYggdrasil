@@ -10,7 +10,6 @@ use crate::runtime::{
 use crate::services::user::account::AccountUser;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
-use aster_forge_auth::accounts::AccountStatus;
 use aster_yggdrasil_model::types::{
     permission::PermissionId, user::AvatarSource, user::UserRole, user::UserStatus,
 };

@@ -1,4 +1,4 @@
-use aster_forge_auth::flows::{AccountEvent, AdminAction};
+use aster_forge_auth::accounts::lifecycle::{AccountEvent, AdminAction};
 use aster_yggdrasil_model::types::audit::AuditAction;
 
 use super::{administered_action, audit_action};
