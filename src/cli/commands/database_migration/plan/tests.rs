@@ -33,8 +33,13 @@ fn the_copy_starts_with_forge_tables_and_never_copies_the_staging_table() {
         "users",
         "user_profiles",
         "external_auth_identities",
+        "contact_verification_tokens",
+        "yggdrasil_tokens",
         aster_yggdrasil_migration::secrets::STAGED,
     ] {
         assert!(!order.contains(&gone), "{gone} is not copied");
     }
+    let position = |table: &str| order.iter().position(|name| *name == table).unwrap();
+    assert!(position("yggdrasil_session_extras") > position("minecraft_profiles"));
+    assert!(position("auth_session_extras") > first_product);
 }
