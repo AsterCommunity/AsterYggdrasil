@@ -1798,7 +1798,10 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::AuthPasswordPolicyFailed.as_str());
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::AuthPasswordPolicyFailed.as_str()
+    );
 }
 
 #[actix_web::test]
