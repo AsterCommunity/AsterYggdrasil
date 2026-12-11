@@ -136,7 +136,6 @@ where
         }
     }
 
-
     let foreign_keys = load_foreign_keys(target, target_backend, plans).await?;
     let expected_keys = load_foreign_keys(source, source.get_database_backend(), plans).await?;
     verification.expected_foreign_keys = expected_keys.len();
