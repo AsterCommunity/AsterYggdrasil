@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use aster_forge_db::clock::Clock;
 
-/// The fixed master key a test seals the providers' client secrets with.
-pub(crate) fn client_secret_keys() -> crate::provider_secrets::ClientSecretKeys {
-    crate::provider_secrets::ClientSecretKeys::new(
+/// The fixed master key a test seals the product secrets with.
+pub(crate) fn secret_keys() -> crate::secrets::SecretKeys {
+    crate::secrets::SecretKeys::new(
         aster_forge_crypto::MasterKey::new(
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         )

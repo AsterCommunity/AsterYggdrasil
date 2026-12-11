@@ -28,7 +28,7 @@ pub async fn insert_provider(
     let Some(secret) = client_secret else {
         return provider;
     };
-    let sealed = common::client_secret_keys()
+    let sealed = common::secret_keys()
         .seal(provider.id, secret)
         .expect("the test client secret should seal");
     let mut active = provider.into_active_model();

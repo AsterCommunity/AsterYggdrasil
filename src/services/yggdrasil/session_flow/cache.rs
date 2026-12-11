@@ -191,8 +191,9 @@ fn yggdrasil_policy_fingerprint(policy: &RuntimeYggdrasilPolicy) -> String {
         signature_public_key_hash: aster_forge_crypto::sha256_hex(
             policy.signature_public_key.as_bytes(),
         ),
+        // The sealed form: it changes whenever the key does.
         signature_private_key_hash: aster_forge_crypto::sha256_hex(
-            policy.signature_private_key.as_bytes(),
+            policy.signature_private_key.to_string().as_bytes(),
         ),
     })
     .unwrap_or_else(|error| {

@@ -31,6 +31,9 @@ pub struct ConfigSchemaItem {
     pub requires_restart: bool,
     /// Whether the value must be redacted in listings and audit records.
     pub is_sensitive: bool,
+    /// Whether the value is stored sealed with the master key: write-only, the admin API only
+    /// says whether it is set.
+    pub is_sealed: bool,
     /// Enumerated value choices for enum-typed keys; empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<ConfigSchemaOption>,
@@ -62,6 +65,7 @@ pub fn get_schema() -> Vec<ConfigSchemaItem> {
             description: def.description().to_string(),
             requires_restart: def.requires_restart(),
             is_sensitive: def.is_sensitive(),
+            is_sealed: def.is_sealed(),
             options: config_schema_options(def.key()),
         })
         .collect()

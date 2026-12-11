@@ -1,7 +1,9 @@
 use super::YggdrasilError;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::minecraft_profile_texture_repo;
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{
+    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
+};
 use crate::services::{texture, yggdrasil::signature};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_protocol::{
@@ -17,7 +19,7 @@ pub(super) async fn profile_with_properties<S>(
     signed: bool,
 ) -> std::result::Result<YggdrasilProfile, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: AppConfigRuntimeState + CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let cached = super::cache::lookup_profile_properties(state, profile, signed).await;
     if let Some(properties) = cached.value {
@@ -49,7 +51,8 @@ where
     let policy = state.runtime_config().yggdrasil();
     let value = texture_property_value(&policy, profile, &textures)?;
     let signature = if signed {
-        signature::sign_texture_property(&policy, &value).map_err(YggdrasilError::from)?
+        signature::sign_texture_property(&policy, &state.config().secrets.keys(), &value)
+            .map_err(YggdrasilError::from)?
     } else {
         None
     };
@@ -65,8 +68,12 @@ where
     );
     if !profile.uploadable_textures.trim().is_empty() {
         let signature = if signed {
-            signature::sign_texture_property(&policy, &profile.uploadable_textures)
-                .map_err(YggdrasilError::from)?
+            signature::sign_texture_property(
+                &policy,
+                &state.config().secrets.keys(),
+                &profile.uploadable_textures,
+            )
+            .map_err(YggdrasilError::from)?
         } else {
             None
         };

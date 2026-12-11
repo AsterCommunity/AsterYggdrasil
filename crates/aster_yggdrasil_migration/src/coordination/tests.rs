@@ -5,7 +5,7 @@ use sea_orm_migration::SchemaManager;
 use sea_orm_migration::sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Statement};
 
 use super::*;
-use crate::test_support::{client_secret_keys, system_clock};
+use crate::test_support::{secret_keys, system_clock};
 
 async fn database() -> DatabaseConnection {
     let mut options = ConnectOptions::new("sqlite::memory:");
@@ -43,10 +43,10 @@ async fn full_upgrade_keeps_either_foreign_key_setting_and_is_idempotent() {
             .execute_sql(&format!("PRAGMA foreign_keys = {setting}"))
             .await
             .unwrap();
-        Migrator::run(&database, system_clock(), &client_secret_keys())
+        Migrator::run(&database, system_clock(), &secret_keys())
             .await
             .unwrap();
-        Migrator::run(&database, system_clock(), &client_secret_keys())
+        Migrator::run(&database, system_clock(), &secret_keys())
             .await
             .unwrap();
         assert_eq!(scalar(&database, "PRAGMA foreign_keys").await, enabled);
@@ -79,7 +79,7 @@ async fn an_installation_without_its_history_is_refused_before_any_change() {
             .await
             .unwrap();
 
-        let error = Migrator::run(&database, system_clock(), &client_secret_keys())
+        let error = Migrator::run(&database, system_clock(), &secret_keys())
             .await
             .unwrap_err();
         assert!(
@@ -137,7 +137,7 @@ async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_re
             .unwrap();
 
         let MigrateError::Migrations(error) =
-            Migrator::run(&database, system_clock(), &client_secret_keys())
+            Migrator::run(&database, system_clock(), &secret_keys())
                 .await
                 .unwrap_err()
         else {
@@ -179,7 +179,7 @@ async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_re
             .execute_sql("DELETE FROM broken_child")
             .await
             .unwrap();
-        Migrator::run(&database, system_clock(), &client_secret_keys())
+        Migrator::run(&database, system_clock(), &secret_keys())
             .await
             .unwrap();
         assert_eq!(scalar(&database, "PRAGMA foreign_keys").await, enabled);

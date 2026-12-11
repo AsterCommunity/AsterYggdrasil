@@ -302,9 +302,11 @@ async fn execute_yggdrasil_action(
             );
             let private_key = signature::generate_private_key_pem(4096)?;
             let public_key = signature::public_key_pem_from_private_key_pem(&private_key)?;
+            // Stored sealed; the plaintext key leaves this function only inside the envelope.
+            let sealed = signature::seal_private_key(&state.config().secrets.keys(), &private_key)?;
             let values = state.runtime_config().values();
             for (key, value) in [
-                (YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &private_key),
+                (YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), &sealed),
                 (YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(), &public_key),
             ] {
                 let saved = state

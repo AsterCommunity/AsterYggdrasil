@@ -206,9 +206,9 @@ async fn state_and_flow_worker(
 pub const TEST_MASTER_KEY: &str =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// The fixed keys tests seal the providers' client secrets with.
-pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::ClientSecretKeys {
-    aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+/// The fixed keys tests seal the product secrets with.
+pub fn secret_keys() -> aster_yggdrasil_migration::secrets::SecretKeys {
+    aster_yggdrasil_migration::secrets::SecretKeys::new(
         aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY).expect("the test master key is valid"),
     )
 }
@@ -305,7 +305,7 @@ pub async fn connect_in_memory_with_clock(clock: aster_forge_db::clock::Clock) -
     })
     .await
     .expect("test database should connect");
-    let ready = aster_yggdrasil_migration::Migrator::run(&db, clock.clone(), &client_secret_keys())
+    let ready = aster_yggdrasil_migration::Migrator::run(&db, clock.clone(), &secret_keys())
         .await
         .expect("test database migration should run");
     TestDatabase { db, ready, clock }

@@ -5,7 +5,7 @@ use aster_forge_auth::external::sign_in::{AccountCreation, ProviderPolicy};
 use aster_forge_external_auth::provider::{
     ExternalAuthProviderConfig, MicrosoftTenantId, microsoft,
 };
-use aster_yggdrasil_migration::provider_secrets::ClientSecretKeys;
+use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SecretKeys};
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::external_auth::{
     ExternalAuthAccountCreation, parse_external_auth_provider_options,
@@ -16,12 +16,6 @@ use crate::errors::{AsterError, Result};
 use crate::utils::OUTBOUND_HTTP_USER_AGENT;
 
 use super::normalize::parse_allowed_domains;
-
-/// The key the providers' client secrets are sealed with: the product master key
-/// (`secrets.master_key`) through the client secrets' own context.
-pub(super) fn client_secret_keys(config: &Config) -> ClientSecretKeys {
-    ClientSecretKeys::new(config.secrets.master_key.clone())
-}
 
 /// The driver configuration of `provider`, its client secret opened with the master key.
 ///
@@ -36,7 +30,7 @@ pub fn driver_config(
     let client_secret = provider
         .sealed_client_secret
         .as_deref()
-        .map(|envelope| open_client_secret(&client_secret_keys(config), provider.id, envelope))
+        .map(|envelope| open_client_secret(&config.secrets.keys(), provider.id, envelope))
         .transpose()?;
     Ok(config_with_secret(provider, client_secret))
 }
@@ -72,18 +66,15 @@ pub(super) fn config_with_secret(
     }
 }
 
-fn open_client_secret(keys: &ClientSecretKeys, provider_id: i64, envelope: &str) -> Result<String> {
-    let refused = || {
-        AsterError::config_error(format!(
-            "the client secret of external sign-in provider #{provider_id} does not open with \
-             secrets.master_key; restore the key it was stored with, or set the secret again"
-        ))
-    };
-    let opened = keys.open(provider_id, envelope).map_err(|error| {
+fn open_client_secret(keys: &SecretKeys, provider_id: i64, envelope: &str) -> Result<String> {
+    keys.open(
+        SealedSecretSubject::ProviderClientSecret { provider_id },
+        envelope,
+    )
+    .map_err(|error| {
         tracing::warn!(provider_id, %error, "a provider client secret did not open");
-        refused()
-    })?;
-    String::from_utf8(opened.into_plaintext().to_vec()).map_err(|_| refused())
+        AsterError::config_error(error.to_string())
+    })
 }
 
 /// The policy Forge's external flows judge a sign-in through `provider` with; `registration_open`

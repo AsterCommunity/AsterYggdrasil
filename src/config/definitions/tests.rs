@@ -109,14 +109,27 @@ fn the_seeded_defaults_keep_their_stored_form() {
     }
 }
 
+/// The secrets are stored sealed (and so sensitive), and the registry's sealed settings are
+/// exactly the ones the migration crate seals and opens (`SealedSetting`).
 #[test]
-fn secrets_are_sensitive() {
+fn secrets_are_sealed() {
     for key in [
         MAIL_SMTP_PASSWORD.key(),
         YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(),
     ] {
-        assert!(CONFIG_REGISTRY.get(key).unwrap().is_sensitive(), "{key}");
+        let definition = CONFIG_REGISTRY.get(key).unwrap();
+        assert!(definition.is_sealed() && definition.is_sensitive(), "{key}");
     }
+    let sealed: BTreeSet<_> = CONFIG_REGISTRY
+        .definitions()
+        .filter(|definition| definition.is_sealed())
+        .map(|definition| definition.key())
+        .collect();
+    let known: BTreeSet<_> = aster_yggdrasil_migration::secrets::SealedSetting::ALL
+        .into_iter()
+        .map(aster_yggdrasil_migration::secrets::SealedSetting::key)
+        .collect();
+    assert_eq!(sealed, known);
 }
 
 /// The product's own setting types store what they read back.

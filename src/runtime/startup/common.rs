@@ -66,9 +66,7 @@ async fn prepare_state(
         &config.database_config()?,
         metrics,
         clock.clone(),
-        &aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
-            config.secrets.master_key.clone(),
-        ),
+        &config.secrets.keys(),
     )
     .await?;
     let system_config = SystemConfigStore::connect(
@@ -91,11 +89,18 @@ async fn prepare_state(
     crate::services::yggdrasil::signature::ensure_signature_key(
         &system_config,
         db_handles.writer(),
+        &config.secrets.keys(),
     )
     .await?;
     let runtime_config = Arc::new(RuntimeConfig::load_at_startup(
         system_config.list_all().await?,
     )?);
+    // A sealed SMTP password the master key does not open refuses startup, naming
+    // `secrets.master_key` (the signing key was checked above); the opened settings are dropped.
+    runtime_config
+        .mail_settings()
+        .open(&config.secrets.keys())
+        .map_err(|error| AsterError::config_error(error.to_string()))?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
         .await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
@@ -108,7 +113,10 @@ async fn prepare_state(
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
 
     let audit_writer = Arc::new(aster_forge_audit::AuditWriter::new(audit_store.clone()));
-    let mail_sender = crate::services::mail::sender::runtime_sender(runtime_config.clone());
+    let mail_sender = crate::services::mail::sender::runtime_sender(
+        runtime_config.clone(),
+        config.secrets.keys(),
+    );
     let mail_outbox = mail_outbox(
         mail_outbox_store.clone(),
         OutboxMailHandler::new(OutboxMailHandlerParts {

@@ -382,7 +382,7 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &common::client_secret_keys(),
+        &common::secret_keys(),
     )
     .await
     .expect("remaining migrations should apply");

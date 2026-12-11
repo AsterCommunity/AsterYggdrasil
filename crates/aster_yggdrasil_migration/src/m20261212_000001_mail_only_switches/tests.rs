@@ -5,7 +5,7 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
 use super::{KEY, MAIL_ONLY_SWITCHES, Migration, TABLE, VALUE, stored_values};
 use crate::Migrator;
-use crate::test_support::{client_secret_keys, system_clock, test_database};
+use crate::test_support::{secret_keys, system_clock, test_database};
 
 const ACTIVATION: &str = "auth_register_activation_enabled";
 const EMAIL_CODES: &str = "auth_email_code_login_enabled";
@@ -46,7 +46,7 @@ async fn switches(db: &DatabaseConnection) -> BTreeMap<String, String> {
 async fn upgrade(prefix: &str, rows: &[(&str, &str)]) -> BTreeMap<String, String> {
     let database = test_database(prefix).await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock(), &client_secret_keys())
+    Migrator::run(&db, system_clock(), &secret_keys())
         .await
         .unwrap();
     store(&db, rows).await;

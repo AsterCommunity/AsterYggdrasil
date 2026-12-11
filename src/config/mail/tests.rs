@@ -7,10 +7,11 @@ use crate::config::test_support::snapshot;
 #[test]
 fn the_mail_settings_have_secure_defaults() {
     let settings = build_mail_settings(&snapshot(&[])).unwrap();
+    assert!(!settings.is_configured());
+    let settings = settings.sender();
     assert!(settings.encryption_enabled);
     assert_eq!(settings.smtp_port, aster_forge_mail::DEFAULT_MAIL_SMTP_PORT);
     assert_eq!(settings.from_name, DEFAULT_MAIL_FROM_NAME.as_str());
-    assert!(!settings.is_configured());
 }
 
 /// The pre-adoption fixture's SMTP rows (MANIFEST §13) read back unchanged.
@@ -24,6 +25,7 @@ fn the_pre_adoption_smtp_rows_read_back() {
         (MAIL_FROM_NAME.key(), "Seed Craft"),
     ]))
     .unwrap();
+    let settings = settings.sender();
     assert_eq!(settings.smtp_host, "127.0.0.1");
     assert_eq!(u64::from(settings.smtp_port), 2601);
     assert!(!settings.encryption_enabled);

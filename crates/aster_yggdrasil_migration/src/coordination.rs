@@ -11,9 +11,7 @@ use aster_forge_db_migration::{
 use sea_orm_migration::sea_orm::DatabaseConnection;
 
 use crate::Migrator;
-use crate::provider_secrets::{
-    ClientSecretKeys, SealStagedSecretsError, seal_staged_client_secrets,
-};
+use crate::secrets::{SealStagedSecretsError, SecretKeys, seal_staged_secrets};
 
 /// Migration lock namespace. A persistent deployment contract: it (and its derived PostgreSQL
 /// advisory key) is the one startup has used since v0.1.0-beta.2, so instances of beta.2 and
@@ -56,19 +54,20 @@ pub enum MigrateError {
     /// A Forge or product migration step failed or was refused; nothing after it ran.
     #[error(transparent)]
     Migrations(#[from] ForgeMigrationsError),
-    /// The migrations ran, but the client secrets they staged were not sealed: they stay staged,
-    /// and no provider has its secret until a run seals them.
+    /// The migrations ran, but the secrets they staged were not sealed: they stay staged, and
+    /// nothing reads them until a run seals them.
     #[error(
-        "the migrations ran, but the external sign-in providers' client secrets are not sealed \
-         yet; fix the cause below and start again with the same `secrets.master_key`: the next \
-         start seals them before anything reads a provider"
+        "the migrations ran, but the secrets they staged (external sign-in client secrets, the \
+         SMTP password, the Yggdrasil signing key) are not sealed yet; fix the cause below and \
+         start again with the same `secrets.master_key`: the next start seals them before \
+         anything reads them"
     )]
-    SealClientSecrets(#[source] SealStagedSecretsError),
+    SealStagedSecrets(#[source] SealStagedSecretsError),
 }
 
 impl Migrator {
     /// Runs the pending Forge migrations, then this product's, under the cross-process migration
-    /// lock, then seals the client secrets a migration staged with `keys` (under the same lock
+    /// lock, then seals the secrets a migration staged with `keys` (under the same lock
     /// identity: Forge gives product migrations no key, so the seal is a second locked step of
     /// this one entry). It returns the `ForgeReady` the Forge stores are built from; those stores
     /// read `clock`, the process's own. Startup, the database-migrate command and tests call
@@ -77,17 +76,17 @@ impl Migrator {
     /// It refuses, before anything changes, a history it cannot continue (see
     /// [`database_migration_lock_options`]). On SQLite the writer must be a single connection
     /// (Forge refuses another pool before touching it). Its success proves that no plaintext
-    /// client secret is left: a run stopped between the two steps leaves them staged, and the
+    /// secret is left: a run stopped between the two steps leaves them staged, and the
     /// next run seals them before it returns.
     ///
     /// # Errors
     ///
     /// [`MigrateError::Migrations`] naming the failed step (its `operator_detail` carries the
-    /// driver's message for the operator at startup), or [`MigrateError::SealClientSecrets`].
+    /// driver's message for the operator at startup), or [`MigrateError::SealStagedSecrets`].
     pub async fn run(
         database: &DatabaseConnection,
         clock: Clock,
-        keys: &ClientSecretKeys,
+        keys: &SecretKeys,
     ) -> Result<ForgeReady, MigrateError> {
         let ready = run_product_migrations::<Self>(
             database,
@@ -96,9 +95,9 @@ impl Migrator {
             clock,
         )
         .await?;
-        seal_staged_client_secrets(database, keys)
+        seal_staged_secrets(database, keys)
             .await
-            .map_err(MigrateError::SealClientSecrets)?;
+            .map_err(MigrateError::SealStagedSecrets)?;
         Ok(ready)
     }
 }

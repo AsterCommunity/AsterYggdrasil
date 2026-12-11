@@ -7,13 +7,13 @@ use std::str::FromStr;
 use aster_forge_auth::sessions::BearerSessions;
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_config::system::{
-    ConfigReadError, ConfigValueType, SettingValue, StringList, SyncConfigSnapshot,
+    ConfigReadError, ConfigValueType, SealedSecret, SettingValue, StringList, SyncConfigSnapshot,
 };
 use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive, SettingError, Switch};
 use aster_forge_utils::url::HttpBaseUrlOptions;
-use rsa::pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey};
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::RsaPublicKey;
+use rsa::pkcs1::DecodeRsaPublicKey;
+use rsa::pkcs8::DecodePublicKey;
 use url::Url;
 
 use crate::config::definitions::{
@@ -95,13 +95,15 @@ aster_forge_config::define_config_group! {
     pub const YGGDRASIL_SIGNATURE_PUBLIC_KEY: SignaturePublicKeyPem = ("yggdrasil_signature_public_key", SignaturePublicKeyPem::default)
         .i18n("settings_item_yggdrasil_signature_public_key_label", "settings_item_yggdrasil_signature_public_key_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_SIGNING)
-        .described("PEM public key exposed in authlib-injector metadata when no signing private key is configured; when a private key exists, metadata derives the public key from it");
-    /// PEM RSA private key used to sign Yggdrasil texture properties. Rotate via config action; new profile/hasJoined responses are signed with the current key.
-    pub const YGGDRASIL_SIGNATURE_PRIVATE_KEY: SignaturePrivateKeyPem = ("yggdrasil_signature_private_key", SignaturePrivateKeyPem::default)
+        .described("PEM public key exposed in authlib-injector metadata; startup and the rotate action keep it matching the signing private key");
+    /// PEM RSA private key used to sign Yggdrasil texture properties, stored sealed with
+    /// `secrets.master_key` (`SealedSetting::SignaturePrivateKey`) and opened only where texture
+    /// properties are signed. Rotate via config action; new profile/hasJoined responses are signed
+    /// with the current key.
+    pub const YGGDRASIL_SIGNATURE_PRIVATE_KEY: SealedSecret = ("yggdrasil_signature_private_key", SealedSecret::default)
         .i18n("settings_item_yggdrasil_signature_private_key_label", "settings_item_yggdrasil_signature_private_key_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_SIGNING)
-        .described("PEM RSA private key used to sign Yggdrasil texture properties. Rotate via config action; new profile/hasJoined responses are signed with the current key")
-        .sensitive();
+        .described("PEM RSA private key used to sign Yggdrasil texture properties (stored encrypted). Rotate via config action; new profile/hasJoined responses are signed with the current key");
 }
 
 /// Server name reported in authlib-injector metadata by default.
@@ -189,12 +191,11 @@ pub struct RuntimeYggdrasilPolicy {
     /// `None` means uploaded textures fall back to the API-root origin.
     pub texture_public_base_url: Option<String>,
     /// RSA public key (PEM) advertised in metadata for verifying signed
-    /// textures; empty means it is derived from the private key (or signing
-    /// is disabled when no key is configured at all).
+    /// textures; startup and the rotate action keep it matching the private key.
     pub signature_public_key: String,
-    /// RSA private key (PEM, PKCS#8 or PKCS#1) used to sign textures; empty
+    /// RSA private key (PEM, PKCS#8 or PKCS#1) used to sign textures, sealed; not set
     /// when texture signing is not configured.
-    pub signature_private_key: String,
+    pub signature_private_key: SealedSecret,
 }
 
 impl RuntimeYggdrasilPolicy {
@@ -247,7 +248,7 @@ impl RuntimeYggdrasilPolicy {
             public_base_urls,
             texture_public_base_url,
             signature_public_key: YGGDRASIL_SIGNATURE_PUBLIC_KEY.read(values)?.0,
-            signature_private_key: YGGDRASIL_SIGNATURE_PRIVATE_KEY.read(values)?.0,
+            signature_private_key: YGGDRASIL_SIGNATURE_PRIVATE_KEY.read(values)?,
         })
     }
 
@@ -436,50 +437,8 @@ impl SettingValue for TexturePublicBaseUrl {
     const VALUE_TYPE: ConfigValueType = ConfigValueType::String;
 }
 
-/// The texture signing key: an RSA private key in PEM (PKCS#8 or PKCS#1), trimmed, or empty
-/// when texture signing is not configured. `Debug` hides the key.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct SignaturePrivateKeyPem(String);
-
-impl FromStr for SignaturePrivateKeyPem {
-    type Err = SettingValueError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let pem = value.trim();
-        if !pem.is_empty()
-            && RsaPrivateKey::from_pkcs8_pem(pem).is_err()
-            && RsaPrivateKey::from_pkcs1_pem(pem).is_err()
-        {
-            return Err(SettingValueError::new(
-                "yggdrasil_signature_private_key",
-                SettingValueProblem::NotRsaPrivateKey,
-            ));
-        }
-        Ok(Self(pem.to_owned()))
-    }
-}
-
-impl fmt::Display for SignaturePrivateKeyPem {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl fmt::Debug for SignaturePrivateKeyPem {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("SignaturePrivateKeyPem")
-            .field("set", &!self.0.is_empty())
-            .finish()
-    }
-}
-
-impl SettingValue for SignaturePrivateKeyPem {
-    const VALUE_TYPE: ConfigValueType = ConfigValueType::Multiline;
-}
-
 /// The texture signature verification key: an RSA public key in PEM (SPKI or PKCS#1),
-/// trimmed, or empty to derive it from the private key.
+/// trimmed, or empty while no signing key is configured.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SignaturePublicKeyPem(String);
 

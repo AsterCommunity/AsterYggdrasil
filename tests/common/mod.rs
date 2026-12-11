@@ -42,8 +42,8 @@ pub const TEST_MASTER_KEY: &str =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 /// The fixed keys tests seal the providers' client secrets with.
-pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::ClientSecretKeys {
-    aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+pub fn secret_keys() -> aster_yggdrasil_migration::secrets::SecretKeys {
+    aster_yggdrasil_migration::secrets::SecretKeys::new(
         aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY).expect("the test master key is valid"),
     )
 }
@@ -175,7 +175,7 @@ async fn open_database(database_url: &str) -> TestDatabase {
     let ready = aster_yggdrasil_migration::Migrator::run(
         writer.writer(),
         aster_yggdrasil::runtime::clock::system_clock(),
-        &client_secret_keys(),
+        &secret_keys(),
     )
     .await
     .expect("test database migrations should run");

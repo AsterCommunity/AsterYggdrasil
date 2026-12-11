@@ -73,9 +73,6 @@ pub enum SettingValueProblem {
     /// Credentials allowed with every origin (`*`).
     #[error("cannot allow credentials while every origin ('*') is allowed")]
     CredentialsWithWildcard,
-    /// Not an RSA private key in PEM (PKCS#8 or PKCS#1).
-    #[error("must be an RSA private key PEM (PKCS#8 or PKCS#1)")]
-    NotRsaPrivateKey,
     /// Not an RSA public key in PEM (SPKI or PKCS#1).
     #[error("must be an RSA public key PEM (SPKI or PKCS#1)")]
     NotRsaPublicKey,

@@ -83,9 +83,7 @@ pub async fn execute_database_migration(
         aster_yggdrasil_migration::Migrator::run(
             &target_db,
             crate::runtime::clock::system_clock(),
-            &aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
-                args.master_key.clone(),
-            ),
+            &aster_yggdrasil_migration::secrets::SecretKeys::new(args.master_key.clone()),
         )
         .await
         .map_err(|error| crate::db::runtime::migration_error(&error))?;

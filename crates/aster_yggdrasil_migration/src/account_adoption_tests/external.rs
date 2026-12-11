@@ -16,8 +16,8 @@ use super::database::{
 use super::legacy::{self, NewProvider};
 use super::state::Before;
 use super::upgrade::legacy_database;
-use crate::provider_secrets::{ClientSecretKeys, PROVIDERS, STAGED};
-use crate::test_support::client_secret_keys;
+use crate::secrets::{PROVIDERS, STAGED, SealedSecretSubject, SecretKeys};
+use crate::test_support::secret_keys;
 
 /// The legacy providers: every switch combination that matters, and an empty secret.
 fn providers() -> [NewProvider; 3] {
@@ -122,7 +122,7 @@ async fn sealed_envelopes(db: &DatabaseConnection) -> Vec<(i64, Option<String>)>
 /// The sealed secret of every provider, opened with `keys`.
 pub(super) async fn opened_secrets(
     db: &DatabaseConnection,
-    keys: &ClientSecretKeys,
+    keys: &SecretKeys,
 ) -> Vec<(i64, Option<String>)> {
     db.query_all_raw(Statement::from_string(
         db.get_database_backend(),
@@ -135,9 +135,11 @@ pub(super) async fn opened_secrets(
         let id: i64 = row.try_get_by_index(0).unwrap();
         let envelope: Option<String> = row.try_get_by_index(1).unwrap();
         let secret = envelope.map(|envelope| {
-            let opened = keys.open(id, &envelope).unwrap();
-            assert!(!opened.needs_reseal());
-            String::from_utf8(opened.plaintext().to_vec()).unwrap()
+            keys.open(
+                SealedSecretSubject::ProviderClientSecret { provider_id: id },
+                &envelope,
+            )
+            .unwrap()
         });
         (id, secret)
     })
@@ -237,7 +239,7 @@ async fn an_upgrade_imports_the_identities_and_seals_the_provider_secrets() {
 
     // The next run seals every staged secret once and drops the staging table.
     migrate(db).await.unwrap();
-    let keys = client_secret_keys();
+    let keys = secret_keys();
     assert_eq!(
         opened_secrets(db, &keys).await,
         vec![
@@ -267,8 +269,13 @@ async fn a_seal_stopped_halfway_continues() {
     let database = external_database("ygg_adoption_seal_again").await;
     let db = &database.db;
     migrate_without_seal(db).await.unwrap();
-    let keys = client_secret_keys();
-    let first = keys.seal(1, "github-client-secret").unwrap();
+    let keys = secret_keys();
+    let first = keys
+        .seal(
+            SealedSecretSubject::ProviderClientSecret { provider_id: 1 },
+            "github-client-secret",
+        )
+        .unwrap();
     db.execute_raw(Statement::from_string(
         db.get_database_backend(),
         format!("UPDATE {PROVIDERS} SET sealed_client_secret = '{first}' WHERE id = 1"),
@@ -311,8 +318,14 @@ async fn a_failed_seal_fails_the_run_and_keeps_the_secrets_staged() {
     let backend = db.get_database_backend();
     for sql in [
         format!("DROP TABLE {STAGED}"),
-        format!("CREATE TABLE {STAGED} (provider_id BIGINT PRIMARY KEY, client_secret TEXT NULL)"),
-        format!("INSERT INTO {STAGED} (provider_id, client_secret) VALUES (1, NULL)"),
+        format!(
+            "CREATE TABLE {STAGED} (purpose VARCHAR(32) NOT NULL, subject VARCHAR(191) NOT NULL, \
+             secret TEXT NULL, PRIMARY KEY (purpose, subject))"
+        ),
+        format!(
+            "INSERT INTO {STAGED} (purpose, subject, secret) \
+             VALUES ('provider_client_secret', '1', NULL)"
+        ),
     ] {
         db.execute_raw(Statement::from_string(backend, sql))
             .await
@@ -322,7 +335,7 @@ async fn a_failed_seal_fails_the_run_and_keeps_the_secrets_staged() {
     let error = migrate(db).await.unwrap_err();
 
     assert!(
-        matches!(error, crate::MigrateError::SealClientSecrets(_)),
+        matches!(error, crate::MigrateError::SealStagedSecrets(_)),
         "{error:?}"
     );
     assert!(error.to_string().contains("not sealed yet"), "{error}");
@@ -401,7 +414,7 @@ async fn seeded_external_auth_survives_with_its_secrets_sealed() {
     );
     assert!(!has_table(&db, STAGED).await, "the run sealed them");
     assert_eq!(
-        opened_secrets(&db, &client_secret_keys()).await,
+        opened_secrets(&db, &secret_keys()).await,
         vec![
             (
                 1,

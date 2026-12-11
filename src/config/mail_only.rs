@@ -9,8 +9,9 @@
 
 use aster_forge_config::ConfigCoreError;
 use aster_forge_config::system::{ConfigKey, ConfigValueLookup, SettingValue};
-use aster_forge_mail::MailRuntimeSettings;
 use aster_forge_utils::setting::Switch;
+
+use aster_forge_mail::MailRuntimeSettings;
 
 use crate::config::auth_runtime::{
     AUTH_EMAIL_CODE_LOGIN_ENABLED, AUTH_REGISTER_ACTIVATION_ENABLED,
@@ -126,7 +127,9 @@ fn refuse_unconfigured_mail(
 fn mail_settings(
     lookup: &dyn ConfigValueLookup<Product>,
 ) -> aster_forge_config::Result<MailRuntimeSettings> {
-    build_mail_settings(lookup).map_err(|error| ConfigCoreError::rejected_value(error.key(), error))
+    build_mail_settings(lookup)
+        .map(|settings| settings.sender().clone())
+        .map_err(|error| ConfigCoreError::rejected_value(error.key(), error))
 }
 
 fn read_sibling<T: SettingValue>(

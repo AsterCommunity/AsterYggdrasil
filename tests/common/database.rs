@@ -388,7 +388,7 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &super::client_secret_keys(),
+        &super::secret_keys(),
     )
     .await
     .map(drop)
@@ -517,7 +517,7 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
     aster_yggdrasil_migration::Migrator::run(
         &db,
         aster_yggdrasil::runtime::clock::system_clock(),
-        &super::client_secret_keys(),
+        &super::secret_keys(),
     )
     .await
     .map(drop)
