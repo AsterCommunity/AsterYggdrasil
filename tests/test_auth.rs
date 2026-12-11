@@ -153,7 +153,7 @@ fn extract_password_reset_token(message: &aster_forge_mail::MailMessage) -> Stri
 
 fn configure_passkey_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     ));
 }
@@ -474,7 +474,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
 
     let stored = system_config_repo::find_by_key(
         state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
     )
     .await
     .unwrap()
@@ -484,7 +484,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     assert_eq!(
         state
             .runtime_config
-            .get(aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key())
+            .get(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key())
             .as_deref(),
         Some(r#"["https://skin.example.test"]"#)
     );
@@ -494,11 +494,11 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
 async fn register_with_activation_requires_email_confirmation_before_login() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "true",
     ));
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     ));
     let app = create_test_app!(state.clone());
@@ -573,7 +573,7 @@ async fn register_with_activation_requires_email_confirmation_before_login() {
 async fn register_skips_activation_when_activation_is_disabled() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "false",
     ));
     let app = create_test_app!(state.clone());
@@ -613,7 +613,7 @@ async fn register_skips_activation_when_activation_is_disabled() {
 async fn auth_captcha_policy_and_challenge_are_public() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
         "true",
     ));
     let app = create_test_app!(state);
@@ -654,7 +654,7 @@ async fn auth_captcha_policy_and_challenge_are_public() {
 async fn auth_captcha_blocks_password_flows_when_required() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
         "true",
     ));
     let app = create_test_app!(state);
@@ -717,7 +717,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
 async fn auth_captcha_disabled_keeps_password_flows_compatible() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "false",
     ));
     let app = create_test_app!(state);
@@ -746,24 +746,24 @@ async fn auth_captcha_respects_password_flow_switches() {
     let state = common::setup().await;
     for (key, value) in [
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED
                 .key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
             "true",
         ),
     ] {
@@ -806,11 +806,11 @@ async fn auth_captcha_respects_password_flow_switches() {
 async fn register_activation_resend_is_generic_and_respects_cooldown() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "true",
     ));
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
         "3600",
     ));
     let app = create_test_app!(state.clone());
@@ -872,11 +872,11 @@ async fn register_activation_resend_is_generic_and_respects_cooldown() {
 async fn register_activation_resend_hides_email_policy_rejection() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "true",
     ));
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
         "1",
     ));
     let app = create_test_app!(state.clone());
@@ -896,11 +896,11 @@ async fn register_activation_resend_hides_email_policy_rejection() {
     common::flush_mail_outbox(&state).await;
 
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
         r#"["allowed.test"]"#,
     ));
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
         r#"["policy-pending@example.com"]"#,
     ));
 
@@ -933,11 +933,11 @@ async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_token
 
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "true",
     ));
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     ));
     let app = create_test_app!(state.clone());
@@ -1131,7 +1131,7 @@ async fn contact_verification_tokens_allow_only_one_unconsumed_token_per_purpose
 async fn admin_invitation_can_be_verified_and_accepted_once() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     ));
     let app = create_test_app!(state.clone());
@@ -1227,7 +1227,7 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
 
     let stored = system_config_repo::find_by_key(
         state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
     )
     .await
     .unwrap()
@@ -1482,7 +1482,7 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
 async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_error() {
     let state = common::setup_with_memory_cache().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://example.com"]"#,
     ));
     let app = create_test_app!(state);
@@ -1636,7 +1636,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
     let credential = serde_json::to_value(credential).expect("credential should serialize");
 
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_PASSKEY_LOGIN_ENABLED.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_PASSKEY_LOGIN_ENABLED.key(),
         "false",
     ));
 
@@ -3540,7 +3540,7 @@ async fn email_change_rejects_conflicts_and_pending_activation() {
 async fn email_change_resend_applies_the_same_allowlist_as_confirmation() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
         "0",
     ));
     let app = create_test_app!(state.clone());
@@ -3563,7 +3563,7 @@ async fn email_change_resend_applies_the_same_allowlist_as_confirmation() {
     // The pending domain falls out of the allowlist without being
     // blocklisted: confirmation would reject it, so resend must too.
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
         r#"["allowed.test"]"#,
     ));
 
@@ -3589,11 +3589,11 @@ async fn email_change_resend_applies_the_same_allowlist_as_confirmation() {
 async fn concurrent_contact_verification_requests_send_one_email_per_cooldown() {
     let state = common::setup().await;
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS.key(),
         "3600",
     ));
     state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS.key(),
+        aster_yggdrasil::config::auth_runtime::AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS.key(),
         "3600",
     ));
     let app = create_test_app!(state.clone());

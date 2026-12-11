@@ -3,11 +3,12 @@ use super::{
     RuntimeYggdrasilPolicy, SignaturePrivateKeyPem, SignaturePublicKeyPem, SkinDomains,
     TexturePublicBaseUrl,
 };
-use crate::config::definitions::{
-    PUBLIC_SITE_URL, YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SERVER_NAME,
+use crate::config::site_url::PUBLIC_SITE_URL;
+use crate::config::test_support::snapshot;
+use crate::config::yggdrasil::{
+    YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SERVER_NAME,
     YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
-use crate::config::test_support::snapshot;
 
 #[test]
 fn the_policy_has_the_declared_defaults() {

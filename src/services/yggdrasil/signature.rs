@@ -1,7 +1,7 @@
 //! Yggdrasil texture property signing helpers.
 
-use crate::config::definitions::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::config::yggdrasil::{DEFAULT_YGGDRASIL_API_ROOT, RuntimeYggdrasilPolicy};
+use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::db::repository::system_config_repo;
 use crate::errors::{AsterError, Result};
 use base64::Engine;
@@ -290,7 +290,7 @@ fn public_key_pem(private_key: &RsaPrivateKey) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::definitions::{
+    use crate::config::yggdrasil::{
         YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
     };
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};

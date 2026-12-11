@@ -929,7 +929,7 @@ mod tests {
     fn render_keeps_existing_full_html_documents() {
         let runtime_config = RuntimeConfig::new();
         runtime_config.apply(config_model(
-            crate::config::definitions::MAIL_TEMPLATE_PASSWORD_RESET_HTML.key(),
+            crate::config::mail::MAIL_TEMPLATE_PASSWORD_RESET_HTML.key(),
             "<!doctype html><html><body><p>Hello {{username}}</p></body></html>",
         ));
 

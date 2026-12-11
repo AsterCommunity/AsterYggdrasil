@@ -1,10 +1,24 @@
 //! Runtime public texture library settings.
 
 use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
+use aster_forge_utils::setting::Switch;
 
-use crate::config::definitions::{
-    Product, TEXTURE_LIBRARY_ENABLED, TEXTURE_LIBRARY_REVIEW_REQUIRED,
-};
+use crate::config::definitions::{CONFIG_CATEGORY_TEXTURE_LIBRARY, Product};
+
+aster_forge_config::define_config_group! {
+    /// The public texture library settings.
+    pub group TextureLibrary: ConfigGroup<Product>;
+    /// Enable the public texture library and related user submission controls.
+    pub const TEXTURE_LIBRARY_ENABLED: Switch = ("texture_library_enabled", || Switch::from(true))
+        .i18n("settings_item_texture_library_enabled_label", "settings_item_texture_library_enabled_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_LIBRARY)
+        .described("Enable the public texture library and related user submission controls");
+    /// Require administrator review before submitted wardrobe textures are published to the public library.
+    pub const TEXTURE_LIBRARY_REVIEW_REQUIRED: Switch = ("texture_library_review_required", || Switch::from(true))
+        .i18n("settings_item_texture_library_review_required_label", "settings_item_texture_library_review_required_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_LIBRARY)
+        .described("Require administrator review before submitted wardrobe textures are published to the public library");
+}
 
 /// Whether the public texture library is open and whether submissions wait for review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

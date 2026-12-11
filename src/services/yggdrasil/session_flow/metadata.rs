@@ -53,7 +53,7 @@ fn meta_links(runtime_config: &RuntimeConfig) -> Option<YggdrasilMetaLinks> {
 mod tests {
     use super::meta_links;
     use crate::config::RuntimeConfig;
-    use crate::config::definitions::PUBLIC_SITE_URL;
+    use crate::config::site_url::PUBLIC_SITE_URL;
     use aster_forge_db::system_config;
     use chrono::Utc;
 
@@ -83,7 +83,7 @@ mod tests {
             r#"["https://skin.example.com"]"#,
         ));
         runtime_config.apply(config_model(
-            crate::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            crate::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
             "true",
         ));
 

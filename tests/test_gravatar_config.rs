@@ -4,7 +4,7 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::config::definitions::GRAVATAR_BASE_URL;
+use aster_yggdrasil::config::site_url::GRAVATAR_BASE_URL;
 use aster_yggdrasil::db::repository::{system_config_repo, user_repo};
 use aster_yggdrasil::entities::user;
 use aster_yggdrasil::runtime::AppState;

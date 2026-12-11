@@ -39,7 +39,7 @@ where
         transaction::with_transaction(self.state.writer_db(), async |txn| {
             system_config_repo::lock_by_key(
                 txn,
-                crate::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
+                crate::config::operations::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
             )
             .await?;
             let active = background_task_repo::count_active_processing_by_kinds(

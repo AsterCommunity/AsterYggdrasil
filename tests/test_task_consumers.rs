@@ -140,7 +140,7 @@ async fn unstarted_claim_releases_back_to_retry_under_original_token() {
 async fn set_quota(state: &aster_yggdrasil::runtime::AppState, limit: usize) {
     aster_yggdrasil::db::repository::system_config_repo::upsert(
         state.writer_db(),
-        aster_yggdrasil::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
+        aster_yggdrasil::config::operations::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
         &limit.to_string(),
         0,
     )

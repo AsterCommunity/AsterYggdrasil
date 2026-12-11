@@ -189,7 +189,7 @@ mod tests {
             .expect("reader migrations should succeed");
         crate::db::repository::system_config_repo::upsert_with_options(
             &writer,
-            crate::config::definitions::BRANDING_TITLE.key(),
+            crate::config::branding::BRANDING_TITLE.key(),
             "Writer Title",
             None,
             None,
@@ -198,7 +198,7 @@ mod tests {
         .expect("writer config should persist");
         crate::db::repository::system_config_repo::upsert_with_options(
             &reader,
-            crate::config::definitions::BRANDING_TITLE.key(),
+            crate::config::branding::BRANDING_TITLE.key(),
             "Stale Reader Title",
             None,
             None,
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(
             state
                 .runtime_config
-                .get(crate::config::definitions::BRANDING_TITLE.key())
+                .get(crate::config::branding::BRANDING_TITLE.key())
                 .as_deref(),
             Some("Writer Title")
         );

@@ -24,11 +24,12 @@ use crate::config::auth_runtime::{
     RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeContactVerificationPolicy,
     RuntimeEmailCodeLoginPolicy,
 };
-use crate::config::branding::Branding;
-use crate::config::definitions::{CONFIG_REGISTRY, GRAVATAR_BASE_URL, PUBLIC_SITE_URL, Product};
+use crate::config::branding::SiteBranding;
+use crate::config::definitions::{CONFIG_REGISTRY, Product};
 use crate::config::local_email_policy::LocalEmailPolicy;
 use crate::config::mail::MailTemplates;
 use crate::config::operations::RuntimeOperationsPolicy;
+use crate::config::site_url::{GRAVATAR_BASE_URL, PUBLIC_SITE_URL};
 use crate::config::texture_library::RuntimeTextureLibraryPolicy;
 use crate::config::texture_preview::RuntimeTexturePreviewPolicy;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
@@ -63,7 +64,7 @@ struct Derived {
     yggdrasil: DerivedConfig<RuntimeYggdrasilPolicy>,
     texture_library: DerivedConfig<RuntimeTextureLibraryPolicy>,
     texture_preview: DerivedConfig<RuntimeTexturePreviewPolicy>,
-    branding: DerivedConfig<Branding>,
+    branding: DerivedConfig<SiteBranding>,
     public_site_origins: DerivedConfig<PublicSiteOrigins>,
     gravatar_base_url: DerivedConfig<GravatarBaseUrl>,
     operations: DerivedConfig<RuntimeOperationsPolicy>,
@@ -185,7 +186,7 @@ impl RuntimeConfig {
 
     /// The branding, with the defaults in place of empty values.
     #[must_use]
-    pub fn branding(&self) -> Arc<Branding> {
+    pub fn branding(&self) -> Arc<SiteBranding> {
         self.derived.branding.get()
     }
 
@@ -226,7 +227,7 @@ impl Derived {
             yggdrasil: DerivedConfig::new(loaded, RuntimeYggdrasilPolicy::build)?,
             texture_library: DerivedConfig::new(loaded, RuntimeTextureLibraryPolicy::build)?,
             texture_preview: DerivedConfig::new(loaded, RuntimeTexturePreviewPolicy::build)?,
-            branding: DerivedConfig::new(loaded, Branding::build)?,
+            branding: DerivedConfig::new(loaded, SiteBranding::build)?,
             public_site_origins: DerivedConfig::new(loaded, public_site_origins)?,
             gravatar_base_url: DerivedConfig::new(loaded, gravatar_base_url)?,
             operations: DerivedConfig::new(loaded, RuntimeOperationsPolicy::build)?,

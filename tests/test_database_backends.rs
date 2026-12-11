@@ -4,7 +4,7 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::config::definitions::BRANDING_TITLE;
+use aster_yggdrasil::config::branding::BRANDING_TITLE;
 use aster_yggdrasil::db::repository::{background_task_repo, system_config_repo, user_repo};
 use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::types::{

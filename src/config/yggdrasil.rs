@@ -7,6 +7,7 @@ use std::str::FromStr;
 use aster_forge_config::system::{
     ConfigReadError, ConfigValueType, SettingValue, StringList, SyncConfigSnapshot,
 };
+use aster_forge_utils::setting::{Bounded, Positive, Switch};
 use aster_forge_utils::url::HttpBaseUrlOptions;
 use rsa::pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
@@ -14,15 +15,92 @@ use rsa::{RsaPrivateKey, RsaPublicKey};
 use url::Url;
 
 use crate::config::definitions::{
-    PUBLIC_SITE_URL, Product, YGGDRASIL_ALLOW_CAPE_UPLOAD, YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN,
-    YGGDRASIL_ALLOW_SKIN_UPLOAD, YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES,
-    YGGDRASIL_ENABLE_PROFILE_KEY, YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_MAX_TEXTURE_PIXELS,
-    YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SERVER_NAME,
-    YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY, YGGDRASIL_SKIN_DOMAINS,
-    YGGDRASIL_TEXTURE_PUBLIC_BASE_URL, YGGDRASIL_TOKEN_TTL_DAYS,
+    CONFIG_CATEGORY_YGGDRASIL_AUTH, CONFIG_CATEGORY_YGGDRASIL_METADATA,
+    CONFIG_CATEGORY_YGGDRASIL_SIGNING, CONFIG_CATEGORY_YGGDRASIL_TEXTURES, Product,
 };
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
-use crate::config::site_url;
+use crate::config::site_url::{self, PUBLIC_SITE_URL};
+
+aster_forge_config::define_config_group! {
+    /// The Yggdrasil protocol settings.
+    pub group Yggdrasil: ConfigGroup<Product>;
+    /// Server name exposed in authlib-injector metadata.
+    pub const YGGDRASIL_SERVER_NAME: String = ("yggdrasil_server_name", || DEFAULT_YGGDRASIL_SERVER_NAME.to_owned())
+        .i18n("settings_item_yggdrasil_server_name_label", "settings_item_yggdrasil_server_name_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_METADATA)
+        .described("Server name exposed in authlib-injector metadata");
+    /// Allow launcher login using Minecraft profile names.
+    pub const YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN: Switch = ("yggdrasil_allow_profile_name_login", || Switch::from(true))
+        .i18n("settings_item_yggdrasil_allow_profile_name_login_label", "settings_item_yggdrasil_allow_profile_name_login_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
+        .described("Allow launcher login using Minecraft profile names");
+    /// Allow Minecraft profiles to upload skin textures.
+    pub const YGGDRASIL_ALLOW_SKIN_UPLOAD: Switch = ("yggdrasil_allow_skin_upload", || Switch::from(true))
+        .i18n("settings_item_yggdrasil_allow_skin_upload_label", "settings_item_yggdrasil_allow_skin_upload_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Allow Minecraft profiles to upload skin textures");
+    /// Allow Minecraft profiles to upload cape textures.
+    pub const YGGDRASIL_ALLOW_CAPE_UPLOAD: Switch = ("yggdrasil_allow_cape_upload", || Switch::from(true))
+        .i18n("settings_item_yggdrasil_allow_cape_upload_label", "settings_item_yggdrasil_allow_cape_upload_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Allow Minecraft profiles to upload cape textures");
+    /// Expose authlib-injector profile key support and serve Minecraft services player certificates.
+    pub const YGGDRASIL_ENABLE_PROFILE_KEY: Switch = ("yggdrasil_enable_profile_key", || Switch::from(true))
+        .i18n("settings_item_yggdrasil_enable_profile_key_label", "settings_item_yggdrasil_enable_profile_key_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_METADATA)
+        .described("Expose authlib-injector profile key support and serve Minecraft services player certificates");
+    /// Expose authlib-injector Minecraft services anti-feature policy endpoints.
+    pub const YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES: Switch = ("yggdrasil_enable_mojang_anti_features", || Switch::from(true))
+        .i18n("settings_item_yggdrasil_enable_mojang_anti_features_label", "settings_item_yggdrasil_enable_mojang_anti_features_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_METADATA)
+        .described("Expose authlib-injector Minecraft services anti-feature policy endpoints");
+    /// Launcher access token lifetime in days.
+    pub const YGGDRASIL_TOKEN_TTL_DAYS: Bounded<Positive> = ("yggdrasil_token_ttl_days", Bounded::new::<DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS>)
+        .i18n("settings_item_yggdrasil_token_ttl_days_label", "settings_item_yggdrasil_token_ttl_days_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
+        .described("Launcher access token lifetime in days");
+    /// Maximum active launcher tokens retained per user.
+    pub const YGGDRASIL_MAX_ACTIVE_TOKENS: Bounded<Positive> = ("yggdrasil_max_active_tokens", Bounded::new::<DEFAULT_YGGDRASIL_MAX_ACTIVE_TOKENS>)
+        .i18n("settings_item_yggdrasil_max_active_tokens_label", "settings_item_yggdrasil_max_active_tokens_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
+        .described("Maximum active launcher tokens retained per user");
+    /// Maximum uploaded texture file size in bytes, enforced while streaming multipart data.
+    pub const YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES: Bounded<Positive> = ("yggdrasil_max_texture_upload_bytes", Bounded::new::<DEFAULT_YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES>)
+        .i18n("settings_item_yggdrasil_max_texture_upload_bytes_label", "settings_item_yggdrasil_max_texture_upload_bytes_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Maximum uploaded texture file size in bytes, enforced while streaming multipart data");
+    /// Maximum uploaded texture pixel count checked from PNG dimensions before full decode.
+    pub const YGGDRASIL_MAX_TEXTURE_PIXELS: Bounded<Positive> = ("yggdrasil_max_texture_pixels", Bounded::new::<DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS>)
+        .i18n("settings_item_yggdrasil_max_texture_pixels_label", "settings_item_yggdrasil_max_texture_pixels_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Maximum uploaded texture pixel count checked from PNG dimensions before full decode");
+    /// Texture domain whitelist exposed in authlib-injector metadata.
+    pub const YGGDRASIL_SKIN_DOMAINS: SkinDomains = ("yggdrasil_skin_domains", SkinDomains::built_in)
+        .i18n("settings_item_yggdrasil_skin_domains_label", "settings_item_yggdrasil_skin_domains_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Texture domain whitelist exposed in authlib-injector metadata");
+    /// Externally reachable base URL candidates used to build Yggdrasil texture URLs.
+    pub const YGGDRASIL_PUBLIC_BASE_URL: PublicBaseUrls = ("yggdrasil_public_base_url", PublicBaseUrls::default)
+        .i18n("settings_item_yggdrasil_public_base_url_label", "settings_item_yggdrasil_public_base_url_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Externally reachable base URL candidates used to build Yggdrasil texture URLs");
+    /// Optional public object-storage or CDN base URL used for uploaded texture objects. When empty, texture URLs use the Yggdrasil API route.
+    pub const YGGDRASIL_TEXTURE_PUBLIC_BASE_URL: TexturePublicBaseUrl = ("yggdrasil_texture_public_base_url", TexturePublicBaseUrl::default)
+        .i18n("settings_item_yggdrasil_texture_public_base_url_label", "settings_item_yggdrasil_texture_public_base_url_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
+        .described("Optional public object-storage or CDN base URL used for uploaded texture objects. When empty, texture URLs use the Yggdrasil API route");
+    /// PEM public key exposed in authlib-injector metadata when no signing private key is configured; when a private key exists, metadata derives the public key from it.
+    pub const YGGDRASIL_SIGNATURE_PUBLIC_KEY: SignaturePublicKeyPem = ("yggdrasil_signature_public_key", SignaturePublicKeyPem::default)
+        .i18n("settings_item_yggdrasil_signature_public_key_label", "settings_item_yggdrasil_signature_public_key_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_SIGNING)
+        .described("PEM public key exposed in authlib-injector metadata when no signing private key is configured; when a private key exists, metadata derives the public key from it");
+    /// PEM RSA private key used to sign Yggdrasil texture properties. Rotate via config action; new profile/hasJoined responses are signed with the current key.
+    pub const YGGDRASIL_SIGNATURE_PRIVATE_KEY: SignaturePrivateKeyPem = ("yggdrasil_signature_private_key", SignaturePrivateKeyPem::default)
+        .i18n("settings_item_yggdrasil_signature_private_key_label", "settings_item_yggdrasil_signature_private_key_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_SIGNING)
+        .described("PEM RSA private key used to sign Yggdrasil texture properties. Rotate via config action; new profile/hasJoined responses are signed with the current key")
+        .sensitive();
+}
 
 /// Server name reported in authlib-injector metadata by default.
 pub const DEFAULT_YGGDRASIL_SERVER_NAME: &str = "AsterYggdrasil";

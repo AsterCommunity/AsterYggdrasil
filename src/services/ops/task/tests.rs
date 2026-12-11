@@ -219,7 +219,7 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
         .runtime_config()
         .apply(aster_forge_db::system_config::Model {
             id: 999,
-            key: crate::config::definitions::TASK_RETENTION_HOURS
+            key: crate::config::operations::TASK_RETENTION_HOURS
                 .key()
                 .to_string(),
             value: "48".to_string(),

@@ -123,7 +123,7 @@ pub async fn cleanup_expired<S>(state: &S) -> crate::errors::Result<u64>
 where
     S: SharedRuntimeState,
 {
-    let retention_days: i64 = crate::config::definitions::AUDIT_LOG_RETENTION_DAYS
+    let retention_days: i64 = crate::config::audit::AUDIT_LOG_RETENTION_DAYS
         .read(&**state.runtime_config().values())?
         .get();
     let cutoff = Utc::now() - chrono::Duration::days(retention_days);

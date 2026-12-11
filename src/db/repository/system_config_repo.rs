@@ -178,7 +178,9 @@ mod tests {
         delete_by_key, delete_deprecated_keys, ensure_defaults, ensure_system_value_if_missing,
         find_all, find_by_key, find_cursor, lock_by_key, upsert_with_actor,
     };
-    use crate::config::definitions::{AUTH_COOKIE_SECURE, BRANDING_TITLE, PUBLIC_SITE_URL};
+    use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
+    use crate::config::branding::BRANDING_TITLE;
+    use crate::config::site_url::PUBLIC_SITE_URL;
     use crate::config::{
         DatabaseConfig,
         definitions::{ALL_CONFIGS, DEPRECATED_AVATAR_DIR_KEY},

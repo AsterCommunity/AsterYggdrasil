@@ -23,7 +23,7 @@ pub mod auth_runtime;
 pub mod branding;
 /// CORS origin policy runtime configuration helpers.
 pub mod cors;
-/// The runtime system settings: one typed key per setting in one registry.
+/// The settings registry: the config groups the domain modules declare, and the categories.
 pub mod definitions;
 /// Deployment profile handling for the static config file.
 pub mod deployment;
