@@ -1,34 +1,169 @@
-//! Authentication runtime settings: the policies the auth services read, built from the typed
-//! settings of [`crate::config::definitions`].
+//! Authentication runtime settings: the typed keys of the [`Auth`] group and the policies the
+//! auth services read, built from them.
 //!
-//! Token lifetimes are not part of a policy: the session code reads
-//! [`AUTH_ACCESS_TOKEN_TTL_SECS`](crate::config::definitions::AUTH_ACCESS_TOKEN_TTL_SECS) and
-//! [`AUTH_REFRESH_TOKEN_TTL_SECS`](crate::config::definitions::AUTH_REFRESH_TOKEN_TTL_SECS) when
-//! it issues a token, so a change applies to the next token.
+//! Token lifetimes are not part of a policy: the session code reads [`AUTH_ACCESS_TOKEN_TTL_SECS`]
+//! and [`AUTH_REFRESH_TOKEN_TTL_SECS`] when it issues a token, so a change applies to the next
+//! token.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use aster_forge_auth::tokens::TokenLifetime;
+use aster_forge_auth::verification::{CooldownPeriod, TokenTtl};
 use aster_forge_config::ConfigValueProblem;
 use aster_forge_config::system::{
     ConfigKey, ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue,
     SyncConfigSnapshot, parse_single_string_enum_selection,
 };
 use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, DurationBounds, Switch};
+use aster_forge_validation::email::policy::EmailPolicyList;
 
 use crate::config::definitions::{
-    AUTH_ALLOW_USER_REGISTRATION, AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED,
-    AUTH_CAPTCHA_LENGTH, AUTH_CAPTCHA_LOGIN_REQUIRED, AUTH_CAPTCHA_MAX_ATTEMPTS,
-    AUTH_CAPTCHA_PRESET, AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED,
-    AUTH_CAPTCHA_REGISTER_REQUIRED, AUTH_CAPTCHA_TTL_SECS, AUTH_CONTACT_CHANGE_TTL_SECS,
-    AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS, AUTH_COOKIE_SECURE,
-    AUTH_EMAIL_CODE_LOGIN_ALLOW_TOTP_FALLBACK, AUTH_EMAIL_CODE_LOGIN_ENABLED,
-    AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS, AUTH_EMAIL_CODE_LOGIN_TTL_SECS,
-    AUTH_PASSKEY_LOGIN_ENABLED, AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS,
-    AUTH_PASSWORD_RESET_TTL_SECS, AUTH_REGISTER_ACTIVATION_ENABLED,
-    AUTH_REGISTER_ACTIVATION_TTL_SECS, CONFIG_REGISTRY, Product,
+    CONFIG_CATEGORY_AUTH_CAPTCHA, CONFIG_CATEGORY_AUTH_EMAIL_POLICY, CONFIG_CATEGORY_AUTH_LOGIN,
+    CONFIG_CATEGORY_AUTH_RECOVERY, CONFIG_CATEGORY_AUTH_REGISTRATION, CONFIG_CATEGORY_AUTH_SESSION,
+    CONFIG_REGISTRY, Product,
 };
+
+aster_forge_config::define_config_group! {
+    /// The authentication settings.
+    pub group Auth: ConfigGroup<Product>;
+    /// Whether authentication cookies require HTTPS.
+    pub const AUTH_COOKIE_SECURE: Switch = ("auth_cookie_secure", || Switch::from(true))
+        .i18n("settings_item_auth_cookie_secure_label", "settings_item_auth_cookie_secure_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_SESSION)
+        .described("Whether authentication cookies require HTTPS");
+    /// Access token lifetime in seconds.
+    pub const AUTH_ACCESS_TOKEN_TTL_SECS: TokenLifetime = ("auth_access_token_ttl_secs", TokenLifetime::secs::<900>)
+        .i18n("settings_item_auth_access_token_ttl_secs_label", "settings_item_auth_access_token_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_SESSION)
+        .described("Access token lifetime in seconds");
+    /// Refresh token lifetime in seconds.
+    pub const AUTH_REFRESH_TOKEN_TTL_SECS: TokenLifetime = ("auth_refresh_token_ttl_secs", TokenLifetime::secs::<604_800>)
+        .i18n("settings_item_auth_refresh_token_ttl_secs_label", "settings_item_auth_refresh_token_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_SESSION)
+        .described("Refresh token lifetime in seconds");
+    /// Allow users to register after the initial setup.
+    pub const AUTH_ALLOW_USER_REGISTRATION: Switch = ("auth_allow_user_registration", || Switch::from(true))
+        .i18n("settings_item_auth_allow_user_registration_label", "settings_item_auth_allow_user_registration_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
+        .described("Allow users to register after the initial setup");
+    /// Require activation before newly registered users can sign in.
+    pub const AUTH_REGISTER_ACTIVATION_ENABLED: Switch = ("auth_register_activation_enabled", || Switch::from(false))
+        .i18n("settings_item_auth_register_activation_enabled_label", "settings_item_auth_register_activation_enabled_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
+        .described("Require activation before newly registered users can sign in");
+    /// Registration activation token lifetime in seconds.
+    pub const AUTH_REGISTER_ACTIVATION_TTL_SECS: TokenTtl = ("auth_register_activation_ttl_secs", TokenTtl::secs::<86_400>)
+        .i18n("settings_item_auth_register_activation_ttl_secs_label", "settings_item_auth_register_activation_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
+        .described("Registration activation token lifetime in seconds");
+    /// User invitation token lifetime in seconds.
+    pub const AUTH_USER_INVITATION_TTL_SECS: TokenTtl = ("auth_user_invitation_ttl_secs", TokenTtl::secs::<604_800>)
+        .i18n("settings_item_auth_user_invitation_ttl_secs_label", "settings_item_auth_user_invitation_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
+        .described("User invitation token lifetime in seconds");
+    /// Contact change confirmation token lifetime in seconds.
+    pub const AUTH_CONTACT_CHANGE_TTL_SECS: TokenTtl = ("auth_contact_change_ttl_secs", TokenTtl::secs::<86_400>)
+        .i18n("settings_item_auth_contact_change_ttl_secs_label", "settings_item_auth_contact_change_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_RECOVERY)
+        .described("Contact change confirmation token lifetime in seconds");
+    /// Password reset token lifetime in seconds.
+    pub const AUTH_PASSWORD_RESET_TTL_SECS: TokenTtl = ("auth_password_reset_ttl_secs", TokenTtl::secs::<3_600>)
+        .i18n("settings_item_auth_password_reset_ttl_secs_label", "settings_item_auth_password_reset_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_RECOVERY)
+        .described("Password reset token lifetime in seconds");
+    /// Minimum cooldown between contact verification sends in seconds.
+    pub const AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS: CooldownPeriod = ("auth_contact_verification_resend_cooldown_secs", CooldownPeriod::secs::<60>)
+        .i18n("settings_item_auth_contact_verification_resend_cooldown_secs_label", "settings_item_auth_contact_verification_resend_cooldown_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_RECOVERY)
+        .described("Minimum cooldown between contact verification sends in seconds");
+    /// Minimum cooldown between password reset requests in seconds.
+    pub const AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS: CooldownPeriod = ("auth_password_reset_request_cooldown_secs", CooldownPeriod::secs::<60>)
+        .i18n("settings_item_auth_password_reset_request_cooldown_secs_label", "settings_item_auth_password_reset_request_cooldown_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_RECOVERY)
+        .described("Minimum cooldown between password reset requests in seconds");
+    /// Enable email code login when mail plumbing is provided by the project.
+    pub const AUTH_EMAIL_CODE_LOGIN_ENABLED: Switch = ("auth_email_code_login_enabled", || Switch::from(false))
+        .i18n("settings_item_auth_email_code_login_enabled_label", "settings_item_auth_email_code_login_enabled_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
+        .described("Enable email code login when mail plumbing is provided by the project");
+    /// Enable passkey login when passkey plumbing is provided by the project.
+    pub const AUTH_PASSKEY_LOGIN_ENABLED: Switch = ("auth_passkey_login_enabled", || Switch::from(true))
+        .i18n("settings_item_auth_passkey_login_enabled_label", "settings_item_auth_passkey_login_enabled_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
+        .described("Enable passkey login when passkey plumbing is provided by the project");
+    /// Enable visual captcha challenges for selected public authentication flows.
+    pub const AUTH_CAPTCHA_ENABLED: Switch = ("auth_captcha_enabled", || Switch::from(false))
+        .i18n("settings_item_auth_captcha_enabled_label", "settings_item_auth_captcha_enabled_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Enable visual captcha challenges for selected public authentication flows");
+    /// Require captcha verification for local password login when captcha is enabled.
+    pub const AUTH_CAPTCHA_LOGIN_REQUIRED: Switch = ("auth_captcha_login_required", || Switch::from(true))
+        .i18n("settings_item_auth_captcha_login_required_label", "settings_item_auth_captcha_login_required_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Require captcha verification for local password login when captcha is enabled");
+    /// Require captcha verification for public self-registration when captcha is enabled.
+    pub const AUTH_CAPTCHA_REGISTER_REQUIRED: Switch = ("auth_captcha_register_required", || Switch::from(true))
+        .i18n("settings_item_auth_captcha_register_required_label", "settings_item_auth_captcha_register_required_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Require captcha verification for public self-registration when captcha is enabled");
+    /// Require captcha verification when accepting a user invitation.
+    pub const AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED: Switch = ("auth_captcha_invitation_accept_required", || Switch::from(true))
+        .i18n("settings_item_auth_captcha_invitation_accept_required_label", "settings_item_auth_captcha_invitation_accept_required_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Require captcha verification when accepting a user invitation");
+    /// Require captcha verification before resending registration activation email.
+    pub const AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED: Switch = ("auth_captcha_register_activation_resend_required", || Switch::from(true))
+        .i18n("settings_item_auth_captcha_register_activation_resend_required_label", "settings_item_auth_captcha_register_activation_resend_required_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Require captcha verification before resending registration activation email");
+    /// Captcha rendering preset controlling distortion and visual noise.
+    pub const AUTH_CAPTCHA_PRESET: CaptchaRenderPreset = ("auth_captcha_preset", || CaptchaRenderPreset::Balanced)
+        .i18n("settings_item_auth_captcha_preset_label", "settings_item_auth_captcha_preset_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Captcha rendering preset controlling distortion and visual noise");
+    /// Captcha challenge lifetime in seconds.
+    pub const AUTH_CAPTCHA_TTL_SECS: CaptchaTtl = ("auth_captcha_ttl_secs", CaptchaTtl::secs::<120>)
+        .i18n("settings_item_auth_captcha_ttl_secs_label", "settings_item_auth_captcha_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Captcha challenge lifetime in seconds");
+    /// Number of characters in generated captcha challenges.
+    pub const AUTH_CAPTCHA_LENGTH: CaptchaLength = ("auth_captcha_length", CaptchaLength::new::<5>)
+        .i18n("settings_item_auth_captcha_length_label", "settings_item_auth_captcha_length_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Number of characters in generated captcha challenges");
+    /// Maximum answer attempts before a captcha challenge is consumed.
+    pub const AUTH_CAPTCHA_MAX_ATTEMPTS: CaptchaAttempts = ("auth_captcha_max_attempts", CaptchaAttempts::new::<3>)
+        .i18n("settings_item_auth_captcha_max_attempts_label", "settings_item_auth_captcha_max_attempts_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
+        .described("Maximum answer attempts before a captcha challenge is consumed");
+    /// Allow email code fallback for TOTP challenges.
+    pub const AUTH_EMAIL_CODE_LOGIN_ALLOW_TOTP_FALLBACK: Switch = ("auth_email_code_login_allow_totp_fallback", || Switch::from(false))
+        .i18n("settings_item_auth_email_code_login_allow_totp_fallback_label", "settings_item_auth_email_code_login_allow_totp_fallback_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
+        .described("Allow email code fallback for TOTP challenges");
+    /// Email login code lifetime in seconds.
+    pub const AUTH_EMAIL_CODE_LOGIN_TTL_SECS: TokenTtl = ("auth_email_code_login_ttl_secs", TokenTtl::secs::<600>)
+        .i18n("settings_item_auth_email_code_login_ttl_secs_label", "settings_item_auth_email_code_login_ttl_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
+        .described("Email login code lifetime in seconds");
+    /// Minimum cooldown between email login code sends in seconds.
+    pub const AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS: CooldownPeriod = ("auth_email_code_login_resend_cooldown_secs", CooldownPeriod::secs::<60>)
+        .i18n("settings_item_auth_email_code_login_resend_cooldown_secs_label", "settings_item_auth_email_code_login_resend_cooldown_secs_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
+        .described("Minimum cooldown between email login code sends in seconds");
+    /// Allowed local-account email addresses and exact ASCII domains. Empty means no allowlist restriction.
+    pub const AUTH_LOCAL_EMAIL_ALLOWLIST: EmailPolicyList = ("auth_local_email_allowlist", EmailPolicyList::default)
+        .i18n("settings_item_auth_local_email_allowlist_label", "settings_item_auth_local_email_allowlist_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_EMAIL_POLICY)
+        .described("Allowed local-account email addresses and exact ASCII domains. Empty means no allowlist restriction");
+    /// Blocked local-account email addresses and exact ASCII domains. Blocklist wins over allowlist.
+    pub const AUTH_LOCAL_EMAIL_BLOCKLIST: EmailPolicyList = ("auth_local_email_blocklist", EmailPolicyList::default)
+        .i18n("settings_item_auth_local_email_blocklist_label", "settings_item_auth_local_email_blocklist_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_EMAIL_POLICY)
+        .described("Blocked local-account email addresses and exact ASCII domains. Blocklist wins over allowlist");
+}
 
 /// The CAPTCHA answer lifetime: 1 second to 1 hour.
 #[derive(Debug)]

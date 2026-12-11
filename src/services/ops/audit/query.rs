@@ -170,7 +170,7 @@ where
     S: SharedRuntimeState,
 {
     let retention_days = aster_forge_utils::numbers::i64_to_u64(
-        crate::config::definitions::AUDIT_LOG_RETENTION_DAYS
+        crate::config::audit::AUDIT_LOG_RETENTION_DAYS
             .read(&**state.runtime_config().values())?
             .get(),
         "audit_log_retention_days",

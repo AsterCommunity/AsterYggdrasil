@@ -7,12 +7,12 @@ use actix_web::{App, HttpResponse, HttpServer, Responder, http::header, test, we
 use aster_forge_crypto::sha256_hex;
 use aster_yggdrasil::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use aster_yggdrasil::config::RateLimitConfig;
-use aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION;
-use aster_yggdrasil::config::definitions::PUBLIC_SITE_URL;
-use aster_yggdrasil::config::definitions::{
+use aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
+use aster_yggdrasil::config::site_url::PUBLIC_SITE_URL;
+use aster_yggdrasil::config::texture_library::{
     TEXTURE_LIBRARY_ENABLED, TEXTURE_LIBRARY_REVIEW_REQUIRED,
 };
-use aster_yggdrasil::config::definitions::{
+use aster_yggdrasil::config::yggdrasil::{
     YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN, YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES,
     YGGDRASIL_ENABLE_PROFILE_KEY, YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES,
     YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
@@ -823,7 +823,7 @@ async fn yggdrasil_refresh_with_single_active_token_limit_keeps_replacement_vali
     let _profile_id = create_profile!(app, &access, "RefreshLimit");
     common::store_setting(
         &state,
-        aster_yggdrasil::config::definitions::YGGDRASIL_MAX_ACTIVE_TOKENS.key(),
+        aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS.key(),
         "1",
     )
     .await;
@@ -3683,7 +3683,7 @@ async fn yggdrasil_texture_upload_obeys_runtime_upload_switches() {
     let state = setup_yggdrasil().await;
     common::store_setting(
         &state,
-        aster_yggdrasil::config::definitions::YGGDRASIL_ALLOW_SKIN_UPLOAD.key(),
+        aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_SKIN_UPLOAD.key(),
         "false",
     )
     .await;
@@ -6982,7 +6982,7 @@ async fn yggdrasil_tokens_are_hashed_and_pruned_by_runtime_limit() {
 
     common::store_setting(
         &state,
-        aster_yggdrasil::config::definitions::YGGDRASIL_MAX_ACTIVE_TOKENS.key(),
+        aster_yggdrasil::config::yggdrasil::YGGDRASIL_MAX_ACTIVE_TOKENS.key(),
         "2",
     )
     .await;

@@ -1,6 +1,6 @@
 use super::LocalEmailPolicy;
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::{AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_LOCAL_EMAIL_BLOCKLIST};
+use crate::config::auth_runtime::{AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_LOCAL_EMAIL_BLOCKLIST};
 use crate::config::test_support::snapshot;
 
 /// The pre-adoption fixture's blocklist (MANIFEST §13) still blocks its domain.

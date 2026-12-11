@@ -782,7 +782,7 @@ async fn start_login_persists_pkce_flow_and_rejects_replayed_state() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost:8080"]"#,
         ));
     let app = create_test_app!(state.clone());
@@ -1353,7 +1353,7 @@ async fn finish_callback_respects_global_registration_setting_for_auto_provision
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
             "false",
         ));
 
@@ -1414,7 +1414,7 @@ async fn manual_binding_respects_global_registration_setting_only_when_email_ver
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
             "false",
         ));
 
@@ -1472,7 +1472,7 @@ async fn finish_callback_auto_link_by_verified_email_ignores_global_registration
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
             "false",
         ));
 
@@ -1839,7 +1839,7 @@ async fn oidc_email_verification_respects_global_registration_setting() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_ALLOW_USER_REGISTRATION.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
             "false",
         ));
 
