@@ -134,6 +134,21 @@ pub struct UserInvitationPayload {
     pub expires_in: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Variables for the `sign_in_method_added` template: an external provider's account was linked
+/// to the account, a new way to sign in. It carries no link.
+pub struct SignInMethodAddedPayload {
+    /// Account username shown in the greeting.
+    pub username: String,
+    /// The provider's name, as the administrator labelled it.
+    pub provider_name: String,
+    /// The external account (its login, or its id at the provider).
+    pub external_account: String,
+    /// Branding title; falls back to the default title when absent.
+    #[serde(default = "default_site_name")]
+    pub site_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Typed payload for every product mail template; serialized into the outbox
 /// row and decoded again at dispatch time.
@@ -154,6 +169,8 @@ pub enum MailTemplatePayload {
     LoginEmailCode(LoginEmailCodePayload),
     /// Invitation to join the site.
     UserInvitation(UserInvitationPayload),
+    /// Notice of a new way to sign in (no link).
+    SignInMethodAdded(SignInMethodAddedPayload),
 }
 
 impl MailTemplatePayload {
@@ -250,6 +267,21 @@ impl MailTemplatePayload {
         })
     }
 
+    /// Builds the notice of a new way to sign in for the outbox.
+    pub fn sign_in_method_added(
+        username: &str,
+        provider_name: &str,
+        external_account: &str,
+        site_name: &str,
+    ) -> Self {
+        Self::SignInMethodAdded(SignInMethodAddedPayload {
+            username: username.to_string(),
+            provider_name: provider_name.to_string(),
+            external_account: external_account.to_string(),
+            site_name: site_name.to_string(),
+        })
+    }
+
     /// Template code this payload renders under.
     pub fn template_code(&self) -> MailTemplateCode {
         match self {
@@ -263,6 +295,7 @@ impl MailTemplatePayload {
             }
             Self::LoginEmailCode(_) => MailTemplateCode::LoginEmailCode,
             Self::UserInvitation(_) => MailTemplateCode::UserInvitation,
+            Self::SignInMethodAdded(_) => MailTemplateCode::SignInMethodAdded,
         }
     }
 
@@ -281,6 +314,7 @@ impl MailTemplatePayload {
             }
             Self::LoginEmailCode(payload) => serialize_payload(payload).map(StoredMailPayload),
             Self::UserInvitation(payload) => serialize_payload(payload).map(StoredMailPayload),
+            Self::SignInMethodAdded(payload) => serialize_payload(payload).map(StoredMailPayload),
         }
     }
 
@@ -321,6 +355,9 @@ impl MailTemplatePayload {
                 template_code,
                 payload.as_ref(),
             )?)),
+            MailTemplateCode::SignInMethodAdded => Ok(Self::SignInMethodAdded(
+                deserialize_payload(template_code, payload.as_ref())?,
+            )),
         }
     }
 }
@@ -364,6 +401,11 @@ const PROVIDER_NAME_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
     "provider_name",
     "settings_template_variable_provider_name_label",
     "settings_template_variable_provider_name_desc",
+);
+const EXTERNAL_ACCOUNT_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
+    "external_account",
+    "settings_template_variable_external_account_label",
+    "settings_template_variable_external_account_desc",
 );
 const EXPIRES_IN_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
     "expires_in",
@@ -426,6 +468,12 @@ const USER_INVITATION_VARIABLES: &[TemplateVariableSpec] = &[
     SITE_NAME_VARIABLE,
     EXPIRES_IN_VARIABLE,
 ];
+const SIGN_IN_METHOD_ADDED_VARIABLES: &[TemplateVariableSpec] = &[
+    USERNAME_VARIABLE,
+    PROVIDER_NAME_VARIABLE,
+    EXTERNAL_ACCOUNT_VARIABLE,
+    SITE_NAME_VARIABLE,
+];
 
 const MAIL_TEMPLATE_DEFINITIONS: &[MailTemplateDefinition] = &[
     MailTemplateDefinition::new(
@@ -475,6 +523,12 @@ const MAIL_TEMPLATE_DEFINITIONS: &[MailTemplateDefinition] = &[
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_user_invitation",
         USER_INVITATION_VARIABLES,
+    ),
+    MailTemplateDefinition::new(
+        "sign_in_method_added",
+        crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
+        "settings_mail_template_group_sign_in_method_added",
+        SIGN_IN_METHOD_ADDED_VARIABLES,
     ),
 ];
 
@@ -622,6 +676,20 @@ pub fn render(
                     "lang",
                     escape_html(&normalize_mail_template_lang(&payload.lang)),
                 ),
+            ],
+        ),
+        MailTemplatePayload::SignInMethodAdded(payload) => placeholder_set(
+            vec![
+                ("username", payload.username.clone()),
+                ("provider_name", payload.provider_name.clone()),
+                ("external_account", payload.external_account.clone()),
+                ("site_name", payload.site_name.clone()),
+            ],
+            vec![
+                ("username", escape_html(&payload.username)),
+                ("provider_name", escape_html(&payload.provider_name)),
+                ("external_account", escape_html(&payload.external_account)),
+                ("site_name", escape_html(&payload.site_name)),
             ],
         ),
         MailTemplatePayload::UserInvitation(payload) => placeholder_set(
@@ -772,6 +840,18 @@ mod tests {
             "{}",
             rendered.text_body
         );
+    }
+
+    #[test]
+    fn render_sign_in_method_added_names_the_provider_and_escapes_html() {
+        let payload = MailTemplatePayload::sign_in_method_added("steve", "A&B", "<x>", "Skins");
+        let stored = payload.to_stored().unwrap();
+        let code = MailTemplateCode::SignInMethodAdded;
+        let rendered = render(&RuntimeConfig::new(), code, &stored).unwrap();
+
+        assert!(rendered.html_body.contains("A&amp;B") && rendered.html_body.contains("&lt;x&gt;"));
+        assert!(rendered.text_body.contains("A&B") && rendered.text_body.contains("<x>"));
+        assert!(!rendered.html_body.contains("{{"), "{}", rendered.html_body);
     }
 
     #[test]

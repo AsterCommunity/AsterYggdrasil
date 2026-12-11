@@ -396,6 +396,16 @@ aster_forge_config::define_config_registry! {
         .i18n("settings_item_mail_template_user_invitation_html_label", "settings_item_mail_template_user_invitation_html_desc")
         .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
         .described("HTML template for user invitation emails");
+    /// Subject template for the notice of a new way to sign in.
+    pub const MAIL_TEMPLATE_SIGN_IN_METHOD_ADDED_SUBJECT: MailTemplateSubject = ("mail_template_sign_in_method_added_subject", || MailTemplate::SignInMethodAdded.default_subject())
+        .i18n("settings_item_mail_template_sign_in_method_added_subject_label", "settings_item_mail_template_sign_in_method_added_subject_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("Subject template for the notice of a new way to sign in");
+    /// HTML template for the notice of a new way to sign in.
+    pub const MAIL_TEMPLATE_SIGN_IN_METHOD_ADDED_HTML: MailTemplateBody = ("mail_template_sign_in_method_added_html", || MailTemplate::SignInMethodAdded.default_body())
+        .i18n("settings_item_mail_template_sign_in_method_added_html_label", "settings_item_mail_template_sign_in_method_added_html_desc")
+        .in_category(CONFIG_CATEGORY_MAIL_TEMPLATE)
+        .described("HTML template for the notice of a new way to sign in");
     /// Server name exposed in authlib-injector metadata.
     pub const YGGDRASIL_SERVER_NAME: String = ("yggdrasil_server_name", || DEFAULT_YGGDRASIL_SERVER_NAME.to_owned())
         .i18n("settings_item_yggdrasil_server_name_label", "settings_item_yggdrasil_server_name_desc")

@@ -249,10 +249,19 @@ impl AccountHooks for YggdrasilAccountHooks {
             FlowMail::SecondFactorRemoved(_) | FlowMail::EmailCode(_) => {
                 Err(no_mail("second factors"))
             }
-            // The external sign-in is not wired into the account flows yet.
-            FlowMail::ExternalMailStep(_) | FlowMail::SignInMethodAdded(_) => {
-                Err(no_mail("the external sign-in"))
+            // An external provider's account was linked on the link page: a new way to sign in.
+            FlowMail::SignInMethodAdded(notice) => {
+                let username = notice.account().username();
+                let payload = MailTemplatePayload::sign_in_method_added(
+                    username,
+                    notice.provider(),
+                    notice.external_account(),
+                    &self.site_name(),
+                );
+                Self::outbox_row(mail, MailTemplate::SignInMethodAdded, &payload, username)
             }
+            // The external sign-in's mail step is not wired into the account flows yet.
+            FlowMail::ExternalMailStep(_) => Err(no_mail("the external sign-in's mail step")),
         }
     }
 

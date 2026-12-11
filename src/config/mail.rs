@@ -15,7 +15,8 @@ use crate::config::definitions::{
     MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT, MAIL_TEMPLATE_PASSWORD_RESET_HTML,
     MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_HTML, MAIL_TEMPLATE_PASSWORD_RESET_NOTICE_SUBJECT,
     MAIL_TEMPLATE_PASSWORD_RESET_SUBJECT, MAIL_TEMPLATE_REGISTER_ACTIVATION_HTML,
-    MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT, MAIL_TEMPLATE_USER_INVITATION_HTML,
+    MAIL_TEMPLATE_REGISTER_ACTIVATION_SUBJECT, MAIL_TEMPLATE_SIGN_IN_METHOD_ADDED_HTML,
+    MAIL_TEMPLATE_SIGN_IN_METHOD_ADDED_SUBJECT, MAIL_TEMPLATE_USER_INVITATION_HTML,
     MAIL_TEMPLATE_USER_INVITATION_SUBJECT, Product, built_in,
 };
 
@@ -42,11 +43,14 @@ pub enum MailTemplate {
     LoginEmailCode,
     /// The invitation to create an account.
     UserInvitation,
+    /// The notice that an external provider's account was linked to the account: a new way to
+    /// sign in.
+    SignInMethodAdded,
 }
 
 impl MailTemplate {
     /// Every template, in this order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::RegisterActivation,
         Self::ContactChangeConfirmation,
         Self::PasswordReset,
@@ -55,6 +59,7 @@ impl MailTemplate {
         Self::ExternalAuthEmailVerification,
         Self::LoginEmailCode,
         Self::UserInvitation,
+        Self::SignInMethodAdded,
     ];
 
     /// The code an outbox row stores for this template.
@@ -69,6 +74,7 @@ impl MailTemplate {
             Self::ExternalAuthEmailVerification => "external_auth_email_verification",
             Self::LoginEmailCode => "login_email_code",
             Self::UserInvitation => "user_invitation",
+            Self::SignInMethodAdded => "sign_in_method_added",
         })
     }
 
@@ -94,6 +100,7 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => &MAIL_TEMPLATE_LOGIN_EMAIL_CODE_SUBJECT,
             Self::UserInvitation => &MAIL_TEMPLATE_USER_INVITATION_SUBJECT,
+            Self::SignInMethodAdded => &MAIL_TEMPLATE_SIGN_IN_METHOD_ADDED_SUBJECT,
         }
     }
 
@@ -111,6 +118,7 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => &MAIL_TEMPLATE_LOGIN_EMAIL_CODE_HTML,
             Self::UserInvitation => &MAIL_TEMPLATE_USER_INVITATION_HTML,
+            Self::SignInMethodAdded => &MAIL_TEMPLATE_SIGN_IN_METHOD_ADDED_HTML,
         }
     }
 
@@ -136,6 +144,7 @@ impl MailTemplate {
             Self::ExternalAuthEmailVerification => 5,
             Self::LoginEmailCode => 6,
             Self::UserInvitation => 7,
+            Self::SignInMethodAdded => 8,
         }
     }
 
@@ -159,6 +168,9 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => include_str!("mail_templates/login_email_code.subject.txt"),
             Self::UserInvitation => include_str!("mail_templates/user_invitation.subject.txt"),
+            Self::SignInMethodAdded => {
+                include_str!("mail_templates/sign_in_method_added.subject.txt")
+            }
         }
         .trim_end_matches(['\r', '\n'])
     }
@@ -177,6 +189,7 @@ impl MailTemplate {
             }
             Self::LoginEmailCode => include_str!("mail_templates/login_email_code.html"),
             Self::UserInvitation => include_str!("mail_templates/user_invitation.html"),
+            Self::SignInMethodAdded => include_str!("mail_templates/sign_in_method_added.html"),
         }
         .trim_end_matches(['\r', '\n'])
     }
