@@ -9,7 +9,7 @@
 3. **检查只有大小写不同的用户名。** 用户名会变为小写。如果两个账号会冲突（`Steve` 和 `steve`），升级拒绝启动，列出每组冲突，不做任何修改。请先在旧版本中把每对里的一个改名。
 4. **检查主密钥。** 首尾带空白的主密钥会在启动时被拒绝。请去掉密钥（以及设置它的环境变量）里的空白。
 5. **按新的取值范围检查已保存的设置**（见下）。超出范围的已存值会拒绝启动，并给出键名。
-6. **从环境中删除 `ASTER__CONFIG_SYNC__TOPIC`**：它会被拒绝。
+6. **从环境中删除 `ASTER__CONFIG_SYNC__TOPIC`**：配置重载主题不再是可配置项，该变量会被拒绝。
 7. **为新的主密钥 `[secrets] master_key` 做好准备。** 首次启动会生成它并保存到 `config.toml`（环境变量 `ASTER__SECRETS__MASTER_KEY` 已设置时除外）。请和数据库一起备份：共用同一个数据库的所有实例必须使用同一个密钥；密钥丢失后，用它加密保存的密钥（外部登录提供方的客户端密钥）也随之丢失，只能重新填写。`database-migrate` 需要同一个密钥，通过 `--master-key`（或 `ASTER_CLI_MASTER_KEY`）传入。
 
 ## 用户可见的变化
@@ -22,7 +22,7 @@
 - **用户名统一为小写。** `CarolCrafts` 和 `carolcrafts` 是同一个名字，两种写法都能登录。
 - **激活需要密码。** 激活链接打开的页面会要求输入账号密码，并直接登录。
 - **注册不暴露已占用的邮箱。** 开启激活时，用已有账号的邮箱注册，回答和其他注册一样是"请查收邮件"；该邮箱的主人会收到一封提醒，而不是激活链接。关闭激活时，已占用的用户名或邮箱会直接提示。
-- **重置密码后会登录，以便检查账号的访问方式。** 如果邮箱从未确认过，重置还会移除账号的通行密钥、关联登录和启动器会话；重置页面会在设置新密码前说明。
+- **重置密码后会登录，以便检查账号的访问方式。** 如果邮箱从未确认过，重置还会移除账号的通行密钥、关联登录和启动器会话；重置页面会在设置新密码前说明。完成检查（一个按钮）会让该账号的其他所有会话退出登录（包括启动器），并取消正在等待第二步验证的登录；当前会话继续有效。
 - **确认邮箱更换需要已登录的会话。** 链接打开的页面会先要求登录（如尚未登录），再由你确认；面板不再显示待确认的新邮箱，但可以在设置中重发或取消。
 - **修改自己的密码会保留当前会话**，其他会话全部结束。
 - **添加通行密钥需要最近登录过**（10 分钟内），否则请先重新登录。
@@ -33,7 +33,7 @@
 ## 管理员可见的变化
 
 - **第一个账号不再特殊。** 管理员之间可以互相管理；只有最后一个活跃管理员不能被禁用、降级或删除。
-- **删除用户分两步。** 账号的会话、启动器会话、通行密钥和关联登录立即结束，用户名立即释放；随后由后台任务删除其 Minecraft 档案、材质和头像。
+- **删除用户分两步。** 账号的会话、启动器会话、通行密钥和关联登录立即结束，用户名立即释放；随后由后台任务（任务列表中的 `account_purge`）删除其 Minecraft 档案、材质和头像。
 - **管理操作由账号内核审计**，记录操作的管理员，并与操作在同一事务中写入。
 - **外部登录：**
   - 不再按邮箱自动关联账号；邮箱已被占用时提示"先登录再关联"；
@@ -42,8 +42,9 @@
   - 提供方管理接口仅限管理员：运营人员失去外部认证提供方权限；
   - 提供方的客户端密钥加密保存。
 - **用户列表显示每个账号的邮箱状态**（等待激活、未核实、假定、已确认），不再显示活跃会话数。
+- **邮件审计记录带有 `details.correlation_id`。**
 - **数据库错误不再在响应中暴露驱动文本。**
-- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid` 和 `auth.email_change_limited`；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检；`GET /api/v1/auth/contact-verification/confirm` 已移除。
+- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid` 和 `auth.email_change_limited`；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；`GET /api/v1/auth/contact-verification/confirm` 已移除。
 - **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。
 
 ## 设置取值范围

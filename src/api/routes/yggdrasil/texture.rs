@@ -81,8 +81,7 @@ pub async fn upload_texture(
             Err(error) => return texture_error_response(error),
         };
     tracing::debug!(
-        user_id = token.user_id,
-        token_id = token.id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         texture_type = ?texture_type,
         "yggdrasil texture upload authenticated"
@@ -109,7 +108,7 @@ pub async fn upload_texture(
     };
     cleanup_upload_file(&upload.file_path).await;
 
-    let ctx = audit::AuditContext::from_request(&req, token.user_id);
+    let ctx = audit::AuditContext::from_request(&req, token.user_id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -135,7 +134,7 @@ pub async fn upload_texture(
     .await;
 
     tracing::debug!(
-        user_id = token.user_id,
+        user_id = token.user_id(),
         profile_id = stored.profile.id,
         profile_texture_id = stored.texture.binding.id,
         texture_id = stored.texture.texture.id,
@@ -209,8 +208,7 @@ pub async fn delete_texture(
             Err(error) => return texture_error_response(error),
         };
     tracing::debug!(
-        user_id = token.user_id,
-        token_id = token.id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         texture_type = ?texture_type,
         "yggdrasil texture delete authenticated"
@@ -220,7 +218,7 @@ pub async fn delete_texture(
         Err(error) => return texture_error_response(error),
     };
 
-    let ctx = audit::AuditContext::from_request(&req, token.user_id);
+    let ctx = audit::AuditContext::from_request(&req, token.user_id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -250,7 +248,7 @@ pub async fn delete_texture(
     .await;
 
     tracing::debug!(
-        user_id = token.user_id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         texture_type = ?texture_type,
         deleted = deleted.is_some(),

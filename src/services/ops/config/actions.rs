@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::definitions::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
-use crate::db::repository::user_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -148,9 +147,15 @@ async fn execute_mail_action(
 ) -> Result<ConfigActionResult> {
     match input.action {
         ConfigActionType::SendTestEmail => {
-            let actor = user_repo::find_by_id(state.reader_db(), input.actor_user_id).await?;
+            let actor = crate::services::user::account::AccountUser::find(
+                state.reader_db(),
+                state.accounts().accounts(),
+                aster_forge_auth::AccountId::new(input.actor_user_id),
+            )
+            .await?
+            .ok_or_else(|| AsterError::record_not_found("user not found"))?;
             let requested_target = mail_action_target_email(input.values)?;
-            let requested_target = requested_target.as_deref().unwrap_or(&actor.email);
+            let requested_target = requested_target.as_deref().unwrap_or(actor.email());
             if requested_target.trim().is_empty() {
                 return Err(AsterError::validation_error("target_email is required"));
             }
@@ -158,14 +163,14 @@ async fn execute_mail_action(
 
             tracing::debug!(
                 actor_user_id = input.actor_user_id,
-                actor_username = %actor.username,
+                actor_username = %actor.username(),
                 target_email = %normalized_target,
                 action = %input.action.as_str(),
                 "config: executing mail action"
             );
 
             let result =
-                mail_sender::send_test_email(state, &normalized_target, Some(&actor.username))
+                mail_sender::send_test_email(state, &normalized_target, Some(actor.username()))
                     .await;
             let ip_address = audit_ctx.ip_address.as_deref();
             let user_agent = audit_ctx.user_agent.as_deref();
@@ -184,15 +189,15 @@ async fn execute_mail_action(
                             outbox_id: None,
                             attempt_count: None,
                             error: None,
+                            correlation_id: None,
                         },
                     )
                     .await;
                 }
                 Err(error) => {
                     let error_message = error.to_string();
-                    mail_audit::log_delivery_failed_with_db(
-                        state.writer_db(),
-                        state.runtime_config(),
+                    mail_audit::log_delivery_failed(
+                        state,
                         mail_audit::MailAuditInput {
                             actor_user_id: input.actor_user_id,
                             ip_address,
@@ -204,6 +209,7 @@ async fn execute_mail_action(
                             outbox_id: None,
                             attempt_count: None,
                             error: Some(&error_message),
+                            correlation_id: None,
                         },
                     )
                     .await;

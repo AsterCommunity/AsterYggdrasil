@@ -24,7 +24,7 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil_model::types::user::UserRole;
 use serde::Serialize;
 
-use super::admin_guard::{self, GuardedAction};
+use super::admin_guard::{self, GuardVerdict, GuardedAction};
 use crate::config::RuntimeConfig;
 use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
@@ -254,7 +254,12 @@ impl AccountHooks for YggdrasilAccountHooks {
                     Some(username),
                 )
             }
-            FlowMail::AddressInUse(_) => Err(no_mail("an address in use")),
+            // The notice to the owner of the address an email change asked for: it names neither
+            // account, so the requester learns nothing from it.
+            FlowMail::AddressInUse(_) => {
+                let payload = MailTemplatePayload::email_address_in_use(&self.site_name());
+                Self::outbox_row(mail, MailTemplate::EmailAddressInUse, &payload, None)
+            }
             // Not admitted (`admits_in`).
             FlowMail::AddressTaken(_) => Err(no_mail("a taken address")),
             // Yggdrasil has no second factors and no email codes.
@@ -358,11 +363,17 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn account_deleted_in(
         &self,
-        _txn: &AuthTxn<'_, Identity>,
-        _account: &Account,
+        txn: &AuthTxn<'_, Identity>,
+        account: &Account,
     ) -> Result<()> {
-        // TODO(pr4a-purge-task): insert the purge task here (step 3 of PR4a).
-        Ok(())
+        // Step 2 of the deletion, in the deletion's transaction: the purge of the account's
+        // Minecraft profiles, textures and profile row runs as a background task.
+        crate::services::ops::task::account_purge::enqueue_account_purge_in(
+            &self.runtime_config,
+            &txn.transaction(),
+            account.id().get(),
+        )
+        .await
     }
 
     async fn admits_new_address_in(
@@ -410,13 +421,14 @@ impl AccountHooks for YggdrasilAccountHooks {
         _actor: Option<AccountId>,
         target: &Account,
     ) -> Result<bool> {
-        admin_guard::allows_in(
+        let verdict = admin_guard::verdict_in(
             &txn.transaction(),
             &self.accounts,
             target.id(),
             GuardedAction::Delete,
         )
-        .await
+        .await?;
+        Ok(verdict == GuardVerdict::Allowed)
     }
 
     async fn may_release_name_in(
@@ -438,8 +450,14 @@ impl AccountHooks for YggdrasilAccountHooks {
     ) -> Result<bool> {
         match admin_guard::guarded_change(change) {
             Some(action) => {
-                admin_guard::allows_in(&txn.transaction(), &self.accounts, target.id(), action)
-                    .await
+                let verdict = admin_guard::verdict_in(
+                    &txn.transaction(),
+                    &self.accounts,
+                    target.id(),
+                    action,
+                )
+                .await?;
+                Ok(verdict == GuardVerdict::Allowed)
             }
             None => Ok(true),
         }

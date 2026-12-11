@@ -1,9 +1,7 @@
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
-use aster_forge_cache::CacheExt;
-use aster_yggdrasil_model::entities::{
-    minecraft_profile, yggdrasil_session_forward_server, yggdrasil_token,
-};
+use aster_forge_cache::{CacheExt, CacheGroup, GroupFill, GroupLookup};
+use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_session_forward_server};
 use aster_yggdrasil_protocol::{YggdrasilProfile, YggdrasilProfileProperty};
 use serde::{Deserialize, Serialize};
 
@@ -12,11 +10,10 @@ const JOIN_SESSION_PREFIX: &str = "yggdrasil:join:";
 const PROFILE_NAME_SUMMARY_TTL_SECS: u64 = 300;
 const PROFILE_NAME_SUMMARY_PREFIX: &str = "yggdrasil:profile-name-summary:";
 const PROFILE_PROPERTIES_TTL_SECS: u64 = 300;
-const PROFILE_PROPERTIES_PREFIX: &str = "yggdrasil:profile-properties:";
+/// The group of every profile's signed and unsigned properties; one child per profile id.
+const PROFILE_PROPERTIES_GROUP: &str = "com.astercosm.yggdrasil.profile-properties";
 const SESSION_FORWARD_SERVER_TTL_SECS: u64 = 60;
 const SESSION_FORWARD_SERVER_KEY: &str = "yggdrasil:session-forward:enabled:v1";
-const TOKEN_TTL_SECS: u64 = 60;
-const TOKEN_PREFIX: &str = "yggdrasil:token:";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct YggdrasilJoinSession {
@@ -76,45 +73,50 @@ where
     state.cache().delete(&profile_name_summary_key(name)).await;
 }
 
-pub(super) async fn get_profile_properties<S>(
+/// Reads a profile's cached properties; on a miss, the fill stores the properties loaded after
+/// this lookup, unless the profile's group was invalidated in between.
+pub(super) async fn lookup_profile_properties<S>(
     state: &S,
     profile: &minecraft_profile::Model,
     signed: bool,
-) -> Option<Vec<YggdrasilProfileProperty>>
+) -> GroupLookup<Vec<YggdrasilProfileProperty>>
 where
     S: CacheRuntimeState + RuntimeConfigRuntimeState,
 {
     state
         .cache()
-        .get(&profile_properties_key(state, profile, signed))
+        .lookup(
+            &profile_properties_group(profile.id),
+            &profile_properties_leaf(state, profile, signed),
+        )
         .await
 }
 
-pub(super) async fn set_profile_properties<S>(
+/// Stores properties loaded after [`lookup_profile_properties`] with its fill; a fill voided by an
+/// invalidation stores nothing.
+pub(super) async fn fill_profile_properties<S>(
     state: &S,
-    profile: &minecraft_profile::Model,
-    signed: bool,
+    fill: GroupFill,
     properties: &[YggdrasilProfileProperty],
-) where
-    S: CacheRuntimeState + RuntimeConfigRuntimeState,
-{
-    state
-        .cache()
-        .set(
-            &profile_properties_key(state, profile, signed),
-            &properties,
-            Some(PROFILE_PROPERTIES_TTL_SECS),
-        )
-        .await;
-}
-
-pub(super) async fn invalidate_profile_properties<S>(state: &S, profile_id: i64)
+) -> bool
 where
     S: CacheRuntimeState,
 {
     state
         .cache()
-        .invalidate_prefix(&profile_properties_prefix(profile_id))
+        .fill(fill, &properties, Some(PROFILE_PROPERTIES_TTL_SECS))
+        .await
+}
+
+/// Invalidates every cached property set of profile `profile_id` (signed or not, any policy), and
+/// voids the fills of lookups made before.
+pub(crate) async fn invalidate_profile_properties<S>(state: &S, profile_id: i64)
+where
+    S: CacheRuntimeState,
+{
+    state
+        .cache()
+        .invalidate_group(&profile_properties_group(profile_id))
         .await;
 }
 
@@ -150,67 +152,23 @@ where
     state.cache().delete(SESSION_FORWARD_SERVER_KEY).await;
 }
 
-pub(super) async fn get_token<S>(
-    state: &S,
-    access_token_hash: &str,
-) -> Option<yggdrasil_token::Model>
-where
-    S: CacheRuntimeState,
-{
-    state.cache().get(&token_key(access_token_hash)).await
-}
-
-pub(super) async fn set_token<S>(state: &S, access_token_hash: &str, token: &yggdrasil_token::Model)
-where
-    S: CacheRuntimeState,
-{
-    state
-        .cache()
-        .set(&token_key(access_token_hash), token, Some(TOKEN_TTL_SECS))
-        .await;
-}
-
-pub(super) async fn invalidate_token<S>(state: &S, access_token_hash: &str)
-where
-    S: CacheRuntimeState,
-{
-    state.cache().delete(&token_key(access_token_hash)).await;
-}
-
-pub(super) async fn invalidate_tokens<S>(state: &S, access_token_hashes: &[String])
-where
-    S: CacheRuntimeState,
-{
-    let keys = access_token_hashes
-        .iter()
-        .map(|access_token_hash| token_key(access_token_hash))
-        .collect::<Vec<_>>();
-    state.cache().delete_many(&keys).await;
-}
-
-pub(super) async fn invalidate_all_tokens<S>(state: &S)
-where
-    S: CacheRuntimeState,
-{
-    state.cache().invalidate_prefix(TOKEN_PREFIX).await;
-}
-
 fn profile_name_summary_key(name: &str) -> String {
     format!("{PROFILE_NAME_SUMMARY_PREFIX}{}", name.to_ascii_lowercase())
 }
 
-fn profile_properties_prefix(profile_id: i64) -> String {
-    format!("{PROFILE_PROPERTIES_PREFIX}{profile_id}:")
+fn profile_properties_group(profile_id: i64) -> CacheGroup {
+    CacheGroup::new(PROFILE_PROPERTIES_GROUP).child(profile_id)
 }
 
-fn profile_properties_key<S>(state: &S, profile: &minecraft_profile::Model, signed: bool) -> String
+/// The entry within the profile's group: the profile's version, the signing choice, its
+/// uploadable textures and the policy that shapes the properties.
+fn profile_properties_leaf<S>(state: &S, profile: &minecraft_profile::Model, signed: bool) -> String
 where
     S: RuntimeConfigRuntimeState,
 {
     let policy = state.runtime_config().yggdrasil();
     format!(
-        "{}{}:{}:{}:{}",
-        profile_properties_prefix(profile.id),
+        "{}:{}:{}:{}",
         profile.updated_at.timestamp_millis(),
         signed,
         aster_forge_crypto::sha256_hex(profile.uploadable_textures.as_bytes()),
@@ -247,10 +205,6 @@ fn yggdrasil_policy_fingerprint(policy: &RuntimeYggdrasilPolicy) -> String {
     aster_forge_crypto::sha256_hex(&payload)
 }
 
-fn token_key(access_token_hash: &str) -> String {
-    format!("{TOKEN_PREFIX}{access_token_hash}")
-}
-
 fn join_session_key(server_id: &str) -> String {
     format!(
         "{JOIN_SESSION_PREFIX}{}",
@@ -278,7 +232,13 @@ mod tests {
 
     async fn cache_state() -> CacheState {
         CacheState {
-            cache: create_cache(&CacheConfig::default()).await,
+            cache: create_cache(
+                &CacheConfig::default(),
+                aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
+                aster_forge_cache::CacheMetrics::disabled(),
+            )
+            .await
+            .expect("the test memory cache should build"),
         }
     }
 
@@ -304,6 +264,51 @@ mod tests {
         assert!(get_profile_name_summary(&state, "Steve").await.is_none());
     }
 
+    /// An invalidation drops every property set of the profile and voids a fill whose lookup came
+    /// before it (a value loaded before the change is never stored after it); other profiles keep
+    /// theirs.
+    #[tokio::test]
+    async fn profile_properties_invalidation_drops_the_profile_and_voids_earlier_fills() {
+        let state = cache_state().await;
+        let properties = vec![YggdrasilProfileProperty {
+            name: "textures".to_string(),
+            value: "value".to_string(),
+            signature: None,
+        }];
+        let (seven, eight) = (profile_properties_group(7), profile_properties_group(8));
+        for group in [&seven, &eight] {
+            let lookup = state
+                .cache
+                .lookup::<Vec<YggdrasilProfileProperty>>(group, "leaf")
+                .await;
+            assert!(lookup.value.is_none());
+            assert!(fill_profile_properties(&state, lookup.fill, &properties).await);
+        }
+
+        let before = state
+            .cache
+            .lookup::<Vec<YggdrasilProfileProperty>>(&seven, "other-leaf")
+            .await;
+        invalidate_profile_properties(&state, 7).await;
+
+        assert!(
+            !fill_profile_properties(&state, before.fill, &properties).await,
+            "a fill from before the invalidation must store nothing"
+        );
+        let after = state
+            .cache
+            .lookup::<Vec<YggdrasilProfileProperty>>(&seven, "leaf")
+            .await;
+        assert!(after.value.is_none(), "profile 7's properties are gone");
+        let other = state
+            .cache
+            .lookup::<Vec<YggdrasilProfileProperty>>(&eight, "leaf")
+            .await;
+        let other = other.value.expect("profile 8 keeps its properties");
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].value, "value");
+    }
+
     #[tokio::test]
     async fn profile_name_summary_key_preserves_ascii_safe_distinctions() {
         assert_eq!(
@@ -314,52 +319,5 @@ mod tests {
             profile_name_summary_key("Steve_1"),
             profile_name_summary_key("Steve_2")
         );
-    }
-
-    #[tokio::test]
-    async fn invalidate_tokens_deletes_all_token_entries_and_allows_empty_input() {
-        let state = cache_state().await;
-        let token = yggdrasil_token::Model {
-            id: 1,
-            user_id: 1,
-            access_token_hash: "hash-1".to_string(),
-            client_token: "client".to_string(),
-            selected_profile_id: None,
-            issued_at: chrono::Utc::now(),
-            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
-            revoked_at: None,
-            temporarily_invalidated_at: None,
-            user_agent: None,
-            ip_address: None,
-        };
-        set_token(&state, "hash-1", &token).await;
-        set_token(
-            &state,
-            "hash-2",
-            &yggdrasil_token::Model {
-                id: 2,
-                access_token_hash: "hash-2".to_string(),
-                ..token.clone()
-            },
-        )
-        .await;
-        set_token(
-            &state,
-            "keep",
-            &yggdrasil_token::Model {
-                id: 3,
-                access_token_hash: "keep".to_string(),
-                ..token.clone()
-            },
-        )
-        .await;
-
-        invalidate_tokens(&state, &[]).await;
-        assert!(get_token(&state, "hash-1").await.is_some());
-        invalidate_tokens(&state, &["hash-1".to_string(), "hash-2".to_string()]).await;
-
-        assert_eq!(get_token(&state, "hash-1").await, None);
-        assert_eq!(get_token(&state, "hash-2").await, None);
-        assert!(get_token(&state, "keep").await.is_some());
     }
 }

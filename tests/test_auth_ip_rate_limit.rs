@@ -14,7 +14,7 @@ use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::config::RateLimitConfig;
-use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::runtime::AppState;
 use serde_json::{Value, json};
 
 const TRUSTED_PROXY: &str = "10.0.0.5:40000";
@@ -22,50 +22,28 @@ const TRUSTED_PROXY: &str = "10.0.0.5:40000";
 /// An `auth` tier of one request per minute, so the second request from an
 /// IP is always over the limit; the backoff needs the memory cache.
 async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppState {
-    let base = common::setup().await;
-    let mut config = (*base.config).clone();
-    config.rate_limit = RateLimitConfig {
-        enabled,
-        auth: aster_forge_cache::GcraLimitConfig::new(
-            NonZeroU64::new(60).unwrap(),
-            NonZeroU32::new(1).unwrap(),
-        )
-        .unwrap(),
-        ..Default::default()
-    };
-    config.network_trust.trusted_proxies =
-        aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
-    let cache = common::test_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
+    let trusted_proxies = aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
+    let state = common::setup_with_config(|config| {
+        config.rate_limit = RateLimitConfig {
+            enabled,
+            auth: aster_forge_cache::GcraLimitConfig::new(
+                NonZeroU64::new(60).unwrap(),
+                NonZeroU32::new(1).unwrap(),
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+        config.network_trust.trusted_proxies = trusted_proxies;
+        config.cache = common::memory_cache_config();
     })
     .await;
-    let state = AppState::from_parts(AppStateParts {
-        rate_limiter: common::rate_limiter(&cache).await,
-        db_handles: base.db_handles,
-        config: std::sync::Arc::new(config),
-        runtime_config: base.runtime_config,
-        cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-            "aster_yggdrasil",
-        ),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
-    })
-    .expect("rate limit test AppState should build");
-    let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost"]"#,
-        None,
-        None,
-    )
-    .await
-    .expect("public_site_url config should update");
-    state.runtime_config().apply(saved);
+    state
+        .runtime_config()
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost"]"#,
+        ));
     state
 }
 
@@ -128,6 +106,7 @@ const WEB_LIMITED: &[Endpoint] = &[
         uri: "/api/v1/auth/password",
         body: Some(r#"{"current_password":"wrong","new_password":"password1234"}"#),
     },
+    post("/api/v1/auth/access-review/finish", "{}"),
     get("/api/v1/auth/invitations/missing"),
     post(
         "/api/v1/auth/invitations/missing/accept",
@@ -508,10 +487,13 @@ async fn only_trusted_proxies_choose_the_bucket() {
 async fn web_login_ip_limit_runs_before_the_captcha() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state.clone());
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
-        "true",
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            "true",
+        ));
     let login = LOGIN;
     let peer = "198.51.100.190:12345";
 

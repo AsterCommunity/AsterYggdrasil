@@ -7,78 +7,160 @@ use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
 use crate::components::{SCHEDULED_TASKS_COMPONENT, TASK_CONSUMERS_COMPONENT};
-use crate::config::operations;
-use crate::runtime::{AppState, SharedRuntimeState};
-use crate::services::ops::task::{RuntimeTaskRunOutcome, SystemRuntimeTaskKind};
+use crate::errors::Result;
+use crate::runtime::{AccountRuntimeState as _, AppState, SharedRuntimeState};
+use crate::services::ops::task::{
+    FallbackTaskConsumer, RuntimeTaskRunOutcome, SystemRuntimeTaskKind,
+};
 use aster_forge_metrics::SharedMetricsRecorder;
-use aster_forge_tasks::BackgroundTasks;
+use aster_forge_tasks::{BackgroundTaskComponent, BackgroundTasks};
+use aster_forge_utils::reverse_dns::ReverseDns;
 
 const MAINTENANCE_CLEANUP_JITTER_CAP: Duration = Duration::from_secs(30);
-const BACKGROUND_TASK_RUNTIME_LEASE_ID: &str = "aster_yggdrasil.background_tasks";
+/// How many expired registrations one cleanup run releases at most; the next run goes on.
+const UNACTIVATED_ACCOUNT_CLEANUP_BATCH: std::num::NonZeroU32 =
+    std::num::NonZeroU32::new(500).expect("the unactivated account cleanup batch is not zero");
+/// The lease the leased scheduled maintenance group runs under: one holder in the cluster.
+const BACKGROUND_TASK_RUNTIME_LEASE_ID: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.background-tasks");
 const BACKGROUND_TASK_RUNTIME_LEASE_TTL: Duration = Duration::from_secs(30);
 const BACKGROUND_TASK_RUNTIME_LEASE_RENEW_INTERVAL: Duration = Duration::from_secs(10);
 const BACKGROUND_TASK_RUNTIME_LEASE_STANDBY_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 const SCHEDULED_TASK_CLAIM_TTL: Duration = Duration::from_secs(120);
 
-type BackgroundTasksComponent<F> =
-    aster_forge_tasks::BackgroundTaskRuntimeDefinitionsComponentFromShutdown<
-        SystemRuntimeTaskKind,
-        crate::services::ops::task::types::TaskPresentationCode,
-        F,
-    >;
-
 /// Creates the process-owned maintenance component (metrics updates, runtime
 /// config reload). Every serve role runs it because both API and worker
 /// processes depend on fresh runtime configuration and system metrics.
-pub fn maintenance_component(
-    state: web::Data<AppState>,
-) -> aster_forge_tasks::BackgroundTaskRuntimeComponentFromShutdown<
-    impl FnOnce(CancellationToken) -> BackgroundTasks,
-> {
-    aster_forge_tasks::background_task_component_from_shutdown(move |shutdown_token| {
-        spawn_maintenance_tasks(state, shutdown_token)
-    })
+pub fn maintenance_component(state: web::Data<AppState>) -> BackgroundTaskComponent {
+    BackgroundTaskComponent::new(aster_forge_tasks::BACKGROUND_TASKS_COMPONENT)
+        .spawn(move |stop| spawn_maintenance_tasks(state, stop))
 }
 
 /// Creates the per-instance queue consumer component. Every consuming role
 /// instance runs it in parallel; claims are fenced by the claim transaction,
 /// so throughput scales with instance count. API-only processes leave tasks
 /// queued for workers.
-pub fn task_consumers_component(
-    state: web::Data<AppState>,
-    consumer_statuses: Vec<aster_forge_tasks::TaskRuntimeStatus>,
-) -> aster_forge_tasks::BackgroundTaskRuntimeComponentFromShutdown<
-    impl FnOnce(CancellationToken) -> BackgroundTasks,
-> {
-    aster_forge_tasks::background_task_component_from_shutdown(move |shutdown_token| {
-        spawn_queue_consumers(state, consumer_statuses, shutdown_token)
-    })
-    .named(TASK_CONSUMERS_COMPONENT)
+///
+/// # Errors
+/// Returns the task error when the consumer's lease policy is refused.
+pub fn task_consumers_component(state: web::Data<AppState>) -> Result<BackgroundTaskComponent> {
+    let config = state.config.worker.consumer_config();
+    Ok(BackgroundTaskComponent::new(TASK_CONSUMERS_COMPONENT)
+        .consumer(FallbackTaskConsumer::new(state)?, config))
 }
 
-/// Creates the leased scheduled maintenance component (the 10 maintenance
-/// tasks). Only the runtime-lease holder executes them; standbys retry until
-/// the lease is handed over.
+/// Creates the leased scheduled maintenance component and returns it with its status, for the
+/// role's health. Only the runtime-lease holder (this process's runtime id as the owner)
+/// executes the maintenance tasks; standbys retry until the lease is handed over.
 pub fn scheduled_tasks_component(
     state: web::Data<AppState>,
-    scheduled_status: aster_forge_tasks::TaskRuntimeStatus,
-) -> BackgroundTasksComponent<impl FnOnce(CancellationToken) -> BackgroundTasks> {
-    aster_forge_tasks::background_task_component_with_definitions_from_shutdown(
-        crate::services::ops::task::registered_system_runtime_tasks(),
-        move |shutdown_token| {
-            spawn_scheduled_runtime_tasks(state, scheduled_status, shutdown_token)
-        },
+) -> (
+    BackgroundTaskComponent,
+    aster_forge_tasks::TaskRuntimeStatus,
+) {
+    let shutdown_grace = shutdown_grace(state.get_ref());
+    let lease = aster_forge_runtime::RuntimeLeaseConfig::new(
+        BACKGROUND_TASK_RUNTIME_LEASE_ID,
+        state.config_sync().runtime_id().clone(),
     )
-    .named(SCHEDULED_TASKS_COMPONENT)
+    .ttl(BACKGROUND_TASK_RUNTIME_LEASE_TTL)
+    .renew_interval(BACKGROUND_TASK_RUNTIME_LEASE_RENEW_INTERVAL)
+    .standby_retry_interval(BACKGROUND_TASK_RUNTIME_LEASE_STANDBY_RETRY_INTERVAL);
+    let scheduler = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
+        crate::config::PRODUCT_NAMESPACE,
+        lease,
+        state.runtime_lease_store().clone(),
+        state.scheduled_task_store().clone(),
+        state,
+        scheduled_task_panic_outcome,
+        record_scheduled_task_outcome,
+    )
+    .claim_ttl(SCHEDULED_TASK_CLAIM_TTL);
+    let status = scheduler.status();
+    let component = BackgroundTaskComponent::new(SCHEDULED_TASKS_COMPONENT)
+        .definitions(crate::services::ops::task::registered_system_runtime_tasks())
+        .spawn(move |stop| {
+            tracing::info!(
+                shutdown_grace_secs = shutdown_grace.as_secs(),
+                "starting leased scheduled runtime tasks"
+            );
+            let mut tasks = BackgroundTasks::with_shutdown_token_and_grace(stop, shutdown_grace);
+            let shutdown_token = tasks.shutdown_token();
+            tasks.push(async move {
+                scheduler
+                    .run(shutdown_token, |runtime| {
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::SystemHealthCheck,
+                            maintenance_cleanup_interval_for_web_state,
+                            None,
+                            run_system_health_check,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::AuthSessionCleanup,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_auth_session_cleanup,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::ExternalAuthFlowCleanup,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_external_auth_flow_cleanup,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::AuditCleanup,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_audit_cleanup,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::TaskCleanup,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_task_cleanup,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_yggdrasil_storage_consistency_check,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::YggdrasilTextureCleanup,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_yggdrasil_texture_cleanup,
+                        );
+                        runtime.scheduled(
+                            SystemRuntimeTaskKind::UnactivatedAccountCleanup,
+                            maintenance_cleanup_interval_for_web_state,
+                            Some(MAINTENANCE_CLEANUP_JITTER_CAP),
+                            run_unactivated_account_cleanup,
+                        );
+                    })
+                    .await;
+            });
+            tasks
+        });
+    (component, status)
+}
+
+/// How long a background group may take to stop: the consumers' drain and cancellation
+/// budgets plus five seconds.
+fn shutdown_grace(state: &AppState) -> Duration {
+    let budget = state.config.worker.consumer_config();
+    budget.drain_timeout + budget.cancellation_timeout + Duration::from_secs(5)
+}
+
+fn scheduled_task_panic_outcome(panic_message: String) -> RuntimeTaskRunOutcome {
+    RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
 }
 
 fn spawn_maintenance_tasks(
     state: web::Data<AppState>,
     shutdown_token: CancellationToken,
 ) -> BackgroundTasks {
-    let budget = state.get_ref().config.worker.consumer_config();
-    let shutdown_grace =
-        budget.drain_timeout + budget.cancellation_timeout + Duration::from_secs(5);
+    let shutdown_grace = shutdown_grace(state.get_ref());
     tracing::info!(
         shutdown_grace_secs = shutdown_grace.as_secs(),
         "starting process maintenance tasks"
@@ -94,132 +176,6 @@ fn spawn_maintenance_tasks(
     }
 
     tasks
-}
-
-fn spawn_queue_consumers(
-    state: web::Data<AppState>,
-    consumer_statuses: Vec<aster_forge_tasks::TaskRuntimeStatus>,
-    shutdown_token: CancellationToken,
-) -> BackgroundTasks {
-    let budget = state.get_ref().config.worker.consumer_config();
-    let shutdown_grace =
-        budget.drain_timeout + budget.cancellation_timeout + Duration::from_secs(5);
-    tracing::info!(
-        shutdown_grace_secs = shutdown_grace.as_secs(),
-        lanes = consumer_statuses.len(),
-        "starting queue task consumers"
-    );
-    let mut tasks = BackgroundTasks::with_shutdown_token_and_grace(shutdown_token, shutdown_grace);
-    crate::services::ops::task::spawn_consumers(
-        state,
-        consumer_statuses,
-        tasks.shutdown_token(),
-        &mut tasks,
-    );
-    tasks
-}
-
-fn spawn_scheduled_runtime_tasks(
-    state: web::Data<AppState>,
-    scheduled_status: aster_forge_tasks::TaskRuntimeStatus,
-    shutdown_token: CancellationToken,
-) -> BackgroundTasks {
-    let budget = state.get_ref().config.worker.consumer_config();
-    let shutdown_grace =
-        budget.drain_timeout + budget.cancellation_timeout + Duration::from_secs(5);
-    tracing::info!(
-        shutdown_grace_secs = shutdown_grace.as_secs(),
-        "starting leased scheduled runtime tasks"
-    );
-    let mut tasks = BackgroundTasks::with_shutdown_token_and_grace(shutdown_token, shutdown_grace);
-    tasks.push(run_scheduled_runtime_group(
-        tasks.shutdown_token(),
-        state,
-        scheduled_status,
-    ));
-    tasks
-}
-
-async fn run_scheduled_runtime_group(
-    shutdown_token: CancellationToken,
-    state: web::Data<AppState>,
-    scheduled_status: aster_forge_tasks::TaskRuntimeStatus,
-) {
-    let config = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
-        "aster_yggdrasil",
-        BACKGROUND_TASK_RUNTIME_LEASE_ID,
-        aster_forge_db::RuntimeLeaseDbStore::new(state.writer_db().clone()),
-        aster_forge_db::ScheduledTaskDbStore::new(state.writer_db().clone()),
-        state,
-        |panic_message| {
-            RuntimeTaskRunOutcome::failed(Some("Task panicked".to_string()), panic_message)
-        },
-        record_scheduled_task_outcome,
-    )
-    .status(scheduled_status)
-    .claim_ttl(SCHEDULED_TASK_CLAIM_TTL)
-    .lease_ttl(BACKGROUND_TASK_RUNTIME_LEASE_TTL)
-    .lease_renew_interval(BACKGROUND_TASK_RUNTIME_LEASE_RENEW_INTERVAL)
-    .lease_standby_retry_interval(BACKGROUND_TASK_RUNTIME_LEASE_STANDBY_RETRY_INTERVAL);
-
-    config
-        .run(shutdown_token, |runtime| {
-            runtime.scheduled(
-                SystemRuntimeTaskKind::MailOutboxDispatch,
-                mail_outbox_dispatch_interval_for_web_state,
-                None,
-                run_mail_outbox_dispatch,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::SystemHealthCheck,
-                maintenance_cleanup_interval_for_web_state,
-                None,
-                run_system_health_check,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::AuthSessionCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_auth_session_cleanup,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::ExternalAuthFlowCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_external_auth_flow_cleanup,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::YggdrasilTokenCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_yggdrasil_token_cleanup,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::AuditCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_audit_cleanup,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::TaskCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_task_cleanup,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_yggdrasil_storage_consistency_check,
-            );
-            runtime.scheduled(
-                SystemRuntimeTaskKind::YggdrasilTextureCleanup,
-                maintenance_cleanup_interval_for_web_state,
-                Some(MAINTENANCE_CLEANUP_JITTER_CAP),
-                run_yggdrasil_texture_cleanup,
-            );
-        })
-        .await;
 }
 
 fn spawn_config_reload_subscription(
@@ -264,34 +220,6 @@ async fn record_scheduled_task_outcome(
     .await
     {
         tracing::warn!("failed to record runtime task '{task_name}': {error}");
-    }
-}
-
-async fn run_mail_outbox_dispatch(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
-    match crate::services::mail::outbox::dispatch_due(state.get_ref()).await {
-        Ok(stats)
-            if stats.claimed > 0 || stats.sent > 0 || stats.retried > 0 || stats.failed > 0 =>
-        {
-            tracing::info!(
-                claimed = stats.claimed,
-                sent = stats.sent,
-                retried = stats.retried,
-                failed = stats.failed,
-                "processed mail outbox batch"
-            );
-            RuntimeTaskRunOutcome::succeeded(Some(format!(
-                "claimed {}, sent {}, retried {}, failed {}",
-                stats.claimed, stats.sent, stats.retried, stats.failed
-            )))
-        }
-        Ok(_) => RuntimeTaskRunOutcome::quiet(),
-        Err(error) => {
-            tracing::warn!("mail outbox dispatch failed: {error}");
-            RuntimeTaskRunOutcome::failed(
-                Some("Mail outbox dispatch failed".to_string()),
-                error.to_string(),
-            )
-        }
     }
 }
 
@@ -379,22 +307,30 @@ async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> RuntimeTa
     }
 }
 
-async fn run_yggdrasil_token_cleanup(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
-    match crate::services::yggdrasil::session_flow::cleanup_expired_or_revoked_tokens(
-        state.get_ref(),
-    )
-    .await
+async fn run_unactivated_account_cleanup(state: web::Data<AppState>) -> RuntimeTaskRunOutcome {
+    match state
+        .accounts()
+        .flows()
+        .delete_unactivated(UNACTIVATED_ACCOUNT_CLEANUP_BATCH)
+        .await
     {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired or revoked Yggdrasil tokens");
+        Ok(removed) if removed.accounts > 0 || removed.holds > 0 || removed.skipped > 0 => {
+            tracing::info!(
+                accounts = removed.accounts,
+                holds = removed.holds,
+                kept = removed.kept,
+                skipped = removed.skipped,
+                "removed unactivated registrations"
+            );
             RuntimeTaskRunOutcome::succeeded(Some(format!(
-                "cleaned up {count} expired or revoked Yggdrasil tokens"
+                "removed {} unactivated accounts, released {} other names, kept {}, skipped {}",
+                removed.accounts, removed.holds, removed.kept, removed.skipped
             )))
         }
         Ok(_) => RuntimeTaskRunOutcome::quiet(),
         Err(error) => RuntimeTaskRunOutcome::failed(
-            Some("Yggdrasil token cleanup failed".to_string()),
-            error.to_string(),
+            Some("Unactivated account cleanup failed".to_string()),
+            crate::errors::AsterError::from(error).to_string(),
         ),
     }
 }
@@ -594,7 +530,8 @@ fn build_background_tasks_base(
 
 fn maintenance_cleanup_interval(state: &impl SharedRuntimeState) -> Duration {
     Duration::from_secs(
-        (state.runtime_config(),)
+        state
+            .runtime_config()
             .operations()
             .maintenance_cleanup_interval_secs,
     )
@@ -604,18 +541,6 @@ fn maintenance_cleanup_interval_for_web_state(state: &web::Data<AppState>) -> Du
     maintenance_cleanup_interval(state.get_ref())
 }
 
-fn mail_outbox_dispatch_interval(state: &impl SharedRuntimeState) -> Duration {
-    Duration::from_secs(
-        (state.runtime_config(),)
-            .operations()
-            .mail_outbox_dispatch_interval_secs,
-    )
-}
-
-fn mail_outbox_dispatch_interval_for_web_state(state: &web::Data<AppState>) -> Duration {
-    mail_outbox_dispatch_interval(state.get_ref())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,25 +548,16 @@ mod tests {
         TextureStoreConsistencyIssue, TextureStoreConsistencyIssueKind,
         TextureStoreConsistencyReport,
     };
-    use aster_forge_runtime::{HealthComponentReport, RuntimeComponentBundle, SystemHealthReport};
+    use aster_forge_runtime::{HealthComponentReport, SystemHealthReport};
 
-    #[test]
-    fn queue_and_scheduled_components_register_as_separate_task_groups() {
-        let registry = aster_forge_runtime::RuntimeComponentRegistry::configured(|registry| {
-            aster_forge_runtime::runtime_component(
-                aster_forge_tasks::BackgroundTaskRuntimeComponent::new(BackgroundTasks::new())
-                    .named(TASK_CONSUMERS_COMPONENT),
-            )
-            .register(registry);
-            aster_forge_runtime::runtime_component(
-                aster_forge_tasks::BackgroundTaskRuntimeDefinitionsComponent::new(
-                    BackgroundTasks::new(),
-                    crate::services::ops::task::registered_system_runtime_tasks(),
-                )
-                .named(SCHEDULED_TASKS_COMPONENT),
-            )
-            .register(registry);
-        });
+    #[tokio::test]
+    async fn queue_and_scheduled_components_register_as_separate_task_groups() {
+        let state = web::Data::new(crate::runtime::test_support::setup_state().await);
+        let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
+        registry.register_bundle(
+            task_consumers_component(state.clone()).expect("the consumer component should build"),
+        );
+        registry.register_bundle(scheduled_tasks_component(state).0);
 
         let queue = registry
             .descriptor(TASK_CONSUMERS_COMPONENT)
@@ -716,7 +632,7 @@ mod tests {
     fn system_health_outcome_succeeds_when_report_is_healthy() {
         let outcome = system_health_outcome(SystemHealthReport::new(vec![
             HealthComponentReport::healthy(
-                aster_forge_db::DATABASE_HEALTH_CHECK,
+                aster_forge_runtime::DATABASE_HEALTH_CHECK,
                 "database ping succeeded",
             ),
             HealthComponentReport::healthy("cache", "cache health check succeeded"),
@@ -742,7 +658,7 @@ mod tests {
     fn system_health_outcome_fails_when_report_has_issues() {
         let outcome = system_health_outcome(SystemHealthReport::new(vec![
             HealthComponentReport::healthy(
-                aster_forge_db::DATABASE_HEALTH_CHECK,
+                aster_forge_runtime::DATABASE_HEALTH_CHECK,
                 "database ping succeeded",
             ),
             HealthComponentReport::degraded("cache", "memory fallback active")

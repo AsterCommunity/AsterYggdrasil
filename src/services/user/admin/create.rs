@@ -18,7 +18,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_operator_scope_repo;
 use crate::errors::{AsterError, Result};
-use crate::runtime::SharedRuntimeState;
+use crate::runtime::{MailRuntimeState, SharedRuntimeState};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
@@ -65,7 +65,7 @@ pub async fn create_user<S>(
     info: &AuditRequestInfo,
 ) -> Result<CreateAdminUserOutput>
 where
-    S: SharedRuntimeState,
+    S: SharedRuntimeState + MailRuntimeState,
 {
     let AdminCreateUserInput {
         username,

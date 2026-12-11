@@ -18,6 +18,8 @@
 //!   identities and flows, system config, runtime leases, scheduled tasks,
 //!   mail outbox, audit) are imported into Forge's byte-exact tables and
 //!   dropped.
+//! - `yggdrasil_tokens` is dropped without an import: launcher tokens are
+//!   Forge bearer sessions (`m20261211_000005_session_extras`).
 //! - The external sign-in providers' keys are made byte-exact with the
 //!   providers' reshape (`m20261211_000007`).
 //!
@@ -44,7 +46,6 @@ pub(crate) fn byte_exact_columns() -> ByteExactColumns {
         .table("user_operator_scopes", &["scope"])
         .table("wardrobe_items", &["fingerprint"])
         .table("yggdrasil_session_forward_servers", &["base_url"])
-        .table("yggdrasil_tokens", &["access_token_hash", "client_token"])
 }
 
 #[async_trait::async_trait]

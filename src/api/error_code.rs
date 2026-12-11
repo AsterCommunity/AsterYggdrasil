@@ -91,6 +91,7 @@ define_error_codes! {
     AuthPendingActivation => "auth.pending_activation",
     AuthPasswordChangeRequired => "auth.password_change_required",
     AuthAccessReviewRequired => "auth.access_review_required",
+    AuthAccessReviewNotDue => "auth.access_review_not_due",
     AuthRecentSignInRequired => "auth.recent_sign_in_required",
     AuthPasskeyLoginDisabled => "auth.passkey_login_disabled",
     AuthCaptchaRequired => "auth.captcha_required",

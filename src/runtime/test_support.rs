@@ -1,18 +1,27 @@
 //! Shared test fixtures for runtime state construction.
 //!
-//! Service tests build the full `AppState` through [`setup_state`]/[`setup_state_from_db`]
+//! Service tests build the full `AppState` through [`setup_state`]/[`setup_state_with_config`]
 //! instead of hand-assembling `AppStateParts`, so a new runtime dependency only needs one
 //! fixture update.
 
 use std::sync::Arc;
 
-use aster_forge_audit::AuditWriter;
+use aster_forge_audit::{AuditLogStore, AuditWriter};
+use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore, SystemConfigStoreConfig};
+use aster_forge_db::DatabaseConfig;
+use aster_forge_db::schema::{ForgeReady, ForgeStore};
+use aster_forge_mail::MailOutboxStore;
+use aster_forge_mail::testing::MemoryMailSender;
+use aster_forge_utils::id::RuntimeId;
 
-use super::accounts::{AccountKernel, AccountKernelInputs, registration_window};
+use super::accounts::{AccountKernel, AccountKernelInputs, FlowWorker};
 use super::state::{AppState, AppStateParts};
 use crate::api::middleware::rate_limit::IpRateLimits;
-use crate::config::{Config, RuntimeConfig};
-use aster_forge_db::DatabaseConfig;
+use crate::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
+use crate::config::{Config, PRODUCT_NAMESPACE, RuntimeConfig};
+use crate::runtime::AccountRuntimeState as _;
+use crate::services::mail::outbox::{OutboxMailHandler, OutboxMailHandlerParts, mail_outbox};
+use crate::services::user::account::AccountUser;
 
 /// A GCRA limiter on its own memory cache, as startup builds one on the
 /// configured cache.
@@ -45,29 +54,74 @@ pub async fn default_ip_rate_limits() -> IpRateLimits {
     )
 }
 
+/// A migrated test database: the writer connection and the `ForgeReady` proof
+/// the Forge stores are connected from.
+pub struct TestDatabase {
+    /// The migrated writer connection.
+    pub db: sea_orm::DatabaseConnection,
+    /// Forge's proof that its tables were migrated and verified on `db`.
+    pub ready: ForgeReady,
+    /// The clock the stores connected from `ready` read.
+    pub clock: aster_forge_db::clock::Clock,
+}
+
 /// Builds a fully migrated `AppState` on an in-memory SQLite database.
 pub async fn setup_state() -> AppState {
-    let db = connect_in_memory().await;
-    setup_state_from_db(db).await
+    setup_state_with_config(connect_in_memory().await, Arc::new(Config::default())).await
 }
 
-/// Builds an `AppState` from an already-connected database. Migrations are the
-/// caller's responsibility; they have usually just run on this connection.
-pub async fn setup_state_from_db(db: sea_orm::DatabaseConnection) -> AppState {
-    setup_state_with_config(db, Arc::new(Config::default())).await
+/// The one test `AppState` constructor: builds the state the way startup does, on
+/// a migrated database and an explicit config: defaults seeded through the system
+/// config store, the runtime config loaded from its rows.
+pub async fn setup_state_with_config(database: TestDatabase, config: Arc<Config>) -> AppState {
+    setup_state_with_mailbox(database, config, MemoryMailSender::default()).await
 }
 
-/// Builds an `AppState` from an already-connected database and an explicit config.
-/// Used by tests that need a customized `Config` (e.g. a temp local storage root).
-pub async fn setup_state_with_config(
-    db: sea_orm::DatabaseConnection,
+/// [`setup_state_with_config`] whose mail goes to `mailbox`, for tests that read what was sent.
+/// The account flows' worker runs on the test's runtime until the runtime ends.
+pub async fn setup_state_with_mailbox(
+    database: TestDatabase,
     config: Arc<Config>,
+    mailbox: MemoryMailSender,
 ) -> AppState {
-    let runtime_config = Arc::new(RuntimeConfig::new());
-    runtime_config
-        .reload(&db)
+    let (state, flow_worker) = state_and_flow_worker(database, config, mailbox).await;
+    tokio::spawn(flow_worker.run(std::future::pending()));
+    state
+}
+
+/// The test state and the account flows' worker, not yet running, for tests that run it as
+/// startup does (the role's components).
+pub async fn setup_state_and_flow_worker(
+    database: TestDatabase,
+    config: Arc<Config>,
+) -> (AppState, FlowWorker) {
+    state_and_flow_worker(database, config, MemoryMailSender::default()).await
+}
+
+async fn state_and_flow_worker(
+    database: TestDatabase,
+    config: Arc<Config>,
+    mailbox: MemoryMailSender,
+) -> (AppState, FlowWorker) {
+    let TestDatabase { db, ready, clock } = database;
+    let system_config = system_config_store(&ready);
+    let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
+        .expect("the test mail outbox store should connect");
+    let db_handles = aster_forge_db::DbHandles::single(db);
+    let audit_store = AuditLogStore::connect(&ready, db_handles.clone())
+        .expect("the test audit store should connect");
+    crate::services::ops::config::ensure_defaults(&system_config)
         .await
-        .expect("runtime config should load in test state");
+        .expect("test defaults should seed");
+    let runtime_config = Arc::new(
+        RuntimeConfig::load_at_startup(
+            system_config
+                .list_all()
+                .await
+                .expect("test settings should list"),
+        )
+        .expect("the seeded settings should load in test state"),
+    );
     let cache = aster_forge_cache::create_cache(
         &config.cache,
         aster_forge_cache::CacheBackendFailurePolicy::ReturnError,
@@ -82,21 +136,55 @@ pub async fn setup_state_with_config(
     )
     .await
     .expect("the test rate limiter should start");
-    let accounts = account_kernel(&db, &config, &runtime_config, Arc::clone(&cache)).await;
+    let audit_writer = Arc::new(AuditWriter::new(audit_store.clone()));
+    let mail_sender = mailbox.sender();
+    let mail_outbox = mail_outbox(
+        mail_outbox_store.clone(),
+        OutboxMailHandler::new(OutboxMailHandlerParts {
+            runtime_config: Arc::clone(&runtime_config),
+            system_config: system_config.clone(),
+            mail_sender: Arc::clone(&mail_sender),
+            audit_writer: Arc::clone(&audit_writer),
+            audit_store: audit_store.clone(),
+        }),
+    );
+    let (accounts, flow_worker) = AccountKernel::connect(
+        &ready,
+        AccountKernelInputs {
+            auth: &config.auth,
+            master_key: &config.secrets.master_key,
+            runtime_config: &runtime_config,
+            runtime_id: RuntimeId::generate(),
+            audit_store: &audit_store,
+            mail_wakeup: mail_outbox.wakeup().clone(),
+            rate_limit_enabled: config.rate_limit.enabled,
+            cache: Arc::clone(&cache),
+            time_source: Arc::new(aster_forge_utils::time::SystemClock),
+        },
+    )
+    .await
+    .expect("the account kernel should connect in test state");
 
     let state = AppState::from_parts(AppStateParts {
-        db_handles: aster_forge_db::DbHandles::single(db.clone()),
+        db_handles,
         config: config.clone(),
         runtime_config,
         cache,
         texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
             .expect("test object storage should initialize"),
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-            "aster_yggdrasil",
-        ),
+        mail_sender,
+        config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: Arc::new(AuditWriter::new(db)),
+        audit_writer,
+        audit_store,
+        system_config,
+        mail_outbox_store,
+        clock,
+        runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore::connect(&ready, ())
+            .expect("the test runtime lease store should connect"),
+        scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
+            .expect("the test scheduled task store should connect"),
+        mail_outbox,
         rate_limiter,
         accounts,
     })
@@ -111,52 +199,105 @@ pub async fn setup_state_with_config(
         .await
         .expect("test audit writer should start");
 
-    state
-}
-
-/// The fixed master key tests seal the providers' client secrets with.
-pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::ClientSecretKeys {
-    aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
-        aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY).expect("the test master key is valid"),
-    )
+    (state, flow_worker)
 }
 
 /// The master key of every test configuration and database.
 pub const TEST_MASTER_KEY: &str =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// Forge's account kernel on a migrated test database, as startup connects it. Running the
-/// migrations again finds nothing to apply and gives the verified `ForgeReady`.
-pub async fn account_kernel(
-    db: &sea_orm::DatabaseConnection,
-    config: &Config,
-    runtime_config: &RuntimeConfig,
-    cache: Arc<dyn aster_forge_cache::CacheBackend>,
-) -> AccountKernel {
-    let ready = aster_yggdrasil_migration::Migrator::run(
-        db,
-        crate::runtime::clock::system_clock(),
-        &client_secret_keys(),
+/// The fixed keys tests seal the providers' client secrets with.
+pub fn client_secret_keys() -> aster_yggdrasil_migration::provider_secrets::ClientSecretKeys {
+    aster_yggdrasil_migration::provider_secrets::ClientSecretKeys::new(
+        aster_forge_crypto::MasterKey::new(TEST_MASTER_KEY).expect("the test master key is valid"),
     )
-    .await
-    .expect("the migrated test database should verify");
-    AccountKernel::connect(
-        &ready,
-        AccountKernelInputs {
-            auth: &config.auth,
-            registration_window: registration_window(runtime_config)
-                .expect("the default activation lifetime is a registration window"),
-            rate_limit_enabled: config.rate_limit.enabled,
-            cache,
-            time_source: Arc::new(aster_forge_utils::time::SystemClock),
+}
+
+/// The password of every account [`create_account`] makes.
+pub const TEST_ACCOUNT_PASSWORD: &str = "test-account-password-1";
+
+/// An active account with its profile row, as an administrator creates one (the address assumed,
+/// no password change due), its password [`TEST_ACCOUNT_PASSWORD`]. `username` follows
+/// Yggdrasil's username policy (4 to 16 ASCII letters, digits, `-` and `_`).
+pub async fn create_account(
+    state: &AppState,
+    username: &str,
+    email: &str,
+    role: aster_yggdrasil_model::types::user::UserRole,
+) -> AccountUser {
+    use aster_forge_auth::AuthConnection;
+    use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
+    use aster_forge_validation::email::NormalizedEmail;
+
+    use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
+
+    let username = super::accounts::USERNAME_POLICY
+        .parse(username)
+        .expect("a test username follows the username policy");
+    let email = NormalizedEmail::parse(email).expect("a test address parses");
+    let password = state
+        .accounts()
+        .hasher()
+        .hash_password(TEST_ACCOUNT_PASSWORD)
+        .await
+        .expect("the test password should hash");
+    let accounts = state.accounts().accounts();
+    let id = aster_forge_db::transaction::with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> crate::errors::Result<i64> {
+            let new = NewAccount {
+                username: &username,
+                email: &email,
+                password: &password,
+                standing: NewStanding::Assumed,
+                must_change_password: false,
+            };
+            let Created::Held(created) = accounts.create(auth, new).await? else {
+                panic!("the test account's username and address are free");
+            };
+            let id = created.account().id().get();
+            account_profile_repo::create(
+                &created.auth().transaction(),
+                NewAccountProfile {
+                    id,
+                    role,
+                    display_name: None,
+                    now: created.locked_at(),
+                },
+            )
+            .await?;
+            Ok(id)
         },
     )
     .await
-    .expect("the account kernel should connect in test state")
+    .expect("the test account should be created");
+    AccountUser::find(
+        state.reader_db(),
+        accounts,
+        aster_forge_auth::AccountId::new(id),
+    )
+    .await
+    .expect("the test account should read")
+    .expect("the test account exists")
+}
+
+/// Forge's system config store on a migrated test database, with the product registry, as
+/// startup connects it.
+pub fn system_config_store(ready: &ForgeReady) -> SystemConfigStore {
+    SystemConfigStore::connect(
+        ready,
+        SystemConfigStoreConfig::new(&CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS),
+    )
+    .expect("the test system config store should connect")
 }
 
 /// Connects an in-memory SQLite database and runs all migrations.
-pub async fn connect_in_memory() -> sea_orm::DatabaseConnection {
+pub async fn connect_in_memory() -> TestDatabase {
+    connect_in_memory_with_clock(crate::runtime::clock::system_clock()).await
+}
+
+/// [`connect_in_memory`] whose Forge stores read `clock`, for tests that date rows.
+pub async fn connect_in_memory_with_clock(clock: aster_forge_db::clock::Clock) -> TestDatabase {
     let db = crate::db::connection::open_test_writer(&DatabaseConfig {
         url: "sqlite::memory:".into(),
         pool_size: 1,
@@ -164,12 +305,54 @@ pub async fn connect_in_memory() -> sea_orm::DatabaseConnection {
     })
     .await
     .expect("test database should connect");
-    aster_yggdrasil_migration::Migrator::run(
-        &db,
-        crate::runtime::clock::system_clock(),
-        &crate::runtime::test_support::client_secret_keys(),
+    let ready = aster_yggdrasil_migration::Migrator::run(&db, clock.clone(), &client_secret_keys())
+        .await
+        .expect("test database migration should run");
+    TestDatabase { db, ready, clock }
+}
+
+/// A started audit writer that cannot confirm its records: its table is gone, so the one record
+/// it holds stays unconfirmed past a flush deadline. For shutdown-tail and recovery tests.
+pub async fn failed_audit_writer() -> AuditWriter {
+    use aster_forge_audit::AuditLogCreate;
+    use aster_forge_utils::idempotency_key::IdempotencyKey;
+    use aster_yggdrasil_model::types::audit::AuditEntityType;
+
+    let database = connect_in_memory().await;
+    let store = AuditLogStore::connect(
+        &database.ready,
+        aster_forge_db::DbHandles::single(database.db.clone()),
     )
-    .await
-    .expect("test database migration should run");
-    db
+    .expect("the test audit store should connect");
+    sea_orm::ConnectionTrait::execute_unprepared(&database.db, "DROP TABLE aster_forge_audit_logs")
+        .await
+        .expect("the audit table should drop");
+    let writer = AuditWriter::new(store);
+    writer
+        .start()
+        .await
+        .expect("the test audit writer should start");
+    writer
+        .record(AuditLogCreate {
+            idempotency_key: IdempotencyKey::parse("failed-writer-record")
+                .expect("the test idempotency key should parse"),
+            user_id: 0,
+            action: "server_shutdown".into(),
+            entity_type: AuditEntityType::SystemConfig.as_str().into(),
+            entity_id: None,
+            entity_name: Some("original name".into()),
+            details: Some(r#"{"safe":true}"#.into()),
+            ip_address: None,
+            user_agent: None,
+        })
+        .await
+        .expect("the writer should accept the record");
+    assert!(
+        writer
+            .flush(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
+            .await
+            .is_err(),
+        "a writer without its table must not confirm the record"
+    );
+    writer
 }

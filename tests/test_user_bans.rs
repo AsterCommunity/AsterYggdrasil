@@ -8,7 +8,7 @@ use chrono::{Duration, Utc};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use aster_yggdrasil::entities::{audit_log, user_ban, user_ban_event};
+use aster_yggdrasil::entities::{user_ban, user_ban_event};
 use aster_yggdrasil::services::ops::audit;
 
 async fn create_operator_user<S, B>(
@@ -370,12 +370,11 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
         (audit::AuditAction::AdminUpdateUserBan, ban_id),
         (audit::AuditAction::AdminRevokeUserBan, ban_id),
     ] {
-        let count = audit_log::Entity::find()
-            .filter(audit_log::Column::Action.eq(action))
-            .filter(audit_log::Column::EntityId.eq(entity_id))
-            .count(state.writer_db())
+        let count = common::audit_entries(&state, action)
             .await
-            .unwrap();
+            .iter()
+            .filter(|entry| entry.entity_id == Some(entity_id))
+            .count();
         assert_eq!(count, 1, "{action:?} audit should be written once");
     }
 }

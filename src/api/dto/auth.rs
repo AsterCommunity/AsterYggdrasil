@@ -182,15 +182,6 @@ pub struct RefreshReq {
     pub refresh_token: String,
 }
 
-/// Request body for revoking a session by its refresh token.
-#[derive(Debug, Deserialize, Validate)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct LogoutReq {
-    /// Refresh token of the session to revoke.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
-    pub refresh_token: String,
-}
-
 /// Request body for updating the current user's profile details.
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]

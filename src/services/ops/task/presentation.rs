@@ -37,6 +37,13 @@ fn title_message(payload: &TaskPayload) -> Option<TaskPresentationMessage> {
                 serde_json::Value::String(payload.texture_hash.clone()),
             )]),
         )),
+        TaskPayload::AccountPurge(payload) => Some(message(
+            TaskPresentationCode::AccountPurgeAccount,
+            BTreeMap::from([(
+                "account_id".to_string(),
+                serde_json::Value::from(payload.account_id),
+            )]),
+        )),
     }
 }
 
@@ -300,6 +307,10 @@ mod tests {
             (
                 SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
                 TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
+            ),
+            (
+                SystemRuntimeTaskKind::UnactivatedAccountCleanup,
+                TaskPresentationCode::RuntimeTaskUnactivatedAccountCleanup,
             ),
         ] {
             let presentation = build_task_presentation(

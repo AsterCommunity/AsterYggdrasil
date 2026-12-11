@@ -20,10 +20,13 @@ async fn admin_external_auth_requires_authentication() {
 #[actix_web::test]
 async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
-        r#"["http://localhost:8080"]"#,
-    ));
+    state
+        .runtime_config
+        .values()
+        .apply(common::system_config_model(
+            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
+        ));
     let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
 

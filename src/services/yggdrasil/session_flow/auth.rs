@@ -1,9 +1,10 @@
 use actix_web::HttpRequest;
-
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
-use crate::db::repository::{minecraft_profile_repo, user_repo};
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, SharedRuntimeState};
-use crate::services::{ops::audit, user};
+use aster_forge_auth::accounts::LoginAccount;
+use aster_forge_auth::credentials::{
+    CredentialAttempt, CredentialError, CredentialOutcome, VerifiedCredential,
+};
+use aster_forge_auth::sign_in::FirstFactor;
+use aster_forge_validation::identity::login::LoginIdentifier;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::{
     YggdrasilAuthenticateReq, YggdrasilAuthenticateResp, YggdrasilRefreshReq, YggdrasilRefreshResp,
@@ -11,37 +12,55 @@ use aster_yggdrasil_protocol::{
 };
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
-use super::login::{resolve_login_target, user_info};
+use super::login::{LoginTarget, resolve_login_target, user_info};
 use super::profile_summary;
-use super::token::{
-    active_token, issue_token, refresh_token, refreshable_token, revoke_all_for_user,
-    revoke_by_access_token, selected_profile_for_token,
-};
+use super::token::{self, TokenUse};
+use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
+use crate::db::repository::minecraft_profile_repo;
+use crate::errors::AsterError;
+use crate::runtime::SharedRuntimeState;
+use crate::services::auth::local::RequestClient;
+use crate::services::{ops::audit, user};
+use aster_yggdrasil_model::entities::minecraft_profile;
 
-/// Yggdrasil `POST /authserver/authenticate`: verifies credentials and issues
-/// a fresh access token paired with the client token (generated server-side
-/// when the request omits one). Returns the token pair, the user's available
-/// profiles, and the selected profile when a single profile is bound.
+/// The answer to a launcher's credentials (`authenticate`, `signout`).
+#[derive(Debug)]
+pub enum LauncherSignIn<T> {
+    /// The credentials were accepted.
+    Done(T),
+    /// The identifier and client address are backing off (429): nothing was looked up or
+    /// hashed. Unknown identifiers back off the same way.
+    Backoff {
+        /// Whole seconds until the next attempt is admitted.
+        retry_after_seconds: u64,
+    },
+}
+
+/// A verified launcher login: the account and the profile a profile-name sign-in selected.
+struct VerifiedLogin {
+    verified: VerifiedCredential<LoginAccount, LoginIdentifier>,
+    forced_profile: Option<minecraft_profile::Model>,
+}
+
+/// Yggdrasil `POST /authserver/authenticate`: verifies the credentials through Forge's verifier
+/// and issues a launcher session paired with the client token (generated when the request has
+/// none). Returns the token pair, the account's profiles, and the selected profile when one is
+/// bound.
+///
+/// # Errors
+///
+/// Every refusal is the one invalid-credentials answer: an unknown name, a wrong password, an
+/// account that may not sign in, one that must change its password first, or one banned from
+/// Yggdrasil access.
 pub async fn authenticate<S>(
     state: &S,
     body: YggdrasilAuthenticateReq,
     req: &HttpRequest,
-) -> std::result::Result<YggdrasilAuthenticateResp, YggdrasilError>
+) -> std::result::Result<LauncherSignIn<YggdrasilAuthenticateResp>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
-    tracing::debug!(
-        identifier_len = body.username.len(),
-        has_client_token = body
-            .client_token
-            .as_ref()
-            .is_some_and(|token| !token.trim().is_empty()),
-        request_user = body.request_user,
-        has_agent = body.agent.is_some(),
-        "starting yggdrasil authenticate"
-    );
     if body.username.trim().is_empty() || body.password.is_empty() {
-        tracing::debug!("yggdrasil authenticate rejected because credentials were empty");
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
     if let Some(agent) = body.agent.as_ref()
@@ -56,60 +75,62 @@ where
     }
 
     let policy = state.runtime_config().yggdrasil();
-    let login_target = verify_login(state, &body.username, &body.password, &policy).await?;
-
-    let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), login_target.user.id)
+    let client = RequestClient::of(state, req);
+    let login = match verify_login(state, &body.username, &body.password, &policy, &client).await? {
+        LauncherSignIn::Done(login) => login,
+        LauncherSignIn::Backoff {
+            retry_after_seconds,
+        } => {
+            return Ok(LauncherSignIn::Backoff {
+                retry_after_seconds,
+            });
+        }
+    };
+    let account = login.verified.account().account().clone();
+    let user_id = account.id().get();
+    let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), user_id)
         .await
         .map_err(YggdrasilError::from)?;
-    let selected_profile_id = login_target
+    let selected_profile = login
         .forced_profile
-        .as_ref()
-        .map(|profile| profile.id)
-        .or_else(|| {
-            if profiles.len() == 1 {
-                profiles.first().map(|profile| profile.id)
-            } else {
-                None
-            }
+        .clone()
+        .or_else(|| match profiles.as_slice() {
+            [only] => Some(only.clone()),
+            _ => None,
         });
-    tracing::debug!(
-        user_id = login_target.user.id,
-        available_profile_count = profiles.len(),
-        selected_profile_id,
-        forced_profile = login_target.forced_profile.is_some(),
-        "yggdrasil authenticate profile selection resolved"
-    );
-
     let client_token = body
         .client_token
         .filter(|token| !token.trim().is_empty())
         .unwrap_or_else(aster_forge_utils::id::new_short_token);
-    let issued = issue_token(
+    let Some(access_token) = token::issue(
         state,
-        login_target.user.id,
+        &FirstFactor::password(&login.verified),
         &client_token,
-        selected_profile_id,
+        selected_profile.as_ref().map(|profile| profile.id),
         &policy,
-        req,
+        &client,
     )
-    .await?;
-    tracing::debug!(
-        user_id = login_target.user.id,
-        token_id = issued.token_id,
-        selected_profile_id,
-        "yggdrasil authenticate issued token"
-    );
+    .await
+    .map_err(YggdrasilError::from)?
+    else {
+        tracing::debug!(
+            user_id,
+            "yggdrasil authenticate refused: the account may not sign in now"
+        );
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+    };
+    if login.verified.needs_rehash() {
+        crate::services::auth::local::rehash_after_sign_in(state, &login.verified, &body.password)
+            .await;
+    }
 
-    let selected_profile = selected_profile_id
-        .and_then(|id| profiles.iter().find(|profile| profile.id == id))
-        .cloned();
-    let ctx = audit::AuditContext::from_request(req, login_target.user.id);
+    let ctx = audit::AuditContext::from_request(req, user_id);
     audit::log_with_details(
         state,
         &ctx,
         audit::AuditAction::YggdrasilAuthenticate,
         audit::AuditEntityType::YggdrasilToken,
-        Some(issued.token_id),
+        None,
         selected_profile
             .as_ref()
             .map(|profile| profile.name.as_str()),
@@ -128,19 +149,23 @@ where
     )
     .await;
 
-    Ok(YggdrasilAuthenticateResp {
-        access_token: issued.access_token,
+    Ok(LauncherSignIn::Done(YggdrasilAuthenticateResp {
+        access_token,
         client_token,
         available_profiles: profiles.iter().map(profile_summary).collect(),
         selected_profile: selected_profile.as_ref().map(profile_summary),
-        user: body.request_user.then(|| user_info(&login_target.user)),
-    })
+        user: body.request_user.then(|| user_info(&account)),
+    }))
 }
 
-/// Yggdrasil `POST /authserver/refresh`: exchanges a still-valid access
-/// token for a new one under the same client token. A profile may be bound
-/// via `selectedProfile` only while the token has none yet; launchers use
-/// this to pick up a renamed profile.
+/// Yggdrasil `POST /authserver/refresh`: rotates a live (or temporarily invalid) session's token
+/// under the same client token. A profile may be selected via `selectedProfile` only while the
+/// session has none yet; launchers use this to pick up a renamed profile.
+///
+/// # Errors
+///
+/// [`YggdrasilErrorKind::InvalidToken`] for a session that is not live or was refreshed
+/// concurrently; the profile errors for a refused selection.
 pub async fn refresh<S>(
     state: &S,
     body: YggdrasilRefreshReq,
@@ -149,38 +174,16 @@ pub async fn refresh<S>(
 where
     S: SharedRuntimeState,
 {
-    tracing::debug!(
-        has_client_token = body
-            .client_token
-            .as_ref()
-            .is_some_and(|token| !token.trim().is_empty()),
-        has_selected_profile = body.selected_profile.is_some(),
-        request_user = body.request_user,
-        "starting yggdrasil token refresh"
-    );
-    let existing =
-        refreshable_token(state, &body.access_token, body.client_token.as_deref()).await?;
-    let user = user_repo::find_by_id(state.writer_db(), existing.user_id)
-        .await
-        .map_err(YggdrasilError::from)?;
-    if !user.status.is_active() {
-        tracing::debug!(
-            user_id = user.id,
-            token_id = existing.id,
-            status = ?user.status,
-            "yggdrasil refresh rejected inactive user"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
-    }
-
+    let session = token::live(
+        state,
+        &body.access_token,
+        body.client_token.as_deref(),
+        TokenUse::Refresh,
+    )
+    .await?;
+    let user_id = session.user_id();
     let selected_profile_id = if let Some(selected) = body.selected_profile.as_ref() {
-        if existing.selected_profile_id.is_some() {
-            tracing::debug!(
-                user_id = user.id,
-                token_id = existing.id,
-                existing_selected_profile_id = existing.selected_profile_id,
-                "yggdrasil refresh rejected profile reselection"
-            );
+        if session.selected_profile_id().is_some() {
             return Err(YggdrasilError::new(
                 YggdrasilErrorKind::AccessTokenAlreadyHasProfile,
             ));
@@ -189,47 +192,29 @@ where
             .await
             .map_err(YggdrasilError::from)?
         else {
-            tracing::debug!(
-                user_id = user.id,
-                token_id = existing.id,
-                requested_profile_uuid = %selected.id,
-                "yggdrasil refresh rejected missing selected profile"
-            );
             return Err(YggdrasilError::new(YggdrasilErrorKind::ForbiddenProfile));
         };
-        if profile.user_id != user.id {
-            tracing::debug!(
-                user_id = user.id,
-                token_id = existing.id,
-                requested_profile_id = profile.id,
-                requested_profile_owner_id = profile.user_id,
-                "yggdrasil refresh rejected profile owned by another user"
-            );
+        if profile.user_id != user_id {
             return Err(YggdrasilError::new(YggdrasilErrorKind::ForbiddenProfile));
         }
         Some(profile.id)
     } else {
-        existing.selected_profile_id
+        session.selected_profile_id()
     };
 
     let policy = state.runtime_config().yggdrasil();
-    let issued = refresh_token(
+    let Some(access_token) = token::rotate(
         state,
+        &session,
         &body.access_token,
-        user.id,
-        &existing.client_token,
         selected_profile_id,
         &policy,
-        req,
     )
-    .await?;
-    tracing::debug!(
-        user_id = user.id,
-        old_token_id = existing.id,
-        new_token_id = issued.token_id,
-        selected_profile_id,
-        "yggdrasil token refresh issued replacement"
-    );
+    .await
+    .map_err(YggdrasilError::from)?
+    else {
+        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
+    };
 
     let selected_profile = match selected_profile_id {
         Some(id) => Some(
@@ -239,13 +224,13 @@ where
         ),
         None => None,
     };
-    let ctx = audit::AuditContext::from_request(req, user.id);
+    let ctx = audit::AuditContext::from_request(req, user_id);
     audit::log_with_details(
         state,
         &ctx,
         audit::AuditAction::YggdrasilRefreshToken,
         audit::AuditEntityType::YggdrasilToken,
-        Some(issued.token_id),
+        None,
         selected_profile
             .as_ref()
             .map(|profile| profile.name.as_str()),
@@ -263,41 +248,42 @@ where
     .await;
 
     Ok(YggdrasilRefreshResp {
-        access_token: issued.access_token,
-        client_token: existing.client_token,
+        access_token,
+        client_token: session.client_token().to_owned(),
         selected_profile: selected_profile.as_ref().map(profile_summary),
-        user: body.request_user.then(|| user_info(&user)),
+        user: body.request_user.then(|| user_info(session.account())),
     })
 }
 
-/// Yggdrasil `POST /authserver/validate`: checks that the access token (and,
-/// when provided, the matching client token) is still active. Produces no
-/// body on success.
+/// Yggdrasil `POST /authserver/validate`: checks that the access token (and, when provided, the
+/// matching client token) names a live session. Produces no body on success.
+///
+/// # Errors
+///
+/// [`YggdrasilErrorKind::InvalidToken`] otherwise.
 pub async fn validate<S>(
     state: &S,
     body: YggdrasilTokenReq,
 ) -> std::result::Result<(), YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: SharedRuntimeState,
 {
-    tracing::debug!(
-        has_client_token = body
-            .client_token
-            .as_ref()
-            .is_some_and(|token| !token.trim().is_empty()),
-        "validating yggdrasil token"
-    );
-    let token = active_token(state, &body.access_token, body.client_token.as_deref()).await?;
-    tracing::debug!(
-        token_id = token.id,
-        user_id = token.user_id,
-        "yggdrasil token validated"
-    );
-    Ok(())
+    token::live(
+        state,
+        &body.access_token,
+        body.client_token.as_deref(),
+        TokenUse::Act,
+    )
+    .await
+    .map(|_| ())
 }
 
-/// Yggdrasil `POST /authserver/invalidate`: revokes the access token without
-/// requiring it to be valid; when a client token is supplied it must match.
+/// Yggdrasil `POST /authserver/invalidate`: revokes the access token's session if it is live;
+/// any other token is a no-op, as the protocol asks.
+///
+/// # Errors
+///
+/// The internal error of a failed write.
 pub async fn invalidate<S>(
     state: &S,
     body: YggdrasilTokenReq,
@@ -305,93 +291,76 @@ pub async fn invalidate<S>(
 where
     S: SharedRuntimeState,
 {
-    tracing::debug!(
-        has_client_token = body
-            .client_token
-            .as_ref()
-            .is_some_and(|token| !token.trim().is_empty()),
-        "invalidating yggdrasil token"
-    );
-    let token = active_token(state, &body.access_token, None).await.ok();
-    let profile = selected_profile_for_token(state, token.as_ref()).await?;
-    revoke_by_access_token(state, &body.access_token).await?;
-    tracing::debug!(
-        token_id = token.as_ref().map(|token| token.id),
-        user_id = token.as_ref().map(|token| token.user_id),
-        selected_profile_id = token.as_ref().and_then(|token| token.selected_profile_id),
-        "yggdrasil token invalidation completed"
-    );
-    if let Some(token) = token {
-        let ctx = audit::AuditContext {
-            user_id: token.user_id,
-            ip_address: None,
-            user_agent: None,
-        };
-        audit::log_with_details(
-            state,
-            &ctx,
-            audit::AuditAction::YggdrasilInvalidateToken,
-            audit::AuditEntityType::YggdrasilToken,
-            Some(token.id),
-            profile.as_ref().map(|profile| profile.name.as_str()),
-            || {
-                audit::details(audit::YggdrasilTokenAuditDetails {
-                    profile_uuid: profile.as_ref().map(|profile| profile.uuid.as_str()),
-                    profile_name: profile.as_ref().map(|profile| profile.name.as_str()),
-                })
-            },
-        )
-        .await;
-    }
+    let Some(session) = token::revoke(state, &body.access_token)
+        .await
+        .map_err(YggdrasilError::from)?
+    else {
+        return Ok(());
+    };
+    let profile = token::selected_profile(state, Some(&session))
+        .await
+        .map_err(YggdrasilError::from)?;
+    let ctx = audit::AuditContext {
+        user_id: session.user_id(),
+        ip_address: None,
+        user_agent: None,
+    };
+    audit::log_with_details(
+        state,
+        &ctx,
+        audit::AuditAction::YggdrasilInvalidateToken,
+        audit::AuditEntityType::YggdrasilToken,
+        None,
+        profile.as_ref().map(|profile| profile.name.as_str()),
+        || {
+            audit::details(audit::YggdrasilTokenAuditDetails {
+                profile_uuid: profile.as_ref().map(|profile| profile.uuid.as_str()),
+                profile_name: profile.as_ref().map(|profile| profile.name.as_str()),
+            })
+        },
+    )
+    .await;
     Ok(())
 }
 
-/// Yggdrasil `POST /authserver/signout`: verifies username and password
-/// directly (no access token) and revokes all tokens issued to the user.
+/// Yggdrasil `POST /authserver/signout`: verifies the credentials (no access token) and revokes
+/// every launcher session of the account; panel sessions stay.
+///
+/// # Errors
+///
+/// The same invalid-credentials answer as [`authenticate`].
 pub async fn signout<S>(
     state: &S,
     username: &str,
     password: &str,
-) -> std::result::Result<(), YggdrasilError>
+    req: &HttpRequest,
+) -> std::result::Result<LauncherSignIn<()>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
-    tracing::debug!(
-        identifier_len = username.len(),
-        "starting yggdrasil signout"
-    );
     let policy = state.runtime_config().yggdrasil();
-    let login_target = resolve_login_target(state, username, &policy).await?;
-    if !login_target.user.status.is_active() {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            status = ?login_target.user.status,
-            "yggdrasil signout rejected inactive user"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if !crate::services::auth::local::verify_user_password(
-        state,
-        password,
-        &login_target.user.password_hash,
-    )
-    .await
-    .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil signout rejected password mismatch"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-
-    revoke_all_for_user(state, login_target.user.id).await?;
+    let client = RequestClient::of(state, req);
+    let login = match verify_login(state, username, password, &policy, &client).await? {
+        LauncherSignIn::Done(login) => login,
+        LauncherSignIn::Backoff {
+            retry_after_seconds,
+        } => {
+            return Ok(LauncherSignIn::Backoff {
+                retry_after_seconds,
+            });
+        }
+    };
+    let account = login.verified.account().account();
+    let revoked = token::revoke_all(state, account.id())
+        .await
+        .map_err(YggdrasilError::from)?;
     tracing::debug!(
-        user_id = login_target.user.id,
-        "yggdrasil signout revoked user tokens"
+        user_id = account.id().get(),
+        revoked,
+        "yggdrasil signout revoked launcher sessions"
     );
     let ctx = audit::AuditContext {
-        user_id: login_target.user.id,
+        user_id: account.id().get(),
         ip_address: None,
         user_agent: None,
     };
@@ -400,8 +369,8 @@ where
         &ctx,
         audit::AuditAction::YggdrasilSignout,
         audit::AuditEntityType::User,
-        Some(login_target.user.id),
-        Some(&login_target.user.username),
+        Some(account.id().get()),
+        Some(account.username()),
         || {
             audit::details(audit::LoginAuditDetails {
                 identifier: username,
@@ -409,81 +378,86 @@ where
         },
     )
     .await;
-    Ok(())
+    Ok(LauncherSignIn::Done(()))
 }
 
-/// Resolves the login target and checks the password, then account state.
-///
-/// Every rejection is the same `InvalidCredentials`, and every path costs one
-/// Argon2 verification: unknown identifiers burn a dummy hash, and the
-/// password is verified before the account state is consulted, so neither
-/// timing nor response reveals whether an account exists, is disabled,
-/// pending activation, or banned from Yggdrasil access.
-///
-/// The failure backoff counts only unknown identifiers and wrong passwords
-/// (the two cases an attacker cannot tell apart). A correct password clears
-/// it before the account policy is checked, so a disabled, pending, or
-/// banned owner who knows the password is rejected without being pushed
-/// into backoff that would outlive reactivation.
+/// Verifies a launcher's credentials through Forge's verifier, with its backoff (keyed by the
+/// identifier the password is verified for, and the client address), then refuses an account
+/// banned from Yggdrasil access. Every refusal is the one invalid-credentials answer; whether the
+/// account may sign in at all is decided when its session is issued, under its lock.
 async fn verify_login<S>(
     state: &S,
-    identifier: &str,
+    submitted: &str,
     password: &str,
     policy: &RuntimeYggdrasilPolicy,
-) -> std::result::Result<super::login::LoginTarget, YggdrasilError>
+    client: &RequestClient,
+) -> std::result::Result<LauncherSignIn<VerifiedLogin>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
-    let login_target = match resolve_login_target(state, identifier, policy).await {
-        Ok(login_target) => login_target,
-        Err(error) => {
-            if error.kind() == YggdrasilErrorKind::InvalidCredentials {
-                crate::services::auth::local::burn_dummy_password(state).await;
-                crate::services::auth::login_backoff::record_failure(state, identifier).await;
-            }
-            return Err(error);
+    let LoginTarget {
+        identifier,
+        forced_profile,
+    } = resolve_login_target(state, submitted, policy)
+        .await
+        .map_err(YggdrasilError::from)?;
+    let kernel = state.accounts();
+    let outcome = kernel
+        .credentials()
+        .verify(
+            CredentialAttempt {
+                identifier: &identifier,
+                password,
+                source: client.backoff_source().map_err(YggdrasilError::from)?,
+            },
+            |identifier: &LoginIdentifier| {
+                let identifier = identifier.clone();
+                let (accounts, db) = (kernel.accounts().clone(), state.writer_db().clone());
+                async move { accounts.find_login_in(&db, &identifier).await }
+            },
+        )
+        .await
+        .map_err(credential_error)?;
+    let verified = match outcome {
+        CredentialOutcome::Accepted(verified) => verified,
+        CredentialOutcome::Rejected(rejection) => {
+            tracing::debug!(
+                reason = rejection.reason().as_str(),
+                "yggdrasil credentials refused"
+            );
+            return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+        }
+        CredentialOutcome::Backoff {
+            retry_after_seconds,
+        } => {
+            return Ok(LauncherSignIn::Backoff {
+                retry_after_seconds,
+            });
         }
     };
-    if !crate::services::auth::local::verify_user_password(
-        state,
-        password,
-        &login_target.user.password_hash,
-    )
-    .await
-    .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected password mismatch"
-        );
-        crate::services::auth::login_backoff::record_failure(state, identifier).await;
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    crate::services::auth::login_backoff::clear(state, identifier).await;
-    if !login_target.user.status.is_active() {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            status = ?login_target.user.status,
-            "yggdrasil authenticate rejected inactive user"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if login_target.user.email_verified_at.is_none() {
-        tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected pending email activation"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-    if user::ban::is_user_banned(state, login_target.user.id, capability::yggdrasil::ACCESS)
+    let user_id = verified.account().account().id().get();
+    if user::ban::is_user_banned(state, user_id, capability::yggdrasil::ACCESS)
         .await
         .map_err(YggdrasilError::from)?
     {
         tracing::debug!(
-            user_id = login_target.user.id,
-            "yggdrasil authenticate rejected because user is banned from yggdrasil access"
+            user_id,
+            "yggdrasil credentials refused: banned from Yggdrasil access"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
-    Ok(login_target)
+    Ok(LauncherSignIn::Done(VerifiedLogin {
+        verified,
+        forced_profile,
+    }))
+}
+
+/// The verifier's error: the lookup's database error or the hash workers'.
+fn credential_error(
+    error: CredentialError<aster_forge_auth::accounts::AccountStoreError>,
+) -> YggdrasilError {
+    YggdrasilError::from(match error {
+        CredentialError::Lookup(error) => AsterError::from(error),
+        other => AsterError::internal_error(format!("password verification: {other}")),
+    })
 }

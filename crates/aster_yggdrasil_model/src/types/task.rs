@@ -112,6 +112,9 @@ pub enum BackgroundTaskKind {
     /// Generates the preview image for an uploaded texture.
     #[sea_orm(string_value = "texture_preview_generate")]
     TexturePreviewGenerate,
+    /// Removes a deleted account's content (its Minecraft profiles, textures and profile row).
+    #[sea_orm(string_value = "account_purge")]
+    AccountPurge,
 }
 
 impl BackgroundTaskKind {
@@ -120,6 +123,7 @@ impl BackgroundTaskKind {
         match self {
             Self::SystemRuntime => "system_runtime",
             Self::TexturePreviewGenerate => "texture_preview_generate",
+            Self::AccountPurge => "account_purge",
         }
     }
 }

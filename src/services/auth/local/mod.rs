@@ -4,6 +4,7 @@
 
 pub mod shared;
 
+mod access_review;
 mod activation;
 mod email_change;
 mod flow_policy;
@@ -15,9 +16,8 @@ mod sign_in;
 mod signed_in;
 mod tokens;
 
-pub use activation::{
-    ActivationOutcome, confirm_activation, remove_unactivated_accounts, request_activation,
-};
+pub use access_review::finish_access_review;
+pub use activation::{ActivationOutcome, confirm_activation, request_activation};
 pub use email_change::{
     EmailChangeConfirmed, EmailChangeRequested, cancel_email_change, confirm_email_change,
     request_email_change, resend_email_change,
@@ -40,7 +40,7 @@ pub use shared::{
     AuthUserInfo, auth_request_user_info, auth_user_info, validate_email, validate_password,
     validate_username,
 };
-pub(crate) use sign_in::{FactorRecheck, RequestClient, bundle, issue_panel_session};
+pub(crate) use sign_in::{FactorRecheck, RequestClient, issue_panel_session, rehash_after_sign_in};
 pub use sign_in::{PasswordSignIn, refresh, sign_in_with_password, sign_out};
 pub use signed_in::{SignedInUser, current_session, current_user};
 pub(crate) use tokens::user_agent;

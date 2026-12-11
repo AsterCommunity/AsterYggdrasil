@@ -30,7 +30,7 @@ pub async fn list_public_texture_library_cursor<S>(
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
 ) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let limit = limit.clamp(1, 100);
@@ -55,7 +55,7 @@ pub async fn get_public_texture_library_texture<S>(
     texture_id: i64,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     if texture_id <= 0 {
@@ -95,7 +95,7 @@ pub async fn copy_public_texture_to_wardrobe<S>(
     display_name: Option<NullablePatch<String>>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
@@ -167,7 +167,7 @@ where
             // and a private source must not yield a wardrobe copy that
             // shares its storage key. Copy from the locked model, not the
             // stale snapshot.
-            crate::db::repository::user_repo::lock_by_id(txn, user_id).await?;
+            crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
             let source = minecraft_texture_repo::lock_by_id(txn, source.id)
                 .await?
                 .filter(|locked| locked.visibility == MinecraftTextureVisibility::Public)

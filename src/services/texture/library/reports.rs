@@ -32,7 +32,7 @@ pub async fn create_texture_library_report<S>(
     message: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(
@@ -71,7 +71,7 @@ pub async fn list_admin_texture_library_reports_cursor<S>(
     cursor: Option<(DateTime<Utc>, i64)>,
 ) -> Result<CursorPage<TextureReportInfo, DateTimeIdCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let page = minecraft_texture_report_repo::list_cursor(state.reader_db(), limit, filter, cursor)
         .await?;
@@ -98,7 +98,7 @@ pub async fn get_admin_texture_library_report<S>(
     report_id: i64,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let report = admin_texture_report(state, report_id).await?;
     texture_report_info(state, &report).await
@@ -113,7 +113,7 @@ pub async fn accept_texture_library_report<S>(
     admin_note: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
@@ -193,7 +193,7 @@ pub async fn reject_texture_library_report<S>(
     admin_note: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;

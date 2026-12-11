@@ -54,8 +54,6 @@ pub enum SystemRuntimeTaskKind {
     AuthSessionCleanup,
     /// Expires stalled external auth login/link flows.
     ExternalAuthFlowCleanup,
-    /// Hands persisted outbox mail to the SMTP sender.
-    MailOutboxDispatch,
     /// Deletes audit log rows past the retention window.
     AuditCleanup,
     /// Deletes expired task records and their temp artifacts.
@@ -66,8 +64,12 @@ pub enum SystemRuntimeTaskKind {
     YggdrasilStorageConsistencyCheck,
     /// Removes orphaned texture objects left by failed uploads.
     YggdrasilTextureCleanup,
-    /// Deletes expired contact verification tokens.
+    /// Deletes expired contact verification tokens. No longer scheduled: Forge's account flows
+    /// own the links; kept so stored runs still decode.
     ContactVerificationTokenCleanup,
+    /// Removes the accounts whose registration window ended without an activation, and frees
+    /// the names their registrations held.
+    UnactivatedAccountCleanup,
 }
 
 aster_forge_tasks::runtime_task_registry! {
@@ -94,11 +96,6 @@ aster_forge_tasks::runtime_task_registry! {
                 wire: "external-auth-flow-cleanup",
                 display: "External auth flow cleanup",
                 presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskExternalAuthFlowCleanup,
-            },
-            super::SystemRuntimeTaskKind::MailOutboxDispatch => {
-                wire: "mail-outbox-dispatch",
-                display: "Mail outbox dispatch",
-                presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskMailOutboxDispatch,
             },
             super::SystemRuntimeTaskKind::AuditCleanup => {
                 wire: "audit-cleanup",
@@ -130,14 +127,19 @@ aster_forge_tasks::runtime_task_registry! {
                 display: "Contact verification token cleanup",
                 presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
             },
+            super::SystemRuntimeTaskKind::UnactivatedAccountCleanup => {
+                wire: "unactivated-account-cleanup",
+                display: "Unactivated account cleanup",
+                presentation: crate::services::ops::task::types::TaskPresentationCode::RuntimeTaskUnactivatedAccountCleanup,
+            },
         }
     }
 }
 
 impl SystemRuntimeTaskKind {
     /// Canonical wire name used in stored payloads (e.g. `system-health-check`).
-    pub const fn as_str(self) -> &'static str {
-        system_runtime_task_registry::as_str(self)
+    pub fn as_str(self) -> &'static str {
+        system_runtime_task_registry::wire_value(self).as_str()
     }
 
     /// Human-readable name shown in admin task listings.
@@ -164,8 +166,8 @@ pub(crate) fn registered_system_runtime_tasks() -> &'static [SystemRuntimeTaskDe
 }
 
 impl aster_forge_tasks::RegisteredRuntimeTaskKind for SystemRuntimeTaskKind {
-    fn as_str(self) -> &'static str {
-        Self::as_str(self)
+    fn wire_value(self) -> &'static aster_forge_tasks::ScheduledTaskName {
+        system_runtime_task_registry::wire_value(self)
     }
 
     fn display_name(self) -> &'static str {
@@ -324,7 +326,7 @@ pub async fn record_scheduled_runtime_task_run(
     outcome: &RuntimeTaskRunOutcome,
 ) -> Result<Option<background_task::Model>> {
     let dedupe_key = aster_forge_tasks::scheduled_task_dedupe_key(
-        "aster_yggdrasil",
+        &crate::config::PRODUCT_NAMESPACE,
         task_name.as_str(),
         scheduled_at,
     )?;
@@ -345,7 +347,7 @@ async fn record_runtime_task_run_with_dedupe_key(
     started_at: DateTime<Utc>,
     finished_at: DateTime<Utc>,
     outcome: &RuntimeTaskRunOutcome,
-    dedupe_key: Option<aster_forge_tasks::TaskDedupeKey>,
+    dedupe_key: Option<aster_forge_utils::idempotency_key::IdempotencyKey>,
 ) -> Result<Option<background_task::Model>> {
     if !outcome.should_record() {
         return Ok(None);
@@ -381,7 +383,7 @@ async fn record_runtime_task_run_with_dedupe_key(
                 next_run_at: finished_at,
                 started_at,
                 finished_at,
-                expires_at: task_expiration_from(state, finished_at),
+                expires_at: task_expiration_from(state.runtime_config(), finished_at),
             },
         )
         .await?
@@ -416,7 +418,7 @@ async fn record_runtime_task_run_with_dedupe_key(
         create = create.status_text(summary);
     }
 
-    let task = insert_typed_task_record(state, state.writer_db(), create).await?;
+    let task = insert_typed_task_record(state.runtime_config(), state.writer_db(), create).await?;
     Ok(Some(task))
 }
 
@@ -450,54 +452,7 @@ mod tests {
     use chrono::{Duration, Utc};
 
     async fn test_state() -> crate::runtime::AppState {
-        let db_cfg = aster_forge_db::DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        };
-        let db = crate::db::connection::open_test_writer(&db_cfg)
-            .await
-            .expect("runtime task test database should connect");
-        aster_yggdrasil_migration::Migrator::run(
-            &db,
-            crate::runtime::clock::system_clock(),
-            &crate::runtime::test_support::client_secret_keys(),
-        )
-        .await
-        .expect("runtime task test migrations should run");
-        crate::services::ops::config::ensure_defaults(&db)
-            .await
-            .expect("runtime task test defaults should seed");
-
-        let runtime_config = std::sync::Arc::new(crate::config::RuntimeConfig::new());
-        runtime_config
-            .reload(&db)
-            .await
-            .expect("runtime task config should reload");
-        let config = std::sync::Arc::new(crate::config::Config {
-            database: db_cfg,
-            cache: aster_forge_cache::CacheConfig {
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        let cache = aster_forge_cache::create_cache(&config.cache).await;
-        let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("object storage should initialize");
-        crate::runtime::AppState::from_parts(crate::runtime::AppStateParts {
-            audit_writer: std::sync::Arc::new(aster_forge_audit::AuditWriter::new(db.clone())),
-            db_handles: aster_forge_db::DbHandles::single(db),
-            config,
-            runtime_config,
-            cache,
-            texture_storage,
-            mail_sender: aster_forge_mail::memory_sender(),
-            config_sync: aster_forge_config::system::ConfigSyncRuntime::disabled_for_test(
-                "aster_yggdrasil",
-            ),
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
-        })
-        .expect("runtime task test AppState should build")
+        crate::runtime::test_support::setup_state().await
     }
 
     fn health(status: RuntimeSystemHealthStatus) -> RuntimeSystemHealthResult {
@@ -674,7 +629,7 @@ mod tests {
             second.dedupe_key.as_deref(),
             Some(
                 aster_forge_tasks::scheduled_task_dedupe_key(
-                    "aster_yggdrasil",
+                    &crate::config::PRODUCT_NAMESPACE,
                     SystemRuntimeTaskKind::AuditCleanup.as_str(),
                     scheduled_at,
                 )
@@ -786,13 +741,13 @@ mod wire_tests {
             SystemRuntimeTaskKind::SystemHealthCheck,
             SystemRuntimeTaskKind::AuthSessionCleanup,
             SystemRuntimeTaskKind::ExternalAuthFlowCleanup,
-            SystemRuntimeTaskKind::MailOutboxDispatch,
             SystemRuntimeTaskKind::AuditCleanup,
             SystemRuntimeTaskKind::TaskCleanup,
             SystemRuntimeTaskKind::YggdrasilTokenCleanup,
             SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
             SystemRuntimeTaskKind::YggdrasilTextureCleanup,
             SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
+            SystemRuntimeTaskKind::UnactivatedAccountCleanup,
         ];
         let mut seen = std::collections::HashSet::new();
         for kind in kinds {

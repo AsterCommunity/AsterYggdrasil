@@ -1,4 +1,8 @@
 //! User invitation registration service.
+//!
+//! TODO(forge-683): invitations become a Forge account flow (the link goes only to the invitee's
+//! mailbox and accepting proves it); replace this service, its repository and entity then, and
+//! build nothing new on them until.
 
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::{ConnectionTrait, Set};
@@ -12,9 +16,8 @@ use crate::config::site_url;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_invitation_repo;
 use crate::errors::{AsterError, Result};
-use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::USERNAME_POLICY;
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{DatabaseRuntimeState, MailRuntimeState, SharedRuntimeState};
 use crate::services::auth::local;
 use crate::services::mail::template::{MailTemplatePayload, format_mail_duration_seconds};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
@@ -22,6 +25,8 @@ use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_crypto as hash;
 use aster_forge_db::transaction::with_transaction;
+use aster_forge_mail::MailSupersede;
+use aster_forge_utils::idempotency_key::IdempotencyKey;
 use aster_forge_utils::numbers::u64_to_i64;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::login::LoginIdentifier;
@@ -86,7 +91,7 @@ pub async fn create_invitation<S>(
     invited_by: i64,
 ) -> Result<AdminUserInvitationInfo>
 where
-    S: SharedRuntimeState,
+    S: SharedRuntimeState + MailRuntimeState,
 {
     let email = NormalizedEmail::parse(email.trim())
         .map_err(|_| AsterError::validation_error("email address is invalid"))?
@@ -98,7 +103,7 @@ where
     let now = Utc::now();
     let ttl_secs = u64_to_i64(
         AUTH_USER_INVITATION_TTL_SECS
-            .read(state.runtime_config().values())
+            .read(&**state.runtime_config().values())
             .map_err(|error| AsterError::internal_error(format!("invitation lifetime: {error}")))?
             .as_secs(),
         "user invitation ttl",
@@ -133,18 +138,19 @@ where
             )
             .await?;
 
-            crate::services::mail::outbox::enqueue(
-                txn,
+            let mail = MailTemplatePayload::user_invitation(
+                &email,
+                &invitation_url,
+                &site_name,
+                &expires_in,
+            )
+            .outbox_create(
+                IdempotencyKey::parse(&format!("user-invitation-{}", invitation.id))?,
                 &email,
                 None,
-                MailTemplatePayload::user_invitation(
-                    &email,
-                    &invitation_url,
-                    &site_name,
-                    &expires_in,
-                ),
-            )
-            .await?;
+                MailSupersede::Never,
+            )?;
+            state.mail_outbox_store().create_in(txn, mail).await?;
 
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).
@@ -152,6 +158,7 @@ where
             created
         })
         .await?;
+    state.mail_outbox_wakeup().notify();
 
     Ok(to_admin_info(invitation, Some(invitation_url), true))
 }
@@ -456,7 +463,8 @@ mod tests {
 
     #[test]
     fn invitation_url_points_into_the_app() {
-        let runtime_config = RuntimeConfig::new();
+        let runtime_config =
+            RuntimeConfig::load_at_startup(Vec::new()).expect("the default settings should load");
         assert_eq!(invitation_url(&runtime_config, "tok"), "/app/invite/tok");
     }
 }

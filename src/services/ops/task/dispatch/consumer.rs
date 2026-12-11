@@ -10,13 +10,13 @@ use std::time::Duration;
 use crate::errors::Result;
 use crate::runtime::AppState;
 use actix_web::web;
-use aster_forge_tasks::{BackgroundTasks, TaskConsumer, TaskLease, TaskRuntimeStatus};
+use aster_forge_tasks::{TaskConsumer, TaskLease};
 use tokio_util::sync::CancellationToken;
 
 use super::claim::claim_due_for_lane;
 use super::execute::BackgroundTaskExecutionStore;
 use super::lane::{TASK_LANES, TaskLane, TaskLaneConfig, task_lane_configs};
-use super::{claimed_task_execution_config, refresh_pending_metric};
+use super::{ClaimedTaskExecutionHooks, claimed_task_execution_config, refresh_pending_metric};
 
 /// Forge task-consumer adapter for the single Fallback lane: claims due queue
 /// tasks through the transactional claim store and executes each claim under
@@ -26,6 +26,7 @@ use super::{claimed_task_execution_config, refresh_pending_metric};
 pub struct FallbackTaskConsumer {
     state: web::Data<AppState>,
     lane: TaskLane,
+    execution: ClaimedTaskExecutionHooks,
     refresh_gate: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
@@ -33,12 +34,16 @@ const PENDING_METRIC_REFRESH_TIMEOUT_SECS: u64 = 5;
 
 impl FallbackTaskConsumer {
     /// Builds the Fallback lane consumer on top of the shared app state.
-    pub fn new(state: web::Data<AppState>) -> Self {
-        Self {
+    ///
+    /// # Errors
+    /// Returns the task error when the heartbeat cannot renew the lease in time.
+    pub fn new(state: web::Data<AppState>) -> Result<Self> {
+        Ok(Self {
             state,
             lane: TASK_LANES[0],
+            execution: claimed_task_execution_config()?,
             refresh_gate: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
-        }
+        })
     }
 
     fn config(&self) -> TaskLaneConfig {
@@ -55,7 +60,6 @@ impl FallbackTaskConsumer {
     }
 }
 
-#[async_trait::async_trait]
 impl TaskConsumer for FallbackTaskConsumer {
     type Task = (
         aster_yggdrasil_model::entities::background_task::Model,
@@ -69,7 +73,8 @@ impl TaskConsumer for FallbackTaskConsumer {
 
     fn poll_interval(&self) -> Duration {
         Duration::from_secs(
-            (self.state.runtime_config,)
+            self.state
+                .runtime_config
                 .operations()
                 .background_task_dispatch_interval_secs,
         )
@@ -77,7 +82,8 @@ impl TaskConsumer for FallbackTaskConsumer {
 
     fn idle_max_interval(&self) -> Duration {
         Duration::from_secs(
-            (self.state.runtime_config,)
+            self.state
+                .runtime_config
                 .operations()
                 .background_task_dispatch_idle_max_interval_secs,
         )
@@ -137,7 +143,7 @@ impl TaskConsumer for FallbackTaskConsumer {
             task,
             lease,
             cancel,
-            claimed_task_execution_config(),
+            self.execution.clone(),
         )
         .await
     }
@@ -152,31 +158,5 @@ impl TaskConsumer for FallbackTaskConsumer {
         )
         .await?;
         Ok(())
-    }
-}
-
-/// Number of queue consumers equals the number of configured lanes (one Fallback).
-pub fn consumer_statuses() -> Vec<TaskRuntimeStatus> {
-    TASK_LANES
-        .iter()
-        .map(|_| TaskRuntimeStatus::default())
-        .collect()
-}
-
-/// Spawns one independent consumer runner per lane onto the shutdown graph.
-pub fn spawn_consumers(
-    state: web::Data<AppState>,
-    statuses: Vec<TaskRuntimeStatus>,
-    stop: CancellationToken,
-    tasks: &mut BackgroundTasks,
-) {
-    for (lane, status) in TASK_LANES.into_iter().zip(statuses) {
-        let consumer = FallbackTaskConsumer::new(state.clone());
-        let stop = stop.clone();
-        let config = state.config.worker.consumer_config();
-        tasks.push(async move {
-            let report = aster_forge_tasks::run_task_consumer(consumer, stop, config, status).await;
-            tracing::info!(?lane, ?report, "task lane consumer stopped");
-        });
     }
 }

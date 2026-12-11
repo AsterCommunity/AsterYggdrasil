@@ -1,9 +1,7 @@
-use chrono::Utc;
-use sea_orm::DatabaseConnection;
-
 use super::context::AuditContext;
-use crate::config::RuntimeConfig;
-use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState};
+use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState};
+use aster_forge_audit::AuditLogCreate;
+use aster_forge_utils::idempotency_key::{IdempotencyKey, IdempotencyKeyError};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 /// Checks the runtime configuration's audit recording allowlist for one
@@ -12,37 +10,17 @@ pub fn should_record<S: RuntimeConfigRuntimeState>(state: &S, action: AuditActio
     state.runtime_config().audit_log().should_record(action)
 }
 
-/// [`should_record`] variant taking the runtime configuration explicitly, for
-/// call sites that hold a config reference instead of full runtime state.
-pub fn should_record_with_config(runtime_config: &RuntimeConfig, action: AuditAction) -> bool {
-    runtime_config.audit_log().should_record(action)
-}
-
-/// Audit record skeleton for the lazy-details entry points; details JSON is
-/// built only after the allowlist check passes.
-#[derive(Clone, Copy)]
-pub struct AuditLogInput<'a> {
-    /// Actor identity and request metadata.
-    pub ctx: &'a AuditContext,
-    /// Audited action kind.
-    pub action: AuditAction,
-    /// Entity class the action targeted.
-    pub entity_type: AuditEntityType,
-    /// ID of the targeted entity row, when the action addresses one.
-    pub entity_id: Option<i64>,
-    /// Human-readable entity name captured at write time.
-    pub entity_name: Option<&'a str>,
-}
-
-fn audit_log_request(
+pub(super) fn audit_log_request(
     ctx: &AuditContext,
     action: AuditAction,
     entity_type: AuditEntityType,
     entity_id: Option<i64>,
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
-) -> aster_forge_db::AuditLogCreate {
-    aster_forge_db::AuditLogCreate {
+) -> Result<AuditLogCreate, IdempotencyKeyError> {
+    Ok(AuditLogCreate {
+        // One key per audited event: the writer retries a batch under the same key.
+        idempotency_key: IdempotencyKey::parse(&uuid::Uuid::new_v4().to_string())?,
         user_id: ctx.user_id,
         action: action.as_str().to_string(),
         entity_type: entity_type.as_str().to_string(),
@@ -51,8 +29,7 @@ fn audit_log_request(
         details: details.map(|value| value.to_string()),
         ip_address: ctx.ip_address.clone(),
         user_agent: ctx.user_agent.clone(),
-        created_at: Utc::now(),
-    }
+    })
 }
 
 async fn record_prechecked<S: AuditRuntimeState>(
@@ -64,7 +41,14 @@ async fn record_prechecked<S: AuditRuntimeState>(
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
 ) {
-    let request = audit_log_request(ctx, action, entity_type, entity_id, entity_name, details);
+    let request = match audit_log_request(ctx, action, entity_type, entity_id, entity_name, details)
+    {
+        Ok(request) => request,
+        Err(error) => {
+            tracing::warn!(?error, action = action.as_str(), "audit record key refused");
+            return;
+        }
+    };
 
     // Admission is best-effort: overflow records fall back to direct writes inside
     // the writer, and the shutdown drain reconciles whatever remains queued.
@@ -73,25 +57,6 @@ async fn record_prechecked<S: AuditRuntimeState>(
             ?error,
             action = action.as_str(),
             "audit record admission failed"
-        );
-    }
-}
-
-async fn record_prechecked_with_db(
-    db: &DatabaseConnection,
-    ctx: &AuditContext,
-    action: AuditAction,
-    entity_type: AuditEntityType,
-    entity_id: Option<i64>,
-    entity_name: Option<&str>,
-    details: Option<serde_json::Value>,
-) {
-    let request = audit_log_request(ctx, action, entity_type, entity_id, entity_name, details);
-    if let Err(error) = aster_forge_db::create_audit_log_row(db, request).await {
-        tracing::warn!(
-            ?error,
-            action = action.as_str(),
-            "direct audit write failed"
         );
     }
 }
@@ -107,7 +72,7 @@ pub async fn log<S>(
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
 ) where
-    S: SharedRuntimeState,
+    S: AuditRuntimeState + RuntimeConfigRuntimeState,
 {
     if !should_record(state, action) {
         return;
@@ -125,35 +90,6 @@ pub async fn log<S>(
     .await;
 }
 
-/// Writes one audit entry directly to the given database connection, skipping
-/// the buffered writer. Intended for in-transaction paths that must not lose
-/// the record when the writer queue is unavailable; details JSON is built
-/// lazily only after the allowlist check passes.
-pub async fn log_with_db_and_config<F>(
-    db: &DatabaseConnection,
-    runtime_config: &RuntimeConfig,
-    input: AuditLogInput<'_>,
-    details: F,
-) where
-    F: FnOnce() -> Option<serde_json::Value>,
-{
-    if !should_record_with_config(runtime_config, input.action) {
-        return;
-    }
-
-    let details = details();
-    record_prechecked_with_db(
-        db,
-        input.ctx,
-        input.action,
-        input.entity_type,
-        input.entity_id,
-        input.entity_name,
-        details,
-    )
-    .await;
-}
-
 /// [`log`] variant building the details JSON lazily, so serialization cost is
 /// only paid for actions the allowlist admits.
 pub async fn log_with_details<S, F>(
@@ -165,7 +101,7 @@ pub async fn log_with_details<S, F>(
     entity_name: Option<&str>,
     details: F,
 ) where
-    S: SharedRuntimeState,
+    S: AuditRuntimeState + RuntimeConfigRuntimeState,
     F: FnOnce() -> Option<serde_json::Value>,
 {
     if !should_record(state, action) {

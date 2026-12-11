@@ -89,6 +89,35 @@ pub async fn change_password(
 
 #[aster_forge_api_docs_macros::path(
     post,
+    path = "/api/v1/auth/access-review/finish",
+    tag = "auth",
+    operation_id = "finish_access_review",
+    responses(
+        (status = 200, description = "Review finished; this session goes on with fresh cookies and every other session ended", body = inline(ApiResponse<local::AuthTokenResponse>)),
+        (status = 401, description = "The session ended; sign in again"),
+        (status = 409, description = "No access review is due"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Finishes the access review a password reset opened: every other session of the account and
+/// its pending second-factor sign-ins end, and this session goes on with new auth cookies.
+pub async fn finish_access_review(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+) -> Result<HttpResponse> {
+    if access_cookie_token(&req).is_some() {
+        ensure_cookie_write_allowed(state.get_ref(), &req)?;
+    }
+    let user = local::current_session(state.get_ref(), &req).await?;
+    let proof = aster_forge_auth::sessions::AccessReviewProof::new(user.live())
+        .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
+    let session = local::finish_access_review(state.get_ref(), &proof, &req).await?;
+    authenticated_response(state.get_ref(), session)
+}
+
+#[aster_forge_api_docs_macros::path(
+    post,
     path = "/api/v1/auth/login",
     tag = "auth",
     operation_id = "login",

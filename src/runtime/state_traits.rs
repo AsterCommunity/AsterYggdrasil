@@ -6,7 +6,7 @@ use crate::config::{Config, RuntimeConfig};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
-use aster_forge_mail::MailSender;
+use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 
@@ -120,6 +120,12 @@ impl<T> SharedRuntimeState for T where
 pub trait MailRuntimeState: SharedRuntimeState {
     /// Outbound mail client built from runtime SMTP configuration.
     fn mail_sender(&self) -> &Arc<dyn MailSender>;
+
+    /// Forge's mail outbox store: queue mail with `create_in` in the business transaction.
+    fn mail_outbox_store(&self) -> &MailOutboxStore;
+
+    /// The outbox consumer's wakeup: notify it after a transaction that queued mail commits.
+    fn mail_outbox_wakeup(&self) -> &aster_forge_tasks::TaskWakeup;
 }
 
 /// Capability for participating in background task dispatch.
@@ -212,6 +218,14 @@ impl YggdrasilSessionForwardRuntimeState for AppState {
 impl MailRuntimeState for AppState {
     fn mail_sender(&self) -> &Arc<dyn MailSender> {
         self.mail_sender()
+    }
+
+    fn mail_outbox_store(&self) -> &MailOutboxStore {
+        self.mail_outbox_store()
+    }
+
+    fn mail_outbox_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
+        self.mail_outbox_wakeup()
     }
 }
 

@@ -55,6 +55,12 @@ type AuthState = {
 	// unreachable-server state instead of the misleading stale-session one.
 	bootOffline: boolean;
 	isAuthenticated: boolean;
+	/**
+	 * The session is restricted to reviewing the account's access (after a password reset)
+	 * until the review is finished; the token responses say so, and the flag lives as long as
+	 * the browser session.
+	 */
+	accessReviewRequired: boolean;
 	isAdmin: boolean;
 	isOperator: boolean;
 	operatorScopes: PermissionId[];
@@ -89,6 +95,16 @@ type AuthState = {
 		currentPassword: string,
 		newPassword: string,
 	) => Promise<void>;
+	/**
+	 * Sets the new password with a reset link. Resolves `true` when the reset signed the
+	 * account in (restricted to the access review), `false` when it may sign in later.
+	 */
+	confirmPasswordReset: (
+		token: string,
+		newPassword: string,
+	) => Promise<boolean>;
+	/** Finishes the access review: every other session ends, this one goes on in full. */
+	finishAccessReview: () => Promise<void>;
 	acceptInvitation: (
 		token: string,
 		username: string,
@@ -242,6 +258,27 @@ function persistExpiresAt(expiresAt: number | null) {
 	}
 }
 
+function readStoredAccessReview(): boolean {
+	try {
+		return readStorageItem("session", STORAGE_KEYS.authAccessReview) === "1";
+	} catch {
+		return false;
+	}
+}
+
+function persistAccessReview(required: boolean) {
+	try {
+		if (required) {
+			writeStorageItem("session", STORAGE_KEYS.authAccessReview, "1");
+		} else {
+			removeStorageItem("session", STORAGE_KEYS.authAccessReview);
+		}
+	} catch {
+		// Storage failures should not break cookie-backed auth; the server still refuses
+		// every other route with `auth.access_review_required`.
+	}
+}
+
 function expiresAtFromToken(
 	response: Pick<AuthTokenResponse, "expires_in">,
 ): number | null {
@@ -252,11 +289,17 @@ function expiresAtFromToken(
 	return Date.now() + expiresIn * 1000;
 }
 
-function persistSession(
-	response: Pick<AuthTokenResponse, "expires_in">,
-): number | null {
+/**
+ * A token response: the access lifetime and, where the route answers one, the
+ * session's restriction (a registration's response has none: its session is full).
+ */
+type TokenResponse = Pick<AuthTokenResponse, "expires_in"> &
+	Partial<Pick<AuthTokenResponse, "status">>;
+
+function persistSession(response: TokenResponse): number | null {
 	const expiresAt = expiresAtFromToken(response);
 	persistExpiresAt(expiresAt);
+	persistAccessReview(response.status === "access_review_required");
 	return expiresAt;
 }
 
@@ -264,12 +307,14 @@ function clearPersistedAuth() {
 	clearLegacyTokenStorage();
 	persistUser(null);
 	persistExpiresAt(null);
+	persistAccessReview(false);
 }
 
 function authStateFromUser(user: AuthUserInfo | null) {
 	return {
 		user,
 		...deriveAuthFlags(user),
+		accessReviewRequired: user !== null && readStoredAccessReview(),
 	};
 }
 
@@ -296,7 +341,7 @@ function setAuthenticatedState(
 
 async function syncUserAfterTokenResponse(
 	set: (state: Partial<AuthState>) => void,
-	response: Pick<AuthTokenResponse, "expires_in">,
+	response: TokenResponse,
 ) {
 	const expiresAt = persistSession(response);
 	const user = await authService.me();
@@ -430,6 +475,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	isAuthStale: Boolean(initialUser),
 	bootOffline: false,
 	isAuthenticated: initialFlags.isAuthenticated,
+	accessReviewRequired: initialUser !== null && readStoredAccessReview(),
 	isAdmin: initialFlags.isAdmin,
 	isOperator: initialFlags.isOperator,
 	operatorScopes: initialFlags.operatorScopes,
@@ -544,6 +590,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 			current_password: currentPassword,
 			new_password: newPassword,
 		});
+		await syncUserAfterTokenResponse(set, response);
+	},
+	async confirmPasswordReset(token, newPassword) {
+		const response = await authService.confirmPasswordReset({
+			token,
+			new_password: newPassword,
+		});
+		if (!response.session) return false;
+		await syncUserAfterTokenResponse(set, response.session);
+		return true;
+	},
+	async finishAccessReview() {
+		let response: AuthTokenResponse;
+		try {
+			response = await authService.finishAccessReview();
+		} catch (error) {
+			// No review is due (finished in another tab, say): the session goes on as it is.
+			if (
+				error instanceof ApiError &&
+				error.code === "auth.access_review_not_due"
+			) {
+				persistAccessReview(false);
+				set({ accessReviewRequired: false });
+				return;
+			}
+			throw error;
+		}
 		await syncUserAfterTokenResponse(set, response);
 	},
 	async acceptInvitation(token, username, password, captcha) {

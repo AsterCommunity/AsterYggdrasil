@@ -4,9 +4,7 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::entities::audit_log;
 use aster_yggdrasil::services::ops::audit;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::Value;
 
 const ROUTE: &str = "/api/v1/admin/yggdrasil/session-forward-servers";
@@ -423,13 +421,16 @@ async fn audit_entry_by_name(
     state: &aster_yggdrasil::runtime::AppState,
     action: audit::AuditAction,
     entity_name: &str,
-) -> audit_log::Model {
-    audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(action))
-        .filter(audit_log::Column::EntityName.eq(entity_name))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
+) -> audit::AuditLogEntry {
+    let filters = audit::AuditLogFilters {
+        action: Some(action.as_str().to_string()),
+        ..audit::AuditLogFilters::default()
+    };
+    // Newest first, so the first match is the latest entry under that name.
+    audit::recent(state, filters, 200)
         .await
         .expect("audit query should succeed")
+        .into_iter()
+        .find(|entry| entry.entity_name.as_deref() == Some(entity_name))
         .expect("audit entry should exist")
 }

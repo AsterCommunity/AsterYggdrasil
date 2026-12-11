@@ -172,7 +172,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
     if verified.needs_rehash() {
-        rehash(state, &verified, password).await;
+        rehash_after_sign_in(state, &verified, password).await;
     }
     let audit_ctx = audit::AuditContext::from_request(req, bundle.user.id);
     audit::log(
@@ -408,7 +408,7 @@ pub(crate) async fn bundle<S: SharedRuntimeState>(
 
 /// Stores a stronger hash of the password that just signed in. Best effort: a failure keeps the
 /// old hash, which still verifies, and is logged.
-async fn rehash<S: SharedRuntimeState>(
+pub(crate) async fn rehash_after_sign_in<S: SharedRuntimeState>(
     state: &S,
     verified: &aster_forge_auth::credentials::VerifiedCredential<
         aster_forge_auth::accounts::LoginAccount,

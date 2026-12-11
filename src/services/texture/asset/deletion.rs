@@ -21,10 +21,9 @@ use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRunt
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user;
-use aster_forge_db::transaction::with_transaction_effects;
+use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
-use sea_orm::DatabaseTransaction;
 
 use crate::services::texture::*;
 
@@ -54,7 +53,7 @@ pub(in crate::services::texture) type DeletedAsset = (
 /// release in `effects`. Returns `None` when the asset is gone or the guard
 /// rejects it.
 pub(in crate::services::texture) async fn delete_asset_on(
-    txn: &DatabaseTransaction,
+    txn: &impl InTransaction,
     effects: &mut CommitEffects,
     texture_id: i64,
     guard: AssetDeletionGuard,
@@ -122,7 +121,7 @@ where
 /// asset gateway uses, so concurrent unbind and asset deletion cannot
 /// deadlock on PostgreSQL/MySQL.
 async fn unbind_profile_texture_on(
-    txn: &DatabaseTransaction,
+    txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile_id: i64,
     texture_type: MinecraftTextureType,
@@ -314,7 +313,7 @@ where
 /// the caller's transaction, collecting assets that become unreferenced.
 /// Returns the bindings that were removed.
 pub(crate) async fn delete_all_textures_for_profile_on(
-    txn: &DatabaseTransaction,
+    txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile_id: i64,
 ) -> Result<Vec<minecraft_profile_texture_repo::ProfileTexture>> {
@@ -356,7 +355,7 @@ pub(crate) struct DeletedUserAssets {
 /// otherwise remove the leftovers without decrementing their blob reference
 /// counts, leaking the stored objects forever.
 pub(crate) async fn delete_all_assets_for_user_on(
-    txn: &DatabaseTransaction,
+    txn: &impl InTransaction,
     effects: &mut CommitEffects,
     user_id: i64,
 ) -> Result<DeletedUserAssets> {

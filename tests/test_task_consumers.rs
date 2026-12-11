@@ -138,19 +138,12 @@ async fn unstarted_claim_releases_back_to_retry_under_original_token() {
 }
 
 async fn set_quota(state: &aster_yggdrasil::runtime::AppState, limit: usize) {
-    aster_yggdrasil::db::repository::system_config_repo::upsert(
-        state.writer_db(),
+    common::store_setting(
+        state,
         aster_yggdrasil::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
         &limit.to_string(),
-        0,
     )
-    .await
-    .expect("quota config should upsert");
-    state
-        .runtime_config()
-        .reload(state.writer_db())
-        .await
-        .expect("quota reload should succeed");
+    .await;
 }
 
 #[actix_web::test]

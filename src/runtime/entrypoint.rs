@@ -21,6 +21,6 @@ pub async fn run(
         .map_err(|error| io::Error::other(error.to_string()))?;
     let metrics = bootstrap.state.metrics().clone();
     let audit_writer = bootstrap.state.audit_writer().clone();
-    let result = crate::runtime::assembly::run(bootstrap.state, role).await;
+    let result = crate::runtime::assembly::run(bootstrap.state, bootstrap.flow_worker, role).await;
     crate::runtime::shutdown::finish_runtime(result, &audit_writer, &metrics).await
 }

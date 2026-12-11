@@ -23,11 +23,11 @@ use super::{AdminUpdateUserInput, AdminUserInfo, account_status, get_user};
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{account_profile_repo, user_operator_scope_repo};
 use crate::errors::{AsterError, Result};
-use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::USERNAME_POLICY;
+use crate::runtime::{MailRuntimeState, SharedRuntimeState};
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
-use crate::services::user::admin_guard::{self, GuardedAction};
+use crate::services::user::admin_guard::{self, GuardVerdict, GuardedAction};
 
 /// The role and scopes an update leaves, from the stored ones and the request: operator scopes
 /// make an operator (an `admin` request with scopes is downgraded), a plain user has none.
@@ -189,7 +189,7 @@ pub async fn update_user<S>(
     info: &AuditRequestInfo,
 ) -> Result<AdminUserInfo>
 where
-    S: SharedRuntimeState,
+    S: SharedRuntimeState + MailRuntimeState,
 {
     let parsed = ParsedChanges::parse(state, &input).await?;
     let changes = parsed.changes();
@@ -226,8 +226,9 @@ where
                 )?;
                 if profile.role == UserRole::Admin
                     && role != UserRole::Admin
-                    && !admin_guard::allows_in(&txn, accounts, target, GuardedAction::Demote)
+                    && admin_guard::verdict_in(&txn, accounts, target, GuardedAction::Demote)
                         .await?
+                        == GuardVerdict::LastAdministrator
                 {
                     return Ok(Answer::Refused(last_administrator()));
                 }

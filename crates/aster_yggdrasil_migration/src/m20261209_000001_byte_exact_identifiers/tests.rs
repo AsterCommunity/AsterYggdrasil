@@ -27,7 +27,7 @@ async fn identifier_columns_are_byte_exact_after_the_upgrade() {
         for (table, column) in [
             ("minecraft_texture_blobs", "hash"),
             ("minecraft_texture_blobs", "storage_key"),
-            ("yggdrasil_tokens", "client_token"),
+            ("yggdrasil_session_forward_servers", "base_url"),
         ] {
             let row = db
                 .query_one_raw(Statement::from_sql_and_values(

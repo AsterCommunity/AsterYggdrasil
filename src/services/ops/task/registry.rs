@@ -9,7 +9,8 @@ use aster_yggdrasil_model::types::task::BackgroundTaskKind;
 
 use super::dispatch::TaskLane;
 use super::spec::{
-    ErasedBackgroundTaskSpec, SystemRuntimeTask, TaskProcessFuture, TexturePreviewGenerateTask,
+    AccountPurgeTask, ErasedBackgroundTaskSpec, SystemRuntimeTask, TaskProcessFuture,
+    TexturePreviewGenerateTask,
 };
 use super::types::{TaskPayload, TaskResult};
 
@@ -27,11 +28,13 @@ aster_forge_tasks::task_registry! {
         specs {
             SYSTEM_RUNTIME: super::SystemRuntimeTask => aster_yggdrasil_model::types::task::BackgroundTaskKind::SystemRuntime,
             TEXTURE_PREVIEW_GENERATE: super::TexturePreviewGenerateTask => aster_yggdrasil_model::types::task::BackgroundTaskKind::TexturePreviewGenerate,
+            ACCOUNT_PURGE: super::AccountPurgeTask => aster_yggdrasil_model::types::task::BackgroundTaskKind::AccountPurge,
         }
         lanes {
             crate::services::ops::task::dispatch::TaskLane::Fallback => [
                 aster_yggdrasil_model::types::task::BackgroundTaskKind::SystemRuntime,
                 aster_yggdrasil_model::types::task::BackgroundTaskKind::TexturePreviewGenerate,
+                aster_yggdrasil_model::types::task::BackgroundTaskKind::AccountPurge,
             ],
         }
     }
@@ -68,8 +71,12 @@ pub(super) fn process_task<'a>(
     spec_for_kind(task.kind).process(state, task, context)
 }
 
-pub(super) fn initial_task_steps(kind: BackgroundTaskKind) -> Vec<aster_forge_tasks::TaskStepInfo> {
-    initial_task_steps_from_specs(spec_for_kind(kind).step_specs())
+/// The task's steps as created at `at`, all pending.
+pub(super) fn initial_task_steps(
+    kind: BackgroundTaskKind,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Vec<aster_forge_tasks::TaskStepInfo> {
+    initial_task_steps_from_specs(spec_for_kind(kind).step_specs(), at)
 }
 
 pub(super) fn max_attempts(runtime_config: &RuntimeConfig, kind: BackgroundTaskKind) -> i32 {

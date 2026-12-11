@@ -26,7 +26,7 @@ pub use admin::{
 };
 pub use auth::{
     AcceptUserInvitationReq, ActionMessageResp, ActivateAccountReq, ChangePasswordReq, CheckResp,
-    ConfirmEmailChangeReq, LoginReq, LogoutReq, LogoutResp, PasskeyLoginFinishReq,
+    ConfirmEmailChangeReq, LoginReq, LogoutResp, PasskeyLoginFinishReq,
     PasskeyLoginStartReq, PasskeyRegisterFinishReq, PasskeyRegisterStartReq,
     PasswordResetConfirmReq, PasswordResetPreviewQuery, PasswordResetRequestReq, PatchPasskeyReq,
     PublicCaptchaPolicyResp, RefreshReq, RegisterReq, RequestEmailChangeReq,

@@ -1088,7 +1088,7 @@ pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<Text
 /// invalidation side effects. Deleting the row and releasing its blob
 /// reference are two statements, so it takes a transaction.
 pub(crate) async fn delete_by_id_admin(
-    db: &DatabaseTransaction,
+    db: &impl aster_forge_db::transaction::InTransaction,
     id: i64,
 ) -> Result<Option<TextureAsset>> {
     let Some(texture) = find_by_id(db, id).await? else {
@@ -1157,8 +1157,7 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
 #[cfg(test)]
 mod tests {
     use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
-    use crate::db::repository::{texture_blob_repo, user_repo};
-    use aster_forge_db::DatabaseConfig;
+    use crate::db::repository::texture_blob_repo;
     use aster_yggdrasil_model::entities::minecraft_texture;
     use aster_yggdrasil_model::types::{
         user::UserRole,
@@ -1166,35 +1165,17 @@ mod tests {
     };
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 
-    async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
-            url: "sqlite::memory:".into(),
-            pool_size: 1,
-            retry_count: 0,
-        })
-        .await
-        .expect("texture repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::run(
-            &db,
-            crate::runtime::clock::system_clock(),
-            &crate::runtime::test_support::client_secret_keys(),
-        )
-        .await
-        .expect("texture repo test migrations should succeed");
-        db
-    }
-
-    async fn owner(db: &sea_orm::DatabaseConnection) -> i64 {
-        user_repo::create(
-            db,
-            "texture-repo-owner",
+    /// A migrated test state and the account that owns the textures.
+    async fn state_and_owner() -> (crate::runtime::AppState, i64) {
+        let state = crate::runtime::test_support::setup_state().await;
+        let owner = crate::runtime::test_support::create_account(
+            &state,
+            "texture-owner",
             "texture-repo-owner@example.test",
-            "hash",
             UserRole::User,
         )
-        .await
-        .unwrap()
-        .id
+        .await;
+        (state, owner.id())
     }
 
     async fn blob(db: &sea_orm::DatabaseConnection, hash: &str) -> i64 {
@@ -1226,8 +1207,8 @@ mod tests {
 
     #[tokio::test]
     async fn ranked_reload_keeps_the_listing_filters_and_rank_order() {
-        let db = build_test_db().await;
-        let user_id = owner(&db).await;
+        let (state, user_id) = state_and_owner().await;
+        let db = state.writer_db().clone();
         let shared = blob(&db, "ee55").await;
         let mut ids = Vec::new();
         for visibility in [
@@ -1275,8 +1256,8 @@ mod tests {
 
     #[tokio::test]
     async fn listings_join_each_asset_with_its_blob() {
-        let db = build_test_db().await;
-        let user_id = owner(&db).await;
+        let (state, user_id) = state_and_owner().await;
+        let db = state.writer_db().clone();
         let shared = blob(&db, "aa11").await;
         let other = blob(&db, "bb22").await;
         let mut expected = Vec::new();
@@ -1308,8 +1289,8 @@ mod tests {
 
     #[tokio::test]
     async fn create_on_retired_blob_is_a_retryable_conflict() {
-        let db = build_test_db().await;
-        let user_id = owner(&db).await;
+        let (state, user_id) = state_and_owner().await;
+        let db = state.writer_db().clone();
 
         let claimed = blob(&db, "cc33").await;
         assert!(

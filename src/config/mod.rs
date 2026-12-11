@@ -50,7 +50,7 @@ pub mod setting_error;
 /// Site URL derivation and normalization helpers.
 pub mod site_url;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 /// Public texture library settings.
 pub mod texture_library;
 /// Server-side texture rendering/preview configuration helpers.
