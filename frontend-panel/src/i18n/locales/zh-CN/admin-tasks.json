@@ -69,7 +69,8 @@
 			},
 			"kind": {
 				"system_runtime": "系统运行时任务",
-				"texture_preview_generate": "材质预览生成"
+				"texture_preview_generate": "材质预览生成",
+				"account_purge": "已删除账号清理"
 			},
 			"presentation": {
 				"runtime_task_audit_cleanup": "审计日志清理",
@@ -85,6 +86,7 @@
 				"runtime_task_yggdrasil_token_cleanup": "Yggdrasil token 清理",
 				"runtime_task_yggdrasil_texture_cleanup": "Yggdrasil 材质清理",
 				"texture_preview_generate_hash": "材质预览生成",
+				"account_purge_account": "清理已删除账号 #{{account_id}}",
 				"status_text_failed": "失败：{{error}}",
 				"status_text_quiet": "无变化",
 				"status_text_succeeded": "已完成",

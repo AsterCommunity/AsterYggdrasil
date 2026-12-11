@@ -383,7 +383,7 @@ async fn record_runtime_task_run_with_dedupe_key(
                 next_run_at: finished_at,
                 started_at,
                 finished_at,
-                expires_at: task_expiration_from(state, finished_at),
+                expires_at: task_expiration_from(state.runtime_config(), finished_at),
             },
         )
         .await?
@@ -418,7 +418,7 @@ async fn record_runtime_task_run_with_dedupe_key(
         create = create.status_text(summary);
     }
 
-    let task = insert_typed_task_record(state, state.writer_db(), create).await?;
+    let task = insert_typed_task_record(state.runtime_config(), state.writer_db(), create).await?;
     Ok(Some(task))
 }
 

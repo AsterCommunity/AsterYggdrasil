@@ -5,6 +5,7 @@ use super::{
     BackgroundTaskSpec, registry, serialize_task_steps, spec, task_expiration_from,
     truncate_display_name, truncate_error, truncate_status_text,
 };
+use crate::config::RuntimeConfig;
 use crate::db::repository::background_task_repo;
 use crate::errors::Result;
 use crate::runtime::{RuntimeConfigRuntimeState, TaskRuntimeState};
@@ -154,7 +155,7 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
 
     pub(in crate::services::ops::task) fn into_active_model(
         self,
-        state: &impl RuntimeConfigRuntimeState,
+        runtime_config: &RuntimeConfig,
     ) -> Result<background_task::ActiveModel> {
         let payload_json = spec::serialize_payload::<S>(&self.payload)?;
         let steps_json = self.steps_json()?;
@@ -173,10 +174,7 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
             progress_total: Set(self.progress_total),
             status_text: Set(self.status_text.as_deref().map(truncate_status_text)),
             attempt_count: Set(0),
-            max_attempts: Set(registry::max_attempts(
-                state.runtime_config().as_ref(),
-                S::KIND,
-            )),
+            max_attempts: Set(registry::max_attempts(runtime_config, S::KIND)),
             next_run_at: Set(self.next_run_at),
             processing_token: Set(0),
             processing_started_at: Set(None),
@@ -186,7 +184,7 @@ impl<S: BackgroundTaskSpec> TypedTaskCreate<S> {
             finished_at: Set(self.finished_at),
             last_error: Set(self.last_error.as_deref().map(truncate_error)),
             failure_can_retry: Set(self.failure_can_retry),
-            expires_at: Set(task_expiration_from(state, self.expires_at_anchor)),
+            expires_at: Set(task_expiration_from(runtime_config, self.expires_at_anchor)),
             created_at: Set(self.created_at),
             updated_at: Set(self.updated_at),
             ..Default::default()
@@ -198,12 +196,12 @@ pub(in crate::services::ops::task) async fn insert_typed_task_record<
     C: ConnectionTrait,
     S: BackgroundTaskSpec,
 >(
-    state: &impl RuntimeConfigRuntimeState,
+    runtime_config: &RuntimeConfig,
     db: &C,
     request: TypedTaskCreate<S>,
 ) -> Result<background_task::Model> {
     let dedupe_key = request.dedupe_key.clone();
-    let active = request.into_active_model(state)?;
+    let active = request.into_active_model(runtime_config)?;
     tracing::debug!("inserting typed background task record");
     let task = match background_task_repo::create(db, active).await {
         Ok(task) => task,
@@ -243,7 +241,7 @@ pub(in crate::services::ops::task) async fn create_typed_task_record<S: Backgrou
         "creating typed background task record"
     );
     let task = insert_typed_task_record(
-        state,
+        state.runtime_config(),
         state.writer_db(),
         TypedTaskCreate::<S>::new(display_name, payload.clone()).creator_user_id(creator_user_id),
     )

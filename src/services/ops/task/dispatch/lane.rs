@@ -68,7 +68,8 @@ mod tests {
             config.kinds,
             &[
                 BackgroundTaskKind::SystemRuntime,
-                BackgroundTaskKind::TexturePreviewGenerate
+                BackgroundTaskKind::TexturePreviewGenerate,
+                BackgroundTaskKind::AccountPurge
             ]
         );
         assert_eq!(config.cluster_limit, Some(4));

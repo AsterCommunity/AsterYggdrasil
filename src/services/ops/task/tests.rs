@@ -193,7 +193,7 @@ async fn typed_task_create_builds_active_model_with_truncation_and_runtime_defau
     .failure_can_retry(Some(false))
     .result(&result)
     .unwrap()
-    .into_active_model(&state)
+    .into_active_model(state.runtime_config())
     .unwrap();
 
     assert_eq!(active.kind.unwrap(), BackgroundTaskKind::SystemRuntime);
@@ -255,7 +255,7 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
         task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::AuditCleanup),
     };
     let first = insert_typed_task_record(
-        &state,
+        state.runtime_config(),
         state.writer_db(),
         TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task", payload.clone()).dedupe_key(
             aster_forge_utils::idempotency_key::IdempotencyKey::parse(
@@ -268,7 +268,7 @@ async fn insert_typed_task_record_returns_existing_row_for_dedupe_key() {
     .unwrap();
 
     let second = insert_typed_task_record(
-        &state,
+        state.runtime_config(),
         state.writer_db(),
         TypedTaskCreate::<SystemRuntimeTask>::new("Runtime task duplicate", payload).dedupe_key(
             aster_forge_utils::idempotency_key::IdempotencyKey::parse(

@@ -162,7 +162,7 @@ impl aster_forge_tasks::ClaimedTaskExecutionStore<background_task::Model, Backgr
                 attempt_count: failure.attempt_count,
                 last_error: failure.storage_error,
                 finished_at: now,
-                expires_at: task_expiration_from(&self.state, now),
+                expires_at: task_expiration_from(self.state.runtime_config(), now),
                 steps_json: steps_json.as_deref(),
                 failure_can_retry: failure.failure_can_retry,
             },

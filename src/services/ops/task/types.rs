@@ -53,6 +53,8 @@ pub enum TaskPresentationCode {
     /// Title line for a texture preview generation task; params carry the
     /// texture hash being previewed.
     TexturePreviewGenerateHash,
+    /// Title line for the purge of a deleted account; params carry the account id.
+    AccountPurgeAccount,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -122,6 +124,29 @@ pub struct TexturePreviewGenerateTaskResult {
     /// True when an up-to-date preview was already in storage and no render
     /// work was done.
     pub reused_existing: bool,
+}
+
+/// Target of the `account_purge` task: the deleted account whose content goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct AccountPurgeTaskPayload {
+    /// The deleted account's id.
+    pub account_id: i64,
+}
+
+/// What a finished `account_purge` task removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct AccountPurgeTaskResult {
+    /// False when the account was no longer a deleted one to purge (already purged, or
+    /// unknown): nothing was removed.
+    pub purged: bool,
+    /// Minecraft profiles removed.
+    pub profiles: usize,
+    /// Profile-bound textures removed.
+    pub profile_textures: usize,
+    /// Wardrobe textures removed.
+    pub wardrobe_textures: usize,
 }
 
 /// Stored payload identifying which system runtime task a background record
@@ -215,6 +240,8 @@ pub enum TaskPayload {
     SystemRuntime(RuntimeTaskPayload),
     /// A texture preview generation task.
     TexturePreviewGenerate(TexturePreviewGenerateTaskPayload),
+    /// The purge of a deleted account.
+    AccountPurge(AccountPurgeTaskPayload),
 }
 
 /// Typed stored result for a finished background task; variants mirror
@@ -227,6 +254,8 @@ pub enum TaskResult {
     SystemRuntime(RuntimeTaskResult),
     /// Result of a texture preview generation task.
     TexturePreviewGenerate(TexturePreviewGenerateTaskResult),
+    /// Result of an account purge.
+    AccountPurge(AccountPurgeTaskResult),
 }
 
 /// One background task as served to the admin task management API: the task

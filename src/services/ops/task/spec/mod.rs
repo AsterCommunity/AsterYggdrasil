@@ -124,9 +124,11 @@ where
     .map_err(AsterError::from)
 }
 
+pub(crate) mod account_purge;
 pub(crate) mod runtime;
 pub(crate) mod texture_preview;
 
+pub(crate) use account_purge::AccountPurgeTask;
 pub(crate) use runtime::SystemRuntimeTask;
 pub(crate) use texture_preview::TexturePreviewGenerateTask;
 

@@ -4,6 +4,7 @@
     reason = "Task subsystem exposes registry/wire helpers ahead of their dispatch call sites; drop once fully wired."
 )]
 
+pub(crate) mod account_purge;
 mod admin;
 mod create;
 pub(crate) mod dispatch;
@@ -25,6 +26,7 @@ pub(crate) use spec::TexturePreviewGenerateTask;
 use chrono::{Duration, Utc};
 use sea_orm::DatabaseConnection;
 
+use crate::config::RuntimeConfig;
 use crate::db::repository::background_task_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
@@ -246,7 +248,7 @@ pub(in crate::services::ops::task) async fn mark_task_succeeded(
             total,
             status_text: status_text.as_deref(),
             finished_at: now,
-            expires_at: task_expiration_from(state, now),
+            expires_at: task_expiration_from(state.runtime_config(), now),
         },
     )
     .await?
@@ -268,15 +270,12 @@ pub(in crate::services::ops::task) async fn mark_task_succeeded(
     }
 }
 
+/// When a task record finished (or anchored) at `now` expires: the configured task retention.
 pub(super) fn task_expiration_from(
-    state: &impl RuntimeConfigRuntimeState,
+    runtime_config: &RuntimeConfig,
     now: chrono::DateTime<chrono::Utc>,
 ) -> chrono::DateTime<chrono::Utc> {
-    now + Duration::hours(load_task_retention_hours(state))
-}
-
-fn load_task_retention_hours(state: &impl RuntimeConfigRuntimeState) -> i64 {
-    state.runtime_config().operations().task_retention_hours
+    now + Duration::hours(runtime_config.operations().task_retention_hours)
 }
 
 pub(super) fn truncate_display_name(value: &str) -> String {

@@ -69,7 +69,8 @@
 			},
 			"kind": {
 				"system_runtime": "System runtime task",
-				"texture_preview_generate": "Texture preview generation"
+				"texture_preview_generate": "Texture preview generation",
+				"account_purge": "Deleted account purge"
 			},
 			"presentation": {
 				"runtime_task_audit_cleanup": "Audit log cleanup",
@@ -85,6 +86,7 @@
 				"runtime_task_yggdrasil_token_cleanup": "Yggdrasil token cleanup",
 				"runtime_task_yggdrasil_texture_cleanup": "Yggdrasil texture cleanup",
 				"texture_preview_generate_hash": "Texture preview generation",
+				"account_purge_account": "Purge of deleted account #{{account_id}}",
 				"status_text_failed": "Failed: {{error}}",
 				"status_text_quiet": "No changes",
 				"status_text_succeeded": "Succeeded",

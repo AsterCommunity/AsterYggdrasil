@@ -317,11 +317,17 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn account_deleted_in(
         &self,
-        _txn: &AuthTxn<'_, Identity>,
-        _account: &Account,
+        txn: &AuthTxn<'_, Identity>,
+        account: &Account,
     ) -> Result<()> {
-        // TODO(pr4a-purge-task): insert the purge task here (step 3 of PR4a).
-        Ok(())
+        // Step 2 of the deletion, in the deletion's transaction: the purge of the account's
+        // Minecraft profiles, textures and profile row runs as a background task.
+        crate::services::ops::task::account_purge::enqueue_account_purge_in(
+            &self.runtime_config,
+            &txn.transaction(),
+            account.id().get(),
+        )
+        .await
     }
 
     async fn admits_new_address_in(
