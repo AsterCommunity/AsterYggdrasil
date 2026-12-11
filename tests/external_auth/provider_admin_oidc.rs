@@ -1,0 +1,768 @@
+//! The administrators' OIDC provider routes (Google, Microsoft, generic OIDC): kinds, create,
+//! the connection test of a draft, and what each kind pins or refuses.
+
+use actix_web::test;
+use aster_yggdrasil::entities::external_auth_provider;
+use aster_yggdrasil::types::audit::{AuditAction, AuditEntityType};
+use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
+use sea_orm::{ActiveModelTrait, EntityTrait};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::common;
+use crate::external_auth::oidc::*;
+
+#[actix_web::test]
+async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
+    let (mock_provider, server) = start_mock_external_auth_provider().await;
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    let created = create_external_auth_provider(
+        &app,
+        &admin_token,
+        &mock_provider.issuer,
+        true,
+        ExternalAuthAccountCreation::AfterMailConfirmation,
+    )
+    .await;
+    let provider_key = created_provider_key(&created);
+    assert!(Uuid::parse_str(&provider_key).is_ok());
+    assert_eq!(created["data"]["client_secret"], "***REDACTED***");
+    assert_eq!(created["data"]["client_secret_configured"], true);
+    assert_eq!(
+        created["data"]["icon_url"],
+        "/static/external-auth/mock.svg"
+    );
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list_body: Value = test::read_body_json(resp).await;
+    assert_eq!(list_body["data"]["total"], 1);
+    assert_eq!(
+        list_body["data"]["items"][0]["client_secret"],
+        "***REDACTED***"
+    );
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/auth/external-auth/providers")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let public_body: Value = test::read_body_json(resp).await;
+    assert_eq!(public_body["data"]["total"], 1);
+    assert_eq!(public_body["data"]["items"][0]["key"], provider_key);
+    assert_eq!(
+        public_body["data"]["items"][0]["icon_url"],
+        "/static/external-auth/mock.svg"
+    );
+    assert!(
+        public_body["data"]["items"][0]
+            .get("client_secret")
+            .is_none()
+    );
+
+    let provider_id = created["data"]["id"]
+        .as_i64()
+        .expect("provider id should be returned");
+    let req = test::TestRequest::patch()
+        .uri(&format!(
+            "/api/v1/admin/external-auth/providers/{provider_id}"
+        ))
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({ "enabled": false }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/auth/external-auth/providers")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    let public_body: Value = test::read_body_json(resp).await;
+    assert_eq!(public_body["data"]["total"], 0);
+    assert_eq!(public_body["data"]["items"].as_array().unwrap().len(), 0);
+
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn admin_provider_kind_api_drives_create_contract() {
+    let (mock_provider, server) = start_mock_external_auth_provider().await;
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    let req = test::TestRequest::get()
+        .uri("/api/v1/admin/external-auth/provider-kinds")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let kinds = body["data"]
+        .as_array()
+        .expect("provider kind list should be an array");
+    assert_eq!(kinds.len(), 6);
+    let oidc = kinds
+        .iter()
+        .find(|kind| kind["kind"] == "oidc")
+        .expect("OIDC kind should be listed");
+    assert_eq!(oidc["protocol"], "oidc");
+    assert_eq!(oidc["default_scopes"], "openid email profile");
+    assert_eq!(oidc["supports_discovery"], true);
+    assert_eq!(oidc["supports_pkce"], true);
+
+    let generic_oauth2 = kinds
+        .iter()
+        .find(|kind| kind["kind"] == "generic_oauth2")
+        .expect("Generic OAuth2 kind should be listed");
+    assert_eq!(generic_oauth2["protocol"], "oauth2");
+    assert_eq!(generic_oauth2["issuer_url_required"], false);
+    assert_eq!(
+        generic_oauth2["manual_endpoint_configuration_supported"],
+        true
+    );
+    assert_eq!(generic_oauth2["authorization_url_required"], true);
+    assert_eq!(generic_oauth2["token_url_required"], true);
+    assert_eq!(generic_oauth2["userinfo_url_required"], true);
+    assert_eq!(generic_oauth2["supports_discovery"], false);
+
+    let github = kinds
+        .iter()
+        .find(|kind| kind["kind"] == "github")
+        .expect("GitHub kind should be listed");
+    assert_eq!(github["protocol"], "oauth2");
+    assert_eq!(github["default_scopes"], "read:user user:email");
+    assert_eq!(github["issuer_url_required"], false);
+    assert_eq!(github["manual_endpoint_configuration_supported"], false);
+    assert_eq!(github["authorization_url_required"], false);
+    assert_eq!(github["token_url_required"], false);
+    assert_eq!(github["userinfo_url_required"], false);
+    assert_eq!(github["supports_discovery"], false);
+    assert_eq!(github["supports_pkce"], true);
+    assert_eq!(github["supports_email_verified_claim"], false);
+
+    let google = kinds
+        .iter()
+        .find(|kind| kind["kind"] == "google")
+        .expect("Google kind should be listed");
+    assert_eq!(google["protocol"], "oidc");
+    assert_eq!(google["default_scopes"], "openid profile email");
+    assert_eq!(google["issuer_url_required"], false);
+    assert_eq!(google["manual_endpoint_configuration_supported"], false);
+    assert_eq!(google["authorization_url_required"], false);
+    assert_eq!(google["token_url_required"], false);
+    assert_eq!(google["userinfo_url_required"], false);
+    assert_eq!(google["supports_discovery"], true);
+    assert_eq!(google["supports_pkce"], true);
+    assert_eq!(google["supports_email_verified_claim"], true);
+
+    let microsoft = kinds
+        .iter()
+        .find(|kind| kind["kind"] == "microsoft")
+        .expect("Microsoft kind should be listed");
+    assert_eq!(microsoft["protocol"], "oidc");
+    assert_eq!(microsoft["default_scopes"], "openid profile email");
+    assert_eq!(microsoft["issuer_url_required"], false);
+    assert_eq!(microsoft["manual_endpoint_configuration_supported"], false);
+    assert_eq!(microsoft["authorization_url_required"], false);
+    assert_eq!(microsoft["token_url_required"], false);
+    assert_eq!(microsoft["userinfo_url_required"], false);
+    assert_eq!(microsoft["supports_discovery"], true);
+    assert_eq!(microsoft["supports_pkce"], true);
+    assert_eq!(microsoft["supports_email_verified_claim"], false);
+
+    let qq = kinds
+        .iter()
+        .find(|kind| kind["kind"] == "qq")
+        .expect("QQ kind should be listed");
+    assert_eq!(qq["protocol"], "oauth2");
+    assert_eq!(qq["default_scopes"], "get_user_info");
+    assert_eq!(qq["issuer_url_required"], false);
+    assert_eq!(qq["manual_endpoint_configuration_supported"], false);
+    assert_eq!(qq["authorization_url_required"], false);
+    assert_eq!(qq["token_url_required"], false);
+    assert_eq!(qq["userinfo_url_required"], false);
+    assert_eq!(qq["supports_discovery"], false);
+    assert_eq!(qq["supports_pkce"], true);
+    assert_eq!(qq["supports_email_verified_claim"], false);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "oidc",
+            "display_name": "Default Enabled",
+            "issuer_url": mock_provider.issuer,
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let created: Value = test::read_body_json(resp).await;
+    assert_eq!(created["data"]["provider_kind"], "oidc");
+    assert_eq!(created["data"]["protocol"], "oidc");
+    assert_eq!(created["data"]["enabled"], true);
+    assert!(Uuid::parse_str(created["data"]["key"].as_str().unwrap()).is_ok());
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "display_name": "Missing Kind",
+            "issuer_url": mock_provider.issuer,
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn admin_google_provider_pins_production_issuer_and_oidc_defaults() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    // Google is a preset provider: manual authorization endpoints are rejected.
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "google",
+            "display_name": "Google",
+            "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth",
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "google",
+            "display_name": "Google",
+            "client_id": TEST_CLIENT_ID,
+            "client_secret": "super-secret",
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["provider_kind"], "google");
+    assert_eq!(body["data"]["protocol"], "oidc");
+    assert_eq!(body["data"]["issuer_url"], Value::Null);
+    assert_eq!(body["data"]["options"], serde_json::json!({}));
+    assert_eq!(body["data"]["authorization_url"], Value::Null);
+    assert_eq!(body["data"]["token_url"], Value::Null);
+    assert_eq!(body["data"]["userinfo_url"], Value::Null);
+    assert_eq!(body["data"]["scopes"], "openid profile email");
+}
+
+#[actix_web::test]
+async fn admin_create_and_test_microsoft_provider_uses_oidc_defaults() {
+    let (mock_provider, server) = start_mock_external_auth_provider().await;
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "microsoft",
+            "display_name": "Microsoft",
+            "options": { "microsoft": { "tenant": "organizations" } },
+            "authorization_url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "microsoft",
+            "display_name": "Microsoft",
+            "options": { "microsoft": { "tenant": "organizations" } },
+            "client_id": TEST_CLIENT_ID,
+            "client_secret": "super-secret",
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["provider_kind"], "microsoft");
+    assert_eq!(body["data"]["protocol"], "oidc");
+    assert_eq!(body["data"]["issuer_url"], Value::Null);
+    assert_eq!(
+        body["data"]["options"]["microsoft"]["tenant"],
+        "organizations"
+    );
+    assert_eq!(body["data"]["authorization_url"], Value::Null);
+    assert_eq!(body["data"]["token_url"], Value::Null);
+    assert_eq!(body["data"]["userinfo_url"], Value::Null);
+    assert_eq!(body["data"]["scopes"], "openid profile email");
+    assert_eq!(body["data"]["account_creation"], "after_mail_confirmation");
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers/test")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "microsoft",
+            "issuer_url": mock_provider.issuer,
+            "client_id": TEST_CLIENT_ID,
+            "client_secret": "super-secret",
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["provider"], "Microsoft");
+    assert_eq!(body["data"]["issuer"], mock_provider.issuer);
+    assert_eq!(
+        body["data"]["authorization_endpoint"],
+        format!("{}/authorize", mock_provider.issuer)
+    );
+    assert_eq!(
+        body["data"]["token_endpoint"],
+        format!("{}/token", mock_provider.issuer)
+    );
+    assert_eq!(body["data"]["jwks_key_count"], 1);
+    assert_eq!(body["data"]["checks"][0]["name"], "discovery");
+    assert_eq!(body["data"]["checks"][1]["name"], "jwks");
+
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn admin_specialized_providers_reject_configurable_connection_urls() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    let url_fields = [
+        ("issuer_url", "https://idp.example.com"),
+        ("authorization_url", "https://idp.example.com/authorize"),
+        ("token_url", "https://idp.example.com/token"),
+        ("userinfo_url", "https://idp.example.com/userinfo"),
+    ];
+
+    for provider_kind in ["github", "google", "microsoft", "qq"] {
+        for (field, value) in url_fields {
+            let mut payload = serde_json::json!({
+                "provider_kind": provider_kind,
+                "display_name": provider_kind,
+                "client_id": TEST_CLIENT_ID,
+                "client_secret": "super-secret",
+            });
+            payload
+                .as_object_mut()
+                .unwrap()
+                .insert(field.to_string(), Value::String(value.to_string()));
+            let req = test::TestRequest::post()
+                .uri("/api/v1/admin/external-auth/providers")
+                .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+                .insert_header(common::csrf_header_for(&admin_token))
+                .set_json(payload)
+                .to_request();
+            let resp = test::call_service(&app, req).await;
+            let status = resp.status();
+            let body: Value = test::read_body_json(resp).await;
+            assert_eq!(status, 400, "{provider_kind} create {field}: {body:#?}");
+            assert!(
+                body["msg"].as_str().unwrap().contains(field),
+                "{provider_kind} create {field}: {body:#?}"
+            );
+        }
+    }
+
+    for provider_kind in ["github", "google", "microsoft", "qq"] {
+        let req = test::TestRequest::post()
+            .uri("/api/v1/admin/external-auth/providers")
+            .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+            .insert_header(common::csrf_header_for(&admin_token))
+            .set_json(serde_json::json!({
+                "provider_kind": provider_kind,
+                "display_name": provider_kind,
+                "client_id": TEST_CLIENT_ID,
+                "client_secret": "super-secret",
+            }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201, "{provider_kind}");
+        let body: Value = test::read_body_json(resp).await;
+        let provider_id = body["data"]["id"].as_i64().unwrap();
+
+        for (field, value) in url_fields {
+            let mut payload = serde_json::Map::new();
+            payload.insert(field.to_string(), Value::String(value.to_string()));
+            let req = test::TestRequest::patch()
+                .uri(&format!(
+                    "/api/v1/admin/external-auth/providers/{provider_id}"
+                ))
+                .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+                .insert_header(common::csrf_header_for(&admin_token))
+                .set_json(Value::Object(payload))
+                .to_request();
+            let resp = test::call_service(&app, req).await;
+            let status = resp.status();
+            let body: Value = test::read_body_json(resp).await;
+            assert_eq!(status, 400, "{provider_kind} update {field}: {body:#?}");
+            assert!(
+                body["msg"].as_str().unwrap().contains(field),
+                "{provider_kind} update {field}: {body:#?}"
+            );
+        }
+    }
+}
+
+#[actix_web::test]
+async fn admin_microsoft_provider_rejects_issuer_url_configuration() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    for issuer_url in [
+        "organizations",
+        "https://login.microsoftonline.com/organizations/v2.0",
+    ] {
+        let req = test::TestRequest::post()
+            .uri("/api/v1/admin/external-auth/providers")
+            .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+            .insert_header(common::csrf_header_for(&admin_token))
+            .set_json(serde_json::json!({
+                "provider_kind": "microsoft",
+                "display_name": "Microsoft",
+                "issuer_url": issuer_url,
+                "client_id": TEST_CLIENT_ID,
+                "client_secret": "super-secret",
+            }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let status = resp.status();
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(status, 400, "{body:#?}");
+        assert!(body["msg"].as_str().unwrap().contains("issuer_url"));
+    }
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "microsoft",
+            "display_name": "Microsoft",
+            "options": { "microsoft": { "tenant": "organizations" } },
+            "client_id": TEST_CLIENT_ID,
+            "client_secret": "super-secret",
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let body: Value = test::read_body_json(resp).await;
+    let provider_id = body["data"]["id"].as_i64().unwrap();
+
+    let req = test::TestRequest::patch()
+        .uri(&format!(
+            "/api/v1/admin/external-auth/providers/{provider_id}"
+        ))
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "issuer_url": "consumers",
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    let status = resp.status();
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(status, 400, "{body:#?}");
+    assert!(body["msg"].as_str().unwrap().contains("issuer_url"));
+}
+
+#[actix_web::test]
+async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let (admin_token, _) = register_and_login!(app);
+
+    let valid_legacy = microsoft_external_auth_provider_model(
+        "microsoft-legacy-valid",
+        "https://login.microsoftonline.com/Organizations/v2.0/",
+        true,
+    )
+    .insert(state.writer_db())
+    .await
+    .expect("valid legacy Microsoft provider should insert");
+    let invalid_legacy = microsoft_external_auth_provider_model(
+        "microsoft-legacy-invalid",
+        "https://idp.example.com/organizations/v2.0",
+        true,
+    )
+    .insert(state.writer_db())
+    .await
+    .expect("invalid legacy Microsoft provider should insert");
+
+    let req = test::TestRequest::get()
+        .uri(&format!(
+            "/api/v1/admin/external-auth/providers/{}",
+            valid_legacy.id
+        ))
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["issuer_url"], Value::Null);
+    assert_eq!(
+        body["data"]["options"]["microsoft"]["tenant"],
+        "organizations"
+    );
+
+    let req = test::TestRequest::get()
+        .uri(&format!(
+            "/api/v1/admin/external-auth/providers/{}",
+            invalid_legacy.id
+        ))
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body["data"]["issuer_url"],
+        "https://idp.example.com/organizations/v2.0"
+    );
+    assert_eq!(body["data"]["options"], serde_json::json!({}));
+}
+
+#[actix_web::test]
+async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
+    let (mock_provider, server) = start_mock_external_auth_provider().await;
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let (admin_token, _) = register_and_login!(app);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers/test")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "oidc",
+            "issuer_url": mock_provider.issuer,
+            "client_id": TEST_CLIENT_ID,
+            "client_secret": "super-secret",
+            "scopes": "openid email profile",
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["provider"], "OpenID Connect");
+    assert_eq!(body["data"]["issuer"], mock_provider.issuer);
+    assert_eq!(
+        body["data"]["authorization_endpoint"],
+        format!("{}/authorize", mock_provider.issuer)
+    );
+    assert_eq!(
+        body["data"]["token_endpoint"],
+        format!("{}/token", mock_provider.issuer)
+    );
+    assert_eq!(body["data"]["jwks_key_count"], 1);
+    assert_eq!(body["data"]["checks"][0]["name"], "discovery");
+    assert_eq!(body["data"]["checks"][1]["name"], "jwks");
+
+    let providers = external_auth_provider::Entity::find()
+        .all(state.writer_db())
+        .await
+        .expect("providers should query");
+    assert!(providers.is_empty());
+    {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        state
+            .audit_writer()
+            .flush(deadline)
+            .await
+            .expect("audit writer flush should succeed");
+    }
+    let audit_entry = common::audit_entries(&state, AuditAction::AdminTestExternalAuthProvider)
+        .await
+        .into_iter()
+        .next()
+        .expect("draft test should write an audit log");
+    assert_eq!(audit_entry.user_id, 1);
+    assert_eq!(
+        audit_entry.entity_type,
+        AuditEntityType::ExternalAuthProvider
+    );
+    assert_eq!(audit_entry.entity_name.as_deref(), Some("draft"));
+    let details: Value = serde_json::from_str(
+        audit_entry
+            .details
+            .as_deref()
+            .expect("audit details should exist"),
+    )
+    .expect("audit details should parse");
+    assert_eq!(details["key"], "draft");
+    assert_eq!(details["success"], true);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers/test")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "oidc",
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        state
+            .audit_writer()
+            .flush(deadline)
+            .await
+            .expect("audit writer flush should succeed");
+    }
+    let audit_entry = common::audit_entries(&state, AuditAction::AdminTestExternalAuthProvider)
+        .await
+        .into_iter()
+        .next()
+        .expect("failed draft test should write an audit log");
+    let details: Value = serde_json::from_str(
+        audit_entry
+            .details
+            .as_deref()
+            .expect("audit details should exist"),
+    )
+    .expect("audit details should parse");
+    assert_eq!(details["success"], false);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "oidc",
+            "display_name": "Saved IDP",
+            "issuer_url": mock_provider.issuer,
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let created: Value = test::read_body_json(resp).await;
+    let provider_id = created["data"]["id"]
+        .as_i64()
+        .expect("provider id should be returned");
+
+    let req = test::TestRequest::post()
+        .uri(&format!(
+            "/api/v1/admin/external-auth/providers/{provider_id}/test"
+        ))
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["issuer"], mock_provider.issuer);
+
+    let providers = external_auth_provider::Entity::find()
+        .all(state.writer_db())
+        .await
+        .expect("providers should query");
+    assert_eq!(providers.len(), 1);
+
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn admin_external_auth_provider_test_reports_discovery_failures_as_bad_request() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    let req = test::TestRequest::post()
+        .uri("/api/v1/admin/external-auth/providers/test")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .set_json(serde_json::json!({
+            "provider_kind": "oidc",
+            "issuer_url": "http://127.0.0.1:9",
+            "client_id": TEST_CLIENT_ID,
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "bad_request");
+    assert!(
+        body["msg"]
+            .as_str()
+            .unwrap()
+            .contains("OIDC discovery failed"),
+        "unexpected error message: {}",
+        body["msg"]
+    );
+}
+
+#[actix_web::test]
+async fn admin_microsoft_trusted_tenant_must_be_the_configured_tenant_id() {
+    const TENANT: &str = "72f988bf-86f1-41af-91ab-2d7cd011db47";
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+    let create = |tenant: &str, trusted: &str| {
+        test::TestRequest::post()
+            .uri("/api/v1/admin/external-auth/providers")
+            .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+            .insert_header(common::csrf_header_for(&admin_token))
+            .set_json(serde_json::json!({
+                "provider_kind": "microsoft",
+                "display_name": "Microsoft",
+                "options": { "microsoft": { "tenant": tenant } },
+                "client_id": TEST_CLIENT_ID,
+                "client_secret": "super-secret",
+                "trusted_tenant": trusted,
+            }))
+            .to_request()
+    };
+
+    // A multi-tenant alias, and a tenant other than the configured one, are refused.
+    let resp = test::call_service(&app, create("organizations", "organizations")).await;
+    assert_eq!(resp.status(), 400);
+    let resp =
+        test::call_service(&app, create(TENANT, "00000000-0000-0000-0000-000000000001")).await;
+    assert_eq!(resp.status(), 400);
+
+    let resp = test::call_service(&app, create(TENANT, TENANT)).await;
+    assert_eq!(resp.status(), 201);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["trusted_tenant"], TENANT);
+}

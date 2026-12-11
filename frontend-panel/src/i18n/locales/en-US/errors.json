@@ -25,6 +25,8 @@
 		"auth_access_review_required": "Review your account's access before continuing.",
 		"auth_access_review_not_due": "No access review is due.",
 		"auth_recent_sign_in_required": "Sign in again to continue: your sign-in is too old for this.",
+		"auth_access_review_not_reset_session": "Finish from the session you reset your password in, or reset it again.",
+		"auth_access_review_pending": "Finish the account review from the session you reset your password in, or reset it again.",
 		"auth_user_disabled": "This account is disabled.",
 		"auth_credentials_failed": "The username or password is incorrect.",
 		"auth_token_expired": "Your session has expired. Sign in again.",

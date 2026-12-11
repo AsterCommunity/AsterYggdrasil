@@ -2,11 +2,11 @@ use super::{
     RuntimeTexturePreviewPolicy, TexturePreviewBackground, TexturePreviewEngine,
     TexturePreviewQualityProfile,
 };
-use crate::config::definitions::{
+use crate::config::test_support::snapshot;
+use crate::config::texture_preview::{
     TEXTURE_PREVIEW_3D_SCALE, TEXTURE_PREVIEW_3D_SUPERSAMPLING, TEXTURE_PREVIEW_ENGINE,
     TEXTURE_PREVIEW_PROFILE, TEXTURE_PREVIEW_WIDTH,
 };
-use crate::config::test_support::snapshot;
 
 #[test]
 fn backgrounds_read_aliases_and_hex_and_store_the_wire_form() {

@@ -14,9 +14,8 @@ use aster_forge_db::schema::{ForgeReady, ForgeStore};
 use aster_forge_mail::MailOutboxStore;
 use aster_forge_mail::testing::MemoryMailSender;
 use aster_forge_utils::id::RuntimeId;
-use aster_yggdrasil::config::definitions::{
-    CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS, MAIL_FROM_ADDRESS, MAIL_SMTP_HOST,
-};
+use aster_yggdrasil::config::definitions::{CONFIG_REGISTRY, DEPRECATED_SYSTEM_CONFIG_KEYS};
+use aster_yggdrasil::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
 use aster_yggdrasil::config::{Config, PRODUCT_NAMESPACE};
 use aster_yggdrasil::runtime::accounts::{AccountKernel, AccountKernelInputs};
 use aster_yggdrasil::runtime::{AppState, AppStateParts};

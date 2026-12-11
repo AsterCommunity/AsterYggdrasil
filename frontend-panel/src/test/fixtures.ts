@@ -124,7 +124,6 @@ export function createAuthSession(
 		ip_address: "127.0.0.1",
 		user_agent: "TestBrowser/1.0",
 		is_current: false,
-		revoked: false,
 		created_at: new Date(now - 60_000).toISOString(),
 		last_seen_at: new Date(now - 30_000).toISOString(),
 		refresh_expires_at: new Date(now + 86_400_000).toISOString(),

@@ -198,7 +198,6 @@ fn register_role_marker(registry: &mut RuntimeComponentRegistry, initialized: Ar
 #[cfg(test)]
 mod tests {
     use super::http_worker_count;
-    use crate::runtime::AppState;
     use crate::runtime::role::ServeRole;
 
     #[test]

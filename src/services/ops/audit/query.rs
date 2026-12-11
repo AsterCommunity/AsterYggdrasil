@@ -172,7 +172,7 @@ where
     S: SharedRuntimeState,
 {
     let retention_days = aster_forge_utils::numbers::i64_to_u64(
-        crate::config::definitions::AUDIT_LOG_RETENTION_DAYS
+        crate::config::audit::AUDIT_LOG_RETENTION_DAYS
             .read(&**state.runtime_config().values())?
             .get(),
         "audit_log_retention_days",
@@ -188,7 +188,7 @@ mod tests {
     use super::super::manager::log;
     use super::{flush_audit_writer, query};
     use crate::runtime::{AppState, test_support};
-    use aster_forge_audit::AuditLogCreate;
+    use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
     use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
@@ -270,28 +270,33 @@ mod tests {
     async fn stored_unknown_entity_type_fails_the_query_instead_of_silent_drop() {
         let state = test_support::setup_state().await;
         // Simulate a legacy row whose stored entity_type predates the enum.
-        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-            state
-                .audit_store()
-                .create_in(
-                    txn,
-                    AuditLogCreate {
-                        idempotency_key: IdempotencyKey::parse("legacy-shaped-row").unwrap(),
-                        user_id: 0,
-                        action: AuditAction::SystemSetup.as_str().to_string(),
-                        entity_type: "ancient_unknown_entity".to_string(),
-                        entity_id: None,
-                        entity_name: Some("legacy".to_string()),
-                        details: None,
-                        ip_address: None,
-                        user_agent: None,
-                    },
-                )
-                .await
-                .map_err(crate::errors::AsterError::from)
-        })
-        .await
-        .expect("legacy wire-shaped row should insert");
+        let outcome =
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                state
+                    .audit_store()
+                    .create_in(
+                        txn,
+                        AuditLogCreate {
+                            idempotency_key: IdempotencyKey::parse("legacy-shaped-row").unwrap(),
+                            user_id: 0,
+                            action: AuditAction::SystemSetup.as_str().to_string(),
+                            entity_type: "ancient_unknown_entity".to_string(),
+                            entity_id: None,
+                            entity_name: Some("legacy".to_string()),
+                            details: None,
+                            ip_address: None,
+                            user_agent: None,
+                        },
+                    )
+                    .await
+                    .map_err(crate::errors::AsterError::from)
+            })
+            .await
+            .expect("legacy wire-shaped row should insert");
+        assert!(
+            matches!(outcome, AuditLogCreateOutcome::Created(_)),
+            "the legacy row is new, so the store creates it"
+        );
 
         let result = query(&state, AuditLogFilters::default(), 50, None).await;
         assert!(

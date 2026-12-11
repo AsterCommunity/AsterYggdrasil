@@ -4,7 +4,8 @@ use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
 use aster_forge_validation::email::policy::{EmailPolicyList, normalized_email_and_domain};
 
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::{AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_LOCAL_EMAIL_BLOCKLIST, Product};
+use crate::config::auth_runtime::{AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_LOCAL_EMAIL_BLOCKLIST};
+use crate::config::definitions::Product;
 use crate::errors::{AsterError, Result};
 
 /// Runtime email policy for local accounts, combining the

@@ -8,8 +8,8 @@
 //! remove an administrator serialize and neither decides on a count the other is changing.
 
 use aster_forge_auth::AccountId;
+use aster_forge_auth::accounts::lifecycle::{AdminChange, Permission};
 use aster_forge_auth::accounts::{AccountStatus, AccountStore};
-use aster_forge_auth::flows::AdminChange;
 use aster_forge_db::transaction::InTransaction;
 
 use crate::db::repository::account_profile_repo;
@@ -47,14 +47,13 @@ pub(crate) enum GuardVerdict {
     LastAdministrator,
 }
 
-impl GuardVerdict {
-    /// The refusal as the product's error; `Ok` for [`Self::Allowed`].
-    pub(crate) fn into_result(self) -> Result<()> {
-        match self {
-            Self::Allowed => Ok(()),
-            Self::LastAdministrator => Err(AsterError::auth_forbidden(
-                "the last active administrator cannot be disabled, demoted or deleted",
-            )),
+impl From<GuardVerdict> for Permission {
+    /// The verdict as the answer of Forge's account hooks: a last administrator is refused (Forge
+    /// audits the refusal and writes nothing else).
+    fn from(verdict: GuardVerdict) -> Self {
+        match verdict {
+            GuardVerdict::Allowed => Self::Allowed,
+            GuardVerdict::LastAdministrator => Self::Refused,
         }
     }
 }

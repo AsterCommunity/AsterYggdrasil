@@ -69,7 +69,7 @@ type UserDetailDraftAction =
 
 type UserDetailPanelProps = {
 	onBack?: () => void;
-	onRevokeSessions: (id: number) => Promise<number>;
+	onRevokeSessions: (id: number) => Promise<void>;
 	onUpdate: (id: number, data: UpdateAdminUserRequest) => Promise<void>;
 	user: AdminUserInfo;
 };
@@ -370,8 +370,8 @@ export function UserDetailPanel({
 
 	const handleSessionRevoke = async () => {
 		await runPanelAction("revokingSessions", async () => {
-			const removed = await onRevokeSessions(user.id);
-			toast.success(t("admin.users.sessionsRevoked", { count: removed }));
+			await onRevokeSessions(user.id);
+			toast.success(t("admin.users.sessionsRevoked"));
 		});
 	};
 

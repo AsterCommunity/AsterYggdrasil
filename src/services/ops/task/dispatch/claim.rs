@@ -40,7 +40,7 @@ impl aster_forge_tasks::TaskClaimStore<background_task::Model, BackgroundTaskKin
                 .system_config()
                 .lock_key_in(
                     txn,
-                    crate::config::definitions::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
+                    crate::config::operations::BACKGROUND_TASK_MAX_CONCURRENCY.key(),
                 )
                 .await?;
             let now = self.state.clock().now(&quota)?;

@@ -38,7 +38,7 @@ async fn setup_with_backoff() -> AppState {
         .runtime_config()
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost"]"#,
         ));
     state
@@ -202,7 +202,7 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ));
     for _ in 0..5 {
@@ -214,7 +214,7 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "false",
         ));
     let (status, ..) = web_login(&app, "admin", "password1234").await;

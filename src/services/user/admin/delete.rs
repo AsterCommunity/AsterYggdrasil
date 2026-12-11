@@ -12,7 +12,8 @@
 use aster_forge_auth::AccountId;
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::DeletedLock;
-use aster_forge_auth::flows::{AccountDeletion, NameAfterDeletion};
+use aster_forge_auth::accounts::lifecycle::NameAfterDeletion;
+use aster_forge_auth::flows::AccountDeletion;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
 use aster_forge_db::transaction::{with_transaction, with_transaction_effects};
 

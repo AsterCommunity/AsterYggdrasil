@@ -99,7 +99,7 @@
 			"revokeSessions": "Revoke sessions",
 			"revokeSessionsTitle": "Revoke all sessions for {{name}}?",
 			"revokeSessionsDescription": "The user will need to sign in again. The account, profiles, and texture bindings are not deleted.",
-			"sessionsRevoked": "Revoked {{count}} sessions",
+			"sessionsRevoked": "Every session of the user ended",
 			"bans": {
 				"section": "Capability bans",
 				"sectionDescription": "Restrict this user's product capabilities by scope. Public texture library browsing is not covered by bans.",

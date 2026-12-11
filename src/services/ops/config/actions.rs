@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::config::definitions::CONFIG_REGISTRY;
-use crate::config::definitions::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
+use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
@@ -374,7 +374,7 @@ fn normalize_captcha_action_values(
 }
 
 fn is_auth_captcha_config_key(key: &str) -> bool {
-    use crate::config::definitions::{
+    use crate::config::auth_runtime::{
         AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED, AUTH_CAPTCHA_LENGTH,
         AUTH_CAPTCHA_LOGIN_REQUIRED, AUTH_CAPTCHA_MAX_ATTEMPTS, AUTH_CAPTCHA_PRESET,
         AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED, AUTH_CAPTCHA_REGISTER_REQUIRED,

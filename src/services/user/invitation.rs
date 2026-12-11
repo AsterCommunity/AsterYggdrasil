@@ -11,7 +11,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::config::definitions::AUTH_USER_INVITATION_TTL_SECS;
+use crate::config::auth_runtime::AUTH_USER_INVITATION_TTL_SECS;
 use crate::config::site_url;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_invitation_repo;
@@ -25,7 +25,7 @@ use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_crypto as hash;
 use aster_forge_db::transaction::with_transaction;
-use aster_forge_mail::MailSupersede;
+use aster_forge_mail::{MailOutboxCreateOutcome, MailSupersede};
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 use aster_forge_utils::numbers::u64_to_i64;
 use aster_forge_validation::email::NormalizedEmail;
@@ -150,7 +150,12 @@ where
                 None,
                 MailSupersede::Never,
             )?;
-            state.mail_outbox_store().create_in(txn, mail).await?;
+            match state.mail_outbox_store().create_in(txn, mail).await? {
+                // Keyed by the invitation just inserted: queued now, or by an earlier attempt of
+                // this same request. Either way the mail is queued.
+                MailOutboxCreateOutcome::Created(_)
+                | MailOutboxCreateOutcome::AlreadyPresent(_) => {}
+            }
 
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).

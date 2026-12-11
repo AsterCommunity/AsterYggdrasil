@@ -236,7 +236,7 @@ pub fn configure_oidc_public_site_url(state: &aster_yggdrasil::runtime::AppState
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost:8080"]"#,
         ));
 }

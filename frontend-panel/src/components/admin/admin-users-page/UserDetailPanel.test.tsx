@@ -55,7 +55,7 @@ const user = createAdminUser({
 
 function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	const onBack = vi.fn();
-	const onRevokeSessions = vi.fn().mockResolvedValue(2);
+	const onRevokeSessions = vi.fn().mockResolvedValue(undefined);
 	const onUpdate = vi.fn().mockResolvedValue(undefined);
 
 	render(
@@ -257,7 +257,7 @@ describe("UserDetailPanel", () => {
 			total: 1,
 		});
 
-		const onRevokeSessions = vi.fn().mockResolvedValue(0);
+		const onRevokeSessions = vi.fn().mockResolvedValue(undefined);
 		const onUpdate = vi.fn().mockResolvedValue(undefined);
 		render(
 			<MemoryRouter initialEntries={["/app/admin/users/7"]}>

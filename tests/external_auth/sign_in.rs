@@ -84,7 +84,7 @@ async fn a_vouched_address_creates_the_account_and_signs_in_again_by_subject() {
 async fn the_mail_step_confirms_only_in_the_starting_browser() {
     let (state, mailbox) = common::setup_with_mailbox().await;
     configure_oidc_public_site_url(&state);
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let (admin, _) = register_and_login!(app);
     let (mock, server) = start_mock_external_auth_provider().await;
     mock.clear_email();

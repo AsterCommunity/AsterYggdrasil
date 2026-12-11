@@ -1,7 +1,7 @@
 use aster_yggdrasil_model::types::audit::AuditAction;
 
 use super::{AuditLogRuntimeSettings, RecordedAuditActions};
-use crate::config::definitions::{AUDIT_LOG_ENABLED, AUDIT_LOG_RECORDED_ACTIONS};
+use crate::config::audit::{AUDIT_LOG_ENABLED, AUDIT_LOG_RECORDED_ACTIONS};
 use crate::config::test_support::snapshot;
 
 #[test]

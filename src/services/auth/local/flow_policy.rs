@@ -14,12 +14,13 @@ use aster_forge_auth::verification::{
 use aster_forge_config::system::{ConfigReadError, ConfigValueLookup};
 
 use crate::config::RuntimeValues;
-use crate::config::definitions::{
+use crate::config::auth_runtime::{
     AUTH_CONTACT_CHANGE_TTL_SECS, AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
     AUTH_EMAIL_CODE_LOGIN_RESEND_COOLDOWN_SECS, AUTH_EMAIL_CODE_LOGIN_TTL_SECS,
     AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
-    AUTH_REGISTER_ACTIVATION_TTL_SECS, Product,
+    AUTH_REGISTER_ACTIVATION_TTL_SECS,
 };
+use crate::config::definitions::Product;
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 
