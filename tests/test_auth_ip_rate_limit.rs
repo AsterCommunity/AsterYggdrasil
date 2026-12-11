@@ -513,7 +513,10 @@ async fn web_login_ip_rejections_do_not_feed_the_backoff() {
     let app = create_test_app!(state);
     let login = LOGIN;
 
-    let flooder = "198.51.100.200:12345";
+    // The backoff counts per identifier and client source, an IPv6 source as its /64; the IP
+    // limit counts per address. Addresses of one /64 are one backoff source with an IP limit
+    // each, so the flood's IP-limited rejections are the only thing that could add to its count.
+    let flooder = "[2001:db8:0:1::1]:12345";
     let (status, ..) = send(&app, request(login, flooder)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "failure 1");
     for _ in 0..5 {
@@ -521,24 +524,32 @@ async fn web_login_ip_rejections_do_not_feed_the_backoff() {
         assert_web_limited(login, &limited);
     }
 
-    let (status, ..) = send(&app, request(login, "198.51.100.201:12345")).await;
+    let (status, ..) = send(&app, request(login, "[2001:db8:0:1::2]:12345")).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
         "failure 2: the IP-limited flood must not have counted"
     );
-    let (status, ..) = send(&app, request(login, "198.51.100.202:12345")).await;
+    let (status, ..) = send(&app, request(login, "[2001:db8:0:1::3]:12345")).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
         "failure 3 starts the backoff"
     );
-    let backoff = send(&app, request(login, "198.51.100.203:12345")).await;
+    let backoff = send(&app, request(login, "[2001:db8:0:1::4]:12345")).await;
     assert_web_limited(login, &backoff);
     assert!(
         matches!(backoff.1, Some(1..=2)),
-        "a fresh client sees the 2s backoff, not an IP limit: {:?}",
+        "the same source sees the 2s backoff, not an IP limit: {:?}",
         backoff.1
+    );
+
+    // Another source is not delayed by that source's failures.
+    let (status, ..) = send(&app, request(login, "[2001:db8:0:2::1]:12345")).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "another source is not backed off"
     );
 }
 
