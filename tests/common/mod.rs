@@ -206,9 +206,13 @@ async fn migrated_database(database_url: &str) -> TestDatabase {
     aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(writer)
         .await
         .expect("yggdrasil session forward defaults should seed");
-    aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(&system_config, writer)
-        .await
-        .expect("yggdrasil signature key should initialize");
+    aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
+        &system_config,
+        writer,
+        &secret_keys(),
+    )
+    .await
+    .expect("yggdrasil signature key should initialize");
     database
 }
 
