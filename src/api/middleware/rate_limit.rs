@@ -69,10 +69,12 @@ pub type IpRateLimitMiddleware = Condition<RateLimit<TrustedProxyIpKeyExtractor>
 ///   thresholds, separate bucket, for the same reason as `yggdrasil_auth`.
 /// - [`Self::write`]: the administrator API.
 ///
-/// The two credential tiers (`auth`, `yggdrasil_auth`) refuse while a shared
-/// Redis store is unavailable: a per-instance fallback would multiply the
-/// guessing budget by the number of instances. The others are abuse
-/// protection and fall back to per-instance buckets.
+/// Every tier, the credential tiers (`auth`, `yggdrasil_auth`) included, falls
+/// back to per-instance buckets while a shared Redis store is unavailable.
+/// For the credential tiers this is an accepted trade-off (decided by the
+/// maintainer, 2026-12-12): a Redis outage is rare and staying available comes
+/// first, so for its duration the limit applies per instance rather than
+/// cluster-wide instead of refusing every sign-in.
 ///
 /// Every route carries at most one tier. Launcher and game-server protocol
 /// traffic (session join/hasJoined, profile lookups, token refresh and
@@ -117,8 +119,8 @@ impl IpRateLimits {
         };
         Self {
             enabled: rate_limit.enabled,
-            auth: site(AUTH_TIER, rate_limit.auth, GcraFallback::Refuse),
-            yggdrasil_auth: protocol(YGGDRASIL_AUTH_TIER, rate_limit.auth, GcraFallback::Refuse),
+            auth: site(AUTH_TIER, rate_limit.auth, GcraFallback::Local),
+            yggdrasil_auth: protocol(YGGDRASIL_AUTH_TIER, rate_limit.auth, GcraFallback::Local),
             public: site(PUBLIC_TIER, rate_limit.public, GcraFallback::Local),
             api: site(API_TIER, rate_limit.api, GcraFallback::Local),
             yggdrasil_api: protocol(YGGDRASIL_API_TIER, rate_limit.api, GcraFallback::Local),
