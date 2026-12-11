@@ -39,10 +39,11 @@ fn deprecated_keys_are_not_registered() {
 }
 
 /// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106
-/// rows), so each stored row stays readable under its key; the address-in-use mail adds two.
+/// rows), so each stored row stays readable under its key; the address-in-use and the
+/// sign-in-method-added mails add two each.
 #[test]
 fn every_earlier_key_is_still_declared() {
-    assert_eq!(CONFIG_REGISTRY.definitions().len(), 108);
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 110);
     for key in [
         "public_site_url",
         "branding_title",
