@@ -370,7 +370,7 @@ async fn tiers_share_one_bucket_within_and_are_isolated_between() {
     );
     let (status, ..) = send(
         &app,
-        request(get("/api/v1/admin/overview"), peer)
+        request(get("/api/v1/admin/users"), peer)
             .insert_header(common::bearer_header(&admin_token)),
     )
     .await;
