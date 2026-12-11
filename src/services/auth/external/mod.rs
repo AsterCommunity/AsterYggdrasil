@@ -1,34 +1,34 @@
 //! External authentication service entrypoint.
 //!
-//! These modules own provider administration, login callbacks, email verification,
-//! account linking, and cleanup tasks. The public surface stays aggregated through
-//! `crate::services::auth::external::*` so route code does not need to know
-//! the internal module split.
+//! These modules own provider administration, the sign-in on Forge's external flows (start,
+//! callback, mail step, link page), the linked identities and their cleanup. The public surface
+//! stays aggregated through `crate::services::auth::external::*` so route code does not need to
+//! know the internal module split.
 
 mod hooks;
+mod link_page;
 mod links;
-mod login;
+mod mail_step;
 mod normalize;
-mod password_link;
 mod provider_config;
 mod providers;
-mod resolution;
-mod verification;
+mod sign_in;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use aster_forge_api::NullablePatch;
-use aster_yggdrasil_model::entities::user;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProtocol,
     external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
 };
 
-pub use links::{cleanup_expired_flows, delete_link, list_links, list_links_paginated};
-pub use login::{finish_callback, start_login};
+pub use link_page::{
+    ExternalLinkDescription, ExternalLinkStatus, complete_link, decline_link, describe_link,
+};
+pub use links::{cleanup_expired_flows, delete_link, list_links_paginated};
+pub use mail_step::{MailStepOutcome, confirm_mail_step, request_mail_step};
 pub use normalize::callback_redirect_uri;
-pub use password_link::link_with_password;
 pub use provider_config::{driver_config, provider_policy};
 pub use providers::{
     create_provider, delete_provider, get_admin_provider, list_admin_providers,
@@ -36,17 +36,12 @@ pub use providers::{
     list_public_providers_by_kind_paginated, list_public_providers_paginated, test_provider,
     test_provider_params, update_provider,
 };
-pub use verification::{confirm_email_verification, start_email_verification};
+pub use sign_in::{ExternalCallbackOutcome, ExternalLoginStarted, finish_login, start_login};
 
 const DEFAULT_SCOPES: &str = "openid email profile";
-const FLOW_TTL_SECS: u64 = 300;
-const EMAIL_VERIFICATION_FLOW_TTL_SECS: u64 = 1_800;
 const REDACTED_SECRET: &str = "***REDACTED***";
-const EXTERNAL_AUTH_USER_PASSWORD_BYTES: usize = 48;
 const EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN: usize = 512;
 const EXTERNAL_AUTH_URL_MAX_LEN: usize = 2048;
-const USERNAME_MAX_LEN: usize = 16;
-const USERNAME_MIN_LEN: usize = 4;
 
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
@@ -119,38 +114,30 @@ pub struct ExternalAuthStartLoginResponse {
 
 #[derive(Debug, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
-/// Body for submitting the email address to verify inside a pending
-/// external auth email verification flow.
-pub struct ExternalAuthEmailVerificationStartRequest {
-    /// Opaque `oev_` flow token issued with the
-    /// [`ExternalAuthCallbackOutcome::EmailVerificationRequired`] outcome.
-    pub flow_token: String,
-    /// Email address to verify; must be allowed by the provider's domain
-    /// allowlist when one is configured.
+/// Body asking the mail step to mail a link confirming an address.
+pub struct ExternalAuthMailStepRequest {
+    /// The pending sign-in's public id, from the mail step page's URL.
+    pub pending: String,
+    /// The address to confirm.
     pub email: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
-/// Body for linking a pending external identity to an existing local account
-/// by proving the account password instead of going through email verification.
-pub struct ExternalAuthPasswordLinkRequest {
-    /// Opaque `oev_` flow token issued with the
-    /// [`ExternalAuthCallbackOutcome::EmailVerificationRequired`] outcome.
-    pub flow_token: String,
-    /// Local username or email of the account to link the identity to.
-    pub identifier: String,
-    /// Plaintext account password; verified against the stored Argon2 hash and
-    /// never persisted.
-    pub password: String,
+/// Body confirming the mail step with its mailed link.
+pub struct ExternalAuthMailStepConfirmRequest {
+    /// The pending sign-in's public id, from the mailed link.
+    pub pending: String,
+    /// The mailed link's secret.
+    pub token: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
-/// Response confirming the verification email was queued.
-pub struct ExternalAuthEmailVerificationStartResponse {
-    /// Human-readable status message for the client.
-    pub message: String,
+/// Body naming a pending sign-in on the link page.
+pub struct ExternalAuthPendingSignInRequest {
+    /// The pending sign-in's public id, from the link page's URL.
+    pub pending: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,12 +145,10 @@ pub struct ExternalAuthEmailVerificationStartResponse {
     all(debug_assertions, feature = "openapi"),
     derive(utoipa::IntoParams, utoipa::ToSchema)
 )]
-/// Query parameters accepted by the email verification confirm endpoint
-/// (the target of the link sent in the verification email).
-pub struct ExternalAuthEmailVerificationConfirmQuery {
-    /// Single-use verification token from the email link; consumed on first
-    /// successful confirm.
-    pub token: Option<String>,
+/// Query naming a pending sign-in on the link page.
+pub struct ExternalAuthPendingSignInQuery {
+    /// The pending sign-in's public id.
+    pub pending: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -175,7 +160,7 @@ pub struct ExternalAuthEmailVerificationConfirmQuery {
 pub struct ExternalAuthCallbackQuery {
     /// Authorization code to exchange for tokens; required on success.
     pub code: Option<String>,
-    /// Opaque state value; hashed and matched against the persisted login flow.
+    /// Opaque state value; matched against the login flow started in this browser.
     pub state: Option<String>,
     /// Error code returned by the provider when authorization failed.
     pub error: Option<String>,
@@ -217,29 +202,6 @@ pub struct ExternalAuthLinkInfo {
     /// Last successful login through this identity; null until first use.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub last_login_at: Option<chrono::DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone)]
-/// Result of a resolved external auth login: the authenticated user plus the
-/// context routes and audit need to record the login.
-pub struct ExternalAuthPrimaryLogin {
-    /// Authenticated local user account.
-    pub user: user::Model,
-    /// Normalized in-app path to redirect to; defaults to `/` when the flow
-    /// was started without one.
-    pub return_path: String,
-    /// Provider key the login went through.
-    pub provider_key: String,
-    /// Issuer namespace that scoped the subject.
-    pub issuer: String,
-    /// Subject identifier the provider assigned.
-    pub subject: String,
-    /// True when this login created a new identity link (first link, email
-    /// auto-link, or auto-provision); false when an existing link matched.
-    pub linked: bool,
-    /// True when the local user account itself was created during this login
-    /// by auto-provisioning, not just the identity link.
-    pub auto_provisioned: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -607,21 +569,6 @@ pub struct ExternalAuthProviderTestResult {
 }
 
 #[derive(Clone, Debug, Serialize)]
-/// Audit-log details recorded for a completed external auth login.
-pub struct ExternalAuthLoginAuditDetails<'a> {
-    /// Provider key the login went through.
-    pub provider_key: &'a str,
-    /// Issuer namespace that scoped the subject.
-    pub issuer: &'a str,
-    /// Subject identifier the provider assigned.
-    pub subject: &'a str,
-    /// Whether the login created a new identity link.
-    pub linked: bool,
-    /// Whether the login created the local user account itself.
-    pub auto_provisioned: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
 /// Audit-log details recorded when a provider is created, updated, or deleted.
 pub struct ExternalAuthProviderAuditDetails<'a> {
     /// Provider key affected by the change.
@@ -636,50 +583,6 @@ pub struct ExternalAuthProviderAuditDetails<'a> {
     pub enabled: bool,
     /// Account creation mode after the change.
     pub account_creation: ExternalAuthAccountCreation,
-}
-
-/// Returned when a callback cannot complete without the user proving a local
-/// email address. The flow token stays valid until the flow expires
-/// (`EMAIL_VERIFICATION_FLOW_TTL_SECS`, 30 minutes).
-pub struct PendingExternalAuthEmailVerification {
-    /// Opaque `oev_` flow token identifying the pending verification flow;
-    /// only its hash is stored server-side.
-    pub flow_token: String,
-    /// In-app path to redirect to once verification completes.
-    pub return_path: String,
-}
-
-/// Successful outcome of confirming the emailed verification token.
-pub struct ExternalAuthEmailVerificationConfirmResult {
-    /// Login resolved from the verified flow; links or provisions as needed.
-    pub primary_login: ExternalAuthPrimaryLogin,
-}
-
-/// Successful outcome of linking a pending identity via account password.
-pub struct ExternalAuthPasswordLinkResult {
-    /// Login resolved from the consumed flow; the identity is linked to the
-    /// authenticated account.
-    pub primary_login: ExternalAuthPrimaryLogin,
-}
-
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one-shot service-to-route result; boxing would add a heap allocation without shrinking retained state"
-)]
-/// Terminal state of an OAuth2 callback: either a resolved login or a
-/// request to verify a local email address before the login can complete.
-pub enum ExternalAuthCallbackOutcome {
-    /// Claims resolved to a user; the route layer issues a session.
-    Login(ExternalAuthCallbackResult),
-    /// No unambiguous user: an email verification flow was created and its
-    /// token must be handed back to the client.
-    EmailVerificationRequired(PendingExternalAuthEmailVerification),
-}
-
-/// Payload of [`ExternalAuthCallbackOutcome::Login`].
-pub struct ExternalAuthCallbackResult {
-    /// Resolved login to turn into a session.
-    pub primary_login: ExternalAuthPrimaryLogin,
 }
 
 #[cfg(test)]

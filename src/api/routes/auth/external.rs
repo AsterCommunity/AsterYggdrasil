@@ -1,7 +1,7 @@
 //! External authentication routes under `/auth/external-auth`.
 
+use super::cookies::{build_external_sign_in_cookie, external_sign_in_cookie_values};
 use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_request};
-use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
 use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
@@ -19,22 +19,26 @@ use aster_forge_api::{
 };
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor, StringIdCursor};
+use aster_forge_auth::external::sign_in::BrowserProofs;
 use aster_forge_middleware::csrf::RequestSourceMode;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::{Deserialize, Serialize};
 
 const AUTH_REDIRECT_PARAM: &str = "auth_redirect";
 const AUTH_REDIRECT_LOGIN_SUCCESS: &str = "login_success";
+/// The app page of the mail step (the mailed link opens it too).
+const EXTERNAL_MAIL_STEP_PAGE: &str = crate::services::mail::template::EXTERNAL_MAIL_STEP_PAGE;
+/// The app page where a signed-in account links a pending sign-in.
+const EXTERNAL_LINK_PAGE: &str = "/external-auth/link";
 
 /// Configures the external identity endpoints under `/auth/external-auth`:
-/// provider discovery, browser login flows, email verification, and
-/// link management for the signed-in user.
+/// provider discovery, the sign-in (start, callback, mail step, link page),
+/// and link management for the signed-in user.
 ///
 /// The per-IP `auth` tier (shared with the `/auth` credential endpoints)
 /// wraps the flow endpoints: login start and the provider callback (it
-/// carries the authorization code and state), the password link (it takes a
-/// local password) and the email verification start and confirm (they send
-/// mail and consume a single-use token). Provider discovery carries the
+/// carries the authorization code and state), the mail step (it sends mail
+/// and confirms a mailed link) and the link page. Provider discovery carries the
 /// `public` tier and the session-authenticated link management the `api`
 /// tier, which runs before `JwtAuth` so an over-limit client is rejected
 /// before its token is verified.
@@ -59,12 +63,18 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
             .service(
                 web::resource("/email-verification/confirm")
                     .wrap(rate_limits.auth())
-                    .route(web::get().to(confirm_email_verification)),
+                    .route(web::post().to(confirm_email_verification)),
             )
             .service(
-                web::resource("/password-link")
+                web::resource("/link")
                     .wrap(rate_limits.auth())
-                    .route(web::post().to(link_with_password)),
+                    .route(web::get().to(describe_link))
+                    .route(web::post().to(complete_link)),
+            )
+            .service(
+                web::resource("/link/decline")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(decline_link)),
             )
             .service(
                 web::scope("/links")
@@ -180,14 +190,15 @@ pub async fn list_providers_by_kind(
     ),
     request_body = StartExternalAuthReq,
     responses(
-        (status = 200, description = "External auth authorization start response", body = inline(ApiResponse<external::ExternalAuthStartLoginResponse>)),
+        (status = 200, description = "The provider's authorization URL; the response sets the sign-in's browser cookie", body = inline(ApiResponse<external::ExternalAuthStartLoginResponse>)),
         (status = 400, description = "Provider is misconfigured or request is invalid"),
+        (status = 403, description = "Provider is disabled"),
         (status = 404, description = "Provider not found"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Starts an external login for the given provider, returning the provider's
-/// authorization target with the flow state carried through the callback.
+/// Starts a sign-in through the given provider: answers its authorization URL and binds the
+/// sign-in to this browser with a cookie of its own.
 pub async fn start_login(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -197,8 +208,7 @@ pub async fn start_login(
     validate_request(&*body)?;
     let (kind, provider) = path.into_inner();
     let kind = parse_kind(&kind)?;
-    ensure_provider_kind(state.get_ref(), kind, &provider).await?;
-    let data = external::start_login(
+    let started = external::start_login(
         state.get_ref(),
         &req,
         kind,
@@ -206,22 +216,15 @@ pub async fn start_login(
         body.return_path.as_deref(),
     )
     .await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
-/// Response body describing the session state after an external-auth flow
-/// completes without a browser redirect.
-pub struct ExternalAuthFinishLoginResponse {
-    /// Login outcome, e.g. `authenticated` or `password_change_required`.
-    pub status: &'static str,
-    /// Access token lifetime in seconds, when a session was established.
-    pub expires_in: Option<u64>,
-    /// Pending email-verification flow token, when verification is required.
-    pub flow_token: Option<String>,
-    /// Frontend path to return the user to once login completes.
-    pub return_path: Option<String>,
+    let secure = state.get_ref().runtime_config().auth().cookie_secure;
+    Ok(HttpResponse::Ok()
+        .cookie_0_18(build_external_sign_in_cookie(
+            &started.browser_secret,
+            secure,
+        ))
+        .json(ApiResponse::ok(external::ExternalAuthStartLoginResponse {
+            authorization_url: started.authorization_url,
+        })))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -235,13 +238,13 @@ pub struct ExternalAuthFinishLoginResponse {
         ExternalAuthCallbackQuery,
     ),
     responses(
-        (status = 302, description = "External auth callback completed and redirected"),
+        (status = 302, description = "Signed in, or sent to the mail step or the link page, or back to the login page with an error code"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Completes an external login from the provider callback: issues session
-/// cookies on success or redirects into email verification / a status-bearing
-/// login URL when the flow requires it.
+/// Takes the provider's callback in the browser that started the sign-in: signs in with session
+/// cookies, or sends the browser to the mail step (an address to confirm) or the link page (an
+/// account has the address: its owner signs in and links).
 pub async fn finish_login(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -252,66 +255,44 @@ pub async fn finish_login(
     let (kind, provider) = path.into_inner();
     let kind = match parse_kind(&kind) {
         Ok(kind) => kind,
-        Err(error) => {
-            return Ok(external_auth_error_redirect_response(
-                state.get_ref(),
-                &error,
-            ));
-        }
+        Err(error) => return Ok(error_redirect(state.get_ref(), &error)),
     };
-    if let Err(error) = ensure_provider_kind(state.get_ref(), kind, &provider).await {
-        return Ok(external_auth_error_redirect_response(
-            state.get_ref(),
-            &error,
-        ));
-    }
     let query = external::ExternalAuthCallbackQuery {
         code: query.code.clone(),
         state: query.state.clone(),
         error: query.error.clone(),
         error_description: query.error_description.clone(),
     };
-    let outcome =
-        match external::finish_callback(state.get_ref(), kind, &provider, &query, None, None).await
-        {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                return Ok(external_auth_error_redirect_response(
-                    state.get_ref(),
-                    &error,
-                ));
-            }
-        };
+    let cookies = browser_cookies(state.get_ref(), &req);
+    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
+    let outcome = match external::finish_login(
+        state.get_ref(),
+        &req,
+        kind,
+        &provider,
+        &query,
+        BrowserProofs::new(&proofs),
+    )
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(error) => return Ok(error_redirect(state.get_ref(), &error)),
+    };
     match outcome {
-        external::ExternalAuthCallbackOutcome::Login(result) => {
-            let session =
-                local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req)
-                    .await?;
-            let redirect_path = if matches!(
-                session.status,
-                local::AuthTokenStatus::PasswordChangeRequired
-            ) {
-                &app_path("/force-password-change")
-            } else {
-                &result.primary_login.return_path
-            };
-            let redirect_url = add_auth_redirect_status(
-                site_url::public_app_url_or_path(state.get_ref().runtime_config(), redirect_path),
-                AUTH_REDIRECT_LOGIN_SUCCESS,
-            );
-            Ok(super::authenticated_redirect_response(
-                state.get_ref(),
-                session,
-                redirect_url,
-            )?)
-        }
-        external::ExternalAuthCallbackOutcome::EmailVerificationRequired(pending) => {
-            Ok(external_auth_email_required_redirect_response(
-                state.get_ref(),
-                &pending.flow_token,
-                &pending.return_path,
-            ))
-        }
+        external::ExternalCallbackOutcome::SignedIn {
+            session,
+            return_path,
+        } => signed_in_redirect(state.get_ref(), session, &return_path),
+        external::ExternalCallbackOutcome::SignInToLink { pending } => Ok(page_redirect(
+            state.get_ref(),
+            EXTERNAL_LINK_PAGE,
+            pending.as_str(),
+        )),
+        external::ExternalCallbackOutcome::VerificationRequired { pending } => Ok(page_redirect(
+            state.get_ref(),
+            EXTERNAL_MAIL_STEP_PAGE,
+            pending.as_str(),
+        )),
     }
 }
 
@@ -320,147 +301,240 @@ pub async fn finish_login(
     path = "/api/v1/auth/external-auth/email-verification/start",
     tag = "external-auth",
     operation_id = "auth_external_auth_start_email_verification",
-    request_body = external::ExternalAuthEmailVerificationStartRequest,
+    request_body = external::ExternalAuthMailStepRequest,
     responses(
-        (status = 200, description = "External auth email verification email queued", body = inline(ApiResponse<external::ExternalAuthEmailVerificationStartResponse>)),
-        (status = 400, description = "Invalid flow or email"),
-        (status = 403, description = "External auth linking or registration is not allowed"),
-        (status = 429, description = "Per-IP auth rate limit"),
+        (status = 200, description = "Check your mail (also when the address's own allowance let none go)"),
+        (status = 400, description = "Not an address, or the sign-in is gone: start again"),
+        (status = 403, description = "Provider disabled, address not allowed, or registration closed"),
+        (status = 429, description = "Too many mails for this sign-in, or the per-IP auth rate limit"),
     ),
 )]
-/// Queues the verification email for a pending external login so the address
-/// can be confirmed before the session is issued.
+/// Mails a link confirming an address for a pending sign-in started in this browser.
 pub async fn start_email_verification(
     state: web::Data<AppState>,
     req: HttpRequest,
-    body: web::Json<external::ExternalAuthEmailVerificationStartRequest>,
+    body: web::Json<external::ExternalAuthMailStepRequest>,
 ) -> Result<HttpResponse> {
     csrf::ensure_request_source_allowed(
         &req,
         state.get_ref().runtime_config(),
         RequestSourceMode::Required,
     )?;
-    let response = external::start_email_verification(state.get_ref(), body.into_inner()).await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(response)))
+    let cookies = browser_cookies(state.get_ref(), &req);
+    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
+    external::request_mail_step(
+        state.get_ref(),
+        &req,
+        &body.pending,
+        &body.email,
+        BrowserProofs::new(&proofs),
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
 }
 
-#[aster_forge_api_docs_macros::path(
-    get,
-    path = "/api/v1/auth/external-auth/email-verification/confirm",
-    tag = "external-auth",
-    operation_id = "auth_external_auth_confirm_email_verification",
-    params(external::ExternalAuthEmailVerificationConfirmQuery),
-    responses(
-        (status = 302, description = "External auth email verification completed and redirected"),
-        (status = 429, description = "Per-IP auth rate limit"),
-    ),
-)]
-/// Consumes an external-login email verification token, completing the login
-/// with session cookies or redirecting to a status-bearing login URL.
-pub async fn confirm_email_verification(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    query: web::Query<external::ExternalAuthEmailVerificationConfirmQuery>,
-) -> Result<HttpResponse> {
-    let Some(token) = query
-        .token
-        .as_deref()
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-    else {
-        return Ok(external_auth_status_redirect_response(
-            state.get_ref(),
-            "email_verification_missing",
-        ));
-    };
+#[derive(Debug, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+/// How the mail step's confirmation ended.
+pub enum ExternalMailStepStatus {
+    /// Signed in (the response sets the session cookies), with no restriction.
+    Authenticated,
+    /// Signed in, and the password must be changed first.
+    PasswordChangeRequired,
+    /// Signed in, and the account's access must be reviewed first.
+    AccessReviewRequired,
+    /// An account has the address: sign in, then link on the link page.
+    SignInToLink,
+    /// The link was opened elsewhere: paste it in the window where the sign-in started.
+    PasteInStartingWindow,
+}
 
-    let result =
-        match external::confirm_email_verification(state.get_ref(), token, None, None).await {
-            Ok(result) => result,
-            Err(error) if error.api_error_code() == AsterErrorCode::ContactVerificationExpired => {
-                return Ok(external_auth_status_redirect_response(
-                    state.get_ref(),
-                    "email_verification_expired",
-                ));
-            }
-            Err(error) if error.api_error_code() == AsterErrorCode::ContactVerificationInvalid => {
-                return Ok(external_auth_status_redirect_response(
-                    state.get_ref(),
-                    "email_verification_invalid",
-                ));
-            }
-            Err(error) => {
-                return Ok(external_auth_error_redirect_response(
-                    state.get_ref(),
-                    &error,
-                ));
-            }
-        };
-    let session =
-        local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req).await?;
-    let redirect_path = if matches!(
-        session.status,
-        local::AuthTokenStatus::PasswordChangeRequired
-    ) {
-        &app_path("/force-password-change")
-    } else {
-        &result.primary_login.return_path
-    };
-    let redirect_url = add_auth_redirect_status(
-        site_url::public_app_url_or_path(state.get_ref().runtime_config(), redirect_path),
-        AUTH_REDIRECT_LOGIN_SUCCESS,
-    );
-    super::authenticated_redirect_response(state.get_ref(), session, redirect_url)
+#[derive(Debug, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+/// The mail step's confirmation.
+pub struct ExternalMailStepConfirmResponse {
+    /// How it ended.
+    pub status: ExternalMailStepStatus,
+    /// Where the app goes after a sign-in.
+    pub return_path: Option<String>,
 }
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/auth/external-auth/password-link",
+    path = "/api/v1/auth/external-auth/email-verification/confirm",
     tag = "external-auth",
-    operation_id = "auth_external_auth_link_with_password",
-    request_body = external::ExternalAuthPasswordLinkRequest,
+    operation_id = "auth_external_auth_confirm_email_verification",
+    request_body = external::ExternalAuthMailStepConfirmRequest,
     responses(
-        (status = 200, description = "External auth identity linked", body = inline(ApiResponse<ExternalAuthFinishLoginResponse>)),
-        (status = 400, description = "Invalid flow or request"),
-        (status = 401, description = "Invalid credentials"),
+        (status = 200, description = "Signed in (session cookies set), sign in and link, or paste the link in the starting window", body = inline(ApiResponse<ExternalMailStepConfirmResponse>)),
+        (status = 400, description = "The sign-in is gone: start again"),
+        (status = 403, description = "Provider disabled, address not allowed, or registration closed"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Links an external identity from a pending login flow to an existing account
-/// by password confirmation, issuing session cookies on success.
-pub async fn link_with_password(
+/// Confirms the mail step with its mailed link, in the browser that started the sign-in.
+pub async fn confirm_email_verification(
     state: web::Data<AppState>,
     req: HttpRequest,
-    body: web::Json<external::ExternalAuthPasswordLinkRequest>,
+    body: web::Json<external::ExternalAuthMailStepConfirmRequest>,
 ) -> Result<HttpResponse> {
     csrf::ensure_request_source_allowed(
         &req,
         state.get_ref().runtime_config(),
         RequestSourceMode::Required,
     )?;
-    let result =
-        external::link_with_password(state.get_ref(), body.into_inner(), None, None).await?;
-    let session =
-        local::issue_tokens_for_user(state.get_ref(), result.primary_login.user, &req).await?;
-    let expires_in = session.expires_in;
-    let status = if matches!(
-        session.status,
-        local::AuthTokenStatus::PasswordChangeRequired
-    ) {
-        "password_change_required"
-    } else {
-        "authenticated"
-    };
-    super::authenticated_response_with_body(
+    let cookies = browser_cookies(state.get_ref(), &req);
+    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
+    let outcome = external::confirm_mail_step(
         state.get_ref(),
-        session,
-        ExternalAuthFinishLoginResponse {
-            status,
-            expires_in: Some(expires_in),
-            flow_token: None,
-            return_path: Some(result.primary_login.return_path),
-        },
+        &req,
+        &body.pending,
+        &body.token,
+        BrowserProofs::new(&proofs),
     )
+    .await?;
+    let answer = |status| ExternalMailStepConfirmResponse {
+        status,
+        return_path: None,
+    };
+    match outcome {
+        external::MailStepOutcome::SignedIn {
+            session,
+            return_path,
+        } => {
+            let status = match session.status {
+                local::AuthTokenStatus::Authenticated => ExternalMailStepStatus::Authenticated,
+                local::AuthTokenStatus::PasswordChangeRequired => {
+                    ExternalMailStepStatus::PasswordChangeRequired
+                }
+                local::AuthTokenStatus::AccessReviewRequired => {
+                    ExternalMailStepStatus::AccessReviewRequired
+                }
+            };
+            super::authenticated_response_with_body(
+                state.get_ref(),
+                session,
+                ExternalMailStepConfirmResponse {
+                    status,
+                    return_path: Some(return_path),
+                },
+            )
+        }
+        external::MailStepOutcome::SignInToLink => Ok(HttpResponse::Ok().json(ApiResponse::ok(
+            answer(ExternalMailStepStatus::SignInToLink),
+        ))),
+        external::MailStepOutcome::PasteInStartingWindow => Ok(HttpResponse::Ok().json(
+            ApiResponse::ok(answer(ExternalMailStepStatus::PasteInStartingWindow)),
+        )),
+    }
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
+    path = "/api/v1/auth/external-auth/link",
+    tag = "external-auth",
+    operation_id = "auth_external_auth_describe_link",
+    params(external::ExternalAuthPendingSignInQuery),
+    responses(
+        (status = 200, description = "What the link page shows", body = inline(ApiResponse<external::ExternalLinkDescription>)),
+        (status = 400, description = "The sign-in is gone: start again"),
+        (status = 401, description = "Not signed in"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Describes the pending sign-in started in this browser, for the signed-in account's link page.
+pub async fn describe_link(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    query: web::Query<external::ExternalAuthPendingSignInQuery>,
+) -> Result<HttpResponse> {
+    let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
+    let cookies = browser_cookies(state.get_ref(), &req);
+    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
+    let description = external::describe_link(
+        state.get_ref(),
+        &proof,
+        &query.pending,
+        BrowserProofs::new(&proofs),
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(description)))
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+/// The link page's answer.
+pub struct ExternalLinkResponse {
+    /// Linked now, or already.
+    pub status: external::ExternalLinkStatus,
+}
+
+#[aster_forge_api_docs_macros::path(
+    post,
+    path = "/api/v1/auth/external-auth/link",
+    tag = "external-auth",
+    operation_id = "auth_external_auth_complete_link",
+    request_body = external::ExternalAuthPendingSignInRequest,
+    responses(
+        (status = 200, description = "Linked", body = inline(ApiResponse<ExternalLinkResponse>)),
+        (status = 400, description = "The sign-in is gone: start again"),
+        (status = 401, description = "Not signed in, or signed in too long ago: sign in again"),
+        (status = 403, description = "Provider disabled, or the address is not allowed"),
+        (status = 409, description = "The external account or the provider's slot is taken"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Links the pending sign-in started in this browser to the signed-in account.
+pub async fn complete_link(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    body: web::Json<external::ExternalAuthPendingSignInRequest>,
+) -> Result<HttpResponse> {
+    let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
+    super::ensure_cookie_write_allowed(state.get_ref(), &req)?;
+    let cookies = browser_cookies(state.get_ref(), &req);
+    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
+    let status = external::complete_link(
+        state.get_ref(),
+        &req,
+        &proof,
+        &body.pending,
+        BrowserProofs::new(&proofs),
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(ExternalLinkResponse { status })))
+}
+
+#[aster_forge_api_docs_macros::path(
+    post,
+    path = "/api/v1/auth/external-auth/link/decline",
+    tag = "external-auth",
+    operation_id = "auth_external_auth_decline_link",
+    request_body = external::ExternalAuthPendingSignInRequest,
+    responses(
+        (status = 200, description = "Declined: nothing links this sign-in later"),
+        (status = 400, description = "Not a pending sign-in id"),
+        (status = 429, description = "Per-IP auth rate limit"),
+    ),
+)]
+/// Declines the pending sign-in started in this browser.
+pub async fn decline_link(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    body: web::Json<external::ExternalAuthPendingSignInRequest>,
+) -> Result<HttpResponse> {
+    csrf::ensure_request_source_allowed(
+        &req,
+        state.get_ref().runtime_config(),
+        RequestSourceMode::Required,
+    )?;
+    let cookies = browser_cookies(state.get_ref(), &req);
+    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
+    external::decline_link(state.get_ref(), &body.pending, BrowserProofs::new(&proofs)).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -512,11 +586,12 @@ pub async fn list_links(
 /// Unlinks one external identity from the current user's account.
 pub async fn delete_link(
     state: web::Data<AppState>,
-    user: web::ReqData<AuthUserInfo>,
+    req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let id = path.into_inner();
-    if !external::delete_link(state.get_ref(), user.id, id).await? {
+    let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
+    if !external::delete_link(state.get_ref(), &proof, id).await? {
         return Err(AsterError::record_not_found(format!(
             "external auth identity link #{id}"
         )));
@@ -524,7 +599,13 @@ pub async fn delete_link(
     Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
 }
 
-fn external_auth_error_redirect_response(state: &AppState, error: &AsterError) -> HttpResponse {
+/// The external sign-in cookies the request carries.
+fn browser_cookies(state: &AppState, req: &HttpRequest) -> Vec<String> {
+    external_sign_in_cookie_values(req, state.runtime_config().auth().cookie_secure)
+}
+
+/// Back to the login page with the error's code (none for a server error).
+fn error_redirect(state: &AppState, error: &AsterError) -> HttpResponse {
     tracing::warn!(error = %error, "external auth callback failed");
     let path = if error.status_code().is_server_error() {
         app_path("/login?external_auth=error")
@@ -535,38 +616,46 @@ fn external_auth_error_redirect_response(state: &AppState, error: &AsterError) -
             error.api_error_code().as_str()
         )
     };
-    let redirect_url = site_url::public_app_url_or_path(state.runtime_config(), &path);
-    HttpResponse::Found()
-        .append_header((header::LOCATION, redirect_url))
-        .finish()
+    found(site_url::public_app_url_or_path(
+        state.runtime_config(),
+        &path,
+    ))
 }
 
-fn external_auth_email_required_redirect_response(
+/// To an app page of the pending sign-in `pending` (the mail step, the link page).
+fn page_redirect(state: &AppState, page: &str, pending: &str) -> HttpResponse {
+    let path = app_path(&format!("{page}?pending={}", urlencoding::encode(pending)));
+    found(site_url::public_app_url_or_path(
+        state.runtime_config(),
+        &path,
+    ))
+}
+
+/// Signed in: the session cookies, and on to `return_path` (or the forced password change).
+fn signed_in_redirect(
     state: &AppState,
-    flow_token: &str,
+    session: local::AuthTokenBundle,
     return_path: &str,
-) -> HttpResponse {
-    let path = format!(
-        "{}?external_auth=email_required&flow={}&return_path={}",
-        app_path("/login"),
-        urlencoding::encode(flow_token),
-        urlencoding::encode(return_path)
+) -> Result<HttpResponse> {
+    let forced = app_path("/force-password-change");
+    let path = if matches!(
+        session.status,
+        local::AuthTokenStatus::PasswordChangeRequired
+    ) {
+        forced.as_str()
+    } else {
+        return_path
+    };
+    let location = add_auth_redirect_status(
+        site_url::public_app_url_or_path(state.runtime_config(), path),
+        AUTH_REDIRECT_LOGIN_SUCCESS,
     );
-    let redirect_url = site_url::public_app_url_or_path(state.runtime_config(), &path);
-    HttpResponse::Found()
-        .append_header((header::LOCATION, redirect_url))
-        .finish()
+    super::authenticated_redirect_response(state, session, location)
 }
 
-fn external_auth_status_redirect_response(state: &AppState, status: &str) -> HttpResponse {
-    let path = format!(
-        "{}?external_auth={}",
-        app_path("/login"),
-        urlencoding::encode(status)
-    );
-    let redirect_url = site_url::public_app_url_or_path(state.runtime_config(), &path);
+fn found(location: String) -> HttpResponse {
     HttpResponse::Found()
-        .append_header((header::LOCATION, redirect_url))
+        .append_header((header::LOCATION, location))
         .finish()
 }
 
@@ -584,20 +673,6 @@ fn add_auth_redirect_status(location: String, status: &str) -> String {
         next.push_str(hash);
     }
     next
-}
-
-async fn ensure_provider_kind(
-    state: &AppState,
-    kind: ExternalAuthProviderKind,
-    provider: &str,
-) -> Result<()> {
-    let providers = external::list_public_providers_by_kind(state, kind).await?;
-    if providers.iter().any(|item| item.key == provider) {
-        return Ok(());
-    }
-    Err(AsterError::record_not_found(format!(
-        "external auth provider {provider}"
-    )))
 }
 
 #[cfg(test)]

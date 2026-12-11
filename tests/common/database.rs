@@ -390,9 +390,9 @@ async fn build_postgres_database_template() -> PostgresDatabaseTemplate {
         aster_yggdrasil::runtime::clock::system_clock(),
         &super::client_secret_keys(),
     )
-        .await
-        .map(drop)
-        .expect("postgres template database migrations should succeed");
+    .await
+    .map(drop)
+    .expect("postgres template database migrations should succeed");
     db.close()
         .await
         .expect("postgres template database should close cleanly");
@@ -519,9 +519,9 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
         aster_yggdrasil::runtime::clock::system_clock(),
         &super::client_secret_keys(),
     )
-        .await
-        .map(drop)
-        .expect("mysql schema template migrations should succeed");
+    .await
+    .map(drop)
+    .expect("mysql schema template migrations should succeed");
 
     let template_database_name = url::Url::parse(&template_database_url)
         .ok()

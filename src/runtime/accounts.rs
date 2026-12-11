@@ -1,10 +1,11 @@
 //! Forge's account kernel as Yggdrasil runs it: the account table, the sessions (panel pairs and
 //! launcher bearer tokens), the password verifier with its login backoff, the sign-in step for
 //! an instance without second factors, and the account flows that mail (registration,
-//! activation, reset, email change, administration, deletion) with Yggdrasil's hooks. Connected
-//! once at startup from the migrated database's `ForgeReady`; a store that refuses (tables not
-//! verified, a session-extras key that does not cascade, a signing key too short for its
-//! algorithm, a stored flow setting that does not parse) refuses the start.
+//! activation, reset, email change, administration, deletion) with Yggdrasil's hooks, and the
+//! external sign-in flows on top of them. Connected once at startup from the migrated database's
+//! `ForgeReady`; a store that refuses (tables not verified, a session-extras key that does not
+//! cascade, a signing key too short for its algorithm, a stored flow setting that does not parse)
+//! refuses the start.
 //!
 //! The flows' worker ([`FlowWorker`]) is handed out once by [`AccountKernel::connect`] and runs as
 //! the [`ACCOUNT_FLOWS_COMPONENT`] of every role ([`flow_worker_component`]); until it runs, mail
@@ -17,6 +18,7 @@ use aster_forge_auth::accounts::{AccountStore, RegistrationWindow};
 use aster_forge_auth::credentials::{
     CredentialVerifier, LoginBackoff, LoginBackoffPolicy, PasswordHashRuntime,
 };
+use aster_forge_auth::external::sign_in::{ExternalFlows, ExternalStores};
 use aster_forge_auth::external::store::ExternalIdentityStore;
 use aster_forge_auth::flows::{AccountFlows, DeferredMailWorker, FlowStores, SecondFactors};
 use aster_forge_auth::sessions::{SessionTokens, Sessions};
@@ -49,6 +51,9 @@ pub const USERNAME_POLICY: UsernamePolicy = UsernamePolicy::ASCII_4_TO_16;
 /// The account flows with Yggdrasil's hooks.
 pub type Flows = AccountFlows<YggdrasilAccountHooks>;
 
+/// The external sign-in flows over [`Flows`]: provider sign-ins, the mail step and the link page.
+pub type External = ExternalFlows<YggdrasilAccountHooks>;
+
 /// The flows' one worker: it delivers what the flows queue (resets, activation mails).
 pub type FlowWorker = DeferredMailWorker<YggdrasilAccountHooks>;
 
@@ -56,7 +61,7 @@ pub type FlowWorker = DeferredMailWorker<YggdrasilAccountHooks>;
 const LOGIN_BACKOFF: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.login-backoff");
 
 /// The account kernel's stores, cheap to clone (each is a handle).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AccountKernel {
     accounts: AccountStore,
     sessions: Sessions,
@@ -65,6 +70,8 @@ pub struct AccountKernel {
     no_second_factors: NoSecondFactors,
     external_identities: ExternalIdentityStore,
     flows: Flows,
+    external_stores: ExternalStores,
+    external: External,
 }
 
 /// What [`AccountKernel::connect`] reads besides the database.
@@ -181,6 +188,10 @@ impl AccountKernel {
         );
         let (flows, worker) =
             AccountFlows::new(stores, credentials.clone(), hooks, policy, mail_wakeup);
+        let external_stores = ExternalStores::connect(ready).map_err(|error| {
+            AsterError::config_error(format!("the external sign-in refused to start: {error}"))
+        })?;
+        let external = ExternalFlows::new(external_stores.clone(), flows.clone());
         Ok((
             Self {
                 accounts,
@@ -190,6 +201,8 @@ impl AccountKernel {
                 no_second_factors,
                 external_identities,
                 flows,
+                external_stores,
+                external,
             },
             worker,
         ))
@@ -235,6 +248,18 @@ impl AccountKernel {
     #[must_use]
     pub const fn flows(&self) -> &Flows {
         &self.flows
+    }
+
+    /// The external sign-in flows.
+    #[must_use]
+    pub const fn external(&self) -> &External {
+        &self.external
+    }
+
+    /// The external sign-in's own stores, for the periodic removal of expired sign-ins.
+    #[must_use]
+    pub const fn external_stores(&self) -> &ExternalStores {
+        &self.external_stores
     }
 
     /// Hands the flows the policy the settings give now, after the runtime settings changed (a

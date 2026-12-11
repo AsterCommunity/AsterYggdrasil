@@ -2,10 +2,8 @@ use crate::api::api_error_code::ApiErrorCode;
 use crate::config::site_url;
 use crate::errors::{Result, validation_error_with_code};
 use crate::runtime::SharedRuntimeState;
-use crate::services::auth::local;
 use aster_forge_api::NullablePatch;
 use aster_forge_external_auth::provider::normalize as forge_normalize;
-use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::external_auth::{ExternalAuthProtocol, ExternalAuthProviderKind};
 
 use super::{
@@ -118,14 +116,6 @@ pub(super) fn normalize_allowed_domains(value: Option<Vec<String>>) -> Result<Op
     forge_normalize::normalize_allowed_domains(value).map_err(crate::errors::AsterError::from)
 }
 
-pub(super) fn state_hash(state: &str) -> String {
-    forge_normalize::state_hash(state)
-}
-
-pub(super) fn token_hash(token: &str) -> String {
-    forge_normalize::token_hash(token)
-}
-
 /// Where a completed external login lands when the flow carried no explicit
 /// return path: the app home.
 pub(super) fn default_return_path() -> String {
@@ -140,16 +130,6 @@ pub(super) fn normalize_return_path(value: Option<&str>) -> Result<String> {
     }
     forge_normalize::normalize_return_path(value, EXTERNAL_AUTH_URL_MAX_LEN)
         .map_err(crate::errors::AsterError::from)
-}
-
-pub(super) fn normalize_flow_token(value: &str) -> Result<String> {
-    forge_normalize::normalize_flow_token(value, 128).map_err(crate::errors::AsterError::from)
-}
-
-pub(super) fn normalize_email_for_external_auth(value: &str) -> Result<String> {
-    let email = value.trim().to_string();
-    local::validate_email(&email)?;
-    Ok(email)
 }
 
 fn callback_path(provider_kind: ExternalAuthProviderKind, provider_key: &str) -> String {
@@ -186,14 +166,6 @@ pub fn callback_redirect_uri(
         ));
     }
     Ok(uri)
-}
-
-pub(super) fn email_domain_allowed(
-    provider: &external_auth_provider::Model,
-    email: &str,
-) -> Result<bool> {
-    forge_normalize::email_domain_allowed(provider.allowed_domains.as_deref(), email)
-        .map_err(crate::errors::AsterError::from)
 }
 
 #[cfg(test)]

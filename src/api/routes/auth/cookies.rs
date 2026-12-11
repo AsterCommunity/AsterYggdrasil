@@ -88,3 +88,52 @@ pub(super) fn clear_csrf_cookie(secure: bool) -> Cookie<'static> {
         .max_age(CookieDuration::ZERO)
         .build()
 }
+
+/// The external sign-in cookies' name, after the `__Host-` prefix on HTTPS and before a suffix per
+/// sign-in: a browser with several sign-ins started keeps one cookie each.
+const EXTERNAL_SIGN_IN_COOKIE: &str = "aster_external_sign_in_";
+/// The prefix that keeps a sign-in cookie to this host and path `/` (HTTPS only).
+const HOST_COOKIE_PREFIX: &str = "__Host-";
+/// How long a sign-in cookie lives: the 10 minutes a login waits for its callback and the 60 a
+/// pending sign-in (the mail step, the link page) may live after it. Forge bounds the sign-in
+/// itself; the cookie only has to outlive it.
+const EXTERNAL_SIGN_IN_COOKIE_SECS: i64 = 70 * 60;
+
+fn external_sign_in_cookie_prefix(secure: bool) -> String {
+    if secure {
+        format!("{HOST_COOKIE_PREFIX}{EXTERNAL_SIGN_IN_COOKIE}")
+    } else {
+        EXTERNAL_SIGN_IN_COOKIE.to_owned()
+    }
+}
+
+/// A new external sign-in's cookie, carrying its browser secret under a name of its own.
+pub(super) fn build_external_sign_in_cookie(value: &str, secure: bool) -> Cookie<'static> {
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    build_cookie(
+        &format!("{}{suffix}", external_sign_in_cookie_prefix(secure)),
+        "/",
+        value,
+        EXTERNAL_SIGN_IN_COOKIE_SECS,
+        secure,
+    )
+}
+
+/// The external sign-in cookies' values the request carries (on HTTPS only `__Host-` ones), at
+/// most Forge's bound.
+pub(super) fn external_sign_in_cookie_values(
+    req: &actix_web::HttpRequest,
+    secure: bool,
+) -> Vec<String> {
+    let prefix = external_sign_in_cookie_prefix(secure);
+    req.cookies_0_18()
+        .map(|cookies| {
+            cookies
+                .iter()
+                .filter(|cookie| cookie.name().starts_with(&prefix))
+                .take(aster_forge_auth::external::sign_in::MAX_BROWSER_PROOFS)
+                .map(|cookie| cookie.value().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}

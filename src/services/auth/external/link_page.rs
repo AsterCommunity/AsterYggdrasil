@@ -1,0 +1,145 @@
+//! The external sign-in's link page, on Forge's external flows: a signed-in account links the
+//! identity of a pending sign-in started in the same browser, or declines it. Nothing is
+//! preselected; linking needs a sign-in within the last 10 minutes.
+
+use actix_web::HttpRequest;
+use aster_forge_auth::external::sign_in::{BrowserProofs, LinkCompletion, NotLinked};
+use aster_forge_auth::sessions::SessionProof;
+use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
+use serde::Serialize;
+
+use super::sign_in::{domain_not_allowed, pending_link, provider_unavailable, start_again};
+use crate::api::error_code::AsterErrorCode;
+use crate::db::repository::external_auth_provider_repo;
+use crate::errors::{AsterError, Result};
+use crate::runtime::SharedRuntimeState;
+use crate::services::ops::audit::AuditRequestInfo;
+
+/// What the link page shows about a pending sign-in.
+#[derive(Debug, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+pub struct ExternalLinkDescription {
+    /// The provider's kind.
+    pub provider_kind: ExternalAuthProviderKind,
+    /// The provider's name.
+    pub provider_display_name: String,
+    /// The provider's icon.
+    pub provider_icon_url: Option<String>,
+    /// The external account: its login, else its id at the provider.
+    pub external_account: String,
+    /// Its address, only when the provider reported it verified.
+    pub email: Option<String>,
+    /// Whether that address belongs to another account here.
+    pub address_has_another_account: bool,
+}
+
+/// What linking did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalLinkStatus {
+    /// Linked: the account got a notice of the new way to sign in.
+    Linked,
+    /// The identity was linked to this account already (a repeated request).
+    AlreadyLinked,
+}
+
+/// What the link page shows for the pending sign-in `pending` started in this browser, to the
+/// account of the session `by`.
+///
+/// # Errors
+///
+/// "Start again" when the session ended or the sign-in is gone, expired or another browser's,
+/// and the store's error.
+pub async fn describe_link<S: SharedRuntimeState>(
+    state: &S,
+    by: &SessionProof,
+    pending: &str,
+    browser: BrowserProofs<'_>,
+) -> Result<ExternalLinkDescription> {
+    let link = pending_link(pending)?;
+    let description = state
+        .accounts()
+        .external()
+        .describe_link(by, &link, browser)
+        .await?
+        .ok_or_else(start_again)?;
+    let provider =
+        external_auth_provider_repo::find_by_id(state.writer_db(), description.provider.get())
+            .await?;
+    Ok(ExternalLinkDescription {
+        provider_kind: provider.provider_kind,
+        provider_display_name: provider.display_name,
+        provider_icon_url: provider.icon_url,
+        external_account: description.external_account,
+        email: description.email,
+        address_has_another_account: description.address_has_another_account,
+    })
+}
+
+/// Links the identity of the pending sign-in `pending` (this browser) to the account of the
+/// session `by`.
+///
+/// # Errors
+///
+/// "Recent sign-in required" when the session signed in more than 10 minutes ago (or the account
+/// may no longer sign in), the reason it was not linked as its error code, and the store's error.
+pub async fn complete_link<S: SharedRuntimeState>(
+    state: &S,
+    req: &HttpRequest,
+    by: &SessionProof,
+    pending: &str,
+    browser: BrowserProofs<'_>,
+) -> Result<ExternalLinkStatus> {
+    let link = pending_link(pending)?;
+    let info = AuditRequestInfo::from_request(req);
+    match state
+        .accounts()
+        .external()
+        .complete_link(by, &link, browser, &info)
+        .await?
+    {
+        LinkCompletion::Linked => Ok(ExternalLinkStatus::Linked),
+        LinkCompletion::AlreadyLinked => Ok(ExternalLinkStatus::AlreadyLinked),
+        LinkCompletion::SignInAgain => Err(AsterError::auth_unauthorized_code(
+            AsterErrorCode::AuthRecentSignInRequired,
+            "sign in again to link this account",
+        )),
+        LinkCompletion::NotLinked(reason) => Err(not_linked(reason)),
+    }
+}
+
+/// Declines the pending sign-in `pending` started in this browser: nothing links it later.
+///
+/// # Errors
+///
+/// A malformed pending sign-in id ("start again") and the store's error.
+pub async fn decline_link<S: SharedRuntimeState>(
+    state: &S,
+    pending: &str,
+    browser: BrowserProofs<'_>,
+) -> Result<()> {
+    let link = pending_link(pending)?;
+    state
+        .accounts()
+        .external()
+        .decline_link(&link, browser)
+        .await?;
+    Ok(())
+}
+
+fn not_linked(reason: NotLinked) -> AsterError {
+    match reason {
+        NotLinked::IdentityTaken => AsterError::conflict_code(
+            AsterErrorCode::ExternalAuthIdentityConflict,
+            "the external account is linked to another account",
+        ),
+        NotLinked::ProviderSlotTaken => AsterError::conflict_code(
+            AsterErrorCode::ExternalAuthIdentityConflict,
+            "the account already has an account of this provider linked",
+        ),
+        NotLinked::ProviderUnavailable => provider_unavailable(),
+        NotLinked::DomainNotAllowed => domain_not_allowed(),
+        NotLinked::Expired => start_again(),
+    }
+}

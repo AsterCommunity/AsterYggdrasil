@@ -673,6 +673,30 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
     }
 }
 
+/// The external sign-in flows: each part maps as its own error does; a driver error as the
+/// driver's.
+impl From<aster_forge_auth::external::sign_in::ExternalFlowError<AsterError>> for AsterError {
+    fn from(value: aster_forge_auth::external::sign_in::ExternalFlowError<AsterError>) -> Self {
+        use aster_forge_auth::external::sign_in::ExternalFlowError;
+        use aster_forge_auth::verification::{CooldownStoreError, VerificationStoreError};
+        match value {
+            ExternalFlowError::Hook(error) => error,
+            ExternalFlowError::Store(error) => Self::from(error),
+            ExternalFlowError::Accounts(error) => Self::from(error),
+            ExternalFlowError::Flow(error) => Self::from(error),
+            ExternalFlowError::Driver(error) => Self::from(error),
+            ExternalFlowError::Database(error)
+            | ExternalFlowError::Tokens(VerificationStoreError::Database(error))
+            | ExternalFlowError::Cooldowns(CooldownStoreError::Database(error)) => {
+                Self::from(error)
+            }
+            ExternalFlowError::Tokens(_) | ExternalFlowError::Cooldowns(_) => {
+                Self::internal_error(value.to_string())
+            }
+        }
+    }
+}
+
 /// Opening the database at startup: a refused configuration or an
 /// unsupported server is a configuration error, an unreachable server a
 /// connection error.
