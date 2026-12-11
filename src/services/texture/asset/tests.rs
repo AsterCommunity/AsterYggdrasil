@@ -1,5 +1,5 @@
 use crate::db::repository::{
-    minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo, user_repo,
+    minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
 };
 use crate::runtime::AppState;
 use crate::services::texture::*;
@@ -129,18 +129,16 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
     tokio::fs::write(&orphan_path, png(64, 64)).await.unwrap();
     tokio::fs::write(&avatar_path, b"avatar").await.unwrap();
 
-    let user = user_repo::create(
-        state.writer_db(),
-        "texture-cleanup-user",
+    let user = crate::runtime::test_support::create_account(
+        &state,
+        "cleanup-user",
         "texture-cleanup@example.com",
-        "password-hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
-        user.id,
+        user.id(),
         "1234567890abcdef1234567890abcdef",
         "CleanupSkin",
         MinecraftTextureModel::Default,
@@ -150,7 +148,7 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
     .unwrap();
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profile.id,
         MinecraftTextureType::Skin,
         referenced_hash,
@@ -201,18 +199,16 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
         .await
         .unwrap();
 
-    let user = user_repo::create(
-        state.writer_db(),
-        "texture-consistency-user",
+    let user = crate::runtime::test_support::create_account(
+        &state,
+        "consistency-user",
         "texture-consistency@example.com",
-        "password-hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
-        user.id,
+        user.id(),
         "abcdefabcdefabcdefabcdefabcdefab",
         "ConsistencySkin",
         MinecraftTextureModel::Default,
@@ -234,7 +230,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
     ] {
         create_profile_texture_asset(
             &state,
-            user.id,
+            user.id(),
             profile.id,
             texture_type,
             hash,
@@ -245,7 +241,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
     }
     let second_profile = minecraft_profile_repo::create(
         state.writer_db(),
-        user.id,
+        user.id(),
         "fedcbafedcbafedcbafedcbafedcbafe",
         "MissingTexture",
         MinecraftTextureModel::Default,
@@ -255,7 +251,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
     .unwrap();
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         second_profile.id,
         MinecraftTextureType::Skin,
         "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -286,18 +282,16 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
         uuid::Uuid::new_v4()
     ));
     let state = test_state(root.to_string_lossy().to_string()).await;
-    let user = user_repo::create(
-        state.writer_db(),
-        "wardrobe-register-user",
+    let user = crate::runtime::test_support::create_account(
+        &state,
+        "wardrobe-reg",
         "wardrobe-register@example.com",
-        "password-hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let profile_a = minecraft_profile_repo::create(
         state.writer_db(),
-        user.id,
+        user.id(),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "RegisterOne",
         MinecraftTextureModel::Default,
@@ -307,7 +301,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     .unwrap();
     let profile_b = minecraft_profile_repo::create(
         state.writer_db(),
-        user.id,
+        user.id(),
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "RegisterTwo",
         MinecraftTextureModel::Default,
@@ -318,7 +312,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     let shared_hash = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef";
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profile_a.id,
         MinecraftTextureType::Skin,
         shared_hash,
@@ -328,7 +322,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
     .await;
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profile_b.id,
         MinecraftTextureType::Skin,
         shared_hash,
@@ -386,15 +380,13 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
         uuid::Uuid::new_v4()
     ));
     let state = test_state(root.to_string_lossy().to_string()).await;
-    let user = user_repo::create(
-        state.writer_db(),
-        "wardrobe-names-user",
+    let user = crate::runtime::test_support::create_account(
+        &state,
+        "wardrobe-names",
         "wardrobe-names@example.com",
-        "password-hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let mut profiles = Vec::new();
     for (uuid, name) in [
         ("cccccccccccccccccccccccccccccccc", "NamesOne"),
@@ -404,7 +396,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
         profiles.push(
             minecraft_profile_repo::create(
                 state.writer_db(),
-                user.id,
+                user.id(),
                 uuid,
                 name,
                 MinecraftTextureModel::Default,
@@ -419,7 +411,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
     // A named wardrobe asset and a bound duplicate of it outside the wardrobe.
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profiles[0].id,
         MinecraftTextureType::Skin,
         named_hash,
@@ -429,7 +421,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
     .await;
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profiles[1].id,
         MinecraftTextureType::Skin,
         named_hash,
@@ -440,7 +432,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
     // A bound asset with no wardrobe entry and no duplicate.
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profiles[2].id,
         MinecraftTextureType::Skin,
         fresh_hash,
@@ -520,18 +512,16 @@ async fn registration_skips_an_asset_unbound_after_the_scan() {
         uuid::Uuid::new_v4()
     ));
     let state = test_state(root.to_string_lossy().to_string()).await;
-    let user = user_repo::create(
-        state.writer_db(),
-        "wardrobe-unbound-user",
+    let user = crate::runtime::test_support::create_account(
+        &state,
+        "wardrobe-unbound",
         "wardrobe-unbound@example.com",
-        "password-hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
-        user.id,
+        user.id(),
         "ffffffffffffffffffffffffffffffff",
         "UnboundOne",
         MinecraftTextureModel::Default,
@@ -542,7 +532,7 @@ async fn registration_skips_an_asset_unbound_after_the_scan() {
     let hash = "9999888877776666999988887777666699998888777766669999888877776666";
     create_profile_texture_asset(
         &state,
-        user.id,
+        user.id(),
         profile.id,
         MinecraftTextureType::Skin,
         hash,

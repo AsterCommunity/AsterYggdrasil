@@ -1,7 +1,7 @@
 //! Upload pipeline temp-file hygiene.
 
 use super::store_wardrobe_texture;
-use crate::db::repository::{texture_blob_repo, user_repo};
+use crate::db::repository::texture_blob_repo;
 use crate::services::texture::TextureErrorKind;
 use crate::services::texture::shared::temporary_processed_path;
 use aster_yggdrasil_model::types::{
@@ -46,15 +46,13 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 async fn processed_temp_file_is_removed_on_success_and_failure() {
     let root = std::env::temp_dir().join(format!("ygg-upload-temp-{}", uuid::Uuid::new_v4()));
     let state = state_with_root(&root).await;
-    let owner = user_repo::create(
-        state.writer_db(),
-        "upload-temp-owner",
+    let owner = crate::runtime::test_support::create_account(
+        &state,
+        "upload-owner",
         "upload-temp-owner@example.test",
-        "hash",
         UserRole::User,
     )
     .await
-    .unwrap()
     .id;
 
     // Valid header with a body the sanitizer rejects after it has already
