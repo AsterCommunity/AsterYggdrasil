@@ -54,7 +54,7 @@ async fn queue_mail(state: &AppState, key: &str) -> i64 {
         .create_in(&txn, request)
         .await
         .expect("the mail should queue");
-    txn.commit()
+    aster_forge_db::transaction::commit(txn)
         .await
         .expect("the test transaction should commit");
     state.mail_outbox_wakeup().notify();
