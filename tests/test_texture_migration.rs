@@ -90,8 +90,8 @@ async fn exercise_upgrade(url: &str) {
     migrate_before(&db, TEXTURE_MIGRATION).await;
     db.execute_unprepared(
         "INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,must_change_password,session_version,created_at,updated_at) VALUES
-         (1,'migration-owner','owner','owner@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00'),
-         (2,'migration-reporter','reporter','reporter@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00')",
+         (1,'00000000000040008000000000000001','owner','owner@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00'),
+         (2,'00000000000040008000000000000002','reporter','reporter@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00')",
     ).await.unwrap();
     db.execute_unprepared(
         "INSERT INTO minecraft_profiles (id,user_id,uuid,name,texture_model,uploadable_textures,created_at,updated_at)
@@ -122,7 +122,12 @@ async fn exercise_upgrade(url: &str) {
         &common::secret_keys(),
     )
     .await
-    .unwrap();
+    .unwrap_or_else(|error| match &error {
+        aster_yggdrasil_migration::MigrateError::Migrations(failed) => {
+            panic!("the upgrade should run: {}", failed.operator_detail())
+        }
+        other => panic!("the upgrade should run: {other:?}"),
+    });
     assert_eq!(
         scalar(&db, "SELECT COUNT(*) FROM minecraft_textures").await,
         3
@@ -214,24 +219,10 @@ async fn exercise_upgrade(url: &str) {
         3
     );
     assert_wardrobe_fingerprints(&db).await;
-    // The texture search and fingerprint migrations are reversible; the
-    // texture migration below them is not, and re-applying restores both.
-    Migrator::down(&db, Some(2)).await.unwrap();
-    assert!(
-        !manager
-            .has_column("wardrobe_items", "fingerprint")
-            .await
-            .unwrap()
-    );
+    // Later migrations (sealing the stored secrets) are irreversible, so nothing above them
+    // rolls back; the history stays as it was.
     assert!(Migrator::down(&db, Some(1)).await.is_err());
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
-    aster_yggdrasil_migration::Migrator::run(
-        &db,
-        aster_yggdrasil::runtime::clock::system_clock(),
-        &common::secret_keys(),
-    )
-    .await
-    .unwrap();
     assert_wardrobe_fingerprints(&db).await;
     if db.get_database_backend() == DbBackend::Sqlite {
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
@@ -435,7 +426,17 @@ async fn sqlite_product_migrator_rejects_multiple_writer_connections_before_ddl(
     )
     .await
     .unwrap_err();
-    assert!(error.to_string().contains("single-connection writer pool"));
+    assert!(
+        matches!(
+            error,
+            aster_yggdrasil_migration::MigrateError::Migrations(
+                aster_forge_db_migration::ForgeMigrationsError::SqliteWriterPool {
+                    max_connections: Some(2)
+                }
+            )
+        ),
+        "a second writer connection is refused: {error:?}"
+    );
     assert!(
         !SchemaManager::new(&db)
             .has_table("seaql_migrations")
