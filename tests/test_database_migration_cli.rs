@@ -582,8 +582,24 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
         .unwrap();
     db.close().await.unwrap();
     let missing_index = run_cli(&args, &[]);
-    assert!(!missing_index.status.success());
-    assert!(String::from_utf8_lossy(&missing_index.stderr).contains("required unique index"));
+    assert_missing_username_unique_index(&missing_index);
+}
+
+/// `--verify-only` after the account username index is dropped: the run succeeds
+/// and reports exactly that unique constraint as missing, so cutover is blocked.
+fn assert_missing_username_unique_index(output: &Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["data"]["ready_to_cutover"], false, "{report}");
+    assert_eq!(
+        report["data"]["verification"]["missing_unique_constraints"],
+        serde_json::json!(["aster_forge_auth_accounts.(username) unique"]),
+        "{report}"
+    );
 }
 
 #[tokio::test]
@@ -1874,7 +1890,7 @@ async fn verification_rejects_replaced_foreign_key_with_unchanged_count() {
 }
 
 #[tokio::test]
-async fn verification_rejects_only_missing_single_active_index() {
+async fn verification_reports_a_dropped_username_index_as_a_missing_unique_constraint() {
     let (_guard, source) = temp_sqlite_url("migration-index-only-source");
     let (_target_guard, target) = temp_sqlite_url("migration-index-only-target");
     seed_database(&source, 1).await.close().await.unwrap();
@@ -1897,8 +1913,7 @@ async fn verification_rejects_only_missing_single_active_index() {
         ],
         &[],
     );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("required unique index"));
+    assert_missing_username_unique_index(&output);
 }
 
 #[tokio::test]
@@ -2723,7 +2738,7 @@ async fn mysql_same_named_unique_index_on_another_table_is_not_skipped() {
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     db.execute_unprepared(
-        "CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts(password_hash)",
+        "CREATE UNIQUE INDEX idx_minecraft_profiles_name_unique ON aster_forge_auth_accounts(password_hash)",
     )
     .await
     .unwrap();
