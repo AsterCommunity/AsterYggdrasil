@@ -156,7 +156,7 @@ async fn external_auth_start_returns_authorization_url() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost:8080"]"#,
         ));
     oauth2_provider_model("example", true)

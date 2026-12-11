@@ -161,7 +161,7 @@ fn html_to_text_ignores_head_content() {
 fn render_keeps_existing_full_html_documents() {
     let runtime_config = runtime_config();
     runtime_config.values().apply(entry(
-        crate::config::definitions::MAIL_TEMPLATE_PASSWORD_RESET_HTML.key(),
+        crate::config::mail::MAIL_TEMPLATE_PASSWORD_RESET_HTML.key(),
         "<!doctype html><html><body><p>Hello {{username}}</p></body></html>",
     ));
 

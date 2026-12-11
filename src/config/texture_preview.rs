@@ -8,22 +8,105 @@ use aster_forge_config::system::{
     ConfigReadError, ConfigValueType, SettingValue, SyncConfigSnapshot,
     parse_single_string_enum_selection,
 };
-use aster_forge_utils::setting::{Bounded, Bounds, CountBounds};
+use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, FiniteF32, Switch};
 use aster_yggdrasil_render::{
     Skin2dPreviewOptions, SkinPreviewOptions, SkinPreviewProfile, TexturePreviewOptions,
 };
 use image::Rgba;
 use serde::Serialize;
 
-use crate::config::definitions::{
-    Product, TEXTURE_PREVIEW_2D_PADDING, TEXTURE_PREVIEW_2D_SPACING, TEXTURE_PREVIEW_3D_BACK_YAW,
-    TEXTURE_PREVIEW_3D_CENTER_Y, TEXTURE_PREVIEW_3D_FRONT_YAW, TEXTURE_PREVIEW_3D_PITCH,
-    TEXTURE_PREVIEW_3D_SCALE, TEXTURE_PREVIEW_3D_SPACING, TEXTURE_PREVIEW_3D_SUPERSAMPLING,
-    TEXTURE_PREVIEW_3D_X_OFFSET, TEXTURE_PREVIEW_3D_Y_OFFSET, TEXTURE_PREVIEW_BACKGROUND,
-    TEXTURE_PREVIEW_ENGINE, TEXTURE_PREVIEW_HEIGHT, TEXTURE_PREVIEW_PROFILE,
-    TEXTURE_PREVIEW_SHOW_OUTER_LAYER, TEXTURE_PREVIEW_WIDTH,
-};
+use crate::config::definitions::{CONFIG_CATEGORY_TEXTURE_PREVIEW, Product};
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
+
+aster_forge_config::define_config_group! {
+    /// The texture preview rendering settings.
+    pub group TexturePreview: ConfigGroup<Product>;
+    /// Texture preview render engine: skin-3d or skin-2d.
+    pub const TEXTURE_PREVIEW_ENGINE: TexturePreviewEngine = ("texture_preview_engine", || TexturePreviewEngine::Skin3d)
+        .i18n("settings_item_texture_preview_engine_label", "settings_item_texture_preview_engine_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("Texture preview render engine: skin-3d or skin-2d");
+    /// 3D texture preview quality profile: fast, default, or quality.
+    pub const TEXTURE_PREVIEW_PROFILE: TexturePreviewQualityProfile = ("texture_preview_profile", || TexturePreviewQualityProfile::Default)
+        .i18n("settings_item_texture_preview_profile_label", "settings_item_texture_preview_profile_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview quality profile: fast, default, or quality");
+    /// Rendered texture preview width in pixels.
+    pub const TEXTURE_PREVIEW_WIDTH: PreviewPixels = ("texture_preview_width", PreviewPixels::new::<430>)
+        .i18n("settings_item_texture_preview_width_label", "settings_item_texture_preview_width_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("Rendered texture preview width in pixels");
+    /// Rendered texture preview height in pixels.
+    pub const TEXTURE_PREVIEW_HEIGHT: PreviewPixels = ("texture_preview_height", PreviewPixels::new::<430>)
+        .i18n("settings_item_texture_preview_height_label", "settings_item_texture_preview_height_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("Rendered texture preview height in pixels");
+    /// Texture preview background: transparent, none, white, black, #RRGGBB, or #RRGGBBAA.
+    pub const TEXTURE_PREVIEW_BACKGROUND: TexturePreviewBackground = ("texture_preview_background", TexturePreviewBackground::default)
+        .i18n("settings_item_texture_preview_background_label", "settings_item_texture_preview_background_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("Texture preview background: transparent, none, white, black, #RRGGBB, or #RRGGBBAA");
+    /// Whether texture previews render skin second-layer regions.
+    pub const TEXTURE_PREVIEW_SHOW_OUTER_LAYER: Switch = ("texture_preview_show_outer_layer", || Switch::from(true))
+        .i18n("settings_item_texture_preview_show_outer_layer_label", "settings_item_texture_preview_show_outer_layer_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("Whether texture previews render skin second-layer regions");
+    /// 3D texture preview orthographic scale.
+    pub const TEXTURE_PREVIEW_3D_SCALE: FiniteF32 = ("texture_preview_3d_scale", || const { FiniteF32::constant(11.5) })
+        .i18n("settings_item_texture_preview_3d_scale_label", "settings_item_texture_preview_3d_scale_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview orthographic scale");
+    /// 3D texture preview camera pitch in degrees.
+    pub const TEXTURE_PREVIEW_3D_PITCH: FiniteF32 = ("texture_preview_3d_pitch", || const { FiniteF32::constant(30.0) })
+        .i18n("settings_item_texture_preview_3d_pitch_label", "settings_item_texture_preview_3d_pitch_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview camera pitch in degrees");
+    /// 3D texture preview front view yaw in degrees.
+    pub const TEXTURE_PREVIEW_3D_FRONT_YAW: FiniteF32 = ("texture_preview_3d_front_yaw", || const { FiniteF32::constant(-45.0) })
+        .i18n("settings_item_texture_preview_3d_front_yaw_label", "settings_item_texture_preview_3d_front_yaw_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview front view yaw in degrees");
+    /// 3D texture preview back view yaw in degrees.
+    pub const TEXTURE_PREVIEW_3D_BACK_YAW: FiniteF32 = ("texture_preview_3d_back_yaw", || const { FiniteF32::constant(135.0) })
+        .i18n("settings_item_texture_preview_3d_back_yaw_label", "settings_item_texture_preview_3d_back_yaw_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview back view yaw in degrees");
+    /// 3D texture preview spacing between front and back views.
+    pub const TEXTURE_PREVIEW_3D_SPACING: FiniteF32 = ("texture_preview_3d_spacing", || const { FiniteF32::constant(35.0) })
+        .i18n("settings_item_texture_preview_3d_spacing_label", "settings_item_texture_preview_3d_spacing_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview spacing between front and back views");
+    /// 3D texture preview horizontal offset in pixels.
+    pub const TEXTURE_PREVIEW_3D_X_OFFSET: FiniteF32 = ("texture_preview_3d_x_offset", || const { FiniteF32::constant(0.0) })
+        .i18n("settings_item_texture_preview_3d_x_offset_label", "settings_item_texture_preview_3d_x_offset_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview horizontal offset in pixels");
+    /// 3D texture preview vertical offset in pixels.
+    pub const TEXTURE_PREVIEW_3D_Y_OFFSET: FiniteF32 = ("texture_preview_3d_y_offset", || const { FiniteF32::constant(-24.0) })
+        .i18n("settings_item_texture_preview_3d_y_offset_label", "settings_item_texture_preview_3d_y_offset_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview vertical offset in pixels");
+    /// 3D texture preview vertical center anchor ratio.
+    pub const TEXTURE_PREVIEW_3D_CENTER_Y: FiniteF32 = ("texture_preview_3d_center_y", || const { FiniteF32::constant(0.56) })
+        .i18n("settings_item_texture_preview_3d_center_y_label", "settings_item_texture_preview_3d_center_y_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview vertical center anchor ratio");
+    /// 3D texture preview supersampling factor from 1 to 4.
+    pub const TEXTURE_PREVIEW_3D_SUPERSAMPLING: Supersampling = ("texture_preview_3d_supersampling", Supersampling::new::<2>)
+        .i18n("settings_item_texture_preview_3d_supersampling_label", "settings_item_texture_preview_3d_supersampling_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("3D texture preview supersampling factor from 1 to 4");
+    /// 2D texture preview padding in pixels.
+    pub const TEXTURE_PREVIEW_2D_PADDING: PreviewPixels = ("texture_preview_2d_padding", PreviewPixels::new::<24>)
+        .i18n("settings_item_texture_preview_2d_padding_label", "settings_item_texture_preview_2d_padding_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("2D texture preview padding in pixels");
+    /// 2D texture preview spacing between front and back views.
+    pub const TEXTURE_PREVIEW_2D_SPACING: PreviewPixels = ("texture_preview_2d_spacing", PreviewPixels::new::<35>)
+        .i18n("settings_item_texture_preview_2d_spacing_label", "settings_item_texture_preview_2d_spacing_desc")
+        .in_category(CONFIG_CATEGORY_TEXTURE_PREVIEW)
+        .described("2D texture preview spacing between front and back views");
+}
 
 /// The supersampling factor the `default` profile stands for: a stored factor other than this
 /// one overrides the profile's own.

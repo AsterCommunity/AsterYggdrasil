@@ -53,7 +53,8 @@ fn meta_links(runtime_config: &RuntimeConfig) -> Option<YggdrasilMetaLinks> {
 mod tests {
     use super::meta_links;
     use crate::config::RuntimeConfig;
-    use crate::config::definitions::{AUTH_ALLOW_USER_REGISTRATION, PUBLIC_SITE_URL};
+    use crate::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
+    use crate::config::site_url::PUBLIC_SITE_URL;
     use crate::config::test_support::entry;
 
     #[test]

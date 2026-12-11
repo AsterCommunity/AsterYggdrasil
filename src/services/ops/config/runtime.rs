@@ -96,7 +96,8 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use crate::config::PRODUCT_NAMESPACE;
-    use crate::config::definitions::{BRANDING_TITLE, CONFIG_REGISTRY, Product};
+    use crate::config::branding::BRANDING_TITLE;
+    use crate::config::definitions::{CONFIG_REGISTRY, Product};
     use crate::runtime::test_support;
 
     #[test]

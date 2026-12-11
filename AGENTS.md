@@ -155,7 +155,7 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - 业务逻辑放 `src/services/`，数据库访问放 `src/db/repository/`，handler 只做认证、参数提取、调用 service、返回响应。
 - 新表必须有 SeaORM entity 和 migration，测试覆盖 SQLite；涉及数据库差异时同时考虑 MySQL/PostgreSQL。
 - 启动迁移统一调用 migration crate 的 `Migrator::up(db, None)`：Forge 负责跨进程锁与事务机制，产品层负责 SQLite 重建所需的外键模式设置、提交前检查和原状态恢复。保留 `aster_yggdrasil:database_migrations` 锁身份；`Some(steps)` 是直接运行 SeaORM 的历史 schema/测试入口，不用于启动升级。
-- 配置项统一定义在 `src/config/definitions.rs`，由 `services::ops::config::ensure_defaults()` 在启动装配时初始化。不要在业务代码里写散落默认值。
+- 运行时配置项由各自领域模块（`src/config/<domain>.rs`）用 `aster_forge_config::define_config_group!` 声明键和默认值，`src/config/definitions/mod.rs` 只列出 group 组成 `CONFIG_REGISTRY`。启动时 `RuntimeConfig::load_at_startup` 读取并校验存储值。默认值用 const 构造，不要在业务代码里写散落默认值。
 - 运行时共享状态走现有 `AppState`/runtime 初始化路径，不要引入全局可变单例。
 - 需要后台异步处理的用户可见任务，优先复用 `services::ops::task` 的 task record/dispatch/retry/presentation 结构。
 - fire-and-forget 操作用 `if let Err(error) = ... { tracing::warn!(...) }`，不要静默 `let _ =`。

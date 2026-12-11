@@ -41,7 +41,7 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
         .runtime_config()
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::PUBLIC_SITE_URL.key(),
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
             r#"["http://localhost"]"#,
         ));
     state
@@ -477,7 +477,7 @@ async fn web_login_ip_limit_runs_before_the_captcha() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_CAPTCHA_ENABLED.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ));
     let login = LOGIN;

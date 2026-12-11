@@ -1,6 +1,6 @@
-use crate::config::definitions::AUTH_COOKIE_SECURE;
+use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
 use crate::config::definitions::CONFIG_REGISTRY;
-use crate::config::definitions::YGGDRASIL_SIGNATURE_PRIVATE_KEY;
+use crate::config::yggdrasil::YGGDRASIL_SIGNATURE_PRIVATE_KEY;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
@@ -446,8 +446,10 @@ mod tests {
         ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, get_by_key,
         list_cursor, set_with_audit, set_with_visibility,
     };
+    use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
+    use crate::config::branding::BRANDING_TITLE;
     use crate::config::definitions::CONFIG_REGISTRY;
-    use crate::config::definitions::{AUTH_COOKIE_SECURE, BRANDING_TITLE, PUBLIC_SITE_URL};
+    use crate::config::site_url::PUBLIC_SITE_URL;
     use crate::config::site_url::public_site_urls;
     use crate::runtime::AppState;
     use crate::runtime::test_support;

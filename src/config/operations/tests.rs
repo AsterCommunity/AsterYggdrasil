@@ -1,5 +1,5 @@
 use super::RuntimeOperationsPolicy;
-use crate::config::definitions::{
+use crate::config::operations::{
     BACKGROUND_TASK_MAX_ATTEMPTS, MAIL_OUTBOX_DISPATCH_INTERVAL_SECS, TASK_RETENTION_HOURS,
 };
 use crate::config::test_support::snapshot;

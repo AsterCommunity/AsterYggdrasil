@@ -429,14 +429,14 @@ async fn local_email_policy_does_not_apply_to_oauth2_auto_provision() {
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
             r#"["other.test"]"#,
         ));
     state
         .runtime_config
         .values()
         .apply(common::system_config_model(
-            aster_yggdrasil::config::definitions::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
+            aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_BLOCKLIST.key(),
             r#"["example.com"]"#,
         ));
     let created = create_oauth2_provider_with(

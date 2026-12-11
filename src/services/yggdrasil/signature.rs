@@ -1,9 +1,8 @@
 //! Yggdrasil texture property signing helpers.
 
-use crate::config::definitions::{
-    CONFIG_REGISTRY, Product, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
-};
+use crate::config::definitions::{CONFIG_REGISTRY, Product};
 use crate::config::yggdrasil::{DEFAULT_YGGDRASIL_API_ROOT, RuntimeYggdrasilPolicy};
+use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::errors::{AsterError, Result};
 use aster_forge_config::system::{
     SyncConfigSnapshot, SystemConfigEntry, SystemConfigStore, SystemConfigUpsert,
@@ -317,7 +316,7 @@ fn public_key_pem(private_key: &RsaPrivateKey) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::definitions::{
+    use crate::config::yggdrasil::{
         YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
     };
 
