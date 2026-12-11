@@ -789,10 +789,11 @@ async fn owner_and_admin_listings_rank_the_same_way() {
     assert_eq!(fx.admin("storm").await, vec![named, tagged]);
 }
 
+/// Up-only: the search migration sits below the irreversible account adoption,
+/// so it can no longer be rolled back on its own. The missing-index refusal is
+/// covered by the readiness unit tests in `src/db/texture_search.rs`.
 #[actix_web::test]
-async fn migration_down_removes_and_up_rebuilds_the_indexes() {
-    use aster_yggdrasil_migration::MigratorTrait;
-
+async fn migrated_search_indexes_are_ready_and_survive_a_migration_rerun() {
     let mut fx = Fixture::new().await;
     let owner = fx.user("migrator").await;
     let texture_id = fx
@@ -800,35 +801,23 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
         .await;
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
         .await
-        .unwrap();
+        .expect("a migrated database must have every search index");
 
-    <aster_yggdrasil_migration::Migrator as MigratorTrait>::down(fx.state.writer_db(), Some(1))
-        .await
-        .expect("the search migration must be reversible");
-    let error =
-        aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
-            .await
-            .expect_err("readiness must fail without the indexes");
-    assert!(
-        error
-            .message()
-            .contains("texture search indexes are missing")
-    );
-
-    // Rows written while the indexes are gone are picked up by the backfill.
-    let later = fx
-        .texture(owner, Some("Rebuilt Later"), Listing::Published, &[], 1)
-        .await;
+    // Re-running the migrator on an up-to-date database changes nothing, and rows
+    // written on either side of it stay searchable.
     aster_yggdrasil_migration::Migrator::run(
         fx.state.writer_db(),
         aster_yggdrasil::runtime::clock::system_clock(),
         &common::secret_keys(),
     )
     .await
-    .expect("the search migration must re-apply");
+    .expect("re-running the migrations must be a no-op");
+    let later = fx
+        .texture(owner, Some("Rebuilt Later"), Listing::Published, &[], 1)
+        .await;
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
         .await
-        .unwrap();
+        .expect("the search indexes must still be complete");
     assert_eq!(fx.public("rebuilt").await, vec![texture_id, later]);
 }
 
