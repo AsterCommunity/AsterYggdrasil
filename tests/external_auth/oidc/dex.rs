@@ -1,6 +1,7 @@
 use std::time::Duration as StdDuration;
 
-use super::{TEST_BROWSER_ORIGIN, TEST_CLIENT_ID};
+use super::TEST_CLIENT_ID;
+use crate::external_auth::flow::TEST_BROWSER_ORIGIN;
 
 const DEX_TEST_CLIENT_SECRET: &str = "super-secret";
 pub const DEX_TEST_IMAGE_TAG: &str = "v2.42.0";
