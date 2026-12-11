@@ -4,7 +4,7 @@
 
 use actix_web::http::Method;
 use aster_forge_db::ExecuteSql;
-use sea_orm::{ConnectionTrait, DbBackend};
+use sea_orm::DbBackend;
 use serde_json::json;
 
 use super::{PASSWORD, post, send};
