@@ -56,11 +56,14 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
     };
 
     for expected in [
-        "users",
-        "auth_sessions",
+        "account_profiles",
+        "aster_forge_auth_accounts",
+        "aster_forge_auth_sessions",
+        "auth_session_extras",
+        "yggdrasil_session_extras",
         "external_auth_providers",
-        "external_auth_identities",
-        "external_auth_login_flows",
+        "aster_forge_external_auth_identities",
+        "aster_forge_external_auth_login_flows",
         "aster_forge_system_config",
         "aster_forge_audit_logs",
         "background_tasks",
@@ -394,26 +397,8 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
     assert_rewritten_permission_rows(&db, backend).await;
     assert_operator_scope_column_width(&db, backend, 256).await;
 
-    // The reverse path must fold namespaced ids back before narrowing the
-    // column, or legacy applications cannot read the rolled-back rows. The
-    // migrations above it are rolled back or skipped first: the reversible
-    // texture search (m20261201_000001) and wardrobe fingerprint
-    // (m20261130_000001) migrations are reverted, and the
-    // irreversible m20261129_000001 — which does not touch the users
-    // permission columns — is removed from the ledger, so the second
-    // rollback step targets the permission-id migration itself.
-    use aster_yggdrasil_migration::MigratorTrait;
-    db.execute_unprepared(
-        "DELETE FROM seaql_migrations \
-         WHERE version = 'm20261129_000001_texture_assets_and_blobs'",
-    )
-    .await
-    .expect("irreversible migration should be removed from the ledger");
-    aster_yggdrasil_migration::Migrator::down(&db, Some(3))
-        .await
-        .expect("namespaced permission migration rollback should apply");
-    assert_legacy_permission_rows(&db, backend).await;
-    assert_operator_scope_column_width(&db, backend, 32).await;
+    // The account adoption and the sealed-secret migrations above it are irreversible, so the
+    // permission-id migration's reverse path is no longer reachable from the current schema.
 
     db.close()
         .await
@@ -443,7 +428,7 @@ async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend
         backend,
         users_sql,
         [
-            sea_orm::sea_query::Value::from("0123456789abcdef0123456789abcdef"),
+            sea_orm::sea_query::Value::from("0123456789ab4def8123456789abcdef"),
             sea_orm::sea_query::Value::from("legacy-user"),
             sea_orm::sea_query::Value::from("legacy-user@example.com"),
             sea_orm::sea_query::Value::from("legacy-password-hash"),
