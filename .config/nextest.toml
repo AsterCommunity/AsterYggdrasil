@@ -22,5 +22,11 @@ slow-timeout = { period = "120s", terminate-after = 4 }
 filter = 'package(=aster_yggdrasil) & binary(=test_database_migration_cli)'
 test-group = "database-migrations"
 
+# MySQL's GET_LOCK is server-wide, and every test database on the shared container migrates
+# under the product's lock name, so this test's holder would queue behind them. Run it alone.
+[[profile.database.overrides]]
+filter = 'package(=aster_yggdrasil) & binary(=test_texture_migration) & test(=mysql_product_migrator_waits_on_existing_runtime_lock)'
+threads-required = "num-test-threads"
+
 [test-groups.database-migrations]
 max-threads = 1
