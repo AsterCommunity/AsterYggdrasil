@@ -214,7 +214,7 @@ pub async fn revoke_session<S: SharedRuntimeState>(
     }
     let revoked_current = session_id == signed_in.session_id();
     let user_id = signed_in.user().id();
-    let audit_ctx = audit::AuditContext::from_request(req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user_id);
     audit::log_with_details(
         state,
         &audit_ctx,
@@ -264,7 +264,7 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
     )
     .await?;
     let user_id = signed_in.user().id();
-    let audit_ctx = audit::AuditContext::from_request(req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(state, req, user_id);
     audit::log_with_details(
         state,
         &audit_ctx,

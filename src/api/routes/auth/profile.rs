@@ -49,7 +49,7 @@ pub async fn request_email_change(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(&req);
+    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
     let answer =
         local::request_email_change(state.get_ref(), &proof, &body.new_email, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
@@ -75,7 +75,7 @@ pub async fn resend_email_change(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(&req);
+    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
     let answer = local::resend_email_change(state.get_ref(), &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
@@ -98,7 +98,7 @@ pub async fn cancel_email_change(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(&req);
+    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
     local::cancel_email_change(state.get_ref(), &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "No email change is pending".to_string(),
@@ -127,7 +127,7 @@ pub async fn confirm_email_change(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(&req);
+    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
     let answer = local::confirm_email_change(state.get_ref(), &body.token, &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }

@@ -121,7 +121,8 @@ pub async fn create_session_forward_server(
     let body = body.into_inner();
     validate_request(&body)?;
     let server = session_forward::create_server(state.get_ref(), body.into()).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -162,7 +163,8 @@ pub async fn update_session_forward_server(
     let body = body.into_inner();
     validate_request(&body)?;
     let server = session_forward::update_server(state.get_ref(), *path, body.into()).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -199,7 +201,8 @@ pub async fn delete_session_forward_server(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let server = session_forward::delete_server(state.get_ref(), *path).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,

@@ -143,7 +143,7 @@ pub async fn finish_passkey_registration(
         body.name.as_deref(),
     )
     .await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user_id);
     let details = passkey_info_audit_details(&passkey);
     audit::log_with_details(
         state.get_ref(),
@@ -199,7 +199,7 @@ pub async fn rename_passkey(
     );
     let previous = passkey::find_for_user(state.get_ref(), id, user.id()).await?;
     let passkey = passkey::rename_passkey(state.get_ref(), user.id(), id, &body.name).await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id());
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &audit_ctx,
@@ -265,7 +265,7 @@ pub async fn delete_passkey(
     if !passkey::delete_passkey(state.get_ref(), user.id(), id).await? {
         return Err(AsterError::record_not_found(format!("passkey #{id}")));
     }
-    let audit_ctx = audit::AuditContext::from_request(&req, user.id());
+    let audit_ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &audit_ctx,
@@ -366,7 +366,8 @@ pub async fn finish_passkey_login(
         &req,
     )
     .await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, result.session.user.id);
+    let audit_ctx =
+        audit::AuditContext::from_request(state.get_ref(), &req, result.session.user.id);
     audit::log_with_details(
         state.get_ref(),
         &audit_ctx,

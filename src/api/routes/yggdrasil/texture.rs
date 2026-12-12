@@ -108,7 +108,7 @@ pub async fn upload_texture(
     };
     cleanup_upload_file(&upload.file_path).await;
 
-    let ctx = audit::AuditContext::from_request(&req, token.user_id());
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, token.user_id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -218,7 +218,7 @@ pub async fn delete_texture(
         Err(error) => return texture_error_response(error),
     };
 
-    let ctx = audit::AuditContext::from_request(&req, token.user_id());
+    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, token.user_id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,

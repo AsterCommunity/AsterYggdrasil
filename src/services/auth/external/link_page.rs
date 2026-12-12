@@ -92,7 +92,7 @@ pub async fn complete_link<S: SharedRuntimeState>(
     browser: BrowserProofs<'_>,
 ) -> Result<ExternalLinkStatus> {
     let link = pending_link(pending)?;
-    let info = AuditRequestInfo::from_request(req);
+    let info = AuditRequestInfo::from_request(state, req);
     match state
         .accounts()
         .external()
