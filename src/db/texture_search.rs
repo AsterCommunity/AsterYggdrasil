@@ -1,7 +1,10 @@
 //! Startup readiness of the texture search indexes.
 //!
 //! The indexes are created by migration `m20261201_000001_texture_search_indexes`
-//! and maintained by the database (see `aster_yggdrasil_migration::texture_search`).
+//! (the account display name's by `m20261211_000004_reshape_users`, which also drops the
+//! username search: Forge's account search matches usernames) and maintained by the database
+//! (see `aster_yggdrasil_migration::texture_search`). The check requires exactly the objects
+//! texture search reads (the `CURRENT_*` lists).
 //! Search would still return correct rows without them on PostgreSQL and MySQL
 //! (slowly), but SQLite queries the FTS tables directly and its triggers are the
 //! only thing keeping them current, so a missing object is a broken schema:
@@ -10,8 +13,8 @@
 use std::collections::BTreeSet;
 
 use aster_yggdrasil_migration::texture_search::{
-    MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_EXTENSION, POSTGRES_TRIGRAM_INDEXES,
-    SQLITE_SEARCH_TABLES,
+    CURRENT_MYSQL_FULLTEXT_INDEXES, CURRENT_POSTGRES_TRIGRAM_INDEXES, CURRENT_SQLITE_SEARCH_TABLES,
+    POSTGRES_TRIGRAM_EXTENSION,
 };
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
 
@@ -33,7 +36,7 @@ pub async fn ensure_texture_search_ready<C: ConnectionTrait>(db: &C) -> Result<(
                     scalar_string(db, backend, "SELECT sqlite_version()").await?
                 )));
             }
-            let expected = SQLITE_SEARCH_TABLES
+            let expected = CURRENT_SQLITE_SEARCH_TABLES
                 .iter()
                 .flat_map(|table| table.objects())
                 .collect::<Vec<_>>();
@@ -49,7 +52,7 @@ pub async fn ensure_texture_search_ready<C: ConnectionTrait>(db: &C) -> Result<(
             missing_names(&expected, &existing)
         }
         DbBackend::Postgres => {
-            let mut expected = POSTGRES_TRIGRAM_INDEXES
+            let mut expected = CURRENT_POSTGRES_TRIGRAM_INDEXES
                 .iter()
                 .map(|index| index.name)
                 .collect::<Vec<_>>();
@@ -77,7 +80,7 @@ pub async fn ensure_texture_search_ready<C: ConnectionTrait>(db: &C) -> Result<(
             missing_names(&expected, &existing)
         }
         DbBackend::MySql => {
-            let expected = MYSQL_FULLTEXT_INDEXES
+            let expected = CURRENT_MYSQL_FULLTEXT_INDEXES
                 .iter()
                 .map(|index| index.name)
                 .collect::<Vec<_>>();
@@ -100,8 +103,9 @@ pub async fn ensure_texture_search_ready<C: ConnectionTrait>(db: &C) -> Result<(
         return Ok(());
     }
     Err(AsterError::database_operation(format!(
-        "texture search indexes are missing on {backend:?}: {}; they are created by migration \
-         m20261201_000001_texture_search_indexes and must not be dropped",
+        "texture search indexes are missing on {backend:?}: {}; they are created by migrations \
+         m20261201_000001_texture_search_indexes and m20261211_000004_reshape_users and must \
+         not be dropped",
         missing.join(", ")
     )))
 }
@@ -179,7 +183,9 @@ mod tests {
     use super::ensure_texture_search_ready;
     use crate::runtime::test_support::connect_in_memory;
     use aster_yggdrasil_migration::texture_search::{
-        MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_INDEXES, SQLITE_SEARCH_TABLES, SearchIndex,
+        CURRENT_MYSQL_FULLTEXT_INDEXES, CURRENT_POSTGRES_TRIGRAM_INDEXES,
+        CURRENT_SQLITE_SEARCH_TABLES, MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_INDEXES,
+        SearchIndex,
     };
     use sea_orm::{ConnectionTrait, DbBackend, DbErr, MockDatabase, MockExecResult, Value};
 
@@ -196,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgres_check_requires_every_trigram_index_and_the_extension() {
-        let all = index_names(&POSTGRES_TRIGRAM_INDEXES);
+        let all = index_names(&CURRENT_POSTGRES_TRIGRAM_INDEXES);
         let ready = MockDatabase::new(DbBackend::Postgres)
             .append_query_results([
                 name_rows("indexname", &all),
@@ -226,7 +232,7 @@ mod tests {
 
     #[tokio::test]
     async fn mysql_check_requires_every_fulltext_index() {
-        let all = index_names(&MYSQL_FULLTEXT_INDEXES);
+        let all = index_names(&CURRENT_MYSQL_FULLTEXT_INDEXES);
         let ready = MockDatabase::new(DbBackend::MySql)
             .append_query_results([name_rows("index_name", &all)])
             .into_connection();
@@ -441,9 +447,44 @@ mod tests {
             .expect("a freshly migrated schema must pass the readiness check");
     }
 
+    /// The username search the account adoption dropped is not texture search any more: a
+    /// migrated schema has none of its objects and passes, and the check never asks for them.
+    #[tokio::test]
+    async fn the_dropped_username_search_is_not_required() {
+        let db = connect_in_memory().await.db;
+        let leftovers = db
+            .query_all_raw(sea_orm::Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT name FROM sqlite_master WHERE name LIKE 'users_search_fts%' \
+                 OR name LIKE 'trg_users_search_fts%'",
+            ))
+            .await
+            .unwrap();
+        assert!(
+            leftovers.is_empty(),
+            "the reshape drops the username search"
+        );
+        ensure_texture_search_ready(&db).await.unwrap();
+
+        let dropped = |name: &str| {
+            !CURRENT_POSTGRES_TRIGRAM_INDEXES
+                .iter()
+                .chain(&CURRENT_MYSQL_FULLTEXT_INDEXES)
+                .any(|index| index.name == name)
+        };
+        for index in POSTGRES_TRIGRAM_INDEXES
+            .iter()
+            .chain(&MYSQL_FULLTEXT_INDEXES)
+        {
+            if index.table == "users" || index.table == "user_profiles" {
+                assert!(dropped(index.name), "{} is not required", index.name);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn every_missing_sqlite_object_fails_the_check_by_name() {
-        for table in SQLITE_SEARCH_TABLES {
+        for table in CURRENT_SQLITE_SEARCH_TABLES {
             for object in table.objects() {
                 let db = connect_in_memory().await.db;
                 let kind = if object == table.virtual_table {
