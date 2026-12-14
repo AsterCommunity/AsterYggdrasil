@@ -88,6 +88,7 @@ fn build_http_service_component(
     let role_health = web::Data::new(role_health);
     let role = role_health.role;
     let observability = state.config().observability.clone();
+    let trusted_proxies = state.config().network_trust.trusted_proxies.clone();
     // Only roles that serve the API mount the frontend; workers must not fail
     // to start (and lose their health probes) over a directory they never use.
     let frontend = web::Data::new(if role.serves_api() {
@@ -130,6 +131,13 @@ fn build_http_service_component(
             .wrap(crate::api::middleware::cors::RuntimeCors)
             .wrap(aster_forge_middleware::security_headers::actix::default_headers())
             .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
+            // Outermost: every inner layer (rate limits, handlers, audit) reads
+            // the one `ClientAddress` this resolves from the trusted proxies.
+            .wrap(
+                aster_forge_middleware::client_ip::actix::ClientAddressMiddleware::new(
+                    trusted_proxies.clone(),
+                ),
+            )
             .app_data(state.clone())
             .app_data(shutdown_data.clone())
             .app_data(metrics_data.clone())

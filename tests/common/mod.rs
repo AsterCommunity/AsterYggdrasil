@@ -1005,6 +1005,7 @@ macro_rules! create_test_app {
         let state = $state;
         let metrics = state.metrics.clone();
         let rate_limits = state.ip_rate_limits.clone();
+        let trusted_proxies = state.config.network_trust.trusted_proxies.clone();
 
         test::init_service(
             App::new()
@@ -1012,6 +1013,11 @@ macro_rules! create_test_app {
                 .wrap(aster_yggdrasil::api::middleware::cors::RuntimeCors)
                 .wrap(aster_forge_middleware::security_headers::actix::default_headers())
                 .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
+                .wrap(
+                    aster_forge_middleware::client_ip::actix::ClientAddressMiddleware::new(
+                        trusted_proxies,
+                    ),
+                )
                 .app_data(web::PayloadConfig::new(10 * 1024 * 1024))
                 .app_data(web::JsonConfig::default().limit(1024 * 1024))
                 .app_data(web::Data::new(metrics))

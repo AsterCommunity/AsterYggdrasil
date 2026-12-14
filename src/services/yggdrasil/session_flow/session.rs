@@ -1,4 +1,4 @@
-use actix_web::HttpRequest;
+use actix_web::{HttpMessage, HttpRequest};
 use base64::Engine;
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
@@ -16,6 +16,7 @@ use crate::runtime::{
 };
 use crate::services::{ops::audit, user, yggdrasil::signature};
 use aster_forge_crypto::sha256_hex;
+use aster_forge_utils::net::ClientAddress;
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -85,12 +86,25 @@ where
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
     }
 
+    // The authlib-injector hasJoined `ip` parameter is the client IP the
+    // Minecraft server observes: Forge's middleware resolved it from the
+    // trusted proxies, so prevent-proxy-connections checks match.
+    let client = req
+        .extensions()
+        .get::<ClientAddress>()
+        .copied()
+        .ok_or_else(|| {
+            tracing::error!(
+                "yggdrasil join has no client address: ClientAddressMiddleware is missing"
+            );
+            YggdrasilError::new(YggdrasilErrorKind::Internal)
+        })?;
     let session = super::cache::YggdrasilJoinSession {
         profile_id: profile.id,
         profile_uuid: profile.uuid.clone(),
         profile_name: profile.name.clone(),
         server_id: body.server_id.clone(),
-        ip_address: real_join_client_ip(state, req),
+        ip_address: Some(client.ip().to_string()),
     };
     super::cache::set_join_session(state, &body.server_id, &session).await;
     let ctx = audit::AuditContext::from_request(req, token.user_id);
@@ -120,22 +134,6 @@ where
         "yggdrasil join recorded"
     );
     Ok(())
-}
-
-fn real_join_client_ip<S: AppConfigRuntimeState>(state: &S, req: &HttpRequest) -> Option<String> {
-    let peer = req.peer_addr()?.ip();
-    // The authlib-injector hasJoined `ip` parameter is the client IP observed
-    // by the Minecraft server. When the Yggdrasil server is behind a trusted
-    // reverse proxy, record the same forwarded client IP instead of the proxy
-    // socket address so prevent-proxy-connections checks can match.
-    Some(
-        aster_forge_middleware::client_ip::actix::real_ip_from_headers(
-            req.headers(),
-            peer,
-            &state.config().network_trust.trusted_proxies,
-        )
-        .to_string(),
-    )
 }
 
 /// Yggdrasil `GET /sessionserver/session/minecraft/hasJoined`: verifies a
