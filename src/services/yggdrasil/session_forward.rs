@@ -166,7 +166,6 @@ pub async fn list_servers<S>(
 where
     S: DatabaseRuntimeState,
 {
-    let limit = limit.clamp(1, 100);
     let repo_cursor = match sort_by {
         YggdrasilSessionForwardServerSortBy::CallOrder => {
             after_call_order.map(|(enabled, priority, id)| {
@@ -188,26 +187,24 @@ where
         sort_by,
     )
     .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|server| match sort_by {
-            YggdrasilSessionForwardServerSortBy::CallOrder => {
-                SessionForwardServerCursor::CallOrder(EnabledPriorityIdCursor {
-                    enabled: server.enabled,
-                    priority: server.priority,
-                    id: server.id,
-                })
-            }
-            YggdrasilSessionForwardServerSortBy::Id => {
-                SessionForwardServerCursor::Id(IdCursor { id: server.id })
-            }
-        })
-    } else {
-        None
-    };
+    let next_cursor = page.next_cursor.map(|cursor| match cursor {
+        yggdrasil_session_forward_server_repo::SessionForwardServerCursor::CallOrder {
+            enabled,
+            priority,
+            id,
+        } => SessionForwardServerCursor::CallOrder(EnabledPriorityIdCursor {
+            enabled,
+            priority,
+            id,
+        }),
+        yggdrasil_session_forward_server_repo::SessionForwardServerCursor::Id(id) => {
+            SessionForwardServerCursor::Id(IdCursor { id })
+        }
+    });
     Ok(CursorPage::new(
         page.items.into_iter().map(server_to_admin).collect(),
         page.total,
-        limit,
+        page.limit,
         next_cursor,
     ))
 }

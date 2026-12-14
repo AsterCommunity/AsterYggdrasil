@@ -1,7 +1,7 @@
 //! User repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::search_query;
 use aster_yggdrasil_model::entities::{
@@ -14,6 +14,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, ExprTrait,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, sea_query::Expr,
 };
+use std::num::NonZeroU64;
 
 /// Optional filters for the admin user list; all set filters combine with AND.
 #[derive(Debug, Clone, Default)]
@@ -178,15 +179,15 @@ pub async fn find_by_public_uuid<C: ConnectionTrait>(
 /// first.
 ///
 /// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the filtered total count and a next cursor, which is
-/// absent on the last page.
+/// The page carries the filtered total count and a next cursor, which is absent on the last
+/// page.
 pub async fn list_admin_cursor<C: ConnectionTrait>(
     db: &C,
     filters: AdminUserFilters,
     limit: u64,
     after: Option<(DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<user::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<user::Model, DateTimeIdCursor>> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let mut query = apply_admin_filters(User::find(), &filters);
     let total = query
         .clone()
@@ -209,11 +210,16 @@ pub async fn list_admin_cursor<C: ConnectionTrait>(
     let items = query
         .order_by_desc(user::Column::CreatedAt)
         .order_by_desc(user::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(items, total, limit, |user| {
+        DateTimeIdCursor {
+            value: user.created_at,
+            id: user.id,
+        }
+    }))
 }
 
 fn apply_admin_filters(

@@ -1,26 +1,21 @@
-use std::sync::Arc;
+use std::net::IpAddr;
 
-use actix_web::test as actix_test;
+use actix_web::{HttpMessage, HttpRequest, test as actix_test};
 use aster_forge_utils::net::TrustedProxies;
 
 use super::{AuditContext, AuditRequestInfo, MAX_AUDIT_USER_AGENT_LEN, bounded_audit_value};
-use crate::config::Config;
-use crate::runtime::AppConfigRuntimeState;
 
-/// The only capability the audit context reads: the static configuration.
-struct ConfigOnly(Arc<Config>);
-
-impl AppConfigRuntimeState for ConfigOnly {
-    fn config(&self) -> &Arc<Config> {
-        &self.0
+/// A request carrying the `ClientAddress` Forge's middleware resolved for `ip`.
+fn request_from(ip: &str, user_agent: Option<&str>) -> HttpRequest {
+    let mut builder = actix_test::TestRequest::default();
+    if let Some(user_agent) = user_agent {
+        builder = builder.insert_header(("User-Agent", user_agent));
     }
-}
-
-/// A configuration that trusts the proxies in 10.0.0.0/8.
-fn behind_proxies() -> ConfigOnly {
-    let mut config = Config::default();
-    config.network_trust.trusted_proxies = TrustedProxies::parse(&["10.0.0.0/8"]).unwrap();
-    ConfigOnly(Arc::new(config))
+    let req = builder.to_http_request();
+    let ip: IpAddr = ip.parse().unwrap();
+    req.extensions_mut()
+        .insert(TrustedProxies::default().client_address(ip, []));
+    req
 }
 
 #[test]
@@ -42,12 +37,9 @@ fn bounded_audit_value_truncates_without_splitting_utf8() {
 #[test]
 fn request_info_truncates_user_agent() {
     let long_user_agent = "a".repeat(MAX_AUDIT_USER_AGENT_LEN + 32);
-    let req = actix_test::TestRequest::default()
-        .peer_addr("198.51.100.7:12345".parse().unwrap())
-        .insert_header(("User-Agent", long_user_agent.as_str()))
-        .to_http_request();
+    let req = request_from("198.51.100.7", Some(&long_user_agent));
 
-    let info = AuditRequestInfo::from_request(&behind_proxies(), &req);
+    let info = AuditRequestInfo::from_request(&req);
 
     assert_eq!(
         info.user_agent.as_deref(),
@@ -55,41 +47,26 @@ fn request_info_truncates_user_agent() {
     );
 }
 
+/// The address is the request's `ClientAddress`, never a header the client sent.
 #[test]
-fn request_info_uses_peer_when_forwarded_header_is_absent() {
-    let req = actix_test::TestRequest::default()
-        .peer_addr("198.51.100.7:12345".parse().unwrap())
-        .insert_header(("User-Agent", "forge-test-agent"))
-        .to_http_request();
+fn request_info_records_the_resolved_client_address() {
+    let req = request_from("198.51.100.7", Some("forge-test-agent"));
 
-    let info = AuditRequestInfo::from_request(&behind_proxies(), &req);
+    let info = AuditRequestInfo::from_request(&req);
 
     assert_eq!(info.ip_address.as_deref(), Some("198.51.100.7"));
     assert_eq!(info.user_agent.as_deref(), Some("forge-test-agent"));
 }
 
+/// Without the middleware's address the record keeps none.
 #[test]
-fn request_info_ignores_forwarded_header_from_untrusted_peer() {
+fn request_info_without_a_client_address_keeps_none() {
     let req = actix_test::TestRequest::default()
         .peer_addr("198.51.100.7:12345".parse().unwrap())
         .insert_header(("X-Forwarded-For", "203.0.113.9"))
         .to_http_request();
 
-    let info = AuditRequestInfo::from_request(&behind_proxies(), &req);
-
-    assert_eq!(info.ip_address.as_deref(), Some("198.51.100.7"));
-}
-
-#[test]
-fn request_info_uses_forwarded_address_from_trusted_proxy() {
-    let req = actix_test::TestRequest::default()
-        .peer_addr("10.0.0.5:12345".parse().unwrap())
-        .insert_header(("X-Forwarded-For", "203.0.113.9"))
-        .to_http_request();
-
-    let info = AuditRequestInfo::from_request(&behind_proxies(), &req);
-
-    assert_eq!(info.ip_address.as_deref(), Some("203.0.113.9"));
+    assert_eq!(AuditRequestInfo::from_request(&req).ip_address, None);
 }
 
 #[test]
@@ -108,12 +85,9 @@ fn request_info_to_context_preserves_metadata_for_user() {
 
 #[test]
 fn context_from_request_combines_request_metadata_and_user_id() {
-    let req = actix_test::TestRequest::default()
-        .peer_addr("203.0.113.9:12345".parse().unwrap())
-        .insert_header(("User-Agent", "forge-context-test"))
-        .to_http_request();
+    let req = request_from("203.0.113.9", Some("forge-context-test"));
 
-    let context = AuditContext::from_request(&behind_proxies(), &req, 7);
+    let context = AuditContext::from_request(&req, 7);
 
     assert_eq!(context.user_id, 7);
     assert_eq!(context.ip_address.as_deref(), Some("203.0.113.9"));

@@ -242,14 +242,6 @@ where
         input.cursor,
     )
     .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|ban| DateTimeIdCursor {
-            value: ban.created_at,
-            id: ban.id,
-        })
-    } else {
-        None
-    };
     let now = Utc::now();
     let items = page
         .items
@@ -262,12 +254,7 @@ where
     } else {
         page.total
     };
-    Ok(CursorPage::new(
-        items,
-        total,
-        input.limit.clamp(1, 100),
-        next_cursor,
-    ))
+    Ok(CursorPage::new(items, total, page.limit, page.next_cursor))
 }
 
 /// Loads a single ban by id, mapped to its API view.

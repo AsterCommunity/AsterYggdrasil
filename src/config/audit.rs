@@ -9,7 +9,8 @@ use aster_forge_config::system::{
     ConfigReadError, ConfigValueType, SettingValue, SyncConfigSnapshot,
     parse_string_enum_set_selection,
 };
-use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Switch};
+use aster_forge_tasks::RetentionDays;
+use aster_forge_utils::setting::Switch;
 use aster_yggdrasil_model::types::audit::AuditAction;
 
 use crate::config::definitions::{CONFIG_CATEGORY_AUDIT_LOG, Product};
@@ -22,11 +23,12 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_audit_log_enabled_label", "settings_item_audit_log_enabled_desc")
         .in_category(CONFIG_CATEGORY_AUDIT_LOG)
         .described("Enable audit log recording");
-    /// Audit log retention in days.
-    pub const AUDIT_LOG_RETENTION_DAYS: AuditRetentionDays = ("audit_log_retention_days", AuditRetentionDays::new::<180>)
+    /// Audit log retention in days; 0 keeps the records forever. Forge's audit upkeep reads it on
+    /// every run.
+    pub const AUDIT_LOG_RETENTION_DAYS: RetentionDays = ("audit_log_retention_days", RetentionDays::new::<180>)
         .i18n("settings_item_audit_log_retention_days_label", "settings_item_audit_log_retention_days_desc")
         .in_category(CONFIG_CATEGORY_AUDIT_LOG)
-        .described("Audit log retention in days");
+        .described("Audit log retention in days; 0 keeps the records forever");
     /// Audit action allowlist stored as a JSON string array.
     pub const AUDIT_LOG_RECORDED_ACTIONS: RecordedAuditActions = ("audit_log_recorded_actions", RecordedAuditActions::all)
         .i18n("settings_item_audit_log_recorded_actions_label", "settings_item_audit_log_recorded_actions_desc")
@@ -37,21 +39,6 @@ aster_forge_config::define_config_group! {
 /// Number of `u64` words needed to hold one bitmask bit per [`AuditAction`]
 /// variant (`AuditAction::COUNT` divided by `u64::BITS`, rounded up).
 pub const AUDIT_ACTION_MASK_WORDS: usize = AuditAction::COUNT.div_ceil(u64::BITS as usize);
-
-/// How long audit records are kept: 1 day to 100 years.
-#[derive(Debug)]
-pub enum AuditRetentionDaysBounds {}
-
-impl Bounds for AuditRetentionDaysBounds {
-    const MIN: u64 = 1;
-    const MAX: u64 = 36_500;
-    const NAME: &'static str = "audit log retention (days)";
-}
-
-impl CountBounds for AuditRetentionDaysBounds {}
-
-/// A value of [`AuditRetentionDaysBounds`].
-pub type AuditRetentionDays = Bounded<AuditRetentionDaysBounds>;
 
 /// The audit actions to record: a JSON array of action names, stored in [`AuditAction::ALL`]
 /// order; an unknown or repeated name is refused. A stored list misses the actions a later

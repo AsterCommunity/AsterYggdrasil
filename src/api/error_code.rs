@@ -134,6 +134,7 @@ define_error_codes! {
     ConfigNotFound => "config.not_found",
     ConfigReadOnly => "config.read_only",
     ConfigValidationFailed => "config.validation_failed",
+    ConfigValueTooLarge => "config.value_too_large",
     ConfigActionNotFound => "config.action_not_found",
     ConfigActionInvalid => "config.action_invalid",
     ConfigActionFailed => "config.action_failed",

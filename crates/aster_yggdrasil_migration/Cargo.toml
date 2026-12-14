@@ -38,6 +38,7 @@ serde_json = { workspace = true }
 sea-orm-migration = { workspace = true, features = ["runtime-tokio"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }

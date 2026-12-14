@@ -126,8 +126,7 @@ pub async fn create_external_auth_provider(
     let body = body.into_inner();
     validate_request(&body)?;
     let provider = external::create_provider(state.get_ref(), body.into()).await?;
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -191,8 +190,7 @@ pub async fn update_external_auth_provider(
     let body = body.into_inner();
     validate_request(&body)?;
     let provider = external::update_provider(state.get_ref(), *path, body.into()).await?;
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -229,8 +227,7 @@ pub async fn delete_external_auth_provider(
 ) -> Result<HttpResponse> {
     let provider = external::get_admin_provider(state.get_ref(), *path).await?;
     external::delete_provider(state.get_ref(), *path).await?;
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -269,8 +266,7 @@ pub async fn test_external_auth_provider_params(
     validate_request(&body)?;
     let result = external::test_provider_params(state.get_ref(), body.into()).await;
     let success = result.is_ok();
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -314,8 +310,7 @@ pub async fn test_external_auth_provider(
 ) -> Result<HttpResponse> {
     let provider = external::get_admin_provider(state.get_ref(), *path).await?;
     let result = external::test_provider(state.get_ref(), *path).await?;
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,

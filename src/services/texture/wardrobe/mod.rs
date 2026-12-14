@@ -229,7 +229,6 @@ pub async fn list_wardrobe_textures_cursor<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
-    let limit = limit.clamp(1, 100);
     let slice = minecraft_texture_repo::list_by_user_cursor(
         state.reader_db(),
         user_id,
@@ -238,9 +237,14 @@ where
         filter,
     )
     .await?;
-    let next_cursor = slice.next.map(TextureListCursor::from);
+    let next_cursor = slice.next_cursor.map(TextureListCursor::from);
     let textures = wardrobe_texture_metadata_by_texture_ids(state, &slice.items).await?;
-    Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        textures,
+        slice.total,
+        slice.limit,
+        next_cursor,
+    ))
 }
 
 /// Deletes one of the user's wardrobe textures (with blob cleanup when
