@@ -210,8 +210,7 @@ pub async fn rename_minecraft_profile(
     let profile = find_any_profile(state.get_ref(), &uuid).await?;
     let renamed = session_flow::rename_profile(state.get_ref(), profile, &body.name).await?;
 
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     crate::api::routes::profiles::log_profile_rename_audit(state.get_ref(), &ctx, &renamed).await;
 
     tracing::debug!(
@@ -304,8 +303,7 @@ pub async fn delete_minecraft_profile(
         )));
     };
 
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     crate::api::routes::profiles::log_profile_delete_audit(state.get_ref(), &ctx, &deleted).await;
 
     tracing::debug!(
@@ -376,8 +374,7 @@ pub async fn delete_minecraft_profile_texture(
         return Ok(HttpResponse::NoContent().finish());
     };
 
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -438,8 +435,7 @@ pub async fn delete_minecraft_textures_by_hash(
         .await
         .inspect_err(|error| tracing::warn!(?error, hash, "admin hash texture delete failed"))
         .map_err(|error| AsterError::internal_error(error.protocol_message()))?;
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     let deleted_count = deleted.len();
     for item in deleted {
         audit::log_with_details(

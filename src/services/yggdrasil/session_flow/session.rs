@@ -107,7 +107,7 @@ where
         ip_address: Some(client.ip().to_string()),
     };
     super::cache::set_join_session(state, &body.server_id, &session).await;
-    let ctx = audit::AuditContext::from_request(state, req, token.user_id);
+    let ctx = audit::AuditContext::from_request(req, token.user_id);
     audit::log_with_details(
         state,
         &ctx,

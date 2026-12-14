@@ -68,3 +68,15 @@ fn the_audit_retention_is_forges_retention_days() {
     assert_eq!(read(&[(key, "0")]).unwrap(), 0);
     assert!(read(&[(key, "36501")]).is_err());
 }
+
+/// A stored 0 is what Forge's audit upkeep reads as keep forever: nothing is deleted.
+#[test]
+fn a_stored_zero_keeps_audit_records_forever() {
+    let days = AUDIT_LOG_RETENTION_DAYS
+        .read(&snapshot(&[(AUDIT_LOG_RETENTION_DAYS.key(), "0")]))
+        .unwrap();
+    assert_eq!(
+        aster_forge_tasks::Retention::from(days),
+        aster_forge_tasks::Retention::Forever
+    );
+}

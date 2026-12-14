@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
 use super::filters::AuditLogFilters;
 use super::models::{AuditLogEntry, AuditUserSummary};
@@ -12,8 +11,6 @@ use aster_forge_audit::{
     AuditLogCursor, AuditLogFilter, AuditLogOrder, AuditLogQuery, AuditLogSortValue,
 };
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
-
-const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 /// Best-effort drain so queries observe just-admitted records.
 pub async fn flush_audit_writer(writer: &aster_forge_audit::AuditWriter) {
@@ -109,7 +106,7 @@ pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState>(
     limit: u64,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> crate::errors::Result<CursorPage<AuditLogEntry, DateTimeIdCursor>> {
-    let limit = limit.clamp(1, 200);
+    // Forge clamps the page size to 1..=200 and answers the effective limit.
     let cursor = cursor.map(|(created_at, id)| AuditLogCursor {
         direction: SortOrder::Desc,
         value: AuditLogSortValue::CreatedAt(created_at),
@@ -146,7 +143,7 @@ pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState>(
         })
         .transpose()?;
     let items = build_audit_entries(state, page.items).await?;
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(items, page.total, page.limit, next_cursor))
 }
 
 /// Returns the most recent audit entries matching the filters, without
@@ -161,22 +158,6 @@ pub async fn recent<S: SharedRuntimeState>(
 ) -> crate::errors::Result<Vec<AuditLogEntry>> {
     flush_audit_writer(state.audit_writer()).await;
     Ok(query(state, filters, limit, None).await?.items)
-}
-
-/// Deletes audit records older than the runtime-configured retention window
-/// (`audit_log_retention_days`, 180 days by default); returns the rows removed.
-pub async fn cleanup_expired<S>(state: &S) -> crate::errors::Result<u64>
-where
-    S: SharedRuntimeState,
-{
-    let retention_days = aster_forge_utils::numbers::i64_to_u64(
-        crate::config::audit::AUDIT_LOG_RETENTION_DAYS
-            .read(&**state.runtime_config().values())?
-            .get(),
-        "audit_log_retention_days",
-    )?;
-    let retention = Duration::from_secs(retention_days.saturating_mul(SECONDS_PER_DAY));
-    Ok(state.audit_store().delete_expired(retention).await?)
 }
 
 #[cfg(test)]
