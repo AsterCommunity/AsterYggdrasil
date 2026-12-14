@@ -13,7 +13,9 @@ use crate::services::user::profile::{
 };
 use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
-use aster_forge_api::{CursorPage, IdCursor, LimitQuery, parse_id_cursor};
+#[cfg(all(debug_assertions, feature = "openapi"))]
+use aster_forge_api::IdCursor;
+use aster_forge_api::{CursorPage, LimitQuery, parse_id_cursor};
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilProfile;

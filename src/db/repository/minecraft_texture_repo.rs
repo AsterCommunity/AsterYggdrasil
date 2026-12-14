@@ -637,7 +637,8 @@ fn apply_wardrobe_filter(
 }
 
 /// Fetches one page: newest first without a search, relevance first (then
-/// newest) with one. Both fetch `limit + 1` rows to detect a following page.
+/// newest) with one. `limit` is clamped to 1..=100; both fetch `limit + 1` rows to detect a
+/// following page.
 async fn fetch_texture_list_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
@@ -645,6 +646,7 @@ async fn fetch_texture_list_slice<C: ConnectionTrait>(
     limit: u64,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     match search {
         Some(search) => fetch_search_slice(db, base, search, limit, after).await,
         None => fetch_updated_at_slice(db, base, limit, after).await,
@@ -654,7 +656,7 @@ async fn fetch_texture_list_slice<C: ConnectionTrait>(
 async fn fetch_updated_at_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
-    limit: u64,
+    limit: NonZeroU64,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let total = base
@@ -662,11 +664,6 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-
-    let Some(limit) = NonZeroU64::new(limit).filter(|_| total > 0) else {
-        // Nothing to read: no match, or a zero page size.
-        return Ok(CursorPage::new(Vec::new(), total, limit, None));
-    };
 
     let mut query = base;
     if let Some(after) = after {
@@ -727,13 +724,13 @@ async fn fetch_search_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
     search: &str,
-    limit: u64,
+    limit: NonZeroU64,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     // No stored name can contain NUL (PostgreSQL text rejects it outright),
     // so such a query matches nothing and is not sent to the database.
     if search.contains('\0') {
-        return Ok(CursorPage::new(Vec::new(), 0, limit, None));
+        return Ok(CursorPage::new(Vec::new(), 0, limit.get(), None));
     }
     let exprs = super::texture_search::texture_search_exprs(db.get_database_backend(), search);
     // The reload below keeps the listing filters (visibility, ownership,
@@ -747,10 +744,6 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let Some(limit) = NonZeroU64::new(limit).filter(|_| total > 0) else {
-        // Nothing to read: no match, or a zero page size.
-        return Ok(CursorPage::new(Vec::new(), total, limit, None));
-    };
 
     let mut query = base.clone();
     if let Some(after) = after {
