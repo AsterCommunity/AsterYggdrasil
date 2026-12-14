@@ -11,15 +11,24 @@
 //!   A positive integer is clamped into that range; anything else becomes `3600`, the default
 //!   master ran for a missing or non-positive value.
 //!
+//! - `mail_outbox_retention_days` is new: master never deleted outbox rows, so an existing
+//!   installation (its imported settings are in the table) that does not store the key gets `0`,
+//!   keep forever. A fresh installation's table is empty here (startup's `ensure_defaults` seeds
+//!   the defaults later), so it keeps the 30-day default; a stored value is kept.
+//!
 //! Every changed value is logged at INFO with its key, old and new value. These settings hold no
 //! secret.
 
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::ConnectionTrait;
+use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 
 const TABLE: &str = "aster_forge_system_config";
 const AUDIT_RETENTION_KEY: &str = "audit_log_retention_days";
 const INTERVAL_KEY: &str = "maintenance_cleanup_interval_secs";
+const MAIL_RETENTION_KEY: &str = "mail_outbox_retention_days";
+/// How much of an old value the INFO line shows: a stored value can be any text.
+const OLD_VALUE_LOG_CHARS: usize = 64;
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -28,6 +37,7 @@ pub struct Migration;
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let db = manager.get_connection();
+        keep_outbox_rows_of_existing_installations(db).await?;
         for (key, repair) in [
             (AUDIT_RETENTION_KEY, audit_retention as fn(&str) -> String),
             (INTERVAL_KEY, maintenance_interval),
@@ -48,10 +58,16 @@ impl MigrationTrait for Migration {
             let update = Query::update()
                 .table(Alias::new(TABLE))
                 .value(Alias::new("value"), new.clone())
+                .value(Alias::new("updated_at"), ChronoUtc::now())
                 .and_where(Expr::col(Alias::new("key")).eq(key))
                 .to_owned();
             db.execute(&update).await?;
-            tracing::info!(key, old = %old, new = %new, "repaired a stored maintenance setting");
+            tracing::info!(
+                key,
+                old = %old.chars().take(OLD_VALUE_LOG_CHARS).collect::<String>(),
+                new = %new,
+                "repaired a stored maintenance setting"
+            );
         }
         Ok(())
     }
@@ -63,19 +79,76 @@ impl MigrationTrait for Migration {
     }
 }
 
-/// Master's positive integer, or `None` for what it read as missing.
-fn positive(value: &str) -> Option<u64> {
-    value.trim().parse::<u64>().ok().filter(|&value| value > 0)
+/// Stores `0` (keep forever) for `mail_outbox_retention_days` on an installation that has
+/// settings but not this key; a fresh installation and a stored value are left alone.
+async fn keep_outbox_rows_of_existing_installations(
+    db: &impl ConnectionTrait,
+) -> Result<(), DbErr> {
+    let stored = |key: Option<&str>| {
+        let mut select = Query::select()
+            .expr(Expr::col(Alias::new("id")).count())
+            .from(Alias::new(TABLE))
+            .to_owned();
+        if let Some(key) = key {
+            select.and_where(Expr::col(Alias::new("key")).eq(key));
+        }
+        select
+    };
+    let count = |row: Option<sea_orm_migration::sea_orm::QueryResult>| -> Result<i64, DbErr> {
+        row.map_or(Ok(0), |row| row.try_get_by_index(0))
+    };
+    let settings = count(db.query_one(&stored(None)).await?)?;
+    let present = count(db.query_one(&stored(Some(MAIL_RETENTION_KEY))).await?)?;
+    if settings == 0 || present > 0 {
+        return Ok(());
+    }
+    let insert = Query::insert()
+        .into_table(Alias::new(TABLE))
+        .columns([
+            Alias::new("key"),
+            Alias::new("value"),
+            Alias::new("value_type"),
+            Alias::new("category"),
+            Alias::new("description"),
+            Alias::new("updated_at"),
+        ])
+        .values_panic([
+            MAIL_RETENTION_KEY.into(),
+            "0".into(),
+            "number".into(),
+            // Startup's `ensure_defaults` writes the registry's category and description.
+            "".into(),
+            "".into(),
+            ChronoUtc::now().into(),
+        ])
+        .to_owned();
+    db.execute(&insert).await?;
+    tracing::info!(
+        key = MAIL_RETENTION_KEY,
+        new = "0",
+        "kept the mail outbox rows of an existing installation"
+    );
+    Ok(())
 }
 
+/// Master read the audit retention as an `i64` and ran 90 days unless it was positive.
 fn audit_retention(value: &str) -> String {
-    positive(value)
+    value
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|days| *days > 0)
         .map_or(90, |days| Ord::min(days, 36_500))
         .to_string()
 }
 
+/// Master read the interval as a `u64` and ran 3600 seconds unless it was positive.
 fn maintenance_interval(value: &str) -> String {
-    positive(value)
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|secs| *secs > 0)
         .map_or(3600, |secs| Ord::clamp(secs, 60, 86_400))
         .to_string()
 }
