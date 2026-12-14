@@ -7,10 +7,13 @@
 
 use std::io;
 
+use actix_web::body::MessageBody;
+use actix_web::dev::{ServiceFactory, ServiceRequest, ServiceResponse};
 use actix_web::{App, HttpServer, middleware, web};
 use aster_forge_runtime::{
     RuntimeComponentKind, RuntimeServiceComponent, TryRuntimeComponentWithShutdown,
 };
+use aster_forge_utils::net::TrustedProxies;
 use tokio_util::sync::CancellationToken;
 
 /// Configuration needed to build the HTTP service component.
@@ -50,6 +53,36 @@ pub fn http_component(
         role_health.shutdown = shutdown_token.clone();
         build_http_service_component(config, state, shutdown_token, metrics_data, role_health)
     })
+}
+
+/// The product's app with its middleware stack: the one stack production and the integration
+/// tests serve through.
+///
+/// Request observability follows AsterDrive: Prometheus metrics and request IDs, no per-request
+/// access log. actix's `Logger::default()` would emit an INFO line for every asset request, and
+/// the embedded frontend's service-worker prefetch makes that pure noise.
+pub fn product_app(
+    trusted_proxies: TrustedProxies,
+) -> App<
+    impl ServiceFactory<
+        ServiceRequest,
+        Config = (),
+        Response = ServiceResponse<impl MessageBody>,
+        Error = actix_web::Error,
+        InitError = (),
+    >,
+> {
+    App::new()
+        .wrap(middleware::Compress::default())
+        .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
+        .wrap(crate::api::middleware::cors::RuntimeCors)
+        .wrap(aster_forge_middleware::security_headers::actix::default_headers())
+        .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
+        // Outermost: every inner layer (rate limits, handlers, audit) reads the one
+        // `ClientAddress` this resolves from the trusted proxies.
+        .wrap(
+            aster_forge_middleware::client_ip::actix::ClientAddressMiddleware::new(trusted_proxies),
+        )
 }
 
 fn configure_product_api(
@@ -113,32 +146,15 @@ fn build_http_service_component(
     let server = HttpServer::new(move || {
         // The Prometheus export resource reads the instance-owned Forge provider
         // from app data. Only inject it when the pull exporter is configured.
+        let app = product_app(trusted_proxies.clone());
         #[cfg(feature = "metrics")]
         let app = match prometheus_provider_data(&metrics_data, observability.prometheus.enabled) {
-            Some(provider) => App::new().app_data(provider),
-            None => App::new(),
+            Some(provider) => app.app_data(provider),
+            None => app,
         };
-        #[cfg(not(feature = "metrics"))]
-        let app = App::new();
         #[cfg(feature = "metrics")]
         let app = app.app_data(metrics_auth.clone());
-        // Request observability follows AsterDrive: Prometheus metrics and
-        // request IDs, no per-request access log. actix's Logger::default()
-        // would emit an INFO line for every asset request, and the embedded
-        // frontend's service-worker prefetch makes that pure noise.
-        app.wrap(middleware::Compress::default())
-            .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
-            .wrap(crate::api::middleware::cors::RuntimeCors)
-            .wrap(aster_forge_middleware::security_headers::actix::default_headers())
-            .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
-            // Outermost: every inner layer (rate limits, handlers, audit) reads
-            // the one `ClientAddress` this resolves from the trusted proxies.
-            .wrap(
-                aster_forge_middleware::client_ip::actix::ClientAddressMiddleware::new(
-                    trusted_proxies.clone(),
-                ),
-            )
-            .app_data(state.clone())
+        app.app_data(state.clone())
             .app_data(shutdown_data.clone())
             .app_data(metrics_data.clone())
             .app_data(role_health.clone())

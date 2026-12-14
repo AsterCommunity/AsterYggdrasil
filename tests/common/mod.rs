@@ -1000,7 +1000,7 @@ pub fn system_config_model(key: &str, value: &str) -> aster_forge_db::system_con
 #[macro_export]
 macro_rules! create_test_app {
     ($state:expr) => {{
-        use actix_web::{App, test, web};
+        use actix_web::{test, web};
 
         let state = $state;
         let metrics = state.metrics.clone();
@@ -1008,16 +1008,7 @@ macro_rules! create_test_app {
         let trusted_proxies = state.config.network_trust.trusted_proxies.clone();
 
         test::init_service(
-            App::new()
-                .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
-                .wrap(aster_yggdrasil::api::middleware::cors::RuntimeCors)
-                .wrap(aster_forge_middleware::security_headers::actix::default_headers())
-                .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
-                .wrap(
-                    aster_forge_middleware::client_ip::actix::ClientAddressMiddleware::new(
-                        trusted_proxies,
-                    ),
-                )
+            aster_yggdrasil::api::http::product_app(trusted_proxies)
                 .app_data(web::PayloadConfig::new(10 * 1024 * 1024))
                 .app_data(web::JsonConfig::default().limit(1024 * 1024))
                 .app_data(web::Data::new(metrics))
