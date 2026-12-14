@@ -46,6 +46,7 @@ mod m20261210_000002_discard_runtime_leases;
 mod m20261210_000003_import_scheduled_tasks;
 mod m20261210_000004_import_mail_outbox;
 mod m20261210_000005_import_audit_logs;
+mod m20261210_000006_legacy_maintenance_settings;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
@@ -91,6 +92,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261210_000003_import_scheduled_tasks::Migration),
             Box::new(m20261210_000004_import_mail_outbox::Migration),
             Box::new(m20261210_000005_import_audit_logs::Migration),
+            Box::new(m20261210_000006_legacy_maintenance_settings::Migration),
         ]
     }
 }

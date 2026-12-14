@@ -33,6 +33,7 @@ serde_json = { workspace = true }
 # The runtime only: backends come from `aster_forge_db_migration`, TLS from `aster_forge_db`.
 sea-orm-migration = { workspace = true, features = ["runtime-tokio"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }
