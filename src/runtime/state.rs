@@ -134,7 +134,6 @@ impl AppState {
         let ip_rate_limits = IpRateLimits::new(
             &parts.rate_limiter,
             &parts.config.rate_limit,
-            &parts.config.network_trust.trusted_proxies,
             &rate_limit_metrics,
         );
         let yggdrasil_session_forward_http_client =

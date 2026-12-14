@@ -157,23 +157,19 @@ pub async fn list_invitations<S>(
 where
     S: DatabaseRuntimeState,
 {
-    let limit = limit.clamp(1, 100);
     let page = user_invitation_repo::list_cursor_after(state.reader_db(), limit, cursor).await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|invitation| DateTimeIdCursor {
-            value: invitation.created_at,
-            id: invitation.id,
-        })
-    } else {
-        None
-    };
     let items = page
         .items
         .into_iter()
         .map(invitation_list_view)
         .map(|item| to_admin_info(item, None, false))
         .collect();
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Revokes a still-pending invitation so its token can no longer register an

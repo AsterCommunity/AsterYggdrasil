@@ -10,8 +10,7 @@ use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_config::system::{
-    PresentedSystemConfig, SystemConfigEntry, SystemConfigPageRequest, SystemConfigStore,
-    SystemConfigUpsert,
+    PresentedSystemConfig, SystemConfigEntry, SystemConfigStore, SystemConfigUpsert,
 };
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -157,25 +156,26 @@ pub(crate) async fn list_cursor(
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
+    // Forge reads the total and the page in one snapshot and clamps the page size.
+    let cursor = after_id.map(|id| IdCursor { id });
     let page = state
         .system_config()
-        .list_page(SystemConfigPageRequest { limit, after_id })
+        .list_page(limit, cursor.as_ref())
         .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|config| IdCursor { id: config.id })
-    } else {
-        None
-    };
-    let limit = limit.clamp(1, 100);
     let items: Vec<SystemConfig> = page.items.into_iter().map(Into::into).collect();
     tracing::debug!(
-        limit,
+        limit = page.limit,
         total = page.total,
         count = items.len(),
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = page.next_cursor.is_some(),
         "listed system configs"
     );
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 pub(crate) async fn get_by_key(
@@ -396,7 +396,7 @@ async fn audit_config_update(
             let audit_value = config_value_audit_string(
                 config.value_type,
                 config.value.clone(),
-                config.is_sensitive,
+                config.sensitivity(),
                 |error| {
                     tracing::warn!(
                         error = %error,
@@ -457,7 +457,7 @@ mod tests {
     use crate::services::ops::config::SystemConfig;
     use crate::services::ops::config::system::SystemConfigMutationState;
     use aster_forge_config::system::{
-        ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry,
+        ConfigSensitivity, ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry,
         config_value_audit_string,
     };
 
@@ -499,7 +499,7 @@ mod tests {
             config_value_audit_string(
                 ConfigValueType::StringArray,
                 r#"["b","a"]"#.to_string(),
-                false,
+                ConfigSensitivity::NotSensitive,
                 |_| {}
             ),
             r#"["b","a"]"#

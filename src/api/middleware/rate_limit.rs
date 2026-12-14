@@ -1,7 +1,8 @@
 //! Product boundary for API rate limiting.
 //!
-//! Forge owns the trusted-proxy-aware IP extraction, the GCRA limiter and the
-//! Actix middleware. This module names Yggdrasil's tiers (each with its own
+//! Forge owns the client address (resolved once per request from the trusted
+//! proxies by `ClientAddressMiddleware`), the GCRA limiter and the Actix
+//! middleware. This module names Yggdrasil's tiers (each with its own
 //! reverse-DNS id and outage fallback), keeps Yggdrasil's response bodies for
 //! `429 Too Many Requests`, and builds the process's one [`GcraLimiter`].
 //!
@@ -18,13 +19,12 @@ use actix_web::{HttpResponse, HttpResponseBuilder};
 use aster_forge_cache::{CacheBackend, GcraFallback, GcraLimiter};
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_middleware::rate_limit::actix::{
-    RateLimit, RateLimiterConfig, TrustedProxyIpKeyExtractor,
+    ClientAddressKeyExtractor, RateLimit, RateLimiterConfig,
     build_ip_rate_limit_config_with_rejection_response,
 };
 use aster_forge_middleware::rate_limit::{
     RateLimitClientMetrics, RateLimitMetrics, RateLimitRejection, RateLimitTier,
 };
-use aster_forge_utils::net::TrustedProxies;
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_utils::time::TimeSource;
 
@@ -44,9 +44,9 @@ const WRITE_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-lim
 
 /// The per-request middleware an [`IpRateLimits`] tier installs; a no-op
 /// when `rate_limit.enabled` is off.
-pub type IpRateLimitMiddleware = Condition<RateLimit<TrustedProxyIpKeyExtractor>>;
+pub type IpRateLimitMiddleware = Condition<RateLimit<ClientAddressKeyExtractor>>;
 
-/// Process-wide per-IP limiters, keyed by the trusted-proxy-aware client IP.
+/// Process-wide per-IP limiters, keyed by the request's `ClientAddress`.
 ///
 /// Each tier is one bucket per client IP shared by every route it wraps, so a
 /// client cannot multiply its budget by spreading attempts across endpoints:
@@ -82,30 +82,28 @@ pub type IpRateLimitMiddleware = Condition<RateLimit<TrustedProxyIpKeyExtractor>
 #[derive(Clone)]
 pub struct IpRateLimits {
     enabled: bool,
-    auth: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
-    yggdrasil_auth: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
-    public: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
-    api: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
-    yggdrasil_api: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
-    write: RateLimiterConfig<TrustedProxyIpKeyExtractor>,
+    auth: RateLimiterConfig<ClientAddressKeyExtractor>,
+    yggdrasil_auth: RateLimiterConfig<ClientAddressKeyExtractor>,
+    public: RateLimiterConfig<ClientAddressKeyExtractor>,
+    api: RateLimiterConfig<ClientAddressKeyExtractor>,
+    yggdrasil_api: RateLimiterConfig<ClientAddressKeyExtractor>,
+    write: RateLimiterConfig<ClientAddressKeyExtractor>,
 }
 
 impl IpRateLimits {
     /// Builds every tier on the process's `limiter` from the static
-    /// rate-limit config and the trusted proxy list (the same client-IP
-    /// resolution for all tiers). Limits were validated when the
+    /// rate-limit config. Each tier keys by the `ClientAddress` the app's
+    /// `ClientAddressMiddleware` stored. Limits were validated when the
     /// configuration loaded, so this cannot fail.
     pub fn new(
         limiter: &GcraLimiter,
         rate_limit: &RateLimitConfig,
-        trusted_proxies: &TrustedProxies,
         metrics: &RateLimitMetrics,
     ) -> Self {
         let site = |id, limit, fallback| {
             build_ip_rate_limit_config_with_rejection_response(
                 limiter,
                 RateLimitTier::new(id, limit, fallback, metrics.clone()),
-                trusted_proxies.clone(),
                 rate_limit_response,
             )
         };
@@ -113,7 +111,6 @@ impl IpRateLimits {
             build_ip_rate_limit_config_with_rejection_response(
                 limiter,
                 RateLimitTier::new(id, limit, fallback, metrics.clone()),
-                trusted_proxies.clone(),
                 crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
             )
         };
@@ -161,7 +158,7 @@ impl IpRateLimits {
 
     fn middleware(
         &self,
-        config: &RateLimiterConfig<TrustedProxyIpKeyExtractor>,
+        config: &RateLimiterConfig<ClientAddressKeyExtractor>,
     ) -> IpRateLimitMiddleware {
         Condition::new(self.enabled, RateLimit::new(config))
     }

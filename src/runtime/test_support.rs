@@ -45,7 +45,6 @@ pub async fn default_ip_rate_limits() -> IpRateLimits {
     IpRateLimits::new(
         &memory_rate_limiter().await,
         &config.rate_limit,
-        &config.network_trust.trusted_proxies,
         &aster_forge_middleware::rate_limit::RateLimitMetrics::disabled(),
     )
 }

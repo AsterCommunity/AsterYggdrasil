@@ -4,8 +4,9 @@ use crate::config::RateLimitConfig;
 use crate::runtime::test_support::memory_rate_limiter;
 use actix_web::{App, HttpResponse, test as actix_test, web};
 use aster_forge_cache::{GcraFallback, GcraLimitConfig};
+use aster_forge_middleware::client_ip::actix::ClientAddressMiddleware;
 use aster_forge_middleware::rate_limit::actix::{
-    RateLimit, RateLimiterConfig, TrustedProxyIpKeyExtractor,
+    ClientAddressKeyExtractor, RateLimit, RateLimiterConfig,
     build_ip_rate_limit_config_with_rejection_response,
 };
 use aster_forge_middleware::rate_limit::{RateLimitMetrics, RateLimitTier};
@@ -23,15 +24,14 @@ fn tier(burst: u32) -> GcraLimitConfig {
     .unwrap()
 }
 
-fn trusted(entries: &[&str]) -> TrustedProxies {
-    TrustedProxies::parse(entries).unwrap()
+/// The client-address middleware the app installs outermost; the limiters key
+/// by the `ClientAddress` it stores.
+fn client_address(entries: &[&str]) -> ClientAddressMiddleware {
+    ClientAddressMiddleware::new(TrustedProxies::parse(entries).unwrap())
 }
 
 /// One site-shaped tier on its own memory limiter.
-async fn build_rate_limit(
-    limit: GcraLimitConfig,
-    trusted_proxies: TrustedProxies,
-) -> RateLimiterConfig<TrustedProxyIpKeyExtractor> {
+async fn build_rate_limit(limit: GcraLimitConfig) -> RateLimiterConfig<ClientAddressKeyExtractor> {
     build_ip_rate_limit_config_with_rejection_response(
         &memory_rate_limiter().await,
         RateLimitTier::new(
@@ -40,17 +40,17 @@ async fn build_rate_limit(
             GcraFallback::Refuse,
             RateLimitMetrics::disabled(),
         ),
-        trusted_proxies,
         rate_limit_response,
     )
 }
 
 #[actix_web::test]
 async fn limited_requests_use_the_api_response_envelope() {
-    let config = build_rate_limit(tier(1), TrustedProxies::default()).await;
+    let config = build_rate_limit(tier(1)).await;
     let app = actix_test::init_service(
         App::new()
             .wrap(RateLimit::new(&config))
+            .wrap(client_address(&[]))
             .route("/", web::get().to(|| async { HttpResponse::Ok().finish() })),
     )
     .await;
@@ -87,10 +87,11 @@ async fn limited_requests_use_the_api_response_envelope() {
 async fn burst_window_admits_the_full_burst_then_rejects() {
     // burst=3 with a 60s period: the first three requests consume the whole
     // bucket, the fourth is rejected, and nothing before that is limited.
-    let config = build_rate_limit(tier(3), TrustedProxies::default()).await;
+    let config = build_rate_limit(tier(3)).await;
     let app = actix_test::init_service(
         App::new()
             .wrap(RateLimit::new(&config))
+            .wrap(client_address(&[]))
             .route("/", web::get().to(|| async { HttpResponse::Ok().finish() })),
     )
     .await;
@@ -114,46 +115,14 @@ async fn burst_window_admits_the_full_burst_then_rejects() {
 }
 
 #[actix_web::test]
-async fn missing_peer_addr_shares_one_loopback_bucket() {
-    // UDS-style deployments have no peer address; every request then shares
-    // the loopback bucket regardless of the (spoofable) forwarded chain.
-    let config = build_rate_limit(tier(1), trusted(&["10.0.0.0/8"])).await;
-    let app = actix_test::init_service(
-        App::new()
-            .wrap(RateLimit::new(&config))
-            .route("/", web::get().to(|| async { HttpResponse::Ok().finish() })),
-    )
-    .await;
-
-    let forwarded = actix_test::TestRequest::get()
-        .uri("/")
-        .insert_header(("X-Forwarded-For", "203.0.113.10"))
-        .to_request();
-    assert_eq!(
-        actix_test::call_service(&app, forwarded).await.status(),
-        200
-    );
-
-    let other_forwarded = actix_test::TestRequest::get()
-        .uri("/")
-        .insert_header(("X-Forwarded-For", "198.51.100.2"))
-        .to_request();
-    let response = actix_test::call_service(&app, other_forwarded).await;
-    assert_eq!(
-        response.status(),
-        429,
-        "a different forwarded IP must not open a second bucket without a peer address"
-    );
-}
-
-#[actix_web::test]
 async fn trusted_proxy_clients_get_independent_buckets() {
     // Two clients behind one trusted proxy must not share quota state; the
     // same client from an untrusted peer keeps its own bucket.
-    let config = build_rate_limit(tier(1), trusted(&["10.0.0.0/8"])).await;
+    let config = build_rate_limit(tier(1)).await;
     let app = actix_test::init_service(
         App::new()
             .wrap(RateLimit::new(&config))
+            .wrap(client_address(&["10.0.0.0/8"]))
             .route("/", web::get().to(|| async { HttpResponse::Ok().finish() })),
     )
     .await;
@@ -189,18 +158,20 @@ async fn trusted_proxy_clients_get_independent_buckets() {
 
 #[actix_web::test]
 async fn cloned_configs_share_quota_across_worker_apps() {
-    let config = build_rate_limit(tier(1), TrustedProxies::default()).await;
+    let config = build_rate_limit(tier(1)).await;
     let worker_one = config.clone();
     let worker_two = config.clone();
     let app_one = actix_test::init_service(
         App::new()
             .wrap(RateLimit::new(&worker_one))
+            .wrap(client_address(&[]))
             .route("/", web::get().to(|| async { HttpResponse::Ok().finish() })),
     )
     .await;
     let app_two = actix_test::init_service(
         App::new()
             .wrap(RateLimit::new(&worker_two))
+            .wrap(client_address(&[]))
             .route("/", web::get().to(|| async { HttpResponse::Ok().finish() })),
     )
     .await;
@@ -229,7 +200,6 @@ async fn limits_with(config: &RateLimitConfig) -> IpRateLimits {
     IpRateLimits::new(
         &memory_rate_limiter().await,
         config,
-        &TrustedProxies::default(),
         &RateLimitMetrics::disabled(),
     )
 }
@@ -255,6 +225,7 @@ async fn disabled_limits_leave_every_tier_unlimited() {
     let limits = limits(false).await;
     let app = actix_test::init_service(
         App::new()
+            .wrap(client_address(&[]))
             .service(web::resource("/auth").wrap(limits.auth()).route(ok()))
             .service(
                 web::resource("/ygg")
@@ -294,6 +265,7 @@ async fn auth_tier_is_one_bucket_across_routes_and_separate_from_the_others() {
     let limits = limits(true).await;
     let app = actix_test::init_service(
         App::new()
+            .wrap(client_address(&[]))
             .service(web::resource("/login").wrap(limits.auth()).route(ok()))
             .service(web::resource("/register").wrap(limits.auth()).route(ok()))
             .service(
@@ -345,6 +317,7 @@ async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
     let limits = limits(true).await;
     let app = actix_test::init_service(
         App::new()
+            .wrap(client_address(&[]))
             .service(web::resource("/auth").wrap(limits.auth()).route(ok()))
             .service(
                 web::resource("/ygg-auth")
@@ -407,6 +380,7 @@ async fn tiers_read_their_own_thresholds_from_config() {
     .await;
     let app = actix_test::init_service(
         App::new()
+            .wrap(client_address(&[]))
             .service(web::resource("/public").wrap(limits.public()).route(ok()))
             .service(web::resource("/api").wrap(limits.api()).route(ok()))
             .service(
@@ -465,7 +439,7 @@ fn default_public_and_api_tiers_match_the_documented_values() {
 async fn yggdrasil_auth_tier_answers_with_the_protocol_body() {
     let limits = limits(true).await;
     let app = actix_test::init_service(
-        App::new().service(
+        App::new().wrap(client_address(&[])).service(
             web::resource("/ygg")
                 .wrap(limits.yggdrasil_auth())
                 .route(ok()),
@@ -501,7 +475,9 @@ async fn cloned_limits_share_quota_across_worker_apps() {
     let limits = limits(true).await;
     let worker_app = |limits: IpRateLimits| {
         actix_test::init_service(
-            App::new().service(web::resource("/login").wrap(limits.auth()).route(ok())),
+            App::new()
+                .wrap(client_address(&[]))
+                .service(web::resource("/login").wrap(limits.auth()).route(ok())),
         )
     };
     let app_one = worker_app(limits.clone()).await;

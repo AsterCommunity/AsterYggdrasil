@@ -1,7 +1,7 @@
 //! Minecraft texture library tag repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, SortOrderNameIdCursor};
 use aster_forge_db::search_query;
 use aster_yggdrasil_model::entities::{
     minecraft_texture_tag::{self, Entity as MinecraftTextureTag},
@@ -12,6 +12,7 @@ use sea_orm::{
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait, Select, Set,
 };
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 /// Input for creating a texture library tag.
 #[derive(Debug, Clone)]
@@ -79,15 +80,14 @@ pub async fn list<C: ConnectionTrait>(db: &C) -> Result<Vec<minecraft_texture_ta
 /// Paginates tags using a keyset cursor over `(sort_order, name, id)` ascending.
 ///
 /// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the filtered total and a next cursor, which is absent
-/// on the last page.
+/// The page carries the filtered total and a next cursor, which is absent on the last page.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
     limit: u64,
     after: Option<(i32, String, i64)>,
     filter: MinecraftTextureTagListFilter,
-) -> Result<CursorSlice<minecraft_texture_tag::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<minecraft_texture_tag::Model, SortOrderNameIdCursor>> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let base = texture_tag_list_query(filter);
     let total = base
         .clone()
@@ -95,7 +95,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)?;
     if total == 0 {
-        return Ok(CursorSlice::empty(total));
+        return Ok(CursorPage::new(Vec::new(), total, limit.get(), None));
     }
 
     let mut query = base;
@@ -118,11 +118,17 @@ pub async fn list_cursor<C: ConnectionTrait>(
     }
 
     let items = query
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit))
+    Ok(CursorPage::from_overfetch(items, total, limit, |tag| {
+        SortOrderNameIdCursor {
+            sort_order: tag.sort_order,
+            name: tag.name.clone(),
+            id: tag.id,
+        }
+    }))
 }
 
 fn texture_tag_list_query(filter: MinecraftTextureTagListFilter) -> Select<MinecraftTextureTag> {

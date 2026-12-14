@@ -1,7 +1,7 @@
 //! User invitation repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_yggdrasil_model::entities::user_invitation::{self, Entity as UserInvitation};
 use aster_yggdrasil_model::types::user::UserInvitationStatus;
 use chrono::Utc;
@@ -9,6 +9,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
+use std::num::NonZeroU64;
 
 /// Inserts a new user invitation row.
 pub async fn create<C: ConnectionTrait>(
@@ -69,21 +70,21 @@ pub async fn find_pending_by_email<C: ConnectionTrait>(
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
     limit: u64,
-) -> Result<CursorSlice<user_invitation::Model>> {
+) -> Result<CursorPage<user_invitation::Model, DateTimeIdCursor>> {
     list_cursor_after(db, limit, None).await
 }
 
 /// Paginates invitations using a keyset cursor over `(created_at, id)`, newest first.
 ///
 /// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the total invitation count and a next cursor, which is
-/// absent on the last page.
+/// The page carries the total invitation count and a next cursor, which is absent on the last
+/// page.
 pub async fn list_cursor_after<C: ConnectionTrait>(
     db: &C,
     limit: u64,
     after: Option<(chrono::DateTime<chrono::Utc>, i64)>,
-) -> Result<CursorSlice<user_invitation::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<user_invitation::Model, DateTimeIdCursor>> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let mut query = UserInvitation::find();
     let total = query
         .clone()
@@ -104,11 +105,19 @@ pub async fn list_cursor_after<C: ConnectionTrait>(
     let items = query
         .order_by_desc(user_invitation::Column::CreatedAt)
         .order_by_desc(user_invitation::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(
+        items,
+        total,
+        limit,
+        |invitation| DateTimeIdCursor {
+            value: invitation.created_at,
+            id: invitation.id,
+        },
+    ))
 }
 
 /// Revokes an invitation with a guarded update that only applies while it is still `Pending`.

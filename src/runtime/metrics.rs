@@ -332,7 +332,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
             assert_eq!(
                 response.headers().get(header::WWW_AUTHENTICATE).unwrap(),
-                "Basic realm=\"AsterYggdrasil metrics\""
+                "Basic realm=\"AsterYggdrasil metrics\", charset=\"UTF-8\""
             );
             assert_eq!(
                 response.headers().get(header::CACHE_CONTROL).unwrap(),

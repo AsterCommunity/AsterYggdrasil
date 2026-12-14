@@ -3,7 +3,8 @@
 use crate::config::RateLimitConfig;
 use aster_forge_cache::{GcraFallback, GcraLimiter};
 use aster_forge_middleware::rate_limit::{
-    NormalizedStringRateLimiter, RateLimitMetrics, RateLimitRejection, RateLimitTier,
+    NormalizedStringRateLimiter, RateLimitEnforcement, RateLimitMetrics, RateLimitRejection,
+    RateLimitTier,
 };
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
@@ -39,9 +40,14 @@ impl YggdrasilRateLimiter {
         config: &RateLimitConfig,
         metrics: &RateLimitMetrics,
     ) -> Self {
+        let enforcement = if config.enabled {
+            RateLimitEnforcement::Enforced
+        } else {
+            RateLimitEnforcement::Disabled
+        };
         let keyed = |id| {
             Arc::new(NormalizedStringRateLimiter::new(
-                config.enabled,
+                enforcement,
                 limiter,
                 RateLimitTier::new(id, config.auth, GcraFallback::Local, metrics.clone()),
             ))
