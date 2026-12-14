@@ -10,7 +10,8 @@
 //!    (`AccountFilter { search: AccountSearch::username(..) }.restrict(column)`); the product
 //!    keeps no copy of it.
 //! 2. The `user_profiles` columns (`display_name`, `avatar_source`, `avatar_key`,
-//!    `avatar_version`) are added to `users` with their old types and defaults, filled from
+//!    `avatar_version`) are added to `users` with their old lengths and defaults (text columns
+//!    through Forge's `ddl::short_text`), filled from
 //!    `user_profiles`, and `user_profiles` is dropped. Its own `created_at`/`updated_at` go; the
 //!    account row's stay.
 //! 3. Forge's `AccountImport::reshape` drops the columns the account table took over (`username`,
@@ -30,7 +31,7 @@
 
 use aster_forge_auth::ACCOUNT_PROFILES_TABLE;
 use aster_forge_db::ExecuteSql as _;
-use aster_forge_db_migration::SqliteFtsConfig;
+use aster_forge_db_migration::{SqliteFtsConfig, ddl};
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
@@ -113,20 +114,15 @@ pub(crate) async fn drop_username_search(manager: &SchemaManager<'_>) -> Result<
 
 /// Step 2: the profile columns into `users`, filled, and `user_profiles` dropped.
 pub(crate) async fn fold_user_profiles(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    // Forge's size classes (#713): none of the text columns is compared in a query, so each is
+    // free text of the length `user_profiles` gave it.
     for column in [
-        ColumnDef::new(Alias::new("display_name"))
-            .string_len(128)
-            .null()
-            .to_owned(),
-        ColumnDef::new(Alias::new("avatar_source"))
-            .string_len(32)
+        ddl::short_text("display_name", 128).null().to_owned(),
+        ddl::short_text("avatar_source", 32)
             .not_null()
             .default("none")
             .to_owned(),
-        ColumnDef::new(Alias::new("avatar_key"))
-            .string_len(255)
-            .null()
-            .to_owned(),
+        ddl::short_text("avatar_key", 255).null().to_owned(),
         ColumnDef::new(Alias::new("avatar_version"))
             .integer()
             .not_null()

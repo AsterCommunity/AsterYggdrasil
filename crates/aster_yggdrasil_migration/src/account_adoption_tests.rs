@@ -10,6 +10,7 @@ mod collision;
 mod database;
 mod legacy;
 mod restart;
+mod search;
 mod seeded;
 mod sessions;
 mod state;
