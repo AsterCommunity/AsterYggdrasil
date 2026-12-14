@@ -137,11 +137,12 @@ The persisted `BackgroundTaskKind` currently remains `system_runtime`. Concrete 
 - `auth-session-cleanup`
 - `external-auth-flow-cleanup`
 - `mail-outbox-dispatch`
-- `audit-cleanup`
 - `task-cleanup`
 - `yggdrasil-token-cleanup`
 - `yggdrasil-storage-consistency-check`
 - `yggdrasil-texture-cleanup`
+
+The scheduled maintenance tasks register in AsterForge's leased group in `src/runtime/tasks.rs`; their run status is AsterForge's scheduled task catalog (`ScheduledTaskDbStore::statuses`), which the admin overview reads. Audit log and mail outbox cleanup are AsterForge's upkeep tasks in the same group (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`), with the retentions `audit_log_retention_days` and `mail_outbox_retention_days`.
 
 Admin APIs can list, retry, and clean up tasks; there is no ordinary user task API right now. If a domain task kind is added, define its payload/result types, registry entry, retry classification, initial steps, presentation, visibility rules, and tests together.
 

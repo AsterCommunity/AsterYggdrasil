@@ -20,25 +20,27 @@ use aster_forge_utils::reverse_dns::ReverseDns;
 
 /// The product's scheduled maintenance tasks, by their catalog names (the names the pre-adoption
 /// `system_runtime` tasks had, so the imported schedule carries on).
-pub const SYSTEM_HEALTH_CHECK: ScheduledTaskName = ScheduledTaskName::new("system-health-check");
+pub(crate) const SYSTEM_HEALTH_CHECK: ScheduledTaskName =
+    ScheduledTaskName::new("system-health-check");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const AUTH_SESSION_CLEANUP: ScheduledTaskName = ScheduledTaskName::new("auth-session-cleanup");
+pub(crate) const AUTH_SESSION_CLEANUP: ScheduledTaskName =
+    ScheduledTaskName::new("auth-session-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const EXTERNAL_AUTH_FLOW_CLEANUP: ScheduledTaskName =
+pub(crate) const EXTERNAL_AUTH_FLOW_CLEANUP: ScheduledTaskName =
     ScheduledTaskName::new("external-auth-flow-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const YGGDRASIL_TOKEN_CLEANUP: ScheduledTaskName =
+pub(crate) const YGGDRASIL_TOKEN_CLEANUP: ScheduledTaskName =
     ScheduledTaskName::new("yggdrasil-token-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const TASK_CLEANUP: ScheduledTaskName = ScheduledTaskName::new("task-cleanup");
+pub(crate) const TASK_CLEANUP: ScheduledTaskName = ScheduledTaskName::new("task-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const YGGDRASIL_STORAGE_CONSISTENCY_CHECK: ScheduledTaskName =
+pub(crate) const YGGDRASIL_STORAGE_CONSISTENCY_CHECK: ScheduledTaskName =
     ScheduledTaskName::new("yggdrasil-storage-consistency-check");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const YGGDRASIL_TEXTURE_CLEANUP: ScheduledTaskName =
+pub(crate) const YGGDRASIL_TEXTURE_CLEANUP: ScheduledTaskName =
     ScheduledTaskName::new("yggdrasil-texture-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const CONTACT_VERIFICATION_TOKEN_CLEANUP: ScheduledTaskName =
+pub(crate) const CONTACT_VERIFICATION_TOKEN_CLEANUP: ScheduledTaskName =
     ScheduledTaskName::new("contact-verification-token-cleanup");
 
 const MAINTENANCE_CLEANUP_JITTER_CAP: Duration = Duration::from_secs(30);
@@ -244,9 +246,9 @@ async fn run_system_health_check(state: web::Data<AppState>) -> ScheduledRunOutc
 
 /// The stable failure code of a degraded system health check; the admin overview reads it back
 /// to tell a degraded system from an unhealthy one.
-pub const SYSTEM_DEGRADED: &str = "degraded";
+pub(crate) const SYSTEM_DEGRADED: &str = "degraded";
 /// The stable failure code of an unhealthy system health check.
-pub const SYSTEM_UNHEALTHY: &str = "unhealthy";
+pub(crate) const SYSTEM_UNHEALTHY: &str = "unhealthy";
 
 fn system_health_outcome(report: &SystemHealthReport) -> ScheduledRunOutcome {
     let code = match report.status() {
