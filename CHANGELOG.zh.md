@@ -19,10 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
-- **维护类设置改由 AsterForge 的 upkeep 执行** — 审计日志和邮件 outbox 的清理改为 AsterForge 的 upkeep 任务，按维护间隔运行;产品自己的审计清理任务已删除。不可逆迁移 `m20261210_000006_legacy_maintenance_settings` 会让已存的值保持旧版本实际执行的效果，并在 INFO 日志里记下每个被修改的值。
+- **维护类设置改由 AsterForge 的 upkeep 执行** — 审计日志和邮件 outbox 的清理改为 AsterForge 的 upkeep 任务，按维护间隔运行;产品自己的审计清理任务已删除。不可逆迁移 `m20261210_000006_legacy_maintenance_settings` 会让已存的值保持旧版本实际执行的效果，并在 INFO 日志里记下每个被修改或新增的值。
   - `audit_log_retention_days`:`0` 现在表示永久保留审计记录;负数和非整数在写入时会被拒绝。旧版本对已存的 `0`、负数、非整数或读不出来的值实际按 90 天执行，所以升级时把这些值改为 `90`;正整数保持原值(最大 36500)。
   - `maintenance_cleanup_interval_secs` 只接受 60 到 86400 秒。升级时把已存的值钳到这个范围内(小于 60 改为 60,大于 86400 改为 86400);0、负数、非整数或读不出来的值改为旧版本实际执行的 `3600`。超出范围的新值在写入时会被拒绝。
-  - 新增设置 `mail_outbox_retention_days`(默认 30 天,`0` 表示永久保留):超过这个天数的已投递、失败或被取代的邮件 outbox 记录会被删除。
+  - 新增设置 `mail_outbox_retention_days`(`0` 表示永久保留):超过这个天数的已投递、失败或被取代的邮件 outbox 记录会被删除。已有站点和以前一样保留所有 outbox 记录：升级时为它们写入 `0`;想开始清理的话，把它设成一个天数。全新安装默认 30 天。
   - 管理概览：系统健康状态改为读取定时检查的最近一次运行结果。`system_health.components` 每项对应一个检查(`system_health_check`、`yggdrasil_storage_consistency`);删除了 `system_health.task_id` 和各项的 `details`。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
