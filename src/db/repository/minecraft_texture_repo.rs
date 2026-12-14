@@ -1,7 +1,7 @@
 //! Minecraft texture asset repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::CursorPage;
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
@@ -20,6 +20,7 @@ use sea_orm::{
     ExprTrait, ModelTrait, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
     Set,
 };
+use std::num::NonZeroU64;
 use std::ops::Deref;
 
 /// Logical texture metadata together with the first-class physical blob it references.
@@ -240,17 +241,6 @@ pub struct TextureListPosition {
     /// Relevance tier of the last item when searching: 3 display name,
     /// 2 tag, 1 uploader.
     pub rank: Option<i64>,
-}
-
-/// One page of a texture listing plus the position to continue from.
-#[derive(Debug, Clone)]
-pub struct TextureListSlice {
-    /// Items of this page, in listing order.
-    pub items: Vec<TextureAsset>,
-    /// Number of items matching the filters (all pages).
-    pub total: u64,
-    /// Position of the last item when another page follows.
-    pub next: Option<TextureListPosition>,
 }
 
 /// Partial wardrobe metadata update; `None` fields are left unchanged.
@@ -509,7 +499,7 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
     limit: u64,
     after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let search = filter.search.clone();
     let base = current_user_wardrobe_query(user_id, filter);
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
@@ -522,7 +512,7 @@ pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
     limit: u64,
     after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let search = filter.search.clone();
     let base = public_wardrobe_query(filter);
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
@@ -535,7 +525,7 @@ pub async fn list_admin_library_textures_cursor<C: ConnectionTrait>(
     limit: u64,
     after: Option<TextureListPosition>,
     filter: AdminTextureLibraryListFilter,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let search = filter.search.clone();
     let base = admin_library_query(filter);
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
@@ -654,7 +644,7 @@ async fn fetch_texture_list_slice<C: ConnectionTrait>(
     search: Option<&str>,
     limit: u64,
     after: Option<TextureListPosition>,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     match search {
         Some(search) => fetch_search_slice(db, base, search, limit, after).await,
         None => fetch_updated_at_slice(db, base, limit, after).await,
@@ -666,20 +656,17 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
     base: Select<MinecraftTexture>,
     limit: u64,
     after: Option<TextureListPosition>,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let total = base
         .clone()
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
 
-    if total == 0 || limit == 0 {
-        return Ok(TextureListSlice {
-            items: Vec::new(),
-            total,
-            next: None,
-        });
-    }
+    let Some(limit) = NonZeroU64::new(limit).filter(|_| total > 0) else {
+        // Nothing to read: no match, or a zero page size.
+        return Ok(CursorPage::new(Vec::new(), total, limit, None));
+    };
 
     let mut query = base;
     if let Some(after) = after {
@@ -699,24 +686,16 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
         query
             .order_by_desc(minecraft_texture::Column::UpdatedAt)
             .order_by_desc(minecraft_texture::Column::Id)
-            .limit(limit.saturating_add(1)),
+            .limit(limit.get().saturating_add(1)),
     )
     .await?;
-    let slice = CursorSlice::from_overfetch(items, total, limit);
-    let next = slice
-        .has_more
-        .then(|| slice.items.last())
-        .flatten()
-        .map(|last| TextureListPosition {
+    Ok(CursorPage::from_overfetch(items, total, limit, |last| {
+        TextureListPosition {
             updated_at: last.updated_at,
             id: last.id,
             rank: None,
-        });
-    Ok(TextureListSlice {
-        items: slice.items,
-        total: slice.total,
-        next,
-    })
+        }
+    }))
 }
 
 /// Loads the assets of `ids` in that order through the listing's own filtered
@@ -750,15 +729,11 @@ async fn fetch_search_slice<C: ConnectionTrait>(
     search: &str,
     limit: u64,
     after: Option<TextureListPosition>,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     // No stored name can contain NUL (PostgreSQL text rejects it outright),
     // so such a query matches nothing and is not sent to the database.
     if search.contains('\0') {
-        return Ok(TextureListSlice {
-            items: Vec::new(),
-            total: 0,
-            next: None,
-        });
+        return Ok(CursorPage::new(Vec::new(), 0, limit, None));
     }
     let exprs = super::texture_search::texture_search_exprs(db.get_database_backend(), search);
     // The reload below keeps the listing filters (visibility, ownership,
@@ -772,13 +747,10 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if total == 0 || limit == 0 {
-        return Ok(TextureListSlice {
-            items: Vec::new(),
-            total,
-            next: None,
-        });
-    }
+    let Some(limit) = NonZeroU64::new(limit).filter(|_| total > 0) else {
+        // Nothing to read: no match, or a zero page size.
+        return Ok(CursorPage::new(Vec::new(), total, limit, None));
+    };
 
     let mut query = base.clone();
     if let Some(after) = after {
@@ -809,30 +781,27 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .order_by(exprs.rank, Order::Desc)
         .order_by_desc(minecraft_texture::Column::UpdatedAt)
         .order_by_desc(minecraft_texture::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .into_tuple::<(i64, DateTime<Utc>, i64)>()
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let ranked = CursorSlice::from_overfetch(ranked, total, limit);
+    let ranked = CursorPage::from_overfetch(ranked, total, limit, |(id, updated_at, rank)| {
+        TextureListPosition {
+            updated_at: *updated_at,
+            id: *id,
+            rank: Some(*rank),
+        }
+    });
 
     let ids = ranked.items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
     let items = load_ranked_assets(db, listing, &ids).await?;
-    let next =
-        ranked
-            .has_more
-            .then(|| ranked.items.last())
-            .flatten()
-            .map(|(id, updated_at, rank)| TextureListPosition {
-                updated_at: *updated_at,
-                id: *id,
-                rank: Some(*rank),
-            });
-    Ok(TextureListSlice {
+    Ok(CursorPage::new(
         items,
-        total: ranked.total,
-        next,
-    })
+        ranked.total,
+        ranked.limit,
+        ranked.next_cursor,
+    ))
 }
 
 fn apply_tag_filter(

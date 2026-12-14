@@ -310,14 +310,6 @@ where
         cursor,
     )
     .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|user| DateTimeIdCursor {
-            value: user.created_at,
-            id: user.id,
-        })
-    } else {
-        None
-    };
     let items = hydrate_users(state, page.items).await?;
     tracing::debug!(
         returned = items.len(),
@@ -327,8 +319,8 @@ where
     Ok(CursorPage::new(
         items,
         page.total,
-        limit.clamp(1, 100),
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 

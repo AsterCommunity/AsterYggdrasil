@@ -280,7 +280,7 @@ where
         filter,
     )
     .await?;
-    let next_cursor = slice.next.map(TextureListCursor::from);
+    let next_cursor = slice.next_cursor.map(TextureListCursor::from);
     let textures = admin_texture_library_metadata_by_texture_ids(state, &slice.items).await?;
     Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
 }

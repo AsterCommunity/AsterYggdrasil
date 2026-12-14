@@ -75,20 +75,12 @@ where
 {
     let page = minecraft_texture_report_repo::list_cursor(state.reader_db(), limit, filter, cursor)
         .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|report| DateTimeIdCursor {
-            value: report.created_at,
-            id: report.id,
-        })
-    } else {
-        None
-    };
     let items = texture_report_infos_by_reports(state, &page.items).await?;
     Ok(CursorPage::new(
         items,
         page.total,
-        limit.clamp(1, 100),
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 
