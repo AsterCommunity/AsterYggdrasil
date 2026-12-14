@@ -11,6 +11,7 @@ use aster_forge_config::system::{
 };
 use aster_forge_middleware::cors::{CorsAllowedOrigins, RuntimeCorsPolicy};
 use aster_forge_utils::setting::{Bounded, NonNegative};
+use aster_forge_utils::url::OriginWildcard;
 
 use crate::config::definitions::{CONFIG_CATEGORY_NETWORK_CORS, Product};
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
@@ -75,8 +76,9 @@ impl FromStr for CorsOrigins {
             if origin.is_empty() {
                 continue;
             }
-            let normalized = aster_forge_utils::url::normalize_origin(origin, true)
-                .map_err(|_| refuse(SettingValueProblem::InvalidOrigin { index }))?;
+            let normalized =
+                aster_forge_utils::url::normalize_origin(origin, OriginWildcard::Allowed)
+                    .map_err(|_| refuse(SettingValueProblem::InvalidOrigin { index }))?;
             if normalized == "*" {
                 wildcard = true;
             } else {
