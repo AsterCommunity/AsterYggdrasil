@@ -270,14 +270,6 @@ pub async fn list_minecraft_profiles(
         after_id,
     )
     .await?;
-    let next_cursor = if slice.has_more {
-        slice
-            .items
-            .last()
-            .map(|profile| IdCursor { id: profile.id })
-    } else {
-        None
-    };
     let profiles = slice
         .items
         .iter()
@@ -287,14 +279,14 @@ pub async fn list_minecraft_profiles(
         user_id = user.id,
         returned = profiles.len(),
         total = slice.total,
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = slice.next_cursor.is_some(),
         "listed current user minecraft profiles"
     );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         profiles,
         slice.total,
         limit,
-        next_cursor,
+        slice.next_cursor,
     ))))
 }
 
