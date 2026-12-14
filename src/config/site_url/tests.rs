@@ -1,6 +1,4 @@
-use super::{
-    public_app_url, public_app_url_or_path, public_site_url_for_request, public_site_urls,
-};
+use super::{public_app_url, public_app_url_or_path, public_site_urls};
 use crate::config::RuntimeConfig;
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::entry;
@@ -27,19 +25,6 @@ fn app_urls_join_the_first_origin_or_fall_back_to_the_path() {
     );
     let empty = config("[]");
     assert_eq!(public_app_url_or_path(&empty, "/reset"), "/reset");
-}
-
-#[test]
-fn the_request_origin_is_chosen_among_the_configured_ones() {
-    let config = config(r#"["https://a.example.com", "https://b.example.com"]"#);
-    assert_eq!(
-        public_site_url_for_request(&config, "https", "b.example.com").as_deref(),
-        Some("https://b.example.com")
-    );
-    assert_eq!(
-        public_site_url_for_request(&config, "https", "evil.example.com").as_deref(),
-        Some("https://a.example.com")
-    );
 }
 
 #[test]

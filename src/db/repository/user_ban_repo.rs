@@ -1,7 +1,7 @@
 //! Repository helpers for user capability bans.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
@@ -14,6 +14,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };
+use std::num::NonZeroU64;
 
 /// Input for creating a capability ban against a user.
 #[derive(Debug, Clone)]
@@ -178,15 +179,14 @@ pub async fn list_effective_for_user<C: ConnectionTrait>(
 /// filters.
 ///
 /// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the filtered total and a next cursor, which is absent
-/// on the last page.
+/// The page carries the filtered total and a next cursor, which is absent on the last page.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
     limit: u64,
     filter: UserBanListFilter,
     after: Option<(DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<user_ban::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<user_ban::Model, DateTimeIdCursor>> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let mut query = filtered_query(filter);
     let total = query
         .clone()
@@ -209,11 +209,16 @@ pub async fn list_cursor<C: ConnectionTrait>(
     let items = query
         .order_by_desc(user_ban::Column::CreatedAt)
         .order_by_desc(user_ban::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit))
+    Ok(CursorPage::from_overfetch(items, total, limit, |ban| {
+        DateTimeIdCursor {
+            value: ban.created_at,
+            id: ban.id,
+        }
+    }))
 }
 
 /// Applies the set fields of the update to a ban row, stamping `updated_at`.

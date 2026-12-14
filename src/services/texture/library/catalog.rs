@@ -33,17 +33,21 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let limit = limit.clamp(1, 100);
     // Selection and projection read one snapshot: the published round,
     // visibility, and display name shown are those that passed the filter.
     with_read_snapshot(state.reader_db(), async |snapshot| -> Result<_> {
         let slice =
             minecraft_texture_repo::list_public_wardrobe_cursor(snapshot, limit, after, filter)
                 .await?;
-        let next_cursor = slice.next.map(TextureListCursor::from);
+        let next_cursor = slice.next_cursor.map(TextureListCursor::from);
         let textures =
             public_texture_library_metadata_for_published(state, snapshot, &slice.items).await?;
-        Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+        Ok(CursorPage::new(
+            textures,
+            slice.total,
+            slice.limit,
+            next_cursor,
+        ))
     })
     .await
 }
