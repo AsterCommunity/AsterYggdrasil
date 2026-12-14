@@ -50,6 +50,19 @@ fn zero_and_out_of_range_values_are_refused() {
     }
 }
 
+/// The interval's bounds are Forge's upkeep interval's: both ends are accepted.
+#[test]
+fn the_maintenance_interval_accepts_both_bounds() {
+    for (stored, secs) in [("60", 60), ("86400", 86_400)] {
+        let policy = RuntimeOperationsPolicy::build(&snapshot(&[(
+            MAINTENANCE_CLEANUP_INTERVAL_SECS.key(),
+            stored,
+        )]))
+        .unwrap();
+        assert_eq!(policy.maintenance_cleanup_interval_secs, secs);
+    }
+}
+
 /// The mail outbox retention Forge's upkeep reads: 30 days by default, 0 keeps forever, and at
 /// most 100 years.
 #[test]

@@ -18,12 +18,12 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_mail_outbox_dispatch_interval_secs_label", "settings_item_mail_outbox_dispatch_interval_secs_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_MAIL)
         .described("Seconds between mail outbox dispatch polls");
-    /// Days a delivered or failed mail outbox row is kept; 0 keeps them forever. Forge's mail
-    /// outbox upkeep reads it on every run.
+    /// Days a delivered, failed or superseded mail outbox row is kept; 0 keeps them forever.
+    /// Forge's mail outbox upkeep reads it on every run.
     pub const MAIL_OUTBOX_RETENTION_DAYS: RetentionDays = ("mail_outbox_retention_days", RetentionDays::new::<30>)
         .i18n("settings_item_mail_outbox_retention_days_label", "settings_item_mail_outbox_retention_days_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_MAIL)
-        .described("Days a finished mail outbox row is kept; 0 keeps them forever");
+        .described("Days a delivered, failed or superseded mail outbox row is kept; 0 keeps them forever");
     /// Default interval for project background task dispatch loops.
     pub const BACKGROUND_TASK_DISPATCH_INTERVAL_SECS: Bounded<Positive> = ("background_task_dispatch_interval_secs", Bounded::new::<5>)
         .i18n("settings_item_background_task_dispatch_interval_secs_label", "settings_item_background_task_dispatch_interval_secs_desc")
@@ -59,7 +59,7 @@ aster_forge_config::define_config_group! {
     pub const MAINTENANCE_CLEANUP_INTERVAL_SECS: UpkeepInterval = ("maintenance_cleanup_interval_secs", UpkeepInterval::secs::<3600>)
         .i18n("settings_item_maintenance_cleanup_interval_secs_label", "settings_item_maintenance_cleanup_interval_secs_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_MAINTENANCE)
-        .described("Default interval for project maintenance cleanup loops");
+        .described("Seconds between maintenance runs, 60 to 86400; also the interval of every Forge upkeep task");
 }
 
 /// The attempts a background task gets: 1 to `i32::MAX`, the width of the stored counter.
