@@ -268,10 +268,14 @@ export function createTask(overrides: Partial<TaskInfo> = {}): TaskInfo {
 	const now = Date.now();
 	return {
 		id: 1,
-		kind: "system_runtime",
-		display_name: "Runtime cleanup",
+		kind: "texture_preview_generate",
+		display_name: "Texture preview",
 		status: "succeeded",
-		payload: { kind: "system_runtime", task_name: "system_cleanup" },
+		payload: {
+			kind: "texture_preview_generate",
+			texture_hash: "a".repeat(64),
+			texture_model: "default",
+		},
 		steps: [],
 		progress_current: 0,
 		progress_total: 0,
@@ -290,7 +294,6 @@ export function createTask(overrides: Partial<TaskInfo> = {}): TaskInfo {
 		presentation: null,
 		created_at: new Date(now - 60_000).toISOString(),
 		updated_at: new Date(now - 10_000).toISOString(),
-		expires_at: new Date(now + 86_400_000).toISOString(),
 		...overrides,
 	};
 }
@@ -300,7 +303,7 @@ export function createTaskPage(
 	overrides: Partial<AdminTaskPage> = {},
 ): AdminTaskPage {
 	return {
-		items,
+		items: items.map((task) => ({ ...task, entry: "task" as const })),
 		limit: 20,
 		total: items.length,
 		...overrides,
