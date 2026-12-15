@@ -20,7 +20,7 @@ pub use public::{
 };
 pub use schema::{ConfigSchemaItem, ConfigSchemaOption, get_schema};
 pub use system::{
-    SystemConfig, SystemConfigUpdateResult, SystemConfigWarning, bootstrap_insecure_cookies,
+    SystemConfig, SystemConfigUpdateResult, SystemConfigWarning,
     ensure_defaults,
 };
 pub(crate) use system::{

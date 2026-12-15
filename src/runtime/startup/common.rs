@@ -75,11 +75,6 @@ async fn prepare_state(
         MailOutboxStore::connect(&database.ready, config_sync.runtime_id().clone())?;
     let db_handles = database.handles;
 
-    crate::services::ops::config::bootstrap_insecure_cookies(
-        &system_config,
-        config.auth.bootstrap_insecure_cookies,
-    )
-    .await?;
     crate::services::ops::config::ensure_defaults(&system_config).await?;
     // The signature key is written before the runtime config loads, so the cache starts with it.
     crate::services::yggdrasil::signature::ensure_signature_key(

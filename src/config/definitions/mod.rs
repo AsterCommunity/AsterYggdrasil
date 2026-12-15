@@ -19,8 +19,13 @@ pub use categories::*;
 /// who still have it instead of ignoring it silently.
 pub const DEPRECATED_AVATAR_DIR_KEY: &str = "avatar_dir";
 
-/// Stored keys that are no longer read; startup surfaces them to operators.
-pub const DEPRECATED_SYSTEM_CONFIG_KEYS: &[&str] = &[DEPRECATED_AVATAR_DIR_KEY];
+/// The switch that once chose `Secure` session cookies. Forge's cookie transport decides each
+/// request's cookie attributes by the scheme it came in on (AsterForge#788), so it is gone.
+pub const DEPRECATED_COOKIE_SECURE_KEY: &str = "auth_cookie_secure";
+
+/// Stored keys that are no longer read; the startup's default seeding deletes them.
+pub const DEPRECATED_SYSTEM_CONFIG_KEYS: &[&str] =
+    &[DEPRECATED_AVATAR_DIR_KEY, DEPRECATED_COOKIE_SECURE_KEY];
 
 aster_forge_config::define_config_registry! {
     /// Every runtime system setting of AsterYggdrasil.

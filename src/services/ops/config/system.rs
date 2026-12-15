@@ -1,4 +1,3 @@
-use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::yggdrasil::YGGDRASIL_SIGNATURE_PRIVATE_KEY;
 use crate::errors::{AsterError, Result};
@@ -124,25 +123,6 @@ pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
         deprecated_deleted = report.deprecated_deleted,
         "ensured default system configs"
     );
-    Ok(())
-}
-
-/// Opt-in bootstrap override that forces the secure-cookie flag off, so the
-/// first admin login works over plain HTTP before TLS is set up; a no-op
-/// unless explicitly enabled at startup.
-pub async fn bootstrap_insecure_cookies(
-    store: &SystemConfigStore,
-    bootstrap_insecure_cookies: bool,
-) -> Result<()> {
-    if !bootstrap_insecure_cookies {
-        tracing::debug!("bootstrap insecure cookies skipped");
-        return Ok(());
-    }
-
-    tracing::debug!("bootstrapping insecure cookie config");
-    store
-        .ensure_system_value_if_missing(AUTH_COOKIE_SECURE.key(), "false")
-        .await?;
     Ok(())
 }
 
@@ -444,11 +424,10 @@ fn config_warnings_for_key(
 #[cfg(test)]
 mod tests {
     use super::{
-        ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, get_by_key,
+        ConfigValue, delete, delete_with_audit, get_by_key,
         list_cursor, set_with_audit, set_with_visibility,
     };
-    use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
-    use crate::config::branding::BRANDING_TITLE;
+        use crate::config::branding::BRANDING_TITLE;
     use crate::config::definitions::CONFIG_REGISTRY;
     use crate::config::site_url::PUBLIC_SITE_URL;
     use crate::config::site_url::public_site_urls;
@@ -623,33 +602,6 @@ mod tests {
 
         let missing = get_by_key(&state, "missing.config.key").await.unwrap_err();
         assert!(missing.message().contains("missing.config.key"));
-    }
-
-    #[tokio::test]
-    async fn bootstrap_insecure_cookies_seeds_cookie_secure_false_when_missing() {
-        let database = test_support::connect_in_memory().await;
-        let store = test_support::system_config_store(&database.ready);
-
-        bootstrap_insecure_cookies(&store, true).await.unwrap();
-
-        let config = store.find(AUTH_COOKIE_SECURE.key()).await.unwrap().unwrap();
-        assert_eq!(config.value, "false");
-        assert_eq!(config.source, ConfigSource::System);
-    }
-
-    #[tokio::test]
-    async fn bootstrap_insecure_cookies_does_not_override_existing_cookie_secure() {
-        let state = build_test_state().await;
-
-        set(&state, AUTH_COOKIE_SECURE.key(), "true", 42)
-            .await
-            .unwrap();
-        bootstrap_insecure_cookies(state.system_config(), true)
-            .await
-            .unwrap();
-
-        let config = get_by_key(&state, AUTH_COOKIE_SECURE.key()).await.unwrap();
-        assert_eq!(config.value, ConfigValue::String("true".to_string()));
     }
 
     #[tokio::test]
