@@ -1,7 +1,8 @@
 //! What Yggdrasil reads of a request itself: a launcher's bearer token, the request's resolved
-//! origin, and the answer to a refused browser request. The browser session transport reads the rest through Forge's
-//! `aster_forge_middleware::browser::BrowserHeaders` (AsterForge#826): which credential a
-//! request carries, the CSRF and source checks and the cookie names are Forge's (AsterForge#788).
+//! origin, and the answer to a refused browser request. The browser session transport reads the
+//! rest through Forge's `aster_forge_middleware::browser::BrowserHeaders` (AsterForge#826): which
+//! credential a request carries, the CSRF and source checks and the cookie names are Forge's
+//! (AsterForge#788).
 
 use actix_web::http::header;
 use actix_web::{HttpMessage, HttpRequest};
@@ -21,8 +22,8 @@ pub(crate) fn bearer_token(req: &HttpRequest) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The origin Forge's client-address middleware resolved for `req`: where a mailed link points
-/// while no public origin is configured, and what the source check compares with then.
+/// The origin Forge's client-address middleware resolved for `req`: which configured public
+/// origin a mailed link points at (the one it names, else the first).
 ///
 /// # Errors
 ///
