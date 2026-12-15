@@ -196,6 +196,9 @@ workspace = true
 default = ["server", "operations-cli"]
 server = []
 operations-cli = ["server", "dep:inquire", "serde_json/raw_value"]
+# Hooks for the integration tests under `tests/` (`aster_yggdrasil::test_support`). Only the
+# dev-dependency on this crate itself turns it on; release builds never enable it.
+test-support = []
 metrics = [
     "server",
     "dep:aster_forge_observability",
@@ -313,6 +316,8 @@ webauthn-rs-proto = { workspace = true }
 chrono = { workspace = true, default-features = false, features = ["clock"] }
 
 [dev-dependencies]
+# The integration tests' hooks (see the `test-support` feature).
+aster_yggdrasil = { path = ".", features = ["test-support"] }
 sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_config = { workspace = true, features = ["test-support"] }

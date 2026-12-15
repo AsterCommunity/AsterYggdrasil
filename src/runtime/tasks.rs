@@ -79,8 +79,9 @@ pub fn task_consumers_component(state: web::Data<AppState>) -> Result<Background
         .component(BackgroundTaskComponent::new(TASK_CONSUMERS_COMPONENT))?)
 }
 
-/// The queue's consumers: every lane with its handlers. Tests run them with `run_due`.
-pub fn task_consumers(state: &AppState) -> TaskConsumers {
+/// The queue's consumers: every lane with its handlers. Tests run them with `run_due`
+/// (integration tests through `crate::test_support`).
+pub(crate) fn task_consumers(state: &AppState) -> TaskConsumers {
     let run = TaskRunConfig {
         lease_ttl: TASK_LEASE_TTL,
         heartbeat: TASK_HEARTBEAT_INTERVAL,
