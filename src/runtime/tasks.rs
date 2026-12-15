@@ -71,7 +71,8 @@ pub fn task_consumers_component(state: web::Data<AppState>) -> Result<Background
         .component(BackgroundTaskComponent::new(TASK_CONSUMERS_COMPONENT))?)
 }
 
-/// The queue's consumers: every lane with its handlers. Tests run them with `run_due`.
+/// The queue's consumers: every lane with its handlers (the texture previews on the fallback
+/// lane, Forge's account purge on the maintenance lane). Tests run them with `run_due`.
 pub fn task_consumers(state: &AppState) -> TaskConsumers {
     let run = TaskRunConfig {
         lease_ttl: TASK_LEASE_TTL,
@@ -83,7 +84,10 @@ pub fn task_consumers(state: &AppState) -> TaskConsumers {
         .task_queue()
         .consumers(run, LaneSettings(Arc::clone(state.runtime_config())))
         .lane(FALLBACK)
+        .lane(TaskLaneName::MAINTENANCE)
         .handler(TexturePreview::new(state.clone()))
+        // Forge's account purge, queued by a deletion and by the upkeep's reconcile.
+        .handler(state.accounts().flows().account_purge())
         .metrics(Arc::new(TaskQueueMetrics::new(state.metrics().clone())))
 }
 

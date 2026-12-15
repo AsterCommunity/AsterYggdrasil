@@ -68,6 +68,23 @@ fn account_events_keep_the_actions_recorded_before_the_adoption() {
     );
 }
 
+/// Yggdrasil's hooks over `state`, as the account kernel builds them.
+fn hooks_of(state: &crate::runtime::AppState) -> super::YggdrasilAccountHooks {
+    use std::sync::Arc;
+
+    use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+
+    super::YggdrasilAccountHooks::new(
+        state.accounts().accounts().clone(),
+        state.runtime_config().clone(),
+        crate::services::commit_effects::EffectHandles::new(
+            Arc::clone(CacheRuntimeState::cache(state)),
+            DatabaseRuntimeState::writer_db(state).clone(),
+            Arc::clone(TextureStorageRuntimeState::texture_storage(state)),
+        ),
+    )
+}
+
 /// The hook Forge asks before an administrative change: with one active administrator, deleting
 /// or disabling that account is refused, and creating an account or another change is allowed.
 #[tokio::test]
@@ -83,10 +100,7 @@ async fn the_last_administrator_is_neither_deleted_nor_disabled() {
 
     let state = setup_state().await;
     let admin = create_account(&state, "lastadmin", "last@example.test", UserRole::Admin).await;
-    let hooks = super::YggdrasilAccountHooks::new(
-        state.accounts().accounts().clone(),
-        state.runtime_config().clone(),
-    );
+    let hooks = hooks_of(&state);
     let username = crate::runtime::accounts::USERNAME_POLICY
         .parse("newcomer")
         .unwrap();
@@ -110,7 +124,7 @@ async fn the_last_administrator_is_neither_deleted_nor_disabled() {
             let AccountLock::Held(held) = state
                 .accounts()
                 .accounts()
-                .lock(auth, aster_forge_auth::AccountId::new(admin.id))
+                .lock(auth, aster_forge_auth::AccountId::new(admin.id()))
                 .await?
             else {
                 panic!("the administrator exists");
@@ -147,4 +161,65 @@ async fn the_last_administrator_is_neither_deleted_nor_disabled() {
             Permission::Allowed,
         ]
     );
+}
+
+/// Releasing a deleted account's name never takes an administrator away: with one active
+/// administrator left, the hook allows it, as it allows a creation.
+#[tokio::test]
+async fn releasing_a_deleted_name_is_allowed_with_one_administrator_left() {
+    use aster_forge_auth::AuthConnection;
+    use aster_forge_auth::accounts::AdminActor;
+    use aster_forge_auth::accounts::lifecycle::Permission;
+    use aster_forge_auth::flows::{AccountHooks, AdminRequest};
+    use aster_forge_auth::sessions::{Actor, DeletedAdminLock, Recency};
+    use aster_yggdrasil_model::types::user::UserRole;
+
+    use crate::runtime::test_support::{create_account, setup_state};
+    use crate::services::ops::audit::AuditRequestInfo;
+
+    let state = setup_state().await;
+    create_account(&state, "lastadmin", "last@example.test", UserRole::Admin).await;
+    let leaver = create_account(&state, "leaver", "leaver@example.test", UserRole::User)
+        .await
+        .id();
+    let info = AuditRequestInfo {
+        ip_address: None,
+        user_agent: None,
+    };
+    crate::services::user::admin::delete_user(&state, Actor::Offline, leaver, &info)
+        .await
+        .expect("the user is deleted");
+    let hooks = hooks_of(&state);
+
+    let answer = aster_forge_db::transaction::with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> crate::errors::Result<_> {
+            let DeletedAdminLock::Held(held) = state
+                .accounts()
+                .accounts()
+                .lock_deleted_for_admin(
+                    auth,
+                    &Actor::Offline,
+                    aster_forge_auth::AccountId::new(leaver),
+                    Recency::Any,
+                )
+                .await?
+            else {
+                panic!("the account is deleted");
+            };
+            hooks
+                .may_administer_in(
+                    held.auth().transaction(),
+                    AdminActor::Offline,
+                    AdminRequest::ReleaseName {
+                        target: held.target(),
+                    },
+                )
+                .await
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(answer, Permission::Allowed);
 }
