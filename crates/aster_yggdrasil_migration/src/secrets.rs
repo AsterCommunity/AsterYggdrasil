@@ -27,11 +27,9 @@ use std::fmt;
 
 use aster_forge_crypto::{CryptoError, MasterKey, SecretContext, SecretSealer};
 use aster_forge_db::ExecuteSql as _;
-use aster_forge_db_migration::{ByteExactColumns, MigrationLockError, with_migration_lock};
+use aster_forge_db_migration::{MigrationLockError, ddl, with_migration_lock};
 use sea_orm_migration::SchemaManager;
-use sea_orm_migration::prelude::{
-    Alias, ColumnDef, Expr, ExprTrait as _, Func, Index, Order, Query, Table,
-};
+use sea_orm_migration::prelude::{Alias, Expr, ExprTrait as _, Func, Index, Order, Query, Table};
 use sea_orm_migration::sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseExecutor, DbErr, StatementBuilder,
 };
@@ -274,22 +272,15 @@ pub(crate) async fn stage(
     if secrets.is_empty() {
         return Ok(());
     }
+    let backend = manager.get_database_backend();
     manager
         .create_table(
             Table::create()
                 .table(Alias::new(STAGED))
                 .if_not_exists()
-                .col(
-                    ColumnDef::new(Alias::new(PURPOSE))
-                        .string_len(32)
-                        .not_null(),
-                )
-                .col(
-                    ColumnDef::new(Alias::new(SUBJECT))
-                        .string_len(191)
-                        .not_null(),
-                )
-                .col(ColumnDef::new(Alias::new(SECRET)).text().not_null())
+                .col(ddl::binary_key(backend, PURPOSE, 32).not_null())
+                .col(ddl::binary_key(backend, SUBJECT, 191).not_null())
+                .col(ddl::large_text(backend, Alias::new(SECRET)).not_null())
                 .primary_key(
                     Index::create()
                         .col(Alias::new(PURPOSE))
@@ -297,12 +288,6 @@ pub(crate) async fn stage(
                 )
                 .to_owned(),
         )
-        .await?;
-    ByteExactColumns::new()
-        .table(STAGED, &[PURPOSE, SUBJECT])
-        .prepare(manager)
-        .await?
-        .apply(manager)
         .await?;
     let db = manager.get_connection();
     for (subject, secret) in secrets {
