@@ -14,6 +14,24 @@ use serde_json::{Value, json};
 
 use aster_yggdrasil::runtime::AppState;
 
+/// A test state whose public site URL is the test app's own origin
+/// ([`crate::common::BROWSER_ORIGIN`]): a mailed link points at it, and a flow that mails one
+/// refuses without it. The account flows take it at once, as a configuration reload would.
+pub async fn setup_site() -> AppState {
+    use aster_yggdrasil::runtime::AccountRuntimeState as _;
+
+    let state = crate::common::setup().await;
+    state
+        .runtime_config
+        .values()
+        .apply(crate::common::system_config_model(
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+            &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
+        ));
+    state.accounts().refresh_flow_policy(&state.runtime_config);
+    state
+}
+
 /// The password every account in these tests registers with.
 pub const PASSWORD: &str = "password1234";
 

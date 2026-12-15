@@ -10,7 +10,7 @@ const LINK: &str = "/app/activate?token=";
 
 #[actix_web::test]
 async fn activation_takes_the_password_signs_in_and_proves_the_address() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     set_config(
@@ -85,7 +85,7 @@ async fn activation_takes_the_password_signs_in_and_proves_the_address() {
 
 #[actix_web::test]
 async fn activation_refuses_unknown_and_blank_links() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state);
 
     let unknown = post(
@@ -117,7 +117,7 @@ async fn activation_refuses_unknown_and_blank_links() {
 /// no account created. A taken name is still answered as such.
 #[actix_web::test]
 async fn registration_with_activation_hides_a_taken_address() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state);
     let admin = setup_admin!(app);
     set_config(
@@ -149,7 +149,7 @@ async fn registration_with_activation_hides_a_taken_address() {
 /// Resending an activation answers alike for every identifier.
 #[actix_web::test]
 async fn activation_resend_answers_alike_for_every_identifier() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state);
     let admin = setup_admin!(app);
     set_config(
@@ -185,7 +185,7 @@ async fn activation_resend_answers_alike_for_every_identifier() {
 /// Activating any other account changes nothing.
 #[actix_web::test]
 async fn an_administrator_activates_an_account_awaiting_activation() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state);
     let admin = setup_admin!(app);
     set_config(

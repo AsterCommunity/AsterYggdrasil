@@ -13,7 +13,7 @@ const LINK: &str = "/app/confirm-email?token=";
 
 #[actix_web::test]
 async fn email_change_is_confirmed_in_the_accounts_own_session() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
     let alex = register(&app, "alex_user", "alex@example.org")
@@ -69,7 +69,7 @@ async fn email_change_is_confirmed_in_the_accounts_own_session() {
 
 #[actix_web::test]
 async fn email_change_cancel_kills_the_link_and_resend_needs_a_pending_change() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
     let alex = register(&app, "alex_user", "alex@example.org")
@@ -109,7 +109,7 @@ async fn email_change_cancel_kills_the_link_and_resend_needs_a_pending_change() 
 
 #[actix_web::test]
 async fn email_change_answers_same_address_and_hides_taken_ones() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state);
     setup_admin!(app);
     let alex = register(&app, "alex_user", "alex@example.org")
@@ -139,7 +139,7 @@ async fn email_change_answers_same_address_and_hides_taken_ones() {
 /// change pending to; that account's confirmation then answers "choose another".
 #[actix_web::test]
 async fn a_pending_change_loses_its_address_to_a_registration() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
     let carol = register(&app, "carolcrafts", "carol@example.org")
