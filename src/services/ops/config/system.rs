@@ -767,7 +767,7 @@ mod tests {
         };
         let before = activation().await;
 
-        set(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key(), true, 1)
+        set(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true", 1)
             .await
             .expect_err("no public site URL for the activation link");
         assert_eq!(activation().await, before, "nothing stored");
@@ -783,7 +783,7 @@ mod tests {
         set(&state, PUBLIC_SITE_URL.key(), site.clone(), 1)
             .await
             .unwrap();
-        set(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key(), true, 1)
+        set(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true", 1)
             .await
             .expect("allowed with a public site URL");
         set(
