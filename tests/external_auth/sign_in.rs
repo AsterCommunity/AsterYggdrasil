@@ -398,3 +398,61 @@ async fn an_options_payload_that_is_not_an_options_document_is_refused_at_write(
 
     server.stop(true).await;
 }
+
+/// Every external step a page starts must come from a page of this site: another site's request,
+/// and one that names no source, are refused before anything is read, and the start sets no
+/// sign-in cookie.
+#[actix_web::test]
+async fn the_page_steps_are_refused_from_elsewhere_or_without_a_source() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let key = create_external_auth_provider_with_key(
+        &app,
+        &admin,
+        TestOidcProviderOptions::mock(&mock.issuer),
+    )
+    .await;
+
+    let pending = "a".repeat(43);
+    let steps = [
+        (
+            format!("/api/v1/auth/external-auth/oidc/{key}/start"),
+            serde_json::json!({ "return_path": RETURN_PATH }),
+        ),
+        (
+            "/api/v1/auth/external-auth/email-verification/start".to_owned(),
+            serde_json::json!({ "pending": pending, "email": "someone@example.com" }),
+        ),
+        (
+            "/api/v1/auth/external-auth/email-verification/confirm".to_owned(),
+            serde_json::json!({ "pending": pending, "token": "token" }),
+        ),
+        (
+            "/api/v1/auth/external-auth/link/decline".to_owned(),
+            serde_json::json!({ "pending": pending }),
+        ),
+    ];
+    for (uri, body) in &steps {
+        for origin in [Some("https://elsewhere.example"), None] {
+            let mut req = crate::common::request::post().uri(uri).set_json(body);
+            if let Some(origin) = origin {
+                req = req.insert_header(("Origin", origin));
+            }
+            let resp = test::call_service(&app, req.to_request()).await;
+            assert_eq!(resp.status(), 403, "{uri} from {origin:?}");
+            assert!(
+                flow::sign_in_cookie(&resp).is_none(),
+                "{uri} from {origin:?} sets no sign-in cookie"
+            );
+            assert_eq!(
+                flow::error_code(resp).await,
+                "forbidden",
+                "{uri} from {origin:?}"
+            );
+        }
+    }
+    server.stop(true).await;
+}
