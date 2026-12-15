@@ -13,7 +13,7 @@ use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_api::{LimitQuery, PageLimit, parse_datetime_id_cursor};
 
-const ACCOUNT_OVERVIEW_ACTIVITY_LIMIT: u64 = 5;
+const ACCOUNT_OVERVIEW_ACTIVITY_LIMIT: PageLimit = PageLimit::new(5, 5);
 const ACCOUNT_AUDIT_LOG_DEFAULT_LIMIT: u64 = 30;
 const ACCOUNT_AUDIT_LOG_MAX_LIMIT: u64 = 100;
 const ACCOUNT_USER_BAN_DEFAULT_LIMIT: u64 = 20;
