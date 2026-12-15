@@ -9,23 +9,31 @@
 //! The flows' worker ([`FlowWorker`]) is handed out once by [`AccountKernel::connect`] and runs as
 //! the [`ACCOUNT_FLOWS_COMPONENT`] of every role ([`flow_worker_component`]); until it runs, mail
 //! requests are refused as "worker stopped".
+//!
+//! A browser's session transport (cookies, CSRF and source checks) is Forge's
+//! ([`AccountKernel::browser`]): Yggdrasil only copies the request's headers in and the answer's
+//! `Set-Cookie` out.
 
 use std::sync::Arc;
 
 use aster_forge_audit::AuditLogStore;
-use aster_forge_auth::accounts::{AccountStore, RegistrationWindow};
+use aster_forge_auth::accounts::AccountStore;
+use aster_forge_auth::browser::BrowserSessions;
+use aster_forge_auth::cookies::CookiePrefix;
 use aster_forge_auth::credentials::{
-    CredentialVerifier, LoginBackoff, LoginBackoffPolicy, PasswordHashRuntime,
+    AttemptBucket, CredentialVerifier, DEFAULT_LOGIN_BACKOFF_INITIAL_DELAY,
+    DEFAULT_LOGIN_BACKOFF_MAX_DELAY, DEFAULT_LOGIN_BACKOFF_THRESHOLD, DEFAULT_LOGIN_BACKOFF_WINDOW,
+    LoginBackoff, LoginBackoffPolicy, PasswordHashRuntime,
 };
 use aster_forge_auth::flows::{AccountFlows, DeferredMailWorker, FlowStores, SecondFactors};
 use aster_forge_auth::sessions::{SessionTokens, Sessions};
 use aster_forge_auth::sign_in::NoSecondFactors;
 use aster_forge_auth::tokens::{JwtDomain, JwtKey, JwtLeeway, JwtVerifier, TokenLifetimes};
 use aster_forge_auth::verification::{CooldownKey, TokenKeys};
-use aster_forge_cache::CacheBackend;
+use aster_forge_cache::{CacheBackend, GcraFallback, GcraLimiter};
 use aster_forge_crypto::MasterKey;
 use aster_forge_db::schema::{ForgeReady, ForgeStore as _};
-use aster_forge_tasks::{BackgroundTaskComponent, BackgroundTasks, TaskWakeup};
+use aster_forge_tasks::{BackgroundTaskComponent, BackgroundTasks, TaskQueue, TaskWakeup};
 use aster_forge_utils::id::RuntimeId;
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_utils::time::TimeSource;
@@ -33,10 +41,8 @@ use aster_forge_validation::identity::username::UsernamePolicy;
 use secrecy::ExposeSecret as _;
 
 use crate::components::ACCOUNT_FLOWS_COMPONENT;
-use crate::config::auth_runtime::{
-    AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_REFRESH_TOKEN_TTL_SECS, AUTH_REGISTER_ACTIVATION_TTL_SECS,
-};
-use crate::config::{AuthConfig, JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
+use crate::config::auth_runtime::{AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_REFRESH_TOKEN_TTL_SECS};
+use crate::config::{AuthConfig, JWT_AUDIENCE, JWT_ISSUER, RateLimitConfig, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::services::auth::local::flow_policy;
 use crate::services::user::account_hooks::YggdrasilAccountHooks;
@@ -54,15 +60,18 @@ pub type FlowWorker = DeferredMailWorker<YggdrasilAccountHooks>;
 /// The login backoff's cache namespace.
 const LOGIN_BACKOFF: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.login-backoff");
 
+/// The prefix of the browser session's cookies (`[__Host-]ygg-access`, `-refresh`, `-csrf`).
+const COOKIE_PREFIX: &str = "ygg";
+
 /// The account kernel's stores, cheap to clone (each is a handle).
 #[derive(Clone, Debug)]
 pub struct AccountKernel {
     accounts: AccountStore,
     sessions: Sessions,
     credentials: CredentialVerifier<UsernamePolicy>,
-    hasher: PasswordHashRuntime,
     no_second_factors: NoSecondFactors,
     flows: Flows,
+    cookie_prefix: CookiePrefix,
 }
 
 /// What [`AccountKernel::connect`] reads besides the database.
@@ -71,8 +80,7 @@ pub struct AccountKernelInputs<'a> {
     pub auth: &'a AuthConfig,
     /// The master key (`secrets.master_key`) the flows' link and allowance keys derive from.
     pub master_key: &'a MasterKey,
-    /// The runtime settings: the registration window as stored when the process starts, the
-    /// flows' policy, and what the hooks read per call.
+    /// The runtime settings: the flows' policy and what the hooks read per call.
     pub runtime_config: &'a Arc<RuntimeConfig>,
     /// The process's runtime id, the mail outbox store's.
     pub runtime_id: RuntimeId,
@@ -80,10 +88,15 @@ pub struct AccountKernelInputs<'a> {
     pub audit_store: &'a AuditLogStore,
     /// The wakeup of the process's mail outbox consumer: a delivery notifies it.
     pub mail_wakeup: TaskWakeup,
-    /// Whether rate limiting is on (`rate_limit.enabled`): off disables the login backoff too.
-    pub rate_limit_enabled: bool,
+    /// The `[rate_limit]` section: off disables the login backoff too; on, its `auth` tier is
+    /// every identifier's attempt bucket.
+    pub rate_limit: &'a RateLimitConfig,
     /// The process's cache, where the login backoff counts failures.
     pub cache: Arc<dyn CacheBackend>,
+    /// The process's one rate limiter, on the same cache: the identifiers' attempt buckets.
+    pub rate_limiter: GcraLimiter,
+    /// The process's task queue: an account deletion queues Forge's account purge in it.
+    pub tasks: TaskQueue,
     /// The process's one time source.
     pub time_source: Arc<dyn TimeSource>,
 }
@@ -96,8 +109,8 @@ impl AccountKernel {
     ///
     /// A configuration error naming the store that refused: the signing secret is unusable, a
     /// store's tables are not verified, an extras key into the sessions does not cascade, the
-    /// password hash workers failed to hash the verifier's dummy, or a stored registration window
-    /// or flow setting does not parse.
+    /// password hash workers failed to hash the verifier's dummy, or a stored flow setting does
+    /// not parse.
     pub async fn connect(
         ready: &ForgeReady,
         inputs: AccountKernelInputs<'_>,
@@ -109,11 +122,15 @@ impl AccountKernel {
             runtime_id,
             audit_store,
             mail_wakeup,
-            rate_limit_enabled,
+            rate_limit,
             cache,
+            rate_limiter,
+            tasks,
             time_source,
         } = inputs;
-        let registration_window = registration_window(runtime_config)?;
+        let cookie_prefix = CookiePrefix::new(COOKIE_PREFIX).map_err(|error| {
+            AsterError::config_error(format!("the session cookie prefix is invalid: {error}"))
+        })?;
         let policy = flow_policy(runtime_config.values())?;
         let key = JwtKey::hmac(auth.jwt_secret.expose_secret().as_bytes()).map_err(|error| {
             AsterError::config_error(format!("auth.jwt_secret cannot sign tokens: {error}"))
@@ -133,31 +150,41 @@ impl AccountKernel {
         let sessions = Sessions::connect(ready, tokens).await.map_err(|error| {
             AsterError::config_error(format!("the session store refused to start: {error}"))
         })?;
-        let accounts = AccountStore::connect(ready, registration_window).map_err(|error| {
+        let accounts = AccountStore::connect(ready, ()).map_err(|error| {
             AsterError::config_error(format!("the account store refused to start: {error}"))
         })?;
         let no_second_factors = NoSecondFactors::connect(ready).await.map_err(|error| {
             AsterError::config_error(format!("the sign-in step refused to start: {error}"))
         })?;
-        let backoff = if rate_limit_enabled {
-            LoginBackoff::new(
-                cache,
-                LOGIN_BACKOFF,
-                LoginBackoffPolicy::default(),
-                time_source,
+        let backoff = if rate_limit.enabled {
+            // Today's schedule (3 failures in 15 minutes, then 2 s doubling to 60 s) and the
+            // `auth` tier per identifier. A Redis outage decides on each instance's own bucket:
+            // availability first, as every Yggdrasil rate limit.
+            let policy = LoginBackoffPolicy::new(
+                DEFAULT_LOGIN_BACKOFF_THRESHOLD,
+                DEFAULT_LOGIN_BACKOFF_WINDOW,
+                DEFAULT_LOGIN_BACKOFF_INITIAL_DELAY,
+                DEFAULT_LOGIN_BACKOFF_MAX_DELAY,
+                AttemptBucket {
+                    limit: rate_limit.auth,
+                    fallback: GcraFallback::Local,
+                },
             )
+            .map_err(|error| {
+                AsterError::config_error(format!("the login backoff policy is invalid: {error}"))
+            })?;
+            LoginBackoff::new(cache, rate_limiter, LOGIN_BACKOFF, policy, time_source)
         } else {
             LoginBackoff::disabled()
         };
         let hasher = PasswordHashRuntime::new(auth.password_hash_max_concurrency);
-        let credentials = CredentialVerifier::new(hasher.clone(), backoff, USERNAME_POLICY)
+        let credentials = CredentialVerifier::new(hasher, backoff, USERNAME_POLICY)
             .await
             .map_err(|error| {
                 AsterError::config_error(format!("the password verifier refused to start: {error}"))
             })?;
         let stores = FlowStores::connect(
             ready,
-            registration_window,
             TokenKeys::derive(master_key),
             CooldownKey::derive(master_key),
             runtime_id,
@@ -169,15 +196,15 @@ impl AccountKernel {
         })?;
         let hooks = YggdrasilAccountHooks::new(accounts.clone(), Arc::clone(runtime_config));
         let (flows, worker) =
-            AccountFlows::new(stores, credentials.clone(), hooks, policy, mail_wakeup);
+            AccountFlows::new(stores, credentials.clone(), hooks, policy, mail_wakeup, tasks);
         Ok((
             Self {
                 accounts,
                 sessions,
                 credentials,
-                hasher,
                 no_second_factors,
                 flows,
+                cookie_prefix,
             },
             worker,
         ))
@@ -201,10 +228,15 @@ impl AccountKernel {
         &self.credentials
     }
 
-    /// The password hash workers the verifier runs on, for a rehash after a sign-in.
+    /// The browser session transport over [`Self::sessions`], trusting the public origins as
+    /// configured now: built per request, so a changed `public_site_url` applies to the next one.
     #[must_use]
-    pub const fn hasher(&self) -> &PasswordHashRuntime {
-        &self.hasher
+    pub fn browser(&self, runtime_config: &RuntimeConfig) -> BrowserSessions {
+        BrowserSessions::new(
+            self.sessions.clone(),
+            (*runtime_config.public_site_origins()).clone(),
+            self.cookie_prefix,
+        )
     }
 
     /// The sign-in step of an instance without second factors.
@@ -265,19 +297,4 @@ pub fn token_lifetimes(runtime_config: &RuntimeConfig) -> Result<TokenLifetimes>
             .read(values)
             .map_err(read_error)?,
     })
-}
-
-/// The registration window the account store starts with: the stored activation link lifetime.
-/// The setting is restart-only and bounded as Forge's window is, so startup has already refused
-/// an out-of-range stored value, naming the key.
-///
-/// # Errors
-///
-/// A configuration error when the stored value no longer parses.
-pub fn registration_window(runtime_config: &RuntimeConfig) -> Result<RegistrationWindow> {
-    AUTH_REGISTER_ACTIVATION_TTL_SECS
-        .read(&**runtime_config.values())
-        .map_err(|error| {
-            AsterError::config_error(format!("auth_register_activation_ttl_secs: {error}"))
-        })
 }

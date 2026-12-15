@@ -156,8 +156,10 @@ async fn state_and_flow_worker(
             runtime_id: RuntimeId::generate(),
             audit_store: &audit_store,
             mail_wakeup: mail_outbox.wakeup().clone(),
-            rate_limit_enabled: config.rate_limit.enabled,
+            rate_limit: &config.rate_limit,
             cache: Arc::clone(&cache),
+            rate_limiter: rate_limiter.clone(),
+            tasks: task_queue.clone(),
             time_source: Arc::new(aster_forge_utils::time::SystemClock),
         },
     )
