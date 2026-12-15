@@ -424,10 +424,10 @@ fn config_warnings_for_key(
 #[cfg(test)]
 mod tests {
     use super::{
-        ConfigValue, delete, delete_with_audit, get_by_key,
-        list_cursor, set_with_audit, set_with_visibility,
+        ConfigValue, delete, delete_with_audit, get_by_key, list_cursor, set_with_audit,
+        set_with_visibility,
     };
-        use crate::config::branding::BRANDING_TITLE;
+    use crate::config::branding::BRANDING_TITLE;
     use crate::config::definitions::CONFIG_REGISTRY;
     use crate::config::site_url::PUBLIC_SITE_URL;
     use crate::config::site_url::public_site_urls;

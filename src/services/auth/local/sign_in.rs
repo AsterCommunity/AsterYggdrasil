@@ -16,12 +16,11 @@ use actix_web::{HttpMessage, HttpRequest};
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::lifecycle::Reason;
 use aster_forge_auth::accounts::{AccountStoreError, LoginAccount};
-use aster_forge_auth::credentials::{
-    Admission, Admitted, CredentialAttempt, CredentialError, CredentialOutcome,
-    VerifiedCredential,
-};
 use aster_forge_auth::browser::{BrowserRefresh, SignOut};
 use aster_forge_auth::cookies::{Answered, CookieIntent};
+use aster_forge_auth::credentials::{
+    Admission, Admitted, CredentialAttempt, CredentialError, CredentialOutcome, VerifiedCredential,
+};
 use aster_forge_auth::sessions::IssuedSession;
 use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
 use aster_forge_db::transaction::with_transaction;
@@ -102,7 +101,7 @@ impl RequestClient {
 
 /// The answer to a first factor refused while the account's access review is due: only the
 /// session the password reset signed in may go on.
-pub(crate) fn access_review_pending() -> AsterError {
+fn access_review_pending() -> AsterError {
     AsterError::conflict_code(
         AsterErrorCode::AuthAccessReviewPending,
         "finish the account review in the session you reset the password in, or reset it again",

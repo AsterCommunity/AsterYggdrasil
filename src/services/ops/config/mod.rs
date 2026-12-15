@@ -19,10 +19,7 @@ pub use public::{
     get_public_yggdrasil_config,
 };
 pub use schema::{ConfigSchemaItem, ConfigSchemaOption, get_schema};
-pub use system::{
-    SystemConfig, SystemConfigUpdateResult, SystemConfigWarning,
-    ensure_defaults,
-};
+pub use system::{SystemConfig, SystemConfigUpdateResult, SystemConfigWarning, ensure_defaults};
 pub(crate) use system::{
     delete_with_audit, get_by_key, list_cursor, set_with_audit_and_visibility_result,
 };

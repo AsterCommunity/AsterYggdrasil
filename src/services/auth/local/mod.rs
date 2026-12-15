@@ -25,16 +25,16 @@ pub use registration::{
     RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,
 };
 pub use session::{
-    AuthSessionInfo, AuthTokenResponse, AuthTokenStatus, PanelSession,
-    list_sessions_cursor, revoke_other_sessions, revoke_session,
+    AuthSessionInfo, AuthTokenResponse, AuthTokenStatus, PanelSession, list_sessions_cursor,
+    revoke_other_sessions, revoke_session,
 };
 pub use shared::{
     AuthUserInfo, auth_request_user_info, auth_user_info, new_password_error, password_rejected,
     validate_email, validate_username,
 };
 pub(crate) use sign_in::{
-    FactorRecheck, PasswordAdmission, RequestClient, access_review_pending, admit_password,
-    credential_error, issue_panel_session,
+    FactorRecheck, PasswordAdmission, RequestClient, admit_password, credential_error,
+    issue_panel_session,
 };
 pub use sign_in::{
     PanelRefresh, PanelSignOut, PasswordSignIn, refresh, sign_in_with_password, sign_out,

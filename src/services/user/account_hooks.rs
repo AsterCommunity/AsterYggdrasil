@@ -313,11 +313,7 @@ impl AccountHooks for YggdrasilAccountHooks {
         Ok(())
     }
 
-    async fn account_deleted_in(
-        &self,
-        _txn: TransactionRef<'_>,
-        _account: &Account,
-    ) -> Result<()> {
+    async fn account_deleted_in(&self, _txn: TransactionRef<'_>, _account: &Account) -> Result<()> {
         // Nothing at the deletion itself: Forge queues the account purge, which removes
         // Yggdrasil's rows of the account through `purge_deleted_in`.
         Ok(())
@@ -380,8 +376,7 @@ impl AccountHooks for YggdrasilAccountHooks {
                 return Ok(Permission::Allowed);
             }
         };
-        let verdict =
-            admin_guard::verdict_in(&txn, &self.accounts, target.id(), action).await?;
+        let verdict = admin_guard::verdict_in(&txn, &self.accounts, target.id(), action).await?;
         Ok(verdict.into())
     }
 

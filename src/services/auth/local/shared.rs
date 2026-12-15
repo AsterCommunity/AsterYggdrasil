@@ -152,7 +152,10 @@ pub fn validate_email(email: &str) -> Result<()> {
 /// A new password the policy refused (AsterForge#756): Forge's floor, 8 to 128 printable ASCII
 /// characters (Yggdrasil adds no rule of its own), checked wherever a password is set.
 pub fn password_rejected(rejected: &PasswordRejected) -> AsterError {
-    AsterError::validation_error_code(AsterErrorCode::AuthPasswordPolicyFailed, rejected.to_string())
+    AsterError::validation_error_code(
+        AsterErrorCode::AuthPasswordPolicyFailed,
+        rejected.to_string(),
+    )
 }
 
 /// The error of hashing a new password: the policy's refusal, or the hash workers' failure.

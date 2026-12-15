@@ -54,11 +54,8 @@ async fn the_headers_go_to_forge_as_they_came() {
 #[actix_web::test]
 async fn a_request_without_the_middleware_is_refused() {
     let app = actix_test::init_service(App::new().route("/", web::post().to(echo))).await;
-    let response = actix_test::call_service(
-        &app,
-        actix_test::TestRequest::post().uri("/").to_request(),
-    )
-    .await;
+    let response =
+        actix_test::call_service(&app, actix_test::TestRequest::post().uri("/").to_request()).await;
     assert_eq!(response.status(), 500);
 }
 

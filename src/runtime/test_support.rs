@@ -210,9 +210,9 @@ pub fn client_request() -> actix_web::HttpRequest {
 
     let request = actix_web::test::TestRequest::default().to_http_request();
     let peer = std::net::IpAddr::from([198, 51, 100, 7]);
-    request.extensions_mut().insert(
-        aster_forge_utils::net::TrustedProxies::default().client_address(peer, []),
-    );
+    request
+        .extensions_mut()
+        .insert(aster_forge_utils::net::TrustedProxies::default().client_address(peer, []));
     request
 }
 

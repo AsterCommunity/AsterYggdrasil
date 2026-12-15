@@ -195,8 +195,14 @@ impl AccountKernel {
             AsterError::config_error(format!("the account flows refused to start: {error}"))
         })?;
         let hooks = YggdrasilAccountHooks::new(accounts.clone(), Arc::clone(runtime_config));
-        let (flows, worker) =
-            AccountFlows::new(stores, credentials.clone(), hooks, policy, mail_wakeup, tasks);
+        let (flows, worker) = AccountFlows::new(
+            stores,
+            credentials.clone(),
+            hooks,
+            policy,
+            mail_wakeup,
+            tasks,
+        );
         Ok((
             Self {
                 accounts,

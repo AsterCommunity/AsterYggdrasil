@@ -10,10 +10,10 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::{auth::captcha, auth::local};
 use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};
-use aster_forge_auth::browser::RequestSourceMode;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeStringCursor};
 use aster_forge_api::{LimitQuery, parse_datetime_string_cursor};
+use aster_forge_auth::browser::RequestSourceMode;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use validator::Validate;
@@ -165,8 +165,10 @@ pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
             let refused =
                 AsterError::auth_token_invalid("refresh token is no longer valid").error_response();
             let mut builder = HttpResponse::build(refused.status());
-            Ok(with_cookies(state.get_ref(), &req, builder.take(), &cleared)?
-                .body(refused.into_body()))
+            Ok(
+                with_cookies(state.get_ref(), &req, builder.take(), &cleared)?
+                    .body(refused.into_body()),
+            )
         }
     }
 }
@@ -187,14 +189,19 @@ pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
 pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
     tracing::debug!("auth logout request received");
     let signed_out = local::sign_out(state.get_ref(), &req).await?;
-    tracing::debug!(revoked = signed_out.revoked, "auth logout request completed");
-    Ok(
-        with_cookies(state.get_ref(), &req, HttpResponse::Ok(), &signed_out.cookies)?.json(
-            ApiResponse::ok(LogoutResp {
-                revoked: signed_out.revoked,
-            }),
-        ),
-    )
+    tracing::debug!(
+        revoked = signed_out.revoked,
+        "auth logout request completed"
+    );
+    Ok(with_cookies(
+        state.get_ref(),
+        &req,
+        HttpResponse::Ok(),
+        &signed_out.cookies,
+    )?
+    .json(ApiResponse::ok(LogoutResp {
+        revoked: signed_out.revoked,
+    })))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -322,10 +329,7 @@ pub async fn delete_session(
         local::revoke_session(state.get_ref(), &signed_in, session_id.as_str(), &req).await?;
 
     let cleared = if revoked_current {
-        state
-            .accounts()
-            .browser(state.runtime_config())
-            .cleared()
+        state.accounts().browser(state.runtime_config()).cleared()
     } else {
         Vec::new()
     };

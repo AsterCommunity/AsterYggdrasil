@@ -30,4 +30,3 @@ fn too_many_requests_body(retry_after_seconds: u64) -> YggdrasilErrorBody {
         cause: None,
     }
 }
-

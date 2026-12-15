@@ -204,8 +204,10 @@ pub(super) fn authenticated_response_with_body<T: Serialize>(
     session: &local::PanelSession,
     body: T,
 ) -> Result<HttpResponse> {
-    Ok(with_cookies(state, req, HttpResponse::Ok(), session.cookies())?
-        .json(ApiResponse::ok(body)))
+    Ok(
+        with_cookies(state, req, HttpResponse::Ok(), session.cookies())?
+            .json(ApiResponse::ok(body)),
+    )
 }
 
 /// A new session's `200` answer: its status and the access token's lifetime, its cookies set.
