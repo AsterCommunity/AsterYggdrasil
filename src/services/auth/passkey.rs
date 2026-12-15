@@ -89,7 +89,7 @@ pub struct PasskeyLoginStartResp {
 /// for audit and UI feedback.
 pub struct PasskeyLoginResult {
     /// Fresh token pair for the authenticated user.
-    pub session: local::AuthTokenBundle,
+    pub session: local::PanelSession,
     /// Passkey row that authenticated the user.
     pub passkey_id: i64,
     /// Label of the passkey that authenticated the user.
@@ -933,7 +933,7 @@ pub async fn finish_login(
         FactorRecheck::Passkey {
             passkey_id: passkey.id,
         },
-        &RequestClient::of(state, req),
+        &RequestClient::of(req)?,
     )
     .await?
     .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;

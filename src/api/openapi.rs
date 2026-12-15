@@ -190,7 +190,6 @@ use utoipa::{Modify, OpenApi};
             crate::api::dto::AcceptUserInvitationReq,
             crate::api::dto::ActionMessageResp,
             crate::api::dto::LoginReq,
-            crate::api::dto::RefreshReq,
             crate::api::dto::LogoutResp,
             crate::api::dto::UpdateProfileReq,
             crate::api::dto::UpdateAvatarSourceReq,

@@ -91,6 +91,9 @@ define_error_codes! {
     AuthPendingActivation => "auth.pending_activation",
     AuthPasswordChangeRequired => "auth.password_change_required",
     AuthAccessReviewRequired => "auth.access_review_required",
+    // A first factor (password, passkey, linked provider) while the account's access review is
+    // due: only the session the password reset signed in may go on (409).
+    AuthAccessReviewPending => "auth.access_review_pending",
     AuthRecentSignInRequired => "auth.recent_sign_in_required",
     AuthPasskeyLoginDisabled => "auth.passkey_login_disabled",
     AuthCaptchaRequired => "auth.captcha_required",

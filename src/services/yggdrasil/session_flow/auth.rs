@@ -1,8 +1,6 @@
 use actix_web::HttpRequest;
 use aster_forge_auth::accounts::LoginAccount;
-use aster_forge_auth::credentials::{
-    CredentialAttempt, CredentialError, CredentialOutcome, VerifiedCredential,
-};
+use aster_forge_auth::credentials::{Admitted, CredentialAttempt, CredentialOutcome};
 use aster_forge_auth::sign_in::FirstFactor;
 use aster_forge_validation::identity::login::LoginIdentifier;
 use aster_yggdrasil_model::types::permission::capability;
@@ -17,9 +15,10 @@ use super::profile_summary;
 use super::token::{self, TokenUse};
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::minecraft_profile_repo;
-use crate::errors::AsterError;
 use crate::runtime::SharedRuntimeState;
-use crate::services::auth::local::RequestClient;
+use crate::services::auth::local::{
+    PasswordAdmission, RequestClient, admit_password, credential_error,
+};
 use crate::services::{ops::audit, user};
 use aster_yggdrasil_model::entities::minecraft_profile;
 
@@ -36,10 +35,17 @@ pub enum LauncherSignIn<T> {
     },
 }
 
-/// A verified launcher login: the account and the profile a profile-name sign-in selected.
-struct VerifiedLogin {
-    verified: VerifiedCredential<LoginAccount, LoginIdentifier>,
+/// An admitted launcher login: the account and the profile a profile-name sign-in selected.
+struct AdmittedLogin {
+    admitted: Admitted<LoginAccount, LoginIdentifier>,
     forced_profile: Option<minecraft_profile::Model>,
+}
+
+/// The launcher's answer to a first factor refused while the account's access review is due:
+/// the protocol's `ForbiddenOperationException` with the panel's text, since a launcher cannot
+/// finish the review.
+fn access_review_pending() -> YggdrasilError {
+    YggdrasilError::new(YggdrasilErrorKind::AccessReviewPending)
 }
 
 /// Yggdrasil `POST /authserver/authenticate`: verifies the credentials through Forge's verifier
@@ -51,7 +57,7 @@ struct VerifiedLogin {
 ///
 /// Every refusal is the one invalid-credentials answer: an unknown name, a wrong password, an
 /// account that may not sign in, one that must change its password first, or one banned from
-/// Yggdrasil access.
+/// Yggdrasil access. A sign-in while the account's access review is due says so instead.
 pub async fn authenticate<S>(
     state: &S,
     body: YggdrasilAuthenticateReq,
@@ -75,7 +81,7 @@ where
     }
 
     let policy = state.runtime_config().yggdrasil();
-    let client = RequestClient::of(state, req);
+    let client = RequestClient::of(req).map_err(YggdrasilError::from)?;
     let login = match verify_login(state, &body.username, &body.password, &policy, &client).await? {
         LauncherSignIn::Done(login) => login,
         LauncherSignIn::Backoff {
@@ -86,7 +92,7 @@ where
             });
         }
     };
-    let account = login.verified.account().account().clone();
+    let account = login.admitted.account().account().clone();
     let user_id = account.id().get();
     let profiles = minecraft_profile_repo::list_by_user(state.writer_db(), user_id)
         .await
@@ -102,9 +108,9 @@ where
         .client_token
         .filter(|token| !token.trim().is_empty())
         .unwrap_or_else(aster_forge_utils::id::new_short_token);
-    let Some(access_token) = token::issue(
+    let access_token = match token::issue(
         state,
-        &FirstFactor::password(&login.verified),
+        &FirstFactor::password(&login.admitted),
         &client_token,
         selected_profile.as_ref().map(|profile| profile.id),
         &policy,
@@ -112,22 +118,17 @@ where
     )
     .await
     .map_err(YggdrasilError::from)?
-    else {
-        // TODO(forge-689): while the account's access review is due, Forge (#700) refuses every
-        // sign-in but the reset's session with a typed outcome. Map it here to a Mojang-style
-        // `ForbiddenOperationException` whose message reads "Finish the account review from the
-        // session you reset your password in, or reset it again." (the panel's
-        // `auth.access_review_pending` copy), not to invalid credentials.
-        tracing::debug!(
-            user_id,
-            "yggdrasil authenticate refused: the account may not sign in now"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+    {
+        token::LauncherIssue::Issued(access_token) => access_token,
+        token::LauncherIssue::AccessReviewInProgress => return Err(access_review_pending()),
+        token::LauncherIssue::Refused => {
+            tracing::debug!(
+                user_id,
+                "yggdrasil authenticate refused: the account may not sign in now"
+            );
+            return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+        }
     };
-    if login.verified.needs_rehash() {
-        crate::services::auth::local::rehash_after_sign_in(state, &login.verified, &body.password)
-            .await;
-    }
 
     let ctx = audit::AuditContext::from_request(req, user_id);
     audit::log_with_details(
@@ -344,7 +345,7 @@ where
     S: SharedRuntimeState,
 {
     let policy = state.runtime_config().yggdrasil();
-    let client = RequestClient::of(state, req);
+    let client = RequestClient::of(req).map_err(YggdrasilError::from)?;
     let login = match verify_login(state, username, password, &policy, &client).await? {
         LauncherSignIn::Done(login) => login,
         LauncherSignIn::Backoff {
@@ -355,7 +356,7 @@ where
             });
         }
     };
-    let account = login.verified.account().account();
+    let account = login.admitted.account().account();
     let revoked = token::revoke_all(state, account.id())
         .await
         .map_err(YggdrasilError::from)?;
@@ -387,16 +388,18 @@ where
 }
 
 /// Verifies a launcher's credentials through Forge's verifier, with its backoff (keyed by the
-/// identifier the password is verified for, and the client address), then refuses an account
-/// banned from Yggdrasil access. Every refusal is the one invalid-credentials answer; whether the
-/// account may sign in at all is decided when its session is issued, under its lock.
+/// identifier the password is verified for, and the client address) and its per-identifier
+/// attempt bucket, admits the login through Forge's admission (which refuses before any hash and
+/// replaces an outdated hash), then refuses an account banned from Yggdrasil access. Every
+/// refusal is the one invalid-credentials answer, but a due access review's; the account's lock
+/// decides again when its session is issued.
 async fn verify_login<S>(
     state: &S,
     submitted: &str,
     password: &str,
     policy: &RuntimeYggdrasilPolicy,
     client: &RequestClient,
-) -> std::result::Result<LauncherSignIn<VerifiedLogin>, YggdrasilError>
+) -> std::result::Result<LauncherSignIn<AdmittedLogin>, YggdrasilError>
 where
     S: SharedRuntimeState,
 {
@@ -413,7 +416,7 @@ where
             CredentialAttempt {
                 identifier: &identifier,
                 password,
-                source: client.backoff_source().map_err(YggdrasilError::from)?,
+                source: client.address(),
             },
             |identifier: &LoginIdentifier| {
                 let identifier = identifier.clone();
@@ -422,9 +425,9 @@ where
             },
         )
         .await
-        .map_err(credential_error)?;
-    let verified = match outcome {
-        CredentialOutcome::Accepted(verified) => verified,
+        .map_err(|error| YggdrasilError::from(credential_error(error)))?;
+    let accepted = match outcome {
+        CredentialOutcome::Accepted(accepted) => accepted,
         CredentialOutcome::Rejected(rejection) => {
             tracing::debug!(
                 reason = rejection.reason().as_str(),
@@ -440,7 +443,17 @@ where
             });
         }
     };
-    let user_id = verified.account().account().id().get();
+    let admitted = match admit_password(state, accepted)
+        .await
+        .map_err(YggdrasilError::from)?
+    {
+        PasswordAdmission::Admitted(admitted) => admitted,
+        PasswordAdmission::AccessReviewInProgress => return Err(access_review_pending()),
+        PasswordAdmission::Refused => {
+            return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+        }
+    };
+    let user_id = admitted.account().account().id().get();
     if user::ban::is_user_banned(state, user_id, capability::yggdrasil::ACCESS)
         .await
         .map_err(YggdrasilError::from)?
@@ -451,18 +464,8 @@ where
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
     }
-    Ok(LauncherSignIn::Done(VerifiedLogin {
-        verified,
+    Ok(LauncherSignIn::Done(AdmittedLogin {
+        admitted,
         forced_profile,
     }))
-}
-
-/// The verifier's error: the lookup's database error or the hash workers'.
-fn credential_error(
-    error: CredentialError<aster_forge_auth::accounts::AccountStoreError>,
-) -> YggdrasilError {
-    YggdrasilError::from(match error {
-        CredentialError::Lookup(error) => AsterError::from(error),
-        other => AsterError::internal_error(format!("password verification: {other}")),
-    })
 }

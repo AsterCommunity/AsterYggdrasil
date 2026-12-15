@@ -1,12 +1,11 @@
 //! Passkey (WebAuthn) routes: credential management for the signed-in user
 //! and passwordless login.
 
-use super::{authenticated_response, ensure_cookie_write_allowed};
+use super::{authenticated_response, ensure_trusted_source};
 use crate::api::dto::{
     PasskeyLoginFinishReq, PasskeyLoginStartReq, PasskeyRegisterFinishReq, PasskeyRegisterStartReq,
     PatchPasskeyReq,
 };
-use crate::api::middleware::csrf;
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -15,7 +14,7 @@ use actix_web::{HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
-use aster_forge_middleware::csrf::RequestSourceMode;
+use aster_forge_auth::browser::RequestSourceMode;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use validator::Validate;
@@ -134,7 +133,6 @@ pub async fn finish_passkey_registration(
     let signed_in = local::current_user(state.get_ref(), &req).await?;
     let user_id = signed_in.user().id();
     tracing::debug!(user_id = user_id, flow_id = %body.flow_id, has_name = body.name.is_some(), "auth passkey registration finish request received");
-    ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let passkey = passkey::finish_registration(
         state.get_ref(),
         &signed_in,
@@ -190,7 +188,6 @@ pub async fn rename_passkey(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let id = path.into_inner();
     tracing::debug!(
         user_id = user.id(),
@@ -253,7 +250,6 @@ pub async fn delete_passkey(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let id = path.into_inner();
     tracing::debug!(
         user_id = user.id(),
@@ -319,11 +315,7 @@ pub async fn start_passkey_login(
         conditional = body.conditional.unwrap_or(false),
         "auth passkey login start request received"
     );
-    csrf::ensure_request_source_allowed(
-        &req,
-        state.get_ref().runtime_config(),
-        RequestSourceMode::Required,
-    )?;
+    ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let resp = passkey::start_login(
         state.get_ref(),
         body.identifier.as_deref(),
@@ -354,9 +346,9 @@ pub async fn finish_passkey_login(
     body: web::Json<PasskeyLoginFinishReq>,
 ) -> Result<HttpResponse> {
     tracing::debug!(flow_id = %body.flow_id, "auth passkey login finish request received");
-    csrf::ensure_request_source_allowed(
+    ensure_trusted_source(
+        state.get_ref(),
         &req,
-        state.get_ref().runtime_config(),
         RequestSourceMode::OptionalWhenPresent,
     )?;
     let result = passkey::finish_login(
@@ -366,7 +358,8 @@ pub async fn finish_passkey_login(
         &req,
     )
     .await?;
-    let audit_ctx = audit::AuditContext::from_request(&req, result.session.user.id);
+    let user_id = result.session.account().id().get();
+    let audit_ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &audit_ctx,
@@ -390,11 +383,11 @@ pub async fn finish_passkey_login(
     .await;
 
     tracing::debug!(
-        user_id = result.session.user.id,
+        user_id,
         passkey_id = result.passkey_id,
         "auth passkey login finish request completed"
     );
-    authenticated_response(state.get_ref(), result.session)
+    authenticated_response(state.get_ref(), &req, &result.session)
 }
 
 fn passkey_info_audit_details(passkey: &passkey::PasskeyInfo) -> Option<serde_json::Value> {
