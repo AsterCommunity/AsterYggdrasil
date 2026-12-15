@@ -7,6 +7,7 @@ import type { TaskInfo } from "@/types/api";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
+		i18n: { language: "en-US" },
 		t: (key: string) => key,
 	}),
 }));
