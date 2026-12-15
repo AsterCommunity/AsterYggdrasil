@@ -89,6 +89,16 @@ export const userRouteWarmupLoaders = [
 		label: "PublicConnectPage",
 		load: () => import("@/pages/PublicConnectPage"),
 	},
+	{
+		key: "route:external-auth-confirm-email",
+		label: "ExternalAuthConfirmEmailPage",
+		load: () => import("@/pages/ExternalAuthConfirmEmailPage"),
+	},
+	{
+		key: "route:external-auth-link",
+		label: "ExternalAuthLinkPage",
+		load: () => import("@/pages/ExternalAuthLinkPage"),
+	},
 	workbenchRouteWarmupLoader,
 	{
 		key: "route:profiles",
