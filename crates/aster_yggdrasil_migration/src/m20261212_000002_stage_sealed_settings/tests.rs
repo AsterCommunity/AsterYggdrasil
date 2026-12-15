@@ -5,12 +5,17 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection, StatementB
 
 use aster_forge_test::database::TestDatabase;
 
+use aster_forge_db_migration::testing::ProductMigrationStop;
+
 use super::Migration;
 use crate::Migrator;
 use crate::secrets::{
     SETTING_KEY, SETTING_VALUE, SETTINGS, STAGED, SealedSecretSubject, SealedSetting,
 };
-use crate::test_support::{secret_keys, system_clock, test_database};
+use crate::test_support::{migrate_until, secret_keys, system_clock, test_database};
+
+/// This migration, by name.
+const MIGRATION: &str = "m20261212_000002_stage_sealed_settings";
 
 const SMTP: &str = "mail_smtp_password";
 const SIGNING: &str = "yggdrasil_signature_private_key";
@@ -68,20 +73,17 @@ fn opened(setting: SealedSetting, envelope: &str) -> String {
         .unwrap()
 }
 
-/// A database migrated as a release before the sealing stored `rows`: the product's migrations
-/// ran, the rows were written after them, and this migration has just run again over them, as
-/// an upgrade runs it (its second step not yet).
+/// A database a release before the sealing left with `rows`, upgraded through this migration:
+/// the values are staged, the second step of [`Migrator::run`] has not sealed them yet.
 async fn staged_database(
     prefix: &str,
     rows: &[(&str, &str)],
 ) -> (TestDatabase, DatabaseConnection) {
     let database = test_database(prefix).await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock(), &secret_keys())
-        .await
-        .unwrap();
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
     store(&db, rows).await;
-    Migration.up(&SchemaManager::new(&db)).await.unwrap();
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
     (database, db)
 }
 

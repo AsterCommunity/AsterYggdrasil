@@ -3,10 +3,11 @@
 use aster_forge_db_migration::testing::ProductMigrationStop;
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
-use super::database::{Database, migrate, migrate_until, mysql_collation, recorded, scalar};
+use super::database::{Database, migrate, mysql_collation, recorded, scalar};
 use super::legacy::{self, NewUser};
 use super::state::{Before, ids, search_usernames};
 use super::{FIRST, RESHAPE};
+use crate::test_support::migrate_until;
 
 /// The synthetic legacy accounts: every state the legacy table can hold.
 pub(super) fn users() -> [NewUser; 6] {

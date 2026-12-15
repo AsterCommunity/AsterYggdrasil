@@ -3,9 +3,14 @@ use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
+use aster_forge_db_migration::testing::ProductMigrationStop;
+
 use super::{AUDIT_RETENTION_KEY, INTERVAL_KEY, MAIL_RETENTION_KEY, Migration, TABLE};
 use crate::Migrator;
-use crate::test_support::{secret_keys, system_clock, test_database};
+use crate::test_support::{migrate_until, secret_keys, system_clock, test_database};
+
+/// This migration, by name.
+const MIGRATION: &str = "m20261210_000006_legacy_maintenance_settings";
 
 async fn store(db: &DatabaseConnection, key: &str, value: &str) {
     let delete = Query::delete()
@@ -94,13 +99,11 @@ async fn stored_values_keep_what_master_ran() {
 async fn absent_keys_stay_absent() {
     let database = test_database("ygg_maintenance_absent").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock(), &secret_keys())
-        .await
-        .unwrap();
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
     assert_eq!(stored(&db, AUDIT_RETENTION_KEY).await, None);
     assert_eq!(stored(&db, INTERVAL_KEY).await, None);
 
-    Migration.up(&SchemaManager::new(&db)).await.unwrap();
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
 
     assert_eq!(stored(&db, AUDIT_RETENTION_KEY).await, None);
     assert_eq!(stored(&db, INTERVAL_KEY).await, None);
@@ -127,17 +130,15 @@ async fn settings_count(db: &DatabaseConnection) -> i64 {
 async fn an_existing_installation_keeps_its_outbox_rows() {
     let database = test_database("ygg_mail_retention_existing").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock(), &secret_keys())
-        .await
-        .unwrap();
-    let manager = SchemaManager::new(&db);
+    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
 
     store(&db, "branding_title", "Imported").await;
-    Migration.up(&manager).await.unwrap();
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
     assert_eq!(stored(&db, MAIL_RETENTION_KEY).await.as_deref(), Some("0"));
 
+    // A rerun keeps the value an administrator stored since.
     store(&db, MAIL_RETENTION_KEY, "15").await;
-    Migration.up(&manager).await.unwrap();
+    Migration.up(&SchemaManager::new(&db)).await.unwrap();
     assert_eq!(stored(&db, MAIL_RETENTION_KEY).await.as_deref(), Some("15"));
 
     db.close().await.unwrap();

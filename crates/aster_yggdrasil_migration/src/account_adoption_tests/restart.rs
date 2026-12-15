@@ -6,12 +6,13 @@
 use aster_forge_db_migration::testing::ProductMigrationStop;
 use sea_orm_migration::SchemaManager;
 
-use super::database::{migrate, migrate_until, recorded};
+use super::database::{migrate, recorded};
 use super::state::Before;
 use super::upgrade::legacy_database;
 use super::{DISCARD, FIRST, IDENTITIES, IMPORT, PROVIDERS, RESHAPE, SESSION_EXTRAS};
 use crate::legacy_users;
 use crate::m20261211_000004_reshape_users::{drop_username_search, fold_user_profiles};
+use crate::test_support::migrate_until;
 
 /// Each migration recorded on its own start, as after a crash between any two of them.
 #[tokio::test]

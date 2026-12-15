@@ -1,12 +1,11 @@
-use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
+use aster_forge_db_migration::testing::ProductMigrationStop;
 use sea_orm_migration::SchemaManager;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::prelude::{ChronoDateTimeUtc, ChronoUtc};
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
 use super::{CONFIG_TABLE, DAYS_KEY, HOURS_KEY, Migration};
-use crate::test_support::{system_clock, test_database};
-use crate::{Migrator, database_migration_lock_options, forge_migrations};
+use crate::test_support::{migrate_until, test_database};
 
 /// This migration, by name.
 const IMPORT: &str = "m20261210_000007_import_background_tasks";
@@ -17,30 +16,14 @@ async fn before_import(
 ) -> (aster_forge_test::database::TestDatabase, DatabaseConnection) {
     let database = test_database(prefix).await;
     let db = database.connect().await;
-    run_product_migrations_until::<Migrator>(
-        &db,
-        forge_migrations(),
-        &database_migration_lock_options(),
-        ProductMigrationStop::Before(IMPORT),
-        system_clock(),
-    )
-    .await
-    .unwrap();
+    migrate_until(&db, ProductMigrationStop::Before(IMPORT)).await;
     (database, db)
 }
 
 /// Runs the pending migrations up to and including this one, so the assertions see exactly what
 /// this migration did, whatever the migrations after it expect of the fixtures.
 async fn through_import(db: &DatabaseConnection) {
-    run_product_migrations_until::<Migrator>(
-        db,
-        forge_migrations(),
-        &database_migration_lock_options(),
-        ProductMigrationStop::Through(IMPORT),
-        system_clock(),
-    )
-    .await
-    .unwrap();
+    migrate_until(db, ProductMigrationStop::Through(IMPORT)).await;
 }
 
 async fn insert_user(db: &DatabaseConnection, id: i64) {
@@ -453,13 +436,11 @@ async fn retention_hours_become_days() {
 /// With both keys stored, the day value is kept as it is and the hours are deleted.
 #[tokio::test]
 async fn a_stored_day_retention_wins_over_the_hours() {
-    let database = test_database("ygg_task_retention_both").await;
-    let db = database.connect().await;
-    through_import(&db).await;
+    let (database, db) = before_import("ygg_task_retention_both").await;
     store(&db, DAYS_KEY, "7").await;
     insert(&db, HOURS_KEY, "25").await;
 
-    Migration.up(&SchemaManager::new(&db)).await.unwrap();
+    through_import(&db).await;
 
     assert_eq!(stored(&db, DAYS_KEY).await.as_deref(), Some("7"));
     assert_eq!(stored(&db, HOURS_KEY).await, None);
@@ -470,12 +451,10 @@ async fn a_stored_day_retention_wins_over_the_hours() {
 /// Without a stored value nothing is written: the 1-day default applies.
 #[tokio::test]
 async fn an_absent_retention_stays_absent() {
-    let database = test_database("ygg_task_retention_absent").await;
-    let db = database.connect().await;
-    through_import(&db).await;
+    let (database, db) = before_import("ygg_task_retention_absent").await;
     assert_eq!(stored(&db, HOURS_KEY).await, None);
 
-    Migration.up(&SchemaManager::new(&db)).await.unwrap();
+    through_import(&db).await;
 
     assert_eq!(stored(&db, HOURS_KEY).await, None);
     assert_eq!(stored(&db, DAYS_KEY).await, None);
