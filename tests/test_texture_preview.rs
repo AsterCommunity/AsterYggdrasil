@@ -7,6 +7,7 @@
 mod common;
 
 use actix_web::test;
+use aster_forge_api::PageLimit;
 use aster_forge_tasks::{TaskEntry, TaskFilter, TaskStatus, TaskView};
 use aster_yggdrasil::services::ops::task::TexturePreview;
 use aster_yggdrasil::services::texture::{self};
@@ -25,7 +26,7 @@ fn preview_url(state: &aster_yggdrasil::runtime::AppState, hash: &str) -> String
 async fn pending_preview_tasks(state: &aster_yggdrasil::runtime::AppState) -> Vec<TaskView> {
     state
         .task_queue()
-        .list(&TaskFilter::default(), 100, None)
+        .list(&TaskFilter::default(), PageLimit::new(100, 100), None)
         .await
         .expect("the task list should read")
         .items

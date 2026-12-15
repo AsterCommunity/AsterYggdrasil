@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use aster_forge_api::{CursorPage, IdCursor};
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
 use aster_forge_tasks::{
     CancelOutcome, RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskSetAside, TaskStatus,
     TaskView,
@@ -54,11 +54,11 @@ fn task_filter(kind: Option<BackgroundTaskKind>, statuses: &[TaskStatus]) -> Tas
 /// A page of tasks, newest first, after `cursor`; a row that does not decode stays in its place.
 pub(crate) async fn list_tasks_paginated_for_admin(
     state: &(impl DatabaseRuntimeState + RuntimeConfigRuntimeState + TaskQueueRuntimeState),
-    limit: u64,
+    limit: PageLimit,
     filters: AdminTaskListFilters,
     cursor: Option<IdCursor>,
 ) -> Result<CursorPage<AdminTaskEntry, IdCursor>> {
-    let limit = limit.clamp(1, state.runtime_config().operations().task_list_max_limit);
+    let limit = limit.at_most(state.runtime_config().operations().task_list_max_limit);
     let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();
     let page = state
         .task_queue()

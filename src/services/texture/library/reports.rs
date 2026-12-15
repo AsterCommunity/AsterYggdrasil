@@ -11,7 +11,7 @@ use crate::services::texture::validation::{
     pending_admin_texture_report, texture_report_info, texture_report_infos_by_reports,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureReportReason,
@@ -66,7 +66,7 @@ where
 /// set; entries carry reporter, handler, and texture snapshots.
 pub async fn list_admin_texture_library_reports_cursor<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     filter: minecraft_texture_report_repo::AdminTextureReportListFilter,
     cursor: Option<(DateTime<Utc>, i64)>,
 ) -> Result<CursorPage<TextureReportInfo, DateTimeIdCursor>>

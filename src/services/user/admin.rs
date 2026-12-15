@@ -13,7 +13,7 @@ use crate::runtime::{
 use crate::services::commit_effects::CommitEffects;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 use crate::services::{auth::local, texture, yggdrasil::session_flow};
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_db::transaction::with_transaction_effects;
 use aster_forge_validation::email::normalize_email;
 use aster_yggdrasil_model::entities::{user, user_profile};
@@ -285,7 +285,7 @@ fn validate_identity_input(username: &str, email: &str, password: &str) -> Resul
 /// counts, operator scopes and profile summaries.
 pub async fn list_users<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     filters: AdminUserListFilters,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<AdminUserInfo, DateTimeIdCursor>>
@@ -293,7 +293,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_keyword = filters.keyword.is_some(),
         has_role_filter = filters.role.is_some(),
         has_status_filter = filters.status.is_some(),
@@ -1000,7 +1000,7 @@ mod tests {
 
         let page = list_users(
             &ctx.state,
-            20,
+            PageLimit::new(20, 100),
             AdminUserListFilters {
                 keyword: Some("NEW-USER".to_string()),
                 role: Some(UserRole::User),

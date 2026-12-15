@@ -306,21 +306,20 @@ async fn run_system_health_check(state: web::Data<AppState>) -> ScheduledRunOutc
     system_health_outcome(&report)
 }
 
-/// The stable failure code of a degraded system health check; the admin overview reads it back
-/// to tell a degraded system from an unhealthy one.
-pub(crate) const SYSTEM_DEGRADED: &str = "degraded";
-/// The stable failure code of an unhealthy system health check.
-pub(crate) const SYSTEM_UNHEALTHY: &str = "unhealthy";
-
+/// The system health check's run: idle when healthy, a degraded run when degraded, a failed one
+/// when unhealthy; the text names each component that is not healthy.
 fn system_health_outcome(report: &SystemHealthReport) -> ScheduledRunOutcome {
-    let code = match report.status() {
-        HealthStatus::Healthy => return ScheduledRunOutcome::Idle,
-        HealthStatus::Degraded => SYSTEM_DEGRADED,
-        HealthStatus::Unhealthy => SYSTEM_UNHEALTHY,
-    };
-    ScheduledRunOutcome::Failed {
-        code,
-        text: report.issue_details(),
+    let text = report.issue_details();
+    match report.status() {
+        HealthStatus::Healthy => ScheduledRunOutcome::Idle,
+        HealthStatus::Degraded => ScheduledRunOutcome::Degraded {
+            code: "system_health",
+            text,
+        },
+        HealthStatus::Unhealthy => ScheduledRunOutcome::Failed {
+            code: "system_health",
+            text,
+        },
     }
 }
 
@@ -735,7 +734,8 @@ mod tests {
         assert_eq!(outcome, ScheduledRunOutcome::Idle);
     }
 
-    /// The failure code tells degraded from unhealthy, and the text names each component.
+    /// A degraded system is a degraded run and an unhealthy one a failed run; the text names each
+    /// component.
     #[test]
     fn an_unhealthy_system_fails_with_its_verdict() {
         let degraded = system_health_outcome(&SystemHealthReport::new(vec![
@@ -747,8 +747,8 @@ mod tests {
         ]));
         assert_eq!(
             degraded,
-            ScheduledRunOutcome::Failed {
-                code: SYSTEM_DEGRADED,
+            ScheduledRunOutcome::Degraded {
+                code: "system_health",
                 text: "cache=degraded: memory fallback active".to_string(),
             }
         );
@@ -756,13 +756,13 @@ mod tests {
         let unhealthy = system_health_outcome(&SystemHealthReport::new(vec![
             HealthComponentReport::unhealthy("cache", "cache unreachable"),
         ]));
-        assert!(matches!(
+        assert_eq!(
             unhealthy,
             ScheduledRunOutcome::Failed {
-                code: SYSTEM_UNHEALTHY,
-                ..
+                code: "system_health",
+                text: "cache=unhealthy: cache unreachable".to_string(),
             }
-        ));
+        );
     }
 
     #[test]

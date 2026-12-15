@@ -11,16 +11,13 @@ use crate::db::repository::{
     auth_session_repo, minecraft_profile_repo, minecraft_texture_repo, user_repo,
     yggdrasil_token_repo,
 };
-use crate::runtime::tasks::{
-    SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, SYSTEM_UNHEALTHY, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
-};
+use crate::runtime::tasks::{SYSTEM_HEALTH_CHECK, YGGDRASIL_STORAGE_CONSISTENCY_CHECK};
 use crate::runtime::{AppState, test_support};
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use aster_forge_audit::AuditLogCreate;
 use aster_forge_db::clock::Clock;
 use aster_forge_tasks::{
-    ScheduledRunOutcome, ScheduledTaskCatalogEntry, ScheduledTaskClaimRequest,
-    ScheduledTaskCompletion, ScheduledTaskKey, ScheduledTaskName, ScheduledTaskStore,
+    ScheduledRunOutcome, ScheduledTaskCatalogEntry, ScheduledTaskKey, ScheduledTaskName,
 };
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 use aster_forge_utils::time::ManualClock;
@@ -276,37 +273,18 @@ async fn queue_preview(state: &AppState, hash: &str) {
     .expect("admin overview test task should queue");
 }
 
-/// Records one run of scheduled task `name` with `outcome`, as the leased group's runner
-/// does: ensure, claim, complete.
+/// Records one run of scheduled task `name` with `outcome` through Forge's test recorder.
 async fn record_run(state: &AppState, name: ScheduledTaskName, outcome: ScheduledRunOutcome) {
-    let store = state.scheduled_task_store();
     let key = ScheduledTaskKey::new(crate::config::PRODUCT_NAMESPACE, name);
-    store
-        .ensure_scheduled_task(ScheduledTaskCatalogEntry {
-            key: &key,
-            display_name: "test check",
-        })
-        .await
-        .unwrap();
-    let owner = aster_forge_utils::id::RuntimeId::generate();
-    let claim = store
-        .claim_scheduled_task(ScheduledTaskClaimRequest {
-            key: &key,
-            owner_id: &owner,
-            claim_ttl: std::time::Duration::from_secs(60),
-        })
-        .await
-        .unwrap()
-        .expect("a newly ensured task is due");
-    let now = Utc::now();
-    let written = store
-        .complete_scheduled_task(ScheduledTaskCompletion {
-            claim,
+    let written = state
+        .scheduled_task_store()
+        .record_run(
+            ScheduledTaskCatalogEntry {
+                key: &key,
+                display_name: "test check",
+            },
             outcome,
-            started_at: now,
-            finished_at: now,
-            interval: std::time::Duration::from_secs(3600),
-        })
+        )
         .await
         .unwrap();
     assert!(matches!(written, aster_forge_runtime::FencedWrite::Applied));
@@ -629,28 +607,32 @@ async fn overview_reports_a_healthy_system_health_check() {
     assert_eq!(health.components[0].name, "system_health_check");
 }
 
-/// The failure code tells degraded from unhealthy; the report is the summary.
+/// The failing run's severity tells degraded from unhealthy; the report is the summary.
 #[tokio::test]
-async fn overview_reports_a_failing_system_health_check_by_its_code() {
-    for (code, expected) in [
-        (SYSTEM_DEGRADED, AdminOverviewSystemHealthStatus::Degraded),
-        (SYSTEM_UNHEALTHY, AdminOverviewSystemHealthStatus::Unhealthy),
-    ] {
-        let state = test_state().await;
-        let text = "cache=degraded: memory fallback active".to_string();
-        record_run(
-            &state,
-            SYSTEM_HEALTH_CHECK,
-            ScheduledRunOutcome::Failed {
-                code,
+async fn overview_reports_a_failing_system_health_check_by_its_severity() {
+    let text = "cache=degraded: memory fallback active".to_string();
+    for (outcome, expected) in [
+        (
+            ScheduledRunOutcome::Degraded {
+                code: "system_health",
                 text: text.clone(),
             },
-        )
-        .await;
+            AdminOverviewSystemHealthStatus::Degraded,
+        ),
+        (
+            ScheduledRunOutcome::Failed {
+                code: "system_health",
+                text: text.clone(),
+            },
+            AdminOverviewSystemHealthStatus::Unhealthy,
+        ),
+    ] {
+        let state = test_state().await;
+        record_run(&state, SYSTEM_HEALTH_CHECK, outcome).await;
 
         let health = overview(&state).await.unwrap().system_health;
 
-        assert_eq!(health.status, expected, "{code}");
+        assert_eq!(health.status, expected);
         assert_eq!(health.summary.as_deref(), Some(text.as_str()));
         assert_eq!(health.components[0].message, text);
     }
