@@ -75,6 +75,11 @@ export const userRouteWarmupLoaders = [
 		load: () => import("@/pages/ResetPasswordPage"),
 	},
 	{
+		key: "route:activate",
+		label: "ActivateAccountPage",
+		load: () => import("@/pages/ActivateAccountPage"),
+	},
+	{
 		key: "route:public-texture-detail",
 		label: "PublicTextureDetailPage",
 		load: () => import("@/pages/PublicTextureDetailPage"),
@@ -88,6 +93,16 @@ export const userRouteWarmupLoaders = [
 		key: "route:public-connect",
 		label: "PublicConnectPage",
 		load: () => import("@/pages/PublicConnectPage"),
+	},
+	{
+		key: "route:external-auth-confirm-email",
+		label: "ExternalAuthConfirmEmailPage",
+		load: () => import("@/pages/ExternalAuthConfirmEmailPage"),
+	},
+	{
+		key: "route:external-auth-link",
+		label: "ExternalAuthLinkPage",
+		load: () => import("@/pages/ExternalAuthLinkPage"),
 	},
 	workbenchRouteWarmupLoader,
 	{
@@ -126,6 +141,11 @@ export const userRouteWarmupLoaders = [
 		key: "route:access-review",
 		label: "AccessReviewPage",
 		load: () => import("@/pages/AccessReviewPage"),
+	},
+	{
+		key: "route:email-change-confirm",
+		label: "EmailChangeConfirmPage",
+		load: () => import("@/pages/EmailChangeConfirmPage"),
 	},
 ] satisfies WarmupLoaderEntry[];
 
