@@ -3,11 +3,12 @@
 use aster_forge_db_migration::testing::ProductMigrationStop;
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
-use super::database::{Database, has_table, migrate, migrate_until, migrations_error, recorded};
+use super::database::{Database, has_table, migrate, migrations_error, recorded};
 use super::legacy::{self, NewUser};
 use super::state::Before;
 use super::{FIRST, IMPORT};
 use crate::m20261211_000001_lowercase_usernames::CollisionGroup;
+use crate::test_support::migrate_until;
 
 #[test]
 fn a_group_names_every_account_with_its_stored_name_escaped() {

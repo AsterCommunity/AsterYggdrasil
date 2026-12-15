@@ -392,6 +392,7 @@
 		"auditPage": {
 			"title": "审计",
 			"description": "查询账号、认证、材质和管理操作产生的审计事件。",
+			"exportCsv": "导出 CSV",
 			"action": "动作",
 			"after": "开始时间",
 			"before": "结束时间",

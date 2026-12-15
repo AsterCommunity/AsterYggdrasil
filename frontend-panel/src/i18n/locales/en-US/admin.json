@@ -392,6 +392,7 @@
 		"auditPage": {
 			"title": "Audit",
 			"description": "Search audit events created by account, authentication, texture, and administrative actions.",
+			"exportCsv": "Export CSV",
 			"action": "Action",
 			"after": "After",
 			"before": "Before",

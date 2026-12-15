@@ -5,6 +5,7 @@
 //! cleared (a spent or gone sign-in's), refusals included.
 
 use actix_web::HttpRequest;
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::cookies::{Answered, CookieHeaders};
 use aster_forge_auth::external::sign_in::{
     MailStepConfirmation, MailStepRejection, MailStepRequest,
@@ -86,7 +87,8 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
 }
 
 /// Confirms the mail step with the mailed link's `token` for the pending sign-in `pending`, in
-/// this browser (`cookies`).
+/// this browser (`cookies`), on a request whose source was `checked`: a confirmation that signs
+/// in issues its session with it.
 ///
 /// # Errors
 ///
@@ -94,6 +96,7 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
 /// malformed pending sign-in id, or the refusal's error code.
 pub async fn confirm_mail_step<S: SharedRuntimeState>(
     state: &S,
+    checked: SourceChecked,
     req: &HttpRequest,
     pending: &str,
     token: &str,
@@ -115,6 +118,7 @@ pub async fn confirm_mail_step<S: SharedRuntimeState>(
             return_path,
         } => issue_panel_session(
             state,
+            checked,
             &first_factor,
             FactorRecheck::Nothing,
             &RequestClient::of(req)?,

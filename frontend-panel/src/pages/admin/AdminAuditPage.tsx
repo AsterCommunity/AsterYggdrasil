@@ -11,6 +11,7 @@ export default function AdminAuditPage() {
 
 	return (
 		<AuditLogPage
+			exportCsv={adminAuditService.export}
 			list={listAuditLogs}
 			showActor
 			translationPrefix="admin.auditPage"

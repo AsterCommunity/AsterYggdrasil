@@ -9,9 +9,9 @@ use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::{auth::local, ops::audit, user};
 use actix_web::{HttpRequest, HttpResponse, web};
+use aster_forge_api::{CreatedAtCursorQuery, LimitQuery, PageLimit, parse_datetime_id_cursor};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_api::{LimitQuery, PageLimit, parse_datetime_id_cursor};
 
 const ACCOUNT_OVERVIEW_ACTIVITY_LIMIT: PageLimit = PageLimit::new(5, 5);
 const ACCOUNT_AUDIT_LOG_DEFAULT_LIMIT: u64 = 30;
@@ -90,7 +90,7 @@ pub async fn overview(state: web::Data<AppState>, req: HttpRequest) -> Result<Ht
     path = "/api/v1/account/audit-logs",
     tag = "account",
     operation_id = "list_account_audit_logs",
-    params(LimitQuery, AccountAuditLogFilterQuery),
+    params(LimitQuery, AccountAuditLogFilterQuery, CreatedAtCursorQuery),
     responses(
         (status = 200, description = "Current user's audit log entries", body = inline(ApiResponse<CursorPage<audit::AuditLogEntry, DateTimeIdCursor>>)),
         (status = 401, description = "Unauthorized"),
@@ -105,6 +105,7 @@ pub async fn list_audit_logs(
     req: HttpRequest,
     page: web::Query<LimitQuery>,
     query: web::Query<AccountAuditLogFilterQuery>,
+    cursor: web::Query<CreatedAtCursorQuery>,
 ) -> Result<HttpResponse> {
     let user = local::current_user(state.get_ref(), &req)
         .await?
@@ -113,10 +114,12 @@ pub async fn list_audit_logs(
         user_id = user.id(),
         "account audit log list request received"
     );
-    let query = query.into_inner();
-    let cursor =
-        parse_datetime_id_cursor(query.after_created_at, query.after_id, "account audit log")?;
-    let filters = query.into_filters_for_user(user.id());
+    let cursor = parse_datetime_id_cursor(
+        cursor.after_created_at,
+        cursor.after_id,
+        "account audit log",
+    )?;
+    let filters = query.into_inner().into_filters_for_user(user.id());
     let page = query_current_user_audit_logs(
         state.get_ref(),
         user.id(),

@@ -12,12 +12,14 @@ const apiMock = vi.hoisted(() => {
 	const put = vi.fn();
 	const patch = vi.fn();
 	const deleteRequest = vi.fn();
+	const downloadFile = vi.fn();
 	const rootClientGet = vi.fn();
 	const rootClientRequest = vi.fn();
 	const rootGet = vi.fn();
 
 	return {
 		deleteRequest,
+		downloadFile,
 		get,
 		patch,
 		post,
@@ -32,6 +34,7 @@ vi.mock("./http", async () => {
 	const actual = await vi.importActual<typeof import("./http")>("./http");
 	return {
 		...actual,
+		downloadFile: apiMock.downloadFile,
 		api: {
 			delete: apiMock.deleteRequest,
 			get: apiMock.get,
@@ -738,6 +741,21 @@ describe("admin services", () => {
 		await adminTaskService.retry(42);
 
 		expect(apiMock.post).toHaveBeenCalledWith("/admin/tasks/42/retry");
+	});
+
+	it("downloads the filtered audit log export without page parameters", async () => {
+		apiMock.downloadFile.mockResolvedValue(undefined);
+		const { adminAuditService } = await import("./adminService");
+
+		await adminAuditService.export({
+			action: "config_update",
+			entity_type: "system_config",
+		});
+
+		expect(apiMock.downloadFile).toHaveBeenCalledWith(
+			"/admin/audit-logs/export?action=config_update&entity_type=system_config",
+			"asteryggdrasil-audit.csv",
+		);
 	});
 
 	it("requests a task cancellation through its own operation", async () => {

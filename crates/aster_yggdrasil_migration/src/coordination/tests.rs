@@ -1,11 +1,11 @@
 use aster_forge_db::ExecuteSql;
-use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
+use aster_forge_db_migration::testing::ProductMigrationStop;
 use sea_orm_migration::MigratorTrait;
 use sea_orm_migration::SchemaManager;
 use sea_orm_migration::sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Statement};
 
 use super::*;
-use crate::test_support::{secret_keys, system_clock};
+use crate::test_support::{migrate_until, secret_keys, system_clock};
 
 async fn database() -> DatabaseConnection {
     let mut options = ConnectOptions::new("sqlite::memory:");
@@ -109,15 +109,11 @@ async fn an_installation_without_its_history_is_refused_before_any_change() {
 async fn a_foreign_key_violation_rolls_the_texture_rebuild_back_then_allows_a_retry() {
     for (setting, enabled) in [("OFF", 0), ("ON", 1)] {
         let database = database().await;
-        run_product_migrations_until::<Migrator>(
+        migrate_until(
             &database,
-            forge_migrations(),
-            &database_migration_lock_options(),
             ProductMigrationStop::Before("m20261129_000001_texture_assets_and_blobs"),
-            system_clock(),
         )
-        .await
-        .unwrap();
+        .await;
         let applied = scalar(&database, "SELECT COUNT(*) FROM seaql_migrations").await;
         database
             .execute_sql("PRAGMA foreign_keys = OFF")

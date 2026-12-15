@@ -2,7 +2,6 @@
 //! migration runs.
 
 use aster_forge_db::schema::ForgeReady;
-use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
 use aster_forge_db_migration::{
     ForgeMigrationsError, MigrationLockOptions, run_product_migrations,
 };
@@ -39,19 +38,6 @@ impl Database {
 
 fn options() -> MigrationLockOptions {
     database_migration_lock_options()
-}
-
-/// The production run, stopped before or through a product migration.
-pub(super) async fn migrate_until(db: &DatabaseConnection, stop: ProductMigrationStop) {
-    run_product_migrations_until::<Migrator>(
-        db,
-        forge_migrations(),
-        &options(),
-        stop,
-        system_clock(),
-    )
-    .await
-    .unwrap_or_else(|error| panic!("migrating until {stop:?}: {error}"));
 }
 
 /// The production run of every pending migration, with the test master key.

@@ -223,9 +223,15 @@ async fn exercise_upgrade(url: &str) {
         3
     );
     assert_wardrobe_fingerprints(&db).await;
-    // Later migrations (sealing the stored secrets) are irreversible, so nothing above them
-    // rolls back; the history stays as it was.
-    assert!(Migrator::down(&db, Some(1)).await.is_err());
+    // The texture migration is irreversible: its own down refuses, and the history keeps it.
+    // Products never roll back (Forge's stepper only migrates forward), so this is the
+    // migration's down alone.
+    assert!(
+        migrations[migration_index(TEXTURE_MIGRATION)]
+            .down(&manager)
+            .await
+            .is_err()
+    );
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
     assert_wardrobe_fingerprints(&db).await;
     if db.get_database_backend() == DbBackend::Sqlite {

@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use aster_forge_db::clock::Clock;
+use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
+use sea_orm_migration::sea_orm::DatabaseConnection;
 
 /// The fixed master key a test seals the product secrets with.
 pub(crate) fn secret_keys() -> crate::secrets::SecretKeys {
@@ -17,6 +19,20 @@ pub(crate) fn secret_keys() -> crate::secrets::SecretKeys {
 /// The clock a test hands to `Migrator::run`: the system wall clock, as in production.
 pub(crate) fn system_clock() -> Clock {
     Clock::new(Arc::new(aster_forge_utils::time::SystemClock))
+}
+
+/// The production migration run (Forge's stepper), stopped before or through one product
+/// migration: an upgrade test writes rows in the old shape, then runs the migration it tests.
+pub(crate) async fn migrate_until(db: &DatabaseConnection, stop: ProductMigrationStop) {
+    run_product_migrations_until::<crate::Migrator>(
+        db,
+        crate::forge_migrations(),
+        &crate::database_migration_lock_options(),
+        stop,
+        system_clock(),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("migrating until {stop:?}: {error}"));
 }
 
 /// The backend a backend-aware test runs on, from `ASTER_TEST_DATABASE_BACKEND`
