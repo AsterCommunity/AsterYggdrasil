@@ -107,8 +107,7 @@
 				"issueSummary": "受影响检查：{{components}}。",
 				"issueSeparator": "、",
 				"issueComponent": "{{component}}：{{status}}",
-				"noSummary": "最近一次健康检查报告了异常，但没有组件详情。",
-				"viewHistory": "查看任务历史"
+				"noSummary": "最近一次健康检查报告了异常，但没有组件详情。"
 			}
 		},
 		"showFilters": "筛选",

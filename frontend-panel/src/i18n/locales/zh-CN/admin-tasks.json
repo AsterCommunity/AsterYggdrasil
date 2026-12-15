@@ -100,6 +100,7 @@
 				},
 				"component": {
 					"database": "数据库",
+					"system_health_check": "系统健康检查",
 					"admin_overview": "概况 API",
 					"cache": "缓存",
 					"mail": "邮件",

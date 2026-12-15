@@ -58,15 +58,26 @@ fn request_info_records_the_resolved_client_address() {
     assert_eq!(info.user_agent.as_deref(), Some("forge-test-agent"));
 }
 
-/// Without the middleware's address the record keeps none.
+/// Without the middleware's address the record keeps none, and exactly one ERROR names the
+/// missing middleware.
 #[test]
 fn request_info_without_a_client_address_keeps_none() {
     let req = actix_test::TestRequest::default()
         .peer_addr("198.51.100.7:12345".parse().unwrap())
         .insert_header(("X-Forwarded-For", "203.0.113.9"))
         .to_http_request();
+    let logs = aster_forge_logging::test_support::CapturedLogs::new();
 
-    assert_eq!(AuditRequestInfo::from_request(&req).ip_address, None);
+    let info = logs.capture(|| AuditRequestInfo::from_request(&req));
+
+    assert_eq!(info.ip_address, None);
+    let errors = logs
+        .events()
+        .into_iter()
+        .filter(|event| event.level == aster_forge_logging::Level::Error)
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 1, "{}", logs.text());
+    assert!(errors[0].message.contains("ClientAddressMiddleware"));
 }
 
 #[test]

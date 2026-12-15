@@ -43,6 +43,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The released statements of `m20261201_000001` are checked on a mock connection.
+sea-orm = { workspace = true, features = ["mock"] }
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_test = { workspace = true, features = ["mysql", "postgres"] }
 
