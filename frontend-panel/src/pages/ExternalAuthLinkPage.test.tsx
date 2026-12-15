@@ -169,7 +169,9 @@ describe("ExternalAuthLinkPage", () => {
 		renderPage();
 
 		expect(
-			await screen.findByText("Email reported by the provider: taken@example.com"),
+			await screen.findByText(
+				"Email reported by the provider: taken@example.com",
+			),
 		).toBeInTheDocument();
 		expect(
 			screen.getByText("This address belongs to another account here."),

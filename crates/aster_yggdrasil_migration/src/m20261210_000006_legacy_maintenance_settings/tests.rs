@@ -5,7 +5,7 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
 use super::{AUDIT_RETENTION_KEY, INTERVAL_KEY, MAIL_RETENTION_KEY, Migration, TABLE};
 use crate::Migrator;
-use crate::test_support::{system_clock, test_database};
+use crate::test_support::{secret_keys, system_clock, test_database};
 
 async fn store(db: &DatabaseConnection, key: &str, value: &str) {
     let delete = Query::delete()
@@ -51,7 +51,9 @@ async fn stored(db: &DatabaseConnection, key: &str) -> Option<String> {
 async fn stored_values_keep_what_master_ran() {
     let database = test_database("ygg_maintenance_settings").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &secret_keys())
+        .await
+        .unwrap();
     let manager = SchemaManager::new(&db);
 
     for (key, before, after) in [
@@ -92,7 +94,9 @@ async fn stored_values_keep_what_master_ran() {
 async fn absent_keys_stay_absent() {
     let database = test_database("ygg_maintenance_absent").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &secret_keys())
+        .await
+        .unwrap();
     assert_eq!(stored(&db, AUDIT_RETENTION_KEY).await, None);
     assert_eq!(stored(&db, INTERVAL_KEY).await, None);
 
@@ -123,7 +127,9 @@ async fn settings_count(db: &DatabaseConnection) -> i64 {
 async fn an_existing_installation_keeps_its_outbox_rows() {
     let database = test_database("ygg_mail_retention_existing").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &secret_keys())
+        .await
+        .unwrap();
     let manager = SchemaManager::new(&db);
 
     store(&db, "branding_title", "Imported").await;
@@ -144,7 +150,9 @@ async fn an_existing_installation_keeps_its_outbox_rows() {
 async fn a_fresh_installation_keeps_the_default() {
     let database = test_database("ygg_mail_retention_fresh").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    Migrator::run(&db, system_clock(), &secret_keys())
+        .await
+        .unwrap();
 
     assert_eq!(settings_count(&db).await, 0);
     assert_eq!(stored(&db, MAIL_RETENTION_KEY).await, None);
