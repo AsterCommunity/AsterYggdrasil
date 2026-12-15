@@ -18,8 +18,8 @@ import type { AuthUserInfo } from "@/types/api";
 export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 	const { t } = useTranslation();
 	const refreshUser = useAuthStore((state) => state.refreshUser);
-	const mailDeliveryConfigured = useFrontendConfigStore(
-		(state) => state.mailDeliveryConfigured,
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
 	);
 	const [newEmail, setNewEmail] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -113,7 +113,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					label={t("personalSettings.currentEmail")}
 					value={<span className="block min-w-0 truncate">{user.email}</span>}
 				/>
-				{mailDeliveryConfigured ? (
+				{mailLinksAvailable ? (
 					<form className="grid gap-3" onSubmit={submit}>
 						<div className="grid gap-2">
 							<label
@@ -174,7 +174,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 							: t("personalSettings.emailChangeEarlierHint")}
 					</div>
 					<div className="flex shrink-0 gap-2">
-						{mailDeliveryConfigured ? (
+						{mailLinksAvailable ? (
 							<RefreshButton loading={resending} onClick={() => void resend()}>
 								{t("personalSettings.emailChangeResend")}
 							</RefreshButton>
