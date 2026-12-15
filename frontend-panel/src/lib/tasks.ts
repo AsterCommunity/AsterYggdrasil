@@ -46,77 +46,6 @@ function primitivePresentationValues(params: Record<string, unknown>) {
 	return Object.keys(values).length > 0 ? values : undefined;
 }
 
-function runtimeHealthStatusLabel(t: TaskTranslate, status: unknown) {
-	if (typeof status !== "string") {
-		return null;
-	}
-	return translateWithFallback(
-		t,
-		`admin.tasks.runtimeHealth.status.${status}`,
-		undefined,
-		humanizeCode(status),
-	);
-}
-
-function runtimeHealthComponentLabel(t: TaskTranslate, name: unknown) {
-	if (typeof name !== "string") {
-		return null;
-	}
-	return translateWithFallback(
-		t,
-		`admin.tasks.runtimeHealth.component.${name}`,
-		undefined,
-		humanizeCode(name),
-	);
-}
-
-function formatRuntimeHealthIssueComponent(
-	t: TaskTranslate,
-	component: unknown,
-) {
-	if (!isRecord(component)) {
-		return null;
-	}
-	const componentLabel = runtimeHealthComponentLabel(t, component.name);
-	const statusLabel = runtimeHealthStatusLabel(t, component.status);
-	if (!componentLabel || !statusLabel) {
-		return null;
-	}
-	const summary = translateWithFallback(
-		t,
-		"admin.tasks.presentation.runtime_health_component_status",
-		{ component: componentLabel, status: statusLabel },
-		`${componentLabel} ${statusLabel}`,
-	);
-	const message =
-		typeof component.message === "string" ? component.message.trim() : "";
-	return message ? `${summary}: ${message}` : summary;
-}
-
-function formatRuntimeSystemHealthIssue(
-	t: TaskTranslate,
-	message: TaskPresentationMessage,
-	fallback: string,
-) {
-	const params = presentationParams(message);
-	const components = Array.isArray(params.components)
-		? params.components
-				.map((component) => formatRuntimeHealthIssueComponent(t, component))
-				.filter((component): component is string => Boolean(component))
-		: [];
-	const status = runtimeHealthStatusLabel(t, params.status);
-	const issueText = components.length > 0 ? components.join(", ") : status;
-	if (!issueText) {
-		return fallback;
-	}
-	return translateWithFallback(
-		t,
-		"admin.tasks.presentation.runtime_system_health_issue_detail",
-		{ components: issueText },
-		issueText,
-	);
-}
-
 function formatTaskPresentationMessage(
 	t: TaskTranslate,
 	message: TaskPresentationMessage | null | undefined,
@@ -124,9 +53,6 @@ function formatTaskPresentationMessage(
 ) {
 	if (!message?.code) {
 		return fallback;
-	}
-	if (message.code === "runtime_system_health_issue_detail") {
-		return formatRuntimeSystemHealthIssue(t, message, fallback);
 	}
 	const params = presentationParams(message);
 	const values = primitivePresentationValues(params);
@@ -228,6 +154,15 @@ export function taskHasExpandableDetails(task: TaskInfo) {
 	);
 }
 
+/** Whether a task is queued or running, so an operator may cancel it. */
+export function taskIsCancelable(task: Pick<TaskInfo, "status">) {
+	return (
+		task.status === "pending" ||
+		task.status === "processing" ||
+		task.status === "retry"
+	);
+}
+
 export function taskStatusBadgeClass(status: BackgroundTaskStatus) {
 	switch (status) {
 		case "succeeded":
@@ -235,6 +170,7 @@ export function taskStatusBadgeClass(status: BackgroundTaskStatus) {
 		case "failed":
 			return "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300";
 		case "processing":
+		case "canceling":
 		case "retry":
 			return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300";
 		case "pending":

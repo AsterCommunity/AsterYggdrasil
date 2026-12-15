@@ -47,6 +47,7 @@
 				"server_start": "Started server",
 				"system_setup": "Completed system setup",
 				"task_retry": "Retried task",
+				"task_cancel": "Canceled task",
 				"user_change_password": "Changed password",
 				"user_confirm_email_change": "Confirmed email change",
 				"user_confirm_password_reset": "Confirmed password reset",

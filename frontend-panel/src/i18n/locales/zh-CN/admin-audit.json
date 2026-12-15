@@ -47,6 +47,7 @@
 				"server_start": "服务启动",
 				"system_setup": "完成系统初始化",
 				"task_retry": "重试任务",
+				"task_cancel": "取消任务",
 				"user_change_password": "修改密码",
 				"user_confirm_email_change": "确认邮箱变更",
 				"user_confirm_password_reset": "确认密码重置",

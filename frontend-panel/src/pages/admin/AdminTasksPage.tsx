@@ -10,6 +10,7 @@ import {
 	AdminTaskDetailDialog,
 	AdminTaskTableHeader,
 	AdminTaskTableRow,
+	AdminUndecodableTaskRow,
 } from "@/components/admin/admin-tasks-page/AdminTaskTable";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
@@ -36,6 +37,7 @@ import { formatTaskStatusLabel } from "@/lib/tasks";
 import { adminTaskService } from "@/services/adminService";
 import type {
 	AdminTaskCleanupRequest,
+	AdminTaskEntry,
 	BackgroundTaskStatus,
 	TaskInfo,
 } from "@/types/api";
@@ -45,6 +47,7 @@ const DEFAULT_TASK_PAGE_SIZE = 20 as const;
 const TASK_STATUS_FILTER_VALUES = [
 	"pending",
 	"processing",
+	"canceling",
 	"retry",
 	"succeeded",
 	"failed",
@@ -65,7 +68,7 @@ type ManagedTaskQuery = {
 	pageSize: (typeof TASK_PAGE_SIZE_OPTIONS)[number];
 	status: TaskStatusFilter;
 };
-type TaskCursor = { id: number; value: string };
+type TaskCursor = { id: number };
 type AdminTasksUiState = {
 	cleanupDialogOpen: boolean;
 	cleanupFinishedBefore: string;
@@ -186,7 +189,7 @@ export default function AdminTasksPage() {
 	});
 	const { pageSize, status: statusFilter } = query;
 	const { pending: cleanupSubmitting, runWithPending } = usePendingAction();
-	const { pendingId: retryingTaskId, runWithPending: runRetry } =
+	const { pendingId: pendingTaskId, runWithPending: runTaskAction } =
 		usePendingId<number>();
 	const [uiState, dispatchUi] = useReducer(
 		adminTasksUiReducer,
@@ -204,7 +207,6 @@ export default function AdminTasksPage() {
 		async ({ cursor }: { cursor: TaskCursor | null }) => {
 			const page = await adminTaskService.list({
 				limit: pageSize,
-				after_updated_at: cursor?.value,
 				after_id: cursor?.id,
 				...(statusFilter !== "__all__" ? { status: statusFilter } : {}),
 			});
@@ -216,7 +218,7 @@ export default function AdminTasksPage() {
 		},
 		[pageSize, statusFilter],
 	);
-	const list = useCursorList<TaskInfo, TaskCursor>({
+	const list = useCursorList<AdminTaskEntry, TaskCursor>({
 		deps: [pageSize, statusFilter],
 		loadPage: loadTaskPage,
 	});
@@ -224,13 +226,13 @@ export default function AdminTasksPage() {
 
 	const activeFilterCount = statusFilter !== "__all__" ? 1 : 0;
 	const hasServerFilters = activeFilterCount > 0;
-	const visibleDetailTaskId =
-		detailDialogTaskId != null &&
-		items.some((task) => task.id === detailDialogTaskId)
-			? detailDialogTaskId
-			: null;
 	const detailTask =
-		items.find((task) => task.id === visibleDetailTaskId) ?? null;
+		detailDialogTaskId == null
+			? null
+			: (items.find(
+					(entry): entry is AdminTaskEntry & TaskInfo =>
+						entry.entry === "task" && entry.id === detailDialogTaskId,
+				) ?? null);
 	const pageSizeOptions = TASK_PAGE_SIZE_OPTIONS.map((size) => ({
 		label: t("admin.pagination.pageSizeOption", { count: size }),
 		value: String(size),
@@ -295,8 +297,19 @@ export default function AdminTasksPage() {
 			}
 		});
 	};
+	const handleCancel = async (taskId: number) => {
+		await runTaskAction(taskId, async () => {
+			try {
+				await adminTaskService.cancel(taskId);
+				toast.success(t("admin.tasks.cancelRequested"));
+				await list.reload();
+			} catch (error) {
+				handleApiError(error);
+			}
+		});
+	};
 	const handleRetry = async (taskId: number) => {
-		await runRetry(taskId, async () => {
+		await runTaskAction(taskId, async () => {
 			try {
 				await adminTaskService.retry(taskId);
 				toast.success(t("admin.tasks.retryQueued"));
@@ -430,21 +443,26 @@ export default function AdminTasksPage() {
 					items={items}
 					loading={loading}
 					pagination={pagination}
-					renderRow={(task) => (
-						<AdminTaskTableRow
-							key={task.id}
-							formatTaskSource={(item) => taskSourceLabel(t, item)}
-							onOpenDetail={(taskId) =>
-								dispatchUi({
-									taskId,
-									type: "set_detail_dialog_task",
-								})
-							}
-							onRetry={(taskId) => void handleRetry(taskId)}
-							retryingTaskId={retryingTaskId}
-							task={task}
-						/>
-					)}
+					renderRow={(entry) =>
+						entry.entry === "undecodable" ? (
+							<AdminUndecodableTaskRow key={entry.id} id={entry.id} />
+						) : (
+							<AdminTaskTableRow
+								key={entry.id}
+								formatTaskSource={(item) => taskSourceLabel(t, item)}
+								onCancel={(taskId) => void handleCancel(taskId)}
+								onOpenDetail={(taskId) =>
+									dispatchUi({
+										taskId,
+										type: "set_detail_dialog_task",
+									})
+								}
+								onRetry={(taskId) => void handleRetry(taskId)}
+								pendingTaskId={pendingTaskId}
+								task={entry}
+							/>
+						)
+					}
 					rows={6}
 				/>
 			)}
@@ -460,8 +478,9 @@ export default function AdminTasksPage() {
 						});
 					}
 				}}
+				onCancel={(taskId) => void handleCancel(taskId)}
 				onRetry={(taskId) => void handleRetry(taskId)}
-				retryingTaskId={retryingTaskId}
+				pendingTaskId={pendingTaskId}
 			/>
 
 			<AdminTaskCleanupDialog
