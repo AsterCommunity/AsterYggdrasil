@@ -69,7 +69,8 @@ describe("csrf header attachment", () => {
 	afterEach(() => {
 		setCsrfCookieName(null);
 		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
-		document.cookie = "ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+		document.cookie =
+			"ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 	});
 
 	it("attaches the csrf header on unsafe methods", async () => {

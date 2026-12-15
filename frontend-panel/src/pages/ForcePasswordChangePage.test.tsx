@@ -129,7 +129,9 @@ describe("ForcePasswordChangePage", () => {
 			target: { value: "short" },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(submit).toBeDisabled();
 

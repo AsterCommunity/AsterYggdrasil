@@ -121,7 +121,8 @@ describe("frontendConfigStore cache", () => {
 
 		expect(getCsrfToken()).toBe("token-from-cookie");
 		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
-		document.cookie = "ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+		document.cookie =
+			"ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 	});
 
 	it("writes fetched configs to cache", async () => {

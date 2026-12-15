@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getCsrfToken, readCookie, setCsrfCookieName } from "@/services/csrf";
 
-const SERVER_NAME = "__Host-ygg-csrf";
+const SERVER_NAME = "ygg-csrf";
 
 function setTestCookie(cookie: string) {
 	// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
