@@ -315,8 +315,13 @@ pub async fn start_passkey_login(
         conditional = body.conditional.unwrap_or(false),
         "auth passkey login start request received"
     );
-    // Starting the ceremony sets no cookie: the check only refuses a forged start.
-    let _source = ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    // Starting the ceremony sets no cookie: the check only refuses a start from another site, and
+    // a request that names no source passes.
+    let _source = ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
     let resp = passkey::start_login(
         state.get_ref(),
         body.identifier.as_deref(),
