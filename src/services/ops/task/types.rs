@@ -200,8 +200,10 @@ pub enum TaskResult {
 #[serde(tag = "entry", rename_all = "snake_case")]
 #[expect(
     clippy::large_enum_variant,
-    reason = "a page is almost all decodable tasks, serialized once and dropped: boxing them would \
-              allocate per task to shrink the rare undecodable entry"
+    reason = "`Task(TaskInfo)` is about 400 bytes against `Undecodable`'s 8, and it can't shrink \
+              below the lint's limit: the list is the panel's only task read (no detail endpoint), \
+              its rows and detail dialog render the strings, steps, presentation and times that \
+              make up most of it, and a page is serialized once and dropped"
 )]
 pub enum AdminTaskEntry {
     /// A task, read.
