@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use aster_forge_audit::AuditLogCreate;
+use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::lifecycle::{
     AccountEvent, AdminAction, ExpiredRegistration, Permission, ResetCredentials,
 };
@@ -181,6 +182,7 @@ fn audited_name(account: AuditedAccount<'_>) -> &str {
     match account {
         AuditedAccount::Live(account) => account.username(),
         AuditedAccount::Deleted(account) => account.username(),
+        AuditedAccount::NotCreated(new) => new.username.as_str(),
     }
 }
 
@@ -286,11 +288,15 @@ impl AccountHooks for YggdrasilAccountHooks {
         .map_err(|error| AsterError::internal_error(format!("audit details: {error}")))?;
         Ok(Some(AuditLogCreate {
             idempotency_key: audit.idempotency_key().clone(),
-            // The administrator for an administrative event; the account itself otherwise.
-            user_id: audit.actor().unwrap_or_else(|| account.id()).get(),
+            // The administrator for an administrative event, the account itself otherwise; the
+            // system (0) for the command line's refused creation.
+            user_id: audit
+                .actor()
+                .or_else(|| account.id())
+                .map_or(0, AccountId::get),
             action: action.as_str().to_owned(),
             entity_type: AuditEntityType::User.as_str().to_owned(),
-            entity_id: Some(account.id().get()),
+            entity_id: account.id().map(AccountId::get),
             entity_name: Some(audited_name(account).to_owned()),
             details: Some(details),
             ip_address: context.ip_address.clone(),

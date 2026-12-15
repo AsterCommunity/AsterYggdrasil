@@ -52,7 +52,7 @@ pub struct CommitEffects {
 /// database access goes to the writer. Code that starts collectors without the
 /// application state (Forge's account purge) keeps a copy.
 #[derive(Clone)]
-pub(crate) struct EffectHandles {
+pub struct EffectHandles {
     cache: Arc<dyn CacheBackend>,
     writer: DatabaseConnection,
     texture_storage: Arc<dyn TextureStore>,
@@ -82,7 +82,8 @@ impl TextureStorageRuntimeState for EffectHandles {
 
 impl EffectHandles {
     /// The handles of `cache`, the writer database and `texture_storage`.
-    pub(crate) fn new(
+    #[must_use]
+    pub fn new(
         cache: Arc<dyn CacheBackend>,
         writer: DatabaseConnection,
         texture_storage: Arc<dyn TextureStore>,
