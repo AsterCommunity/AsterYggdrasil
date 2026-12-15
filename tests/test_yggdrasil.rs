@@ -3486,9 +3486,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
         Some("2")
     );
 
-    common::run_pending_tasks_once(&state, 8)
-        .await
-        .expect("preview dispatch should run");
+    assert_eq!(common::run_due_tasks(&state).await, 1, "the preview task should run");
 
     let req = test::TestRequest::get().uri(&preview_url).to_request();
     let resp = test::call_service(&app, req).await;
