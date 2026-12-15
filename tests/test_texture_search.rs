@@ -11,6 +11,7 @@ mod common;
 
 use actix_web::http::StatusCode;
 use actix_web::test;
+use aster_forge_api::PageLimit;
 use aster_forge_auth::sessions::Actor;
 use aster_yggdrasil::db::repository::{
     account_profile_repo, minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
@@ -222,7 +223,7 @@ impl Fixture {
     ) -> (Vec<i64>, u64, Option<TextureListPosition>) {
         let page = texture::list_public_texture_library_cursor(
             &self.state,
-            limit,
+            PageLimit::new(limit, 100),
             after,
             WardrobeTextureListFilter {
                 search: Some(q.to_string()),
@@ -246,7 +247,7 @@ impl Fixture {
         texture::list_wardrobe_textures_cursor(
             &self.state,
             owner,
-            100,
+            PageLimit::new(100, 100),
             None,
             WardrobeTextureListFilter {
                 search: Some(q.to_string()),
@@ -264,7 +265,7 @@ impl Fixture {
     async fn admin(&self, q: &str) -> Vec<i64> {
         texture::list_admin_texture_library_textures_cursor(
             &self.state,
-            100,
+            PageLimit::new(100, 100),
             None,
             AdminTextureLibraryListFilter {
                 search: Some(q.to_string()),
@@ -556,7 +557,7 @@ async fn search_cursor_without_rank_is_rejected_below_the_api() {
         .await;
     let error = texture::list_public_texture_library_cursor(
         &fx.state,
-        10,
+        PageLimit::new(10, 100),
         Some(TextureListPosition {
             updated_at: Utc::now(),
             id,

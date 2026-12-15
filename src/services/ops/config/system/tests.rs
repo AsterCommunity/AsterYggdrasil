@@ -11,6 +11,7 @@ use crate::runtime::test_support;
 use crate::services::ops::audit::AuditContext;
 use crate::services::ops::config::SystemConfig;
 use crate::services::ops::config::system::SystemConfigMutationState;
+use aster_forge_api::PageLimit;
 use aster_forge_config::system::{
     ConfigSensitivity, ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry,
     config_value_audit_string,
@@ -117,7 +118,13 @@ fn system_config_model(key: &str, value: &str) -> SystemConfigEntry {
 async fn list_get_and_set_system_config_updates_runtime_snapshot() {
     let state = build_test_state().await;
 
-    let page = list_cursor(&state, 2, None).await.unwrap();
+    let page = list_cursor(
+        &state,
+        PageLimit::new(2, aster_forge_config::system::SYSTEM_CONFIG_PAGE_MAX_LIMIT),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         page.total,
         u64::try_from(CONFIG_REGISTRY.definitions().len()).unwrap()

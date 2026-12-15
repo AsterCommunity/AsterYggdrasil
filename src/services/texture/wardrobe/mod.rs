@@ -22,7 +22,7 @@ use crate::services::texture::validation::{
     normalize_texture_display_name_patch, normalize_texture_tag_ids,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, NullablePatch};
+use aster_forge_api::{CursorPage, NullablePatch, PageLimit};
 use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
@@ -217,12 +217,11 @@ where
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &texture, tags).await
 }
 
-/// Cursor page over one user's wardrobe textures with tags included;
-/// `limit` is clamped to 1-100.
+/// Cursor page over one user's wardrobe textures with tags included.
 pub async fn list_wardrobe_textures_cursor<S>(
     state: &S,
     user_id: i64,
-    limit: u64,
+    limit: PageLimit,
     after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
 ) -> Result<CursorPage<MinecraftWardrobeTextureMetadata, TextureListCursor>>

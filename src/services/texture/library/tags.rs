@@ -6,7 +6,7 @@ use crate::runtime::DatabaseRuntimeState;
 use crate::services::texture::validation::{
     normalize_texture_tag_color, normalize_texture_tag_name,
 };
-use aster_forge_api::{CursorPage, SortOrderNameIdCursor};
+use aster_forge_api::{CursorPage, PageLimit, SortOrderNameIdCursor};
 
 use crate::services::texture::*;
 
@@ -19,10 +19,10 @@ pub async fn list_texture_library_tags<S: DatabaseRuntimeState>(
 }
 
 /// Lists texture-library tags as a cursor page ordered by sort order, name,
-/// and id; `limit` is clamped to 1-100 and `keyword` filters by name.
+/// and id; `keyword` filters by name.
 pub async fn list_texture_library_tags_paginated<S: DatabaseRuntimeState>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(i32, String, i64)>,
     keyword: Option<String>,
 ) -> Result<CursorPage<MinecraftTextureTagInfo, SortOrderNameIdCursor>> {

@@ -43,7 +43,7 @@ pub async fn list_tasks(
     let limit = page.limit_or(20, 100);
     let cursor = parse_id_cursor(query.after_id, "admin task")?.map(|id| IdCursor { id });
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         kind = ?query.kind,
         status = ?query.status,
         "admin listing tasks"

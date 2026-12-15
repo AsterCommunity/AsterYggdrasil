@@ -14,8 +14,9 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
-use crate::services::auth::request::{BrowserHeaders, refusal_error};
+use crate::services::auth::request::refusal_error;
 use crate::services::user::account::AccountUser;
+use aster_forge_middleware::browser::BrowserHeaders;
 
 /// A request's signed-in user and its live session.
 #[derive(Debug)]
@@ -99,7 +100,7 @@ pub async fn current_session<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
 ) -> Result<SignedInUser> {
-    let headers = BrowserHeaders::of(req)?;
+    let headers = BrowserHeaders::from_actix(req)?;
     let browser = state.accounts().browser(state.runtime_config());
     let live = match browser.authenticate(&headers.request()).await? {
         BrowserAuth::Cookie(live) | BrowserAuth::Bearer(live) => live,
