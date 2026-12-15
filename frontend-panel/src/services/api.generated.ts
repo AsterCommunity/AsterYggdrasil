@@ -7006,9 +7006,9 @@ export interface components {
             /** @description New email address when provided. */
             email?: string | null;
             /**
-             * @description `true` requires a password change at the next sign-in. `false` is refused with
-             *     `auth.password_change_waiver_unsupported` and nothing in the request is applied: a
-             *     required change clears only when the user sets a new password.
+             * @description `true` requires a password change at the next sign-in; `false` clears a required one
+             *     (with a new password, that password signs in without the change). Either ends every
+             *     session when it changes something.
              */
             must_change_password?: boolean | null;
             /** @description Replacement operator scopes when provided. */
@@ -12386,7 +12386,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Validation error; `auth.password_change_waiver_unsupported` when `must_change_password` is `false` (nothing in the request is applied) */
+            /** @description Validation error */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -13606,7 +13606,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Provider disabled, address not allowed, or registration closed */
+            /** @description Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13649,7 +13649,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Provider disabled, address not allowed, or registration closed */
+            /** @description Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13816,6 +13816,13 @@ export interface operations {
             };
             /** @description Not a pending sign-in id */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request does not come from a page of this site */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14163,7 +14170,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Provider is disabled */
+            /** @description Provider is disabled, or the request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
