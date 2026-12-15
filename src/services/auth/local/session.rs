@@ -30,9 +30,6 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{AccountRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState};
 use crate::services::ops::audit;
 
-/// How many ended sessions one cleanup run deletes at most.
-const CLEANUP_BATCH: std::num::NonZeroU32 = std::num::NonZeroU32::MIN.saturating_add(999);
-
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
@@ -328,19 +325,4 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
     .await;
     tracing::debug!(user_id, removed, "other auth sessions revoked");
     Ok(removed)
-}
-
-/// Deletes ended sessions (revoked or expired) and expired pending sign-ins, at most
-/// [`CLEANUP_BATCH`] of each per run; their extras go with them. Returns how many rows were
-/// deleted; for the cleanup task.
-///
-/// # Errors
-///
-/// The store's database error; batches deleted before it stay deleted.
-pub async fn cleanup_expired_auth_sessions<S: AccountRuntimeState>(state: &S) -> Result<u64> {
-    Ok(state
-        .accounts()
-        .sessions()
-        .delete_expired(CLEANUP_BATCH)
-        .await?)
 }

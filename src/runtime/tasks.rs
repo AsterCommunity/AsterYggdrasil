@@ -22,13 +22,8 @@ use aster_forge_utils::reverse_dns::ReverseDns;
 /// `system_runtime` tasks had, so the imported schedule carries on).
 pub const SYSTEM_HEALTH_CHECK: ScheduledTaskName = ScheduledTaskName::new("system-health-check");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub const AUTH_SESSION_CLEANUP: ScheduledTaskName = ScheduledTaskName::new("auth-session-cleanup");
-/// See [`SYSTEM_HEALTH_CHECK`].
 pub const EXTERNAL_AUTH_FLOW_CLEANUP: ScheduledTaskName =
     ScheduledTaskName::new("external-auth-flow-cleanup");
-/// See [`SYSTEM_HEALTH_CHECK`].
-pub const UNACTIVATED_ACCOUNT_CLEANUP: ScheduledTaskName =
-    ScheduledTaskName::new("unactivated-account-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
 pub const TASK_CLEANUP: ScheduledTaskName = ScheduledTaskName::new("task-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
@@ -37,14 +32,8 @@ pub const YGGDRASIL_STORAGE_CONSISTENCY_CHECK: ScheduledTaskName =
 /// See [`SYSTEM_HEALTH_CHECK`].
 pub const YGGDRASIL_TEXTURE_CLEANUP: ScheduledTaskName =
     ScheduledTaskName::new("yggdrasil-texture-cleanup");
-/// See [`SYSTEM_HEALTH_CHECK`].
-pub const CONTACT_VERIFICATION_TOKEN_CLEANUP: ScheduledTaskName =
-    ScheduledTaskName::new("contact-verification-token-cleanup");
 
 const MAINTENANCE_CLEANUP_JITTER_CAP: Duration = Duration::from_secs(30);
-/// How many expired registrations one cleanup run releases at most; the next run goes on.
-const UNACTIVATED_ACCOUNT_CLEANUP_BATCH: std::num::NonZeroU32 =
-    std::num::NonZeroU32::new(500).expect("the unactivated account cleanup batch is not zero");
 /// The lease the leased scheduled maintenance group runs under: one holder in the cluster.
 const BACKGROUND_TASK_RUNTIME_LEASE_ID: ReverseDns =
     ReverseDns::new("com.astercosm.yggdrasil.background-tasks");
@@ -125,24 +114,10 @@ pub fn scheduled_tasks_component(
                     ));
                     group.register(maintenance(
                         &state,
-                        AUTH_SESSION_CLEANUP,
-                        "Auth session cleanup",
-                        jitter,
-                        run_auth_session_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
                         EXTERNAL_AUTH_FLOW_CLEANUP,
                         "External auth flow cleanup",
                         jitter,
                         run_external_auth_flow_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        UNACTIVATED_ACCOUNT_CLEANUP,
-                        "Unactivated account cleanup",
-                        jitter,
-                        run_unactivated_account_cleanup,
                     ));
                     group.register(maintenance(
                         &state,
@@ -165,13 +140,6 @@ pub fn scheduled_tasks_component(
                         jitter,
                         run_yggdrasil_texture_cleanup,
                     ));
-                    group.register(maintenance(
-                        &state,
-                        CONTACT_VERIFICATION_TOKEN_CLEANUP,
-                        "Contact verification token cleanup",
-                        jitter,
-                        run_contact_verification_token_cleanup,
-                    ));
                     group.register(
                         state
                             .audit_store()
@@ -181,6 +149,16 @@ pub fn scheduled_tasks_component(
                         &upkeep,
                         &crate::config::operations::MAIL_OUTBOX_RETENTION_DAYS,
                     ));
+                    // Ended sessions and pending sign-ins, expired verification links, free
+                    // allowance slots and expired unactivated registrations (#786): it replaces
+                    // the auth-session, contact-verification-token and unactivated-account
+                    // cleanups, whose catalog entries simply stop running.
+                    group.register(
+                        state
+                            .accounts()
+                            .flows()
+                            .upkeep(state.accounts().sessions(), &upkeep),
+                    );
                 })
                 .await;
         });
@@ -263,22 +241,6 @@ fn system_health_outcome(report: &SystemHealthReport) -> ScheduledRunOutcome {
     }
 }
 
-async fn run_auth_session_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
-    match crate::services::auth::local::cleanup_expired_auth_sessions(state.get_ref()).await {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired auth sessions");
-            ScheduledRunOutcome::Worked {
-                summary: format!("cleaned up {count} expired auth sessions"),
-            }
-        }
-        Ok(_) => ScheduledRunOutcome::Idle,
-        Err(error) => ScheduledRunOutcome::Failed {
-            code: "auth_session_cleanup",
-            text: error.to_string(),
-        },
-    }
-}
-
 async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
     match crate::services::auth::external::cleanup_expired_flows(state.get_ref()).await {
         Ok(count) if count > 0 => {
@@ -290,54 +252,6 @@ async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> Scheduled
         Ok(_) => ScheduledRunOutcome::Idle,
         Err(error) => ScheduledRunOutcome::Failed {
             code: "external_auth_flow_cleanup",
-            text: error.to_string(),
-        },
-    }
-}
-
-async fn run_unactivated_account_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
-    match state
-        .accounts()
-        .flows()
-        .delete_unactivated(UNACTIVATED_ACCOUNT_CLEANUP_BATCH)
-        .await
-    {
-        Ok(removed) if removed.accounts > 0 || removed.holds > 0 || removed.skipped > 0 => {
-            tracing::info!(
-                accounts = removed.accounts,
-                holds = removed.holds,
-                kept = removed.kept,
-                skipped = removed.skipped,
-                "removed unactivated registrations"
-            );
-            ScheduledRunOutcome::Worked {
-                summary: format!(
-                    "removed {} unactivated accounts, released {} other names, kept {}, skipped {}",
-                    removed.accounts, removed.holds, removed.kept, removed.skipped
-                ),
-            }
-        }
-        Ok(_) => ScheduledRunOutcome::Idle,
-        Err(error) => ScheduledRunOutcome::Failed {
-            code: "unactivated_account_cleanup",
-            text: crate::errors::AsterError::from(error).to_string(),
-        },
-    }
-}
-
-async fn run_contact_verification_token_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
-    match crate::services::auth::local::cleanup_expired_contact_verification_tokens(state.get_ref())
-        .await
-    {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired contact verification tokens");
-            ScheduledRunOutcome::Worked {
-                summary: format!("cleaned up {count} expired contact verification tokens"),
-            }
-        }
-        Ok(_) => ScheduledRunOutcome::Idle,
-        Err(error) => ScheduledRunOutcome::Failed {
-            code: "contact_verification_token_cleanup",
             text: error.to_string(),
         },
     }

@@ -39,7 +39,7 @@ POST /api/v1/admin/tasks/{id}/retry
 background-task-dispatch
 mail-outbox-dispatch
 system-health-check
-auth-session-cleanup
+com.astercosm.forge.auth.upkeep
 external-auth-flow-cleanup
 yggdrasil-token-cleanup
 audit-cleanup
