@@ -27,6 +27,7 @@ GET /api/v1/admin/audit-logs
 GET /api/v1/admin/tasks
 POST /api/v1/admin/tasks/cleanup
 POST /api/v1/admin/tasks/{id}/retry
+POST /api/v1/admin/tasks/{id}/cancel
 ```
 
 任务和审计都有 presentation 字段，前端应使用 presentation 中的稳定 code、title 和 detail，不要解析内部 payload 来判断展示文案。
@@ -36,20 +37,18 @@ POST /api/v1/admin/tasks/{id}/retry
 服务实例会运行周期任务：
 
 ```text
-background-task-dispatch
-mail-outbox-dispatch
 system-health-check
 auth-session-cleanup
 external-auth-flow-cleanup
 yggdrasil-token-cleanup
-task-cleanup
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
 com.astercosm.forge.audit.upkeep
 com.astercosm.forge.mail.upkeep
+com.astercosm.forge.tasks.upkeep
 ```
 
-审计日志和邮件 outbox 的清理由 AsterForge 的 upkeep 任务执行(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`),和其他维护任务一样按 `maintenance_cleanup_interval_secs` 运行，保留天数分别读 `audit_log_retention_days` 和 `mail_outbox_retention_days`(0 表示永久保留)。
+审计日志、邮件 outbox 和已结束任务的清理由 AsterForge 的 upkeep 任务执行(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`、`com.astercosm.forge.tasks.upkeep`),和其他维护任务一样按 `maintenance_cleanup_interval_secs` 运行，保留天数分别读 `audit_log_retention_days`、`mail_outbox_retention_days` 和 `task_retention_days`(0 表示永久保留)。
 
 Yggdrasil 相关任务：
 

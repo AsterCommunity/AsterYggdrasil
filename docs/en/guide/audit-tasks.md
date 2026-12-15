@@ -27,6 +27,7 @@ GET /api/v1/admin/audit-logs
 GET /api/v1/admin/tasks
 POST /api/v1/admin/tasks/cleanup
 POST /api/v1/admin/tasks/{id}/retry
+POST /api/v1/admin/tasks/{id}/cancel
 ```
 
 Tasks and audit logs include presentation fields. Frontends should use stable presentation codes, titles, and details instead of parsing internal payloads to build display text.
@@ -36,20 +37,18 @@ Tasks and audit logs include presentation fields. Frontends should use stable pr
 The service instance runs periodic tasks:
 
 ```text
-background-task-dispatch
-mail-outbox-dispatch
 system-health-check
 auth-session-cleanup
 external-auth-flow-cleanup
 yggdrasil-token-cleanup
-task-cleanup
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
 com.astercosm.forge.audit.upkeep
 com.astercosm.forge.mail.upkeep
+com.astercosm.forge.tasks.upkeep
 ```
 
-Audit log and mail outbox cleanup run as AsterForge's upkeep tasks (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`) on `maintenance_cleanup_interval_secs`, like the other maintenance tasks; they keep rows for `audit_log_retention_days` and `mail_outbox_retention_days` (0 keeps them forever).
+Audit log, mail outbox and finished-task cleanup run as AsterForge's upkeep tasks (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`, `com.astercosm.forge.tasks.upkeep`) on `maintenance_cleanup_interval_secs`, like the other maintenance tasks; they keep rows for `audit_log_retention_days`, `mail_outbox_retention_days` and `task_retention_days` (0 keeps them forever).
 
 Yggdrasil-specific tasks:
 

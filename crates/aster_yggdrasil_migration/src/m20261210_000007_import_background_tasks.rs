@@ -72,28 +72,37 @@ async fn convert_retention(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     let Some(old) = stored(db, HOURS_KEY).await? else {
         return Ok(());
     };
-    let days = retention_days(&old).to_string();
-    if stored(db, DAYS_KEY).await?.is_none() {
-        // The row keeps its id and type; startup's `ensure_defaults` writes the new key's
-        // category and description.
-        let rename = Query::update()
-            .table(Alias::new(CONFIG_TABLE))
-            .value(Alias::new("key"), DAYS_KEY)
-            .value(Alias::new("value"), days.clone())
-            .value(Alias::new("updated_at"), ChronoUtc::now())
-            .and_where(Expr::col(Alias::new("key")).eq(HOURS_KEY))
-            .to_owned();
-        db.execute(&rename).await?;
-    } else {
+    let old_logged = old.chars().take(OLD_VALUE_LOG_CHARS).collect::<String>();
+    if let Some(kept) = stored(db, DAYS_KEY).await? {
+        // A stored day value wins; the hours are only deleted.
         let delete = Query::delete()
             .from_table(Alias::new(CONFIG_TABLE))
             .and_where(Expr::col(Alias::new("key")).eq(HOURS_KEY))
             .to_owned();
         db.execute(&delete).await?;
+        tracing::info!(
+            old_key = HOURS_KEY,
+            old = %old_logged,
+            key = DAYS_KEY,
+            kept = %kept.chars().take(OLD_VALUE_LOG_CHARS).collect::<String>(),
+            "deleted the hour retention; the stored day retention is kept"
+        );
+        return Ok(());
     }
+    let days = retention_days(&old).to_string();
+    // The row keeps its id and type; startup's `ensure_defaults` writes the new key's category
+    // and description.
+    let rename = Query::update()
+        .table(Alias::new(CONFIG_TABLE))
+        .value(Alias::new("key"), DAYS_KEY)
+        .value(Alias::new("value"), days.clone())
+        .value(Alias::new("updated_at"), ChronoUtc::now())
+        .and_where(Expr::col(Alias::new("key")).eq(HOURS_KEY))
+        .to_owned();
+    db.execute(&rename).await?;
     tracing::info!(
         old_key = HOURS_KEY,
-        old = %old.chars().take(OLD_VALUE_LOG_CHARS).collect::<String>(),
+        old = %old_logged,
         key = DAYS_KEY,
         new = %days,
         "converted the finished-task retention from hours to days"

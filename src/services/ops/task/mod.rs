@@ -16,7 +16,8 @@ pub(crate) use admin::{
 };
 pub use texture_preview::TexturePreview;
 
-/// The lane of Yggdrasil's own kinds. Forge's kinds (the account purge) run on
-/// [`aster_forge_tasks::TaskLaneName::MAINTENANCE`].
+/// The lane of Yggdrasil's own kinds. Forge's account purge runs on
+/// [`aster_forge_tasks::TaskLaneName::MAINTENANCE`] once the account flows register it (PR4b);
+/// the consumers do not declare that lane yet.
 pub const FALLBACK: aster_forge_tasks::TaskLaneName =
     aster_forge_tasks::TaskLaneName::new("fallback");
