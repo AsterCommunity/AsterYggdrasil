@@ -4,7 +4,7 @@
 //! and `may_administer_in`), the address rules (checked before an issue and before an
 //! acceptance), the new account's profile row, and that invitations need mail delivery.
 
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::lifecycle::invitation::State;
 use aster_forge_auth::accounts::{Invitation, InvitationId};
@@ -192,7 +192,7 @@ where
 /// The store's error.
 pub async fn list_invitations<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(DateTime<Utc>, i64)>,
 ) -> Result<CursorPage<AdminUserInvitationInfo, DateTimeIdCursor>>
 where
