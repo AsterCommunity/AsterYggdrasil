@@ -165,10 +165,14 @@ pub async fn finish_login<S: SharedRuntimeState>(
             first_factor,
             how,
             return_path,
+            checked,
         } => {
-            // FIXME(AsterForge#845): the callback's sign-in needs a source proof from the flow binding
+            // The provider's redirect is a cross-site navigation, which the source check refuses:
+            // the proof is the flow binding's (this browser started the sign-in and brought back
+            // its state, once), handed out with the sign-in.
             let session = issue_panel_session(
                 state,
+                checked,
                 &first_factor,
                 FactorRecheck::Nothing,
                 &RequestClient::of(req)?,
