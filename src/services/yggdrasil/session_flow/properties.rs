@@ -12,7 +12,6 @@ use aster_yggdrasil_protocol::{
     TexturesPropertyValue, TexturesPropertyValueItem, TexturesPropertyValueMetadata,
     YggdrasilProfile, YggdrasilProfileProperty, encode_textures_property_value,
 };
-use chrono::Utc;
 use std::collections::BTreeMap;
 
 pub(super) async fn profile_with_properties<S>(

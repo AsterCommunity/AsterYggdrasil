@@ -24,19 +24,21 @@ async fn owner(state: &AppState) -> i64 {
         .id()
 }
 
-/// Collects `texture` in a transaction of its own on `db`.
+/// Collects `texture` in a transaction of its own on `db`, under the asset's lock as the
+/// product collects it.
 async fn collect(
     db: &DatabaseConnection,
     texture: &minecraft_texture_repo::TextureAsset,
     display_name: Option<&str>,
 ) -> wardrobe_item_repo::CollectOutcome {
-    let now = aster_yggdrasil::runtime::clock::system_clock()
-        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
-        .expect("the system clock should read");
+    let clock = aster_yggdrasil::runtime::clock::system_clock();
     aster_forge_db::transaction::with_transaction(
         db,
         async |txn| -> aster_yggdrasil::errors::Result<wardrobe_item_repo::CollectOutcome> {
-            wardrobe_item_repo::collect_or_find_duplicate(txn, texture, display_name, now).await
+            let locked = minecraft_texture_repo::lock_by_id(txn, texture.id)
+                .await?
+                .expect("the asset exists");
+            wardrobe_item_repo::collect_or_find_duplicate(txn, &locked, display_name, &clock).await
         },
     )
     .await

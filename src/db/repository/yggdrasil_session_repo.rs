@@ -64,10 +64,10 @@ pub async fn find_by_session_id<C: ConnectionTrait>(
 }
 
 /// Locks a launcher session's extras, after its account's lock (a refresh or a join).
-pub async fn lock_by_session_id<T: InTransaction>(
-    txn: &T,
+pub async fn lock_by_session_id<'t, T: InTransaction>(
+    txn: &'t T,
     session_id: &str,
-) -> Result<Option<Locked<'_, yggdrasil_session_extra::Model>>> {
+) -> Result<Option<Locked<'t, yggdrasil_session_extra::Model>>> {
     Ok(YggdrasilSessionExtra::find_by_id(session_id.to_owned())
         .one_for_update(txn)
         .await

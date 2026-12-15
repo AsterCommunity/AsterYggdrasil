@@ -99,6 +99,7 @@ async fn create_profile_texture_asset(
             texture_id: texture.id,
             texture_type,
         },
+        now,
     )
     .await
     .unwrap();

@@ -394,8 +394,6 @@ pub fn details<T: Serialize>(value: T) -> Option<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-
     use super::{
         AdminTaskCleanupAuditDetails, ConfigActionDetails, ConfigUpdateDetails, LoginAuditDetails,
         MailAuditDetails, TaskRetryAuditDetails, UserAuditDetails, UserSessionRevokeAuditDetails,

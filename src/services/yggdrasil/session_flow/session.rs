@@ -270,7 +270,10 @@ where
     let server_id_hash = sha256_hex(server_id.as_bytes());
     for upstream in weighted_forward_order(servers) {
         // No lock: the time leaves the database.
-        let checked_at = state.clock().now_unlocked(WaitBound::NoLock)?;
+        let checked_at = state
+            .clock()
+            .now_unlocked(WaitBound::NoLock)
+            .map_err(crate::errors::AsterError::from)?;
         tracing::debug!(
             upstream_id = upstream.id,
             upstream_name = %upstream.display_name,

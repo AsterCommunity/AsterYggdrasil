@@ -710,6 +710,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
             texture_id: stored.texture.id,
             texture_type: MinecraftTextureType::Skin,
         },
+        now,
     )
     .await
     .unwrap();

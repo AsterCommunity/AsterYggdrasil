@@ -10,7 +10,6 @@ pub async fn set_foreign_key_checks(
     enabled: bool,
 ) -> Result<(), sea_orm::DbErr> {
     use aster_forge_db::ExecuteSql as _;
-    use sea_orm::ConnectionTrait;
 
     let sql = match (db.get_database_backend(), enabled) {
         (sea_orm::DbBackend::Sqlite, true) => "PRAGMA foreign_keys=ON;",

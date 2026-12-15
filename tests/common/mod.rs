@@ -351,6 +351,7 @@ async fn build_state(
             purge_effects: aster_yggdrasil::services::commit_effects::EffectHandles::new(
                 Arc::clone(&cache),
                 handles.writer().clone(),
+                clock.clone(),
                 Arc::clone(&texture_storage),
             ),
             time_source: Arc::new(aster_forge_utils::time::SystemClock),

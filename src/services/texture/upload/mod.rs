@@ -216,6 +216,11 @@ where
             texture_id: wardrobe_texture.id,
             texture_type,
         },
+        // No lock: one upsert statement; waiting for the slot's writers only ages the stamp.
+        state
+            .clock()
+            .now_unlocked(TEXTURE_TRANSACTIONS)
+            .map_err(AsterError::from)?,
     )
     .await;
     let texture = match texture {
@@ -490,6 +495,7 @@ where
                         texture_type,
                         texture.id,
                         existing.texture_id,
+                        state.clock().now(&texture)?,
                     )
                     .await?
                     {
