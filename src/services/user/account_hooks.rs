@@ -15,8 +15,7 @@ use aster_forge_auth::accounts::lifecycle::{
 };
 use aster_forge_auth::accounts::{Account, AccountStore, AdminActor, DeletedAccount};
 use aster_forge_auth::flows::{
-    AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow,
-    PurgeStep,
+    AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow, PurgeStep,
 };
 use aster_forge_db::transaction::TransactionRef;
 use aster_forge_mail::MailOutboxCreate;

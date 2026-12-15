@@ -43,10 +43,7 @@ async fn acting_admin(
     req: &HttpRequest,
 ) -> Result<(SessionProof, audit::AuditRequestInfo)> {
     let admin = local::current_user(state, req).await?;
-    Ok((
-        admin.proof()?,
-        audit::AuditRequestInfo::from_request(req),
-    ))
+    Ok((admin.proof()?, audit::AuditRequestInfo::from_request(req)))
 }
 
 #[aster_forge_api_docs_macros::path(
