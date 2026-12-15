@@ -130,7 +130,7 @@ async fn a_vouched_sign_in_sets_the_session_and_links_the_subject() {
         flow::location(&resp),
         format!("http://localhost:8080{RETURN_PATH}?auth_redirect=login_success")
     );
-    assert!(common::extract_cookie(&resp, "aster_csrf").is_some());
+    assert!(common::extract_cookie(&resp, "ygg-csrf").is_some());
     let (_, access) = flow::assert_signed_in_redirect(&resp);
 
     let links = flow::links(&app, &access).await;

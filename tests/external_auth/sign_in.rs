@@ -130,13 +130,13 @@ async fn the_mail_step_confirms_only_in_the_starting_browser() {
 
     let elsewhere = flow::confirm_mail_step(&app, None, &pending, &token).await;
     assert_eq!(elsewhere.status(), 200);
-    assert!(common::extract_cookie(&elsewhere, "aster_access").is_none());
+    assert!(common::extract_cookie(&elsewhere, "ygg-access").is_none());
     let body: Value = test::read_body_json(elsewhere).await;
     assert_eq!(body["data"]["status"], "paste_in_starting_window");
 
     let resp = flow::confirm_mail_step(&app, Some(&sign_in.browser_cookie), &pending, &token).await;
     assert_eq!(resp.status(), 200);
-    assert!(common::extract_cookie(&resp, "aster_access").is_some());
+    assert!(common::extract_cookie(&resp, "ygg-access").is_some());
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["status"], "authenticated");
     assert_eq!(body["data"]["return_path"], RETURN_PATH);

@@ -11,10 +11,11 @@ use crate::common;
 pub const TEST_BROWSER_ORIGIN: &str = "http://localhost:8080";
 /// The address the callbacks come from.
 const PEER: &str = "127.0.0.1:12345";
-/// The external sign-in cookies' name before the per-sign-in suffix (no `__Host-` on HTTP).
-const SIGN_IN_COOKIE: &str = "aster_external_sign_in_";
-/// The mail step's app page in a mailed link.
-const MAILED_MAIL_STEP: &str = "/app/external-auth/confirm-email?pending=";
+/// The external sign-in cookies' name before the per-sign-in suffix: Forge's kind under the
+/// product's prefix (no `__Host-` on HTTP).
+const SIGN_IN_COOKIE: &str = "ygg-external-sign-in-";
+/// The mail step's app page in a mailed link: Forge's link URL, the secret first in the fragment.
+const MAILED_MAIL_STEP: &str = "/app/external-auth/confirm-email#token=";
 /// The mail step's app page, as the callback's redirect names it.
 const MAIL_STEP_PAGE: &str = "http://localhost:8080/app/external-auth/confirm-email?pending=";
 /// The link page, as the callback's redirect names it.
@@ -117,8 +118,8 @@ pub fn location<B>(resp: &ServiceResponse<B>) -> String {
 }
 
 fn assert_no_session<B>(resp: &ServiceResponse<B>) {
-    assert!(common::extract_cookie(resp, "aster_access").is_none());
-    assert!(common::extract_cookie(resp, "aster_refresh").is_none());
+    assert!(common::extract_cookie(resp, "ygg-access").is_none());
+    assert!(common::extract_cookie(resp, "ygg-refresh").is_none());
 }
 
 fn query_value(location: &str, name: &str) -> Option<String> {
@@ -149,8 +150,8 @@ pub fn assert_signed_in_redirect<B>(resp: &ServiceResponse<B>) -> (String, Strin
         location.contains("auth_redirect=login_success"),
         "not a signed-in redirect: {location}"
     );
-    let access = common::extract_cookie(resp, "aster_access").expect("the session is set");
-    assert!(common::extract_cookie(resp, "aster_refresh").is_some());
+    let access = common::extract_cookie(resp, "ygg-access").expect("the session is set");
+    assert!(common::extract_cookie(resp, "ygg-refresh").is_some());
     (location, access)
 }
 
@@ -208,8 +209,8 @@ pub async fn mailed_mail_step_link(
 ) -> Option<(String, String)> {
     common::flush_mail_outbox(state).await;
     let message = mailbox.last_message()?;
-    let pending = common::extract_token_from_mail_message(&message, MAILED_MAIL_STEP)?;
-    let token = common::extract_token_from_mail_message(&message, "&token=")?;
+    let token = common::extract_token_from_mail_message(&message, MAILED_MAIL_STEP)?;
+    let pending = common::extract_token_from_mail_message(&message, "&pending=")?;
     Some((pending, token))
 }
 

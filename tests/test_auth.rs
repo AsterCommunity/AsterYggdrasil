@@ -47,10 +47,10 @@ macro_rules! login_session {
             .to_request();
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "login should return 200");
-        let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
+        let access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
         let refresh =
-            common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-        let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
+            common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
+        let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("csrf cookie missing");
         (access, refresh, csrf)
     }};
 }
@@ -67,9 +67,9 @@ macro_rules! login_session_with_body {
             .to_request();
         let resp = test::call_service(&$app, req).await;
         let status = resp.status();
-        let access = common::extract_cookie(&resp, "aster_access");
-        let refresh = common::extract_cookie(&resp, "aster_refresh");
-        let csrf = common::extract_cookie(&resp, "aster_csrf");
+        let access = common::extract_cookie(&resp, "ygg-access");
+        let refresh = common::extract_cookie(&resp, "ygg-refresh");
+        let csrf = common::extract_cookie(&resp, "ygg-csrf");
         let body: Value = test::read_body_json(resp).await;
         (status, body, access, refresh, csrf)
     }};
@@ -140,7 +140,7 @@ where
 }
 
 fn access_and_csrf_cookie_header(access_token: &str, csrf_token: &str) -> String {
-    format!("aster_access={access_token}; aster_csrf={csrf_token}")
+    format!("ygg-access={access_token}; ygg-csrf={csrf_token}")
 }
 
 fn configure_passkey_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
@@ -535,7 +535,7 @@ async fn register_skips_activation_when_activation_is_disabled() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert!(
-        common::extract_cookie(&resp, "aster_access").is_some(),
+        common::extract_cookie(&resp, "ygg-access").is_some(),
         "non-activation registration should issue session cookies"
     );
     let body: Value = test::read_body_json(resp).await;
@@ -807,7 +807,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 201);
     assert!(
-        common::extract_cookie(&resp, "aster_access").is_none(),
+        common::extract_cookie(&resp, "ygg-access").is_none(),
         "accepting an invitation should not issue auth cookies"
     );
     let body: Value = test::read_body_json(resp).await;
@@ -910,9 +910,9 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
-    let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
+    let access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
+    let refresh = common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
+    let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("csrf cookie missing");
     assert!(!access.is_empty());
     assert!(!refresh.is_empty());
     assert!(!csrf.is_empty());
@@ -928,7 +928,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let access_cookie = resp
         .response()
         .cookies_0_18()
-        .find(|cookie| cookie.name() == "aster_access")
+        .find(|cookie| cookie.name() == "ygg-access")
         .expect("access cookie missing");
     assert_eq!(access_cookie.path(), Some("/"));
     assert_eq!(access_cookie.same_site(), Some(SameSite::Lax));
@@ -937,7 +937,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let refresh_cookie = resp
         .response()
         .cookies_0_18()
-        .find(|cookie| cookie.name() == "aster_refresh")
+        .find(|cookie| cookie.name() == "ygg-refresh")
         .expect("refresh cookie missing");
     assert_eq!(refresh_cookie.path(), Some("/api/v1/auth"));
     assert_eq!(refresh_cookie.same_site(), Some(SameSite::Lax));
@@ -946,7 +946,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let csrf_cookie = resp
         .response()
         .cookies_0_18()
-        .find(|cookie| cookie.name() == "aster_csrf")
+        .find(|cookie| cookie.name() == "ygg-csrf")
         .expect("csrf cookie missing");
     assert_eq!(csrf_cookie.path(), Some("/"));
     assert_eq!(csrf_cookie.same_site(), Some(SameSite::Lax));
@@ -977,9 +977,9 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
-    let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
+    let access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
+    let refresh = common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
+    let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("csrf cookie missing");
 
     let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
@@ -1001,11 +1001,11 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let rotated_access =
-        common::extract_cookie(&resp, "aster_access").expect("rotated access cookie missing");
+        common::extract_cookie(&resp, "ygg-access").expect("rotated access cookie missing");
     let rotated_refresh =
-        common::extract_cookie(&resp, "aster_refresh").expect("rotated refresh cookie missing");
+        common::extract_cookie(&resp, "ygg-refresh").expect("rotated refresh cookie missing");
     let rotated_csrf =
-        common::extract_cookie(&resp, "aster_csrf").expect("rotated csrf cookie missing");
+        common::extract_cookie(&resp, "ygg-csrf").expect("rotated csrf cookie missing");
     assert!(!rotated_access.is_empty());
     assert_ne!(rotated_refresh, refresh);
     assert_ne!(rotated_csrf, csrf);
@@ -1043,15 +1043,15 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
-        common::extract_cookie(&resp, "aster_access").as_deref(),
+        common::extract_cookie(&resp, "ygg-access").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_refresh").as_deref(),
+        common::extract_cookie(&resp, "ygg-refresh").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_csrf").as_deref(),
+        common::extract_cookie(&resp, "ygg-csrf").as_deref(),
         Some("")
     );
     let body: Value = test::read_body_json(resp).await;
@@ -1167,8 +1167,8 @@ async fn auth_passkey_register_login_and_replay_protection() {
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 200);
-    let login_access = common::extract_cookie(&resp, "aster_access").unwrap();
-    let login_refresh = common::extract_cookie(&resp, "aster_refresh").unwrap();
+    let login_access = common::extract_cookie(&resp, "ygg-access").unwrap();
+    let login_refresh = common::extract_cookie(&resp, "ygg-refresh").unwrap();
     assert!(!login_access.is_empty());
     assert!(!login_refresh.is_empty());
     let body: Value = test::read_body_json(resp).await;
@@ -1215,7 +1215,7 @@ async fn auth_passkey_conditional_login_preserves_mediation() {
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 200);
-    assert!(common::extract_cookie(&resp, "aster_access").is_some());
+    assert!(common::extract_cookie(&resp, "ygg-access").is_some());
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::Success.as_str());
 }
@@ -1269,7 +1269,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 403);
-    assert!(common::extract_cookie(&resp, "aster_access").is_none());
+    assert!(common::extract_cookie(&resp, "ygg-access").is_none());
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(
         body["code"],
@@ -1589,15 +1589,15 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
-        common::extract_cookie(&resp, "aster_access").as_deref(),
+        common::extract_cookie(&resp, "ygg-access").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_refresh").as_deref(),
+        common::extract_cookie(&resp, "ygg-refresh").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_csrf").as_deref(),
+        common::extract_cookie(&resp, "ygg-csrf").as_deref(),
         Some("")
     );
 
@@ -1898,7 +1898,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     // rotated session is still limited to the password change.
     assert_eq!(resp.status(), 200);
     let rotated_access =
-        common::extract_cookie(&resp, "aster_access").expect("rotated access cookie missing");
+        common::extract_cookie(&resp, "ygg-access").expect("rotated access cookie missing");
     let (_, restriction) = live_session(&state, &rotated_access)
         .await
         .expect("the rotated session is live");
@@ -1954,7 +1954,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let new_access =
-        common::extract_cookie(&resp, "aster_access").expect("new access cookie missing");
+        common::extract_cookie(&resp, "ygg-access").expect("new access cookie missing");
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["status"], "authenticated");
 
@@ -2164,8 +2164,8 @@ async fn auth_change_password_enforces_new_password_boundaries() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    access = common::extract_cookie(&resp, "aster_access").expect("new access cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("new csrf cookie missing");
+    access = common::extract_cookie(&resp, "ygg-access").expect("new access cookie missing");
+    let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("new csrf cookie missing");
 
     let req = crate::common::request::put()
         .uri("/api/v1/auth/password")

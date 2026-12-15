@@ -402,7 +402,7 @@ pub fn access_cookie_header(access_token: impl AsRef<str>) -> String {
     let access_token = access_token.as_ref();
     let csrf_token = csrf_token_for(access_token);
     pin_csrf_token_for_current_thread(access_token, &csrf_token);
-    format!("aster_access={access_token}; aster_csrf={csrf_token}")
+    format!("ygg-access={access_token}; ygg-csrf={csrf_token}")
 }
 
 pub fn refresh_cookie_header(
@@ -412,7 +412,7 @@ pub fn refresh_cookie_header(
     let refresh_token = refresh_token.as_ref();
     let csrf_token = csrf_token.as_ref();
     pin_csrf_token_for_current_thread(refresh_token, csrf_token);
-    format!("aster_refresh={refresh_token}; aster_csrf={csrf_token}")
+    format!("ygg-refresh={refresh_token}; ygg-csrf={csrf_token}")
 }
 
 pub fn access_and_refresh_cookie_header(
@@ -425,7 +425,7 @@ pub fn access_and_refresh_cookie_header(
     let csrf_token = csrf_token.as_ref();
     pin_csrf_token_for_current_thread(access_token, csrf_token);
     pin_csrf_token_for_current_thread(refresh_token, csrf_token);
-    format!("aster_access={access_token}; aster_refresh={refresh_token}; aster_csrf={csrf_token}")
+    format!("ygg-access={access_token}; ygg-refresh={refresh_token}; ygg-csrf={csrf_token}")
 }
 
 pub fn csrf_header(csrf_token: impl AsRef<str>) -> (&'static str, String) {
@@ -472,6 +472,10 @@ pub fn csrf_header_for(session_token: impl AsRef<str>) -> (&'static str, String)
     csrf_header(csrf_token_for(session_token))
 }
 
+/// The value of the cookie `name` a response sets, under Forge's name for it (`ygg-access`,
+/// `ygg-refresh`, `ygg-csrf`, or an external sign-in's), with or without the `__Host-` prefix an
+/// HTTPS origin adds. Reading a session cookie also remembers the session's CSRF token for
+/// [`csrf_header_for`].
 pub fn extract_cookie<B>(resp: &actix_web::dev::ServiceResponse<B>, name: &str) -> Option<String> {
     let value = resp
         .headers()
@@ -480,11 +484,12 @@ pub fn extract_cookie<B>(resp: &actix_web::dev::ServiceResponse<B>, name: &str) 
         .find_map(|raw| {
             raw.split(';')
                 .next()
+                .map(|pair| pair.trim_start_matches("__Host-"))
                 .and_then(|pair| pair.strip_prefix(&format!("{name}=")))
                 .map(str::to_string)
         })?;
 
-    if matches!(name, "aster_access" | "aster_refresh")
+    if matches!(name, "ygg-access" | "ygg-refresh")
         && let Some(csrf_token) = resp
             .headers()
             .get_all(actix_web::http::header::SET_COOKIE)
@@ -492,7 +497,8 @@ pub fn extract_cookie<B>(resp: &actix_web::dev::ServiceResponse<B>, name: &str) 
             .find_map(|raw| {
                 raw.split(';')
                     .next()
-                    .and_then(|pair| pair.strip_prefix("aster_csrf="))
+                    .map(|pair| pair.trim_start_matches("__Host-"))
+                    .and_then(|pair| pair.strip_prefix("ygg-csrf="))
                     .map(str::to_string)
             })
     {
@@ -685,7 +691,7 @@ macro_rules! setup_admin {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "admin setup should return 200");
         let access_token =
-            $crate::common::extract_cookie(&resp, "aster_access").expect("admin setup access cookie missing");
+            $crate::common::extract_cookie(&resp, "ygg-access").expect("admin setup access cookie missing");
         let body: Value = test::read_body_json(resp).await;
         assert!(body["data"]["expires_in"].is_number());
         access_token
@@ -712,7 +718,7 @@ macro_rules! register_user {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "register should return 200");
         let access_token =
-            $crate::common::extract_cookie(&resp, "aster_access").expect("register access cookie missing");
+            $crate::common::extract_cookie(&resp, "ygg-access").expect("register access cookie missing");
         let body: Value = test::read_body_json(resp).await;
         assert!(body["data"]["expires_in"].is_number());
         access_token
@@ -737,7 +743,7 @@ macro_rules! login_user {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "login should return 200");
         let access_token =
-            $crate::common::extract_cookie(&resp, "aster_access").expect("login access cookie missing");
+            $crate::common::extract_cookie(&resp, "ygg-access").expect("login access cookie missing");
         let body: Value = test::read_body_json(resp).await;
         assert!(body["data"]["expires_in"].is_number());
         access_token
@@ -774,9 +780,9 @@ macro_rules! register_and_login {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "login should return 200");
         let access =
-            $crate::common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
+            $crate::common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
         let refresh =
-            $crate::common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
+            $crate::common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
         (access, refresh)
     }};
 }

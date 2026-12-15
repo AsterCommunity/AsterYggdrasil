@@ -101,7 +101,7 @@ async fn a_new_address_creates_the_account_after_confirmation() {
     let at = to_mail_step(&app, &mock, &key).await;
     let token = mailed(&app, &state, &mailbox, &at, "new-player@example.com").await;
     let resp = flow::confirm_mail_step(&app, Some(&at.browser_cookie), &at.pending, &token).await;
-    let access = common::extract_cookie(&resp, "aster_access").expect("signed in");
+    let access = common::extract_cookie(&resp, "ygg-access").expect("signed in");
     assert_eq!(status_of(resp).await, "authenticated");
     let account = flow::current_user(&app, &access).await;
     assert_eq!(account["email"], "new-player@example.com");
@@ -109,7 +109,7 @@ async fn a_new_address_creates_the_account_after_confirmation() {
 
     // The link is used: a second confirmation does nothing.
     let replay = flow::confirm_mail_step(&app, Some(&at.browser_cookie), &at.pending, &token).await;
-    assert!(common::extract_cookie(&replay, "aster_access").is_none());
+    assert!(common::extract_cookie(&replay, "ygg-access").is_none());
     server.stop(true).await;
 }
 
@@ -132,7 +132,7 @@ async fn a_confirmed_address_of_an_account_asks_its_owner_to_link() {
     let at = to_mail_step(&app, &mock, &key).await;
     let token = mailed(&app, &state, &mailbox, &at, "owner@example.com").await;
     let resp = flow::confirm_mail_step(&app, Some(&at.browser_cookie), &at.pending, &token).await;
-    assert!(common::extract_cookie(&resp, "aster_access").is_none());
+    assert!(common::extract_cookie(&resp, "ygg-access").is_none());
     assert_eq!(status_of(resp).await, "sign_in_to_link");
 
     // The owner signs in with the password, then links on the link page.
@@ -148,7 +148,7 @@ async fn a_confirmed_address_of_an_account_asks_its_owner_to_link() {
         .to_request();
     let login = test::call_service(&app, req).await;
     assert_eq!(login.status(), 200);
-    let owner = common::extract_cookie(&login, "aster_access").expect("the owner signed in");
+    let owner = common::extract_cookie(&login, "ygg-access").expect("the owner signed in");
     let linked = flow::complete_link(&app, &owner, &at.browser_cookie, &at.pending).await;
     assert_eq!(linked.status(), 200);
     assert_eq!(flow::links(&app, &owner).await.len(), 1);

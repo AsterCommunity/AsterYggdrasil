@@ -63,7 +63,7 @@ where
 {
     let resp = test::call_service(app, req).await;
     let status = resp.status().as_u16();
-    let access = crate::common::extract_cookie(&resp, "aster_access");
+    let access = crate::common::extract_cookie(&resp, "ygg-access");
     let bytes = test::read_body(resp).await;
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     Answer {
