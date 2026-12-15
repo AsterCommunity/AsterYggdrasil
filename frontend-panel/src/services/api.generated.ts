@@ -13711,10 +13711,8 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /** @description What the link page shows about a pending sign-in. */
                         data?: {
-                            /** @description Whether that address belongs to another account here. */
-                            address_has_another_account: boolean;
-                            /** @description Its address, only when the provider reported it verified. */
-                            email?: string | null;
+                            /** @description The address the provider reported verified, and whether another account here has it. */
+                            address: components["schemas"]["ExternalLinkAddress"];
                             /** @description The external account: its login, else its id at the provider. */
                             external_account: string;
                             /** @description The provider's name. */
