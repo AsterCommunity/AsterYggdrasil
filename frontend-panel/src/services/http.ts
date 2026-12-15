@@ -8,7 +8,7 @@ import axios, { AxiosHeaders } from "axios";
 import { config } from "@/config/app";
 import { skipTokenRefreshApiPaths } from "@/router/routePaths";
 import type { ApiResponse, AsterErrorCode } from "@/types/api";
-import { CSRF_HEADER_NAME, getCsrfToken } from "./csrf";
+import { CSRF_HEADER_NAME, getCsrfToken, hasCsrfCookieName } from "./csrf";
 
 type FrontendTransportErrorCode = "network_error" | "request_timeout";
 export type ApiClientErrorCode = AsterErrorCode | FrontendTransportErrorCode;
@@ -319,9 +319,19 @@ function createApi(axiosClient: AxiosInstance) {
 	};
 }
 
-function attachCsrfHeader(request: InternalAxiosRequestConfig) {
+async function attachCsrfHeader(request: InternalAxiosRequestConfig) {
+	if (!isUnsafeMethod(request.method)) return request;
+	// The CSRF cookie's name comes only from the frontend config, which loads
+	// next to the session bootstrap: an unsafe request (a refresh included)
+	// waits for it instead of going out without the header and being refused.
+	if (!hasCsrfCookieName()) {
+		const { useFrontendConfigStore } = await import(
+			"@/stores/frontendConfigStore"
+		);
+		await useFrontendConfigStore.getState().load();
+	}
 	const csrfToken = getCsrfToken();
-	if (!csrfToken || !isUnsafeMethod(request.method)) return request;
+	if (!csrfToken) return request;
 	const csrfHeaderName = CSRF_HEADER_NAME;
 	if (!hasHeader(request.headers, csrfHeaderName)) {
 		setHeader(request, csrfHeaderName, csrfToken);

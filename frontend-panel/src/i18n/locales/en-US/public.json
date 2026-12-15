@@ -442,7 +442,7 @@
 		"cardDescriptionEmail": "{{email}} was invited to join this server.",
 		"cardDescriptionExpiresAt": "The invitation expires at",
 		"loading": "Checking invitation",
-		"invalid": "Invitation token is missing.",
+		"invalid": "This invitation link is incomplete: open the whole link from the mail.",
 		"accept": "Accept invitation",
 		"accepting": "Creating account...",
 		"accepted": "Account created",

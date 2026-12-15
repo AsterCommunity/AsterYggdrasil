@@ -78,9 +78,11 @@ export function UserInvitationsTableRow({
 			<TableCell>
 				<div className="min-w-0">
 					<div className="space-y-1">
-						<div className="truncate font-medium text-foreground">
-							{invitation.email}
-						</div>
+						{invitation.email ? (
+							<div className="truncate font-medium text-foreground">
+								{invitation.email}
+							</div>
+						) : null}
 						{invitation.accepted_user_id ? (
 							<div className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
 								{t("admin.users.invitationAcceptedUser", {

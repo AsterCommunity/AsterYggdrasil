@@ -16,10 +16,10 @@ const OTHER_SITE: &str = "https://other.example.net";
 const SETUP: &str = "/api/v1/auth/setup";
 const REGISTER: &str = "/api/v1/auth/register";
 const ACTIVATE: &str = "/api/v1/auth/register/activate";
-const ACTIVATION_LINK: &str = "/app/activate?token=";
+const ACTIVATION_LINK: &str = "/app/activate#token=";
 const RESET_REQUEST: &str = "/api/v1/auth/password/reset/request";
 const RESET_CONFIRM: &str = "/api/v1/auth/password/reset/confirm";
-const RESET_LINK: &str = "/app/reset-password?token=";
+const RESET_LINK: &str = "/app/reset-password#token=";
 const NEW_PASSWORD: &str = "new-password-5678";
 
 fn account(username: &str, email: &str) -> Value {
@@ -73,7 +73,7 @@ where
 
 #[actix_web::test]
 async fn setup_from_another_site_is_refused_and_writes_nothing() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let mut body = account("admin", "admin@example.com");
     body["public_site_url"] = json!(OTHER_SITE);
@@ -104,7 +104,7 @@ async fn setup_from_another_site_is_refused_and_writes_nothing() {
 
 #[actix_web::test]
 async fn setup_naming_no_source_signs_in() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
 
     let admin = post(&app, SETUP, None, account("admin", "admin@example.com")).await;
@@ -115,7 +115,7 @@ async fn setup_naming_no_source_signs_in() {
 
 #[actix_web::test]
 async fn a_registration_that_signs_in_from_another_site_is_refused_and_writes_nothing() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
 
@@ -133,7 +133,7 @@ async fn a_registration_that_signs_in_from_another_site_is_refused_and_writes_no
 
 #[actix_web::test]
 async fn a_registration_naming_no_source_signs_in() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
 
@@ -150,7 +150,7 @@ async fn a_registration_naming_no_source_signs_in() {
 
 #[actix_web::test]
 async fn the_first_registration_is_checked_even_with_activation_on() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     // The instance's first account becomes its administrator and signs in at once, activation
     // or not: it is setup by another door.
@@ -175,7 +175,7 @@ async fn the_first_registration_is_checked_even_with_activation_on() {
 
 #[actix_web::test]
 async fn a_registration_awaiting_activation_is_not_checked() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     set_config(
@@ -204,7 +204,7 @@ async fn a_registration_awaiting_activation_is_not_checked() {
 
 #[actix_web::test]
 async fn an_activation_from_another_site_is_refused_and_keeps_its_link() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     set_config(
@@ -241,7 +241,7 @@ async fn an_activation_from_another_site_is_refused_and_keeps_its_link() {
 
 #[actix_web::test]
 async fn a_reset_from_another_site_is_refused_and_keeps_the_password_and_its_link() {
-    let state = crate::common::setup().await;
+    let state = super::setup_site().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
     register(&app, "reset_user", "reset@example.org").await;

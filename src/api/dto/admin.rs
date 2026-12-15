@@ -13,6 +13,7 @@ use crate::services::auth::external::{
     UpdateExternalAuthProviderInput,
 };
 use crate::services::ops::config::ConfigActionType;
+use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
@@ -21,8 +22,8 @@ use aster_forge_config::system::ConfigValue;
 use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
-    external_auth::ExternalAuthProviderOptions, permission::PermissionId, task::BackgroundTaskKind,
-    task::BackgroundTaskStatus, user::UserBanStatus, user::UserRole, user::UserStatus,
+    external_auth::ExternalAuthProviderOptions, permission::PermissionId, user::UserBanStatus,
+    user::UserRole, user::UserStatus,
     yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardServerSortBy,
 };
 
@@ -70,8 +71,7 @@ pub struct RemovedCountResponse {
     pub removed: u64,
 }
 
-/// Cursor query for the admin background task list, ordered by update time
-/// with id as tie breaker.
+/// Cursor query for the admin background task list, newest first.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(
     all(debug_assertions, feature = "openapi"),
@@ -82,9 +82,7 @@ pub struct AdminTaskListQuery {
     pub kind: Option<BackgroundTaskKind>,
     /// Optional task status filter.
     pub status: Option<BackgroundTaskStatus>,
-    /// Cursor: update timestamp of the last item on the previous page.
-    pub after_updated_at: Option<DateTime<Utc>>,
-    /// Cursor: id of the last item, used as a stable tie breaker.
+    /// Cursor: id of the last item on the previous page.
     pub after_id: Option<i64>,
 }
 

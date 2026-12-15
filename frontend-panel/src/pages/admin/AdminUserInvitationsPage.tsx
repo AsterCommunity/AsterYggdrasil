@@ -18,7 +18,6 @@ import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
-import { useClipboard } from "@/hooks/useClipboard";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useCursorList } from "@/hooks/useCursorList";
 import {
@@ -73,7 +72,7 @@ function inviteReducer(state: InviteState, action: InviteAction): InviteState {
 			return {
 				...state,
 				createdInvitation: action.invitation,
-				form: { email: action.invitation.email },
+				form: { email: action.invitation.email ?? "" },
 			};
 		case "email":
 			return {
@@ -109,8 +108,6 @@ export default function AdminUserInvitationsPage() {
 	const { pending: inviting, runWithPending } = usePendingAction();
 	const { pendingId: revokingInvitationId, runWithPending: runRevocation } =
 		usePendingId<number>();
-	const { copy } = useClipboard();
-
 	usePageTitle(t("admin.users.invitationsTitle"));
 
 	const { query, setQuery } = useManagedListQueryState<{
@@ -227,18 +224,6 @@ export default function AdminUserInvitationsPage() {
 		[],
 	);
 
-	const copyInvitationLink = useCallback(
-		async (value: string) => {
-			if (!value) return;
-			if (await copy(value)) {
-				toast.success(t("common.copied"));
-			} else {
-				toast.error(t("errors.unexpected_error"));
-			}
-		},
-		[copy, t],
-	);
-
 	async function createInvitation(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const parsed = inviteUserSchema.safeParse({
@@ -317,7 +302,6 @@ export default function AdminUserInvitationsPage() {
 				inviting={inviting}
 				createdInvitation={inviteState.createdInvitation}
 				onFieldChange={(value) => dispatchInvite({ type: "email", value })}
-				onCopyLink={(value) => void copyInvitationLink(value)}
 				onSubmit={(event) => void createInvitation(event)}
 				onOpenChange={(open) => {
 					if (open) {

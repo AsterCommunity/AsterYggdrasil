@@ -41,7 +41,6 @@ mail-outbox-dispatch
 system-health-check
 com.astercosm.forge.auth.upkeep
 com.astercosm.forge.auth.external.upkeep
-yggdrasil-token-cleanup
 task-cleanup
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
@@ -53,7 +52,7 @@ com.astercosm.forge.mail.upkeep
 
 Yggdrasil 相关任务：
 
-- `yggdrasil-token-cleanup`: 删除过期或已吊销 token。
+- `com.astercosm.forge.auth.upkeep`(AsterForge):删除已结束的会话和过期或已吊销的启动器 token。
 - `yggdrasil-storage-consistency-check`: 检查 texture DB 记录指向的对象是否缺失，以及 object storage key 是否仍匹配记录的 hash。
 - `yggdrasil-texture-cleanup`: 删除 storage 中没有 DB 引用的孤儿对象。
 

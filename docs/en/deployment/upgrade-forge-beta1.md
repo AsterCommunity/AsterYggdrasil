@@ -15,9 +15,11 @@ This release moves accounts, sessions, mail, audit, configuration and background
 ## What changes for users
 
 - **Everyone signs in again**, in the panel and in every launcher. Earlier panel sessions and launcher tokens no longer work.
-- **Pending links are void.** Activation, password reset and email change links mailed before the upgrade stop working; request new ones. A pending email change is dropped: change the address again. An account still awaiting activation asks for a new activation mail.
-- **Pending invitations are cleared.** Unsent invitation mails are dropped. Send the invitations again.
-- **Invited accounts start as assumed.** An account created by accepting an invitation has an assumed address, not a confirmed one (the users list shows its email standing as "assumed").
+- **Pending links are void.** Activation, password reset and email change links mailed before the upgrade stop working, and such mails not sent yet are dropped; request new ones. A pending email change is dropped: change the address again. An account still awaiting activation asks for a new activation mail.
+- **Unaccepted invitations are voided on upgrade.** Their unsent mails are dropped too. Administrators re-send them.
+- **Invitations are mailed only.** The invitation link goes to the invited address and nowhere else; the admin panel no longer shows a link to copy. Without mail delivery (`mail.not_configured`) or `public_site_url` (`config.public_site_url_required`), inviting is refused: configure both before inviting.
+- **Invited accounts start with a proven address.** Only the mail to the address carried the link, so accepting it proves the address.
+- **Mailed links need the public site URL.** Activation, reset, email change and invitation links point at the configured `public_site_url` the request names, with their secret in the URL's fragment (`#token=…`). Without `public_site_url`, these flows answer `500 config.public_site_url_required`.
 - **External sign-ins in progress restart.**
 - **Usernames are lowercase.** `CarolCrafts` and `carolcrafts` are the same name; both sign in.
 - **Activation takes the password.** The activation link opens a page that asks for the account's password and signs in.
@@ -30,7 +32,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Sign-in refusals are one answer.** A wrong password, an unknown account, a disabled account and one awaiting activation all answer "invalid credentials".
 - **Login backoff counts per account name and client source.** Repeated failures from one source (one IPv4 address, or one IPv6 /64) no longer slow down sign-ins from other sources. The per-username limit in front of the launcher `authenticate` still applies across sources.
 - **Legacy password hashes are upgraded** at the next sign-in.
-- **Without mail delivery, mail-only actions are not offered.** While no SMTP host and from address are configured, the sign-in page has no "forgot password" link, the reset page says a reset by mail is unavailable (ask an administrator for a temporary password), and account settings hide the email change (cancelling a change started earlier stays).
+- **Without mail delivery, mail-only actions are not offered.** While no SMTP host and from address are configured, or no `public_site_url` for a mailed link to point at, the sign-in page has no "forgot password" link, the reset page says a reset by mail is unavailable (ask an administrator for a temporary password), and account settings hide the email change (cancelling a change started earlier stays).
 
 ## What changes for administrators
 
@@ -76,5 +78,5 @@ Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot
 
 - Sign in again as an administrator and check the settings page.
 - Back up `config.toml` (it now holds `[secrets] master_key`) together with the database.
-- Re-send pending invitations.
+- Re-send the invitations that were not accepted yet (they were voided).
 - Tell users to sign in again in their launchers.

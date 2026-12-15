@@ -190,7 +190,7 @@ describe("LoginPage", () => {
 	});
 
 	it("hides the password reset link when the site sends no mail", async () => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
 		renderLoginPage();
 
 		expect(await screen.findByLabelText("login.password")).toBeInTheDocument();

@@ -53,7 +53,7 @@ describe("ActivateAccountPage", () => {
 	});
 
 	it("activates with the link and the password, then signs in", async () => {
-		renderPage("/app/activate?token=activation-token");
+		renderPage("/app/activate#token=activation-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -76,7 +76,7 @@ describe("ActivateAccountPage", () => {
 	});
 
 	it("keeps the button disabled until a password is entered", async () => {
-		renderPage("/app/activate?token=activation-token");
+		renderPage("/app/activate#token=activation-token");
 
 		expect(
 			await screen.findByRole("button", { name: "Activate and sign in" }),
@@ -87,7 +87,7 @@ describe("ActivateAccountPage", () => {
 		authServiceMock.activateAccount.mockRejectedValueOnce(
 			new ApiError("auth.link_not_valid", "the link is not valid any more"),
 		);
-		renderPage("/app/activate?token=spent-token");
+		renderPage("/app/activate#token=spent-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -107,7 +107,7 @@ describe("ActivateAccountPage", () => {
 		authServiceMock.activateAccount.mockRejectedValueOnce(
 			new ApiError("auth.credentials_failed", "invalid credentials"),
 		);
-		renderPage("/app/activate?token=activation-token");
+		renderPage("/app/activate#token=activation-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "wrong-password" },

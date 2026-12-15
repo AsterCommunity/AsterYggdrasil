@@ -128,33 +128,21 @@ Do not wrap validation, authorization, protocol, or business-state failures as d
 
 ## Background Tasks
 
-The task system lives in `src/services/task_service/` and `src/runtime/tasks.rs`.
+Background tasks run on AsterForge's task queue (`aster_forge_tasks::TaskQueue`): Forge owns the table (`aster_forge_tasks`), the claim, leases and heartbeats, retries, cancellation and retention. Yggdrasil's side is in `src/services/ops/task/` (the kinds, the request-path ensure, the admin API) and `src/runtime/tasks.rs` (the consumers and the queue's upkeep).
 
-The persisted `BackgroundTaskKind` currently remains `system_runtime`. Concrete system work is distinguished by `SystemRuntimeTaskKind`, currently:
+The one kind is `texture_preview_generate` (`TexturePreview`): a `TaskKind` plus a `TaskHandler` on the lane `fallback`, three attempts, retrying only database and storage outages. The preview endpoint queues it with `TaskQueue::ensure`, which keeps at most one live task per hash and render variant. Forge's own kinds (the account purge) run on `TaskLaneName::MAINTENANCE`. Each lane runs at most `background_task_max_concurrency` tasks per process and as many in the cluster; the consumers poll every `background_task_dispatch_interval_secs`, backing off to `background_task_dispatch_idle_max_interval_secs` when idle.
 
-- `background-task-dispatch`
-- `system-health-check`
-- `auth-session-cleanup`
-- `mail-outbox-dispatch`
-- `task-cleanup`
-- `yggdrasil-token-cleanup`
-- `yggdrasil-storage-consistency-check`
-- `yggdrasil-texture-cleanup`
+The scheduled maintenance tasks register in AsterForge's leased group in `src/runtime/tasks.rs`; their run status is AsterForge's scheduled task catalog (`ScheduledTaskDbStore::statuses`), which the admin overview reads. Audit log, mail outbox and finished-task cleanup are AsterForge's upkeep tasks in the same group (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`, `com.astercosm.forge.tasks.upkeep`), with the retentions `audit_log_retention_days`, `mail_outbox_retention_days` and `task_retention_days`; so is the account flows' cleanup of ended sessions, launcher tokens and expired links (`com.astercosm.forge.auth.upkeep`), and the external sign-in's cleanup of expired flows (`com.astercosm.forge.auth.external.upkeep`).
 
-The scheduled maintenance tasks register in AsterForge's leased group in `src/runtime/tasks.rs`; their run status is AsterForge's scheduled task catalog (`ScheduledTaskDbStore::statuses`), which the admin overview reads. Audit log and mail outbox cleanup are AsterForge's upkeep tasks in the same group (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`), and so are the expired external sign-in flows (`com.astercosm.forge.auth.external.upkeep`), with the retentions `audit_log_retention_days` and `mail_outbox_retention_days`.
-
-Admin APIs can list, retry, and clean up tasks; there is no ordinary user task API right now. If a domain task kind is added, define its payload/result types, registry entry, retry classification, initial steps, presentation, visibility rules, and tests together.
+Admin APIs can list, retry, cancel and clean up tasks; there is no ordinary user task API right now. To add a kind, implement `TaskKind` and `TaskHandler` (payload, output, steps, lane, attempts, failure classification), queue it with `enqueue_in` in the business transaction and call `wake()` after the commit, add it to `BackgroundTaskKind` and the admin presentation, and register its handler on its lane in `task_consumers`.
 
 Key contracts:
 
-- Claiming is token-fenced with `processing_token`.
-- Workers renew leases through heartbeat updates.
-- Stale workers must not overwrite a newer lease.
-- Graceful shutdown releases processing work back to `retry` without spending retry budget or writing business failure details.
+- A task runs at least once, not exactly once: a lost lease or a crash before the outcome commits runs the handler again, so its effects are idempotent or committed with the outcome in `on_finished_in`.
+- A handler stops when `TaskContext` tells it to (`ctx.ensure_active()?`); Forge decides from its own lease guard what the stop means.
 - Task presentation uses stable message codes so the frontend does not parse task payloads or result blobs.
-- Add task integration tests for claim, retry, cleanup, and shutdown behavior when changing dispatch semantics.
 
-Mail outbox delivery is also a system runtime task. See [Mail Runtime Extension](./mail-runtime.md) for the concrete extension rules.
+Mail outbox delivery runs on AsterForge's mail outbox component. See [Mail Runtime Extension](./mail-runtime.md) for the concrete extension rules.
 
 Yggdrasil/authlib-injector protocol endpoints, authentication, error shapes, the Minecraft services compatibility layer, and test expectations are covered in [Yggdrasil API Implementation](./yggdrasil-api.md).
 

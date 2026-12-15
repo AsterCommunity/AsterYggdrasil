@@ -98,7 +98,7 @@ async fn has_table(db: &DatabaseConnection, table: &str) -> bool {
 async fn seeded_database_imports_the_infrastructure_tables() {
     let db = seeded_database().await;
     let audit_before = audit(&db, "audit_logs").await;
-    let config_before = config(&db, "system_config").await;
+    let mut config_before = config(&db, "system_config").await;
     let outbox_before = outbox(&db, "mail_outbox").await;
     assert_eq!(audit_before.len(), 140, "MANIFEST §12");
     assert_eq!(config_before.len(), 106, "MANIFEST §13");
@@ -114,6 +114,7 @@ async fn seeded_database_imports_the_infrastructure_tables() {
         "mail_outbox",
         "runtime_leases",
         "scheduled_tasks",
+        "background_tasks",
     ] {
         assert!(!has_table(&db, legacy).await, "{legacy} is dropped");
     }
@@ -131,6 +132,16 @@ async fn seeded_database_imports_the_infrastructure_tables() {
         config_after.remove("mail_outbox_retention_days").as_deref(),
         Some("0"),
         "an existing installation keeps its outbox rows"
+    );
+    // The finished-task retention moves from 24 hours to 1 day
+    // (`m20261210_000007_import_background_tasks`).
+    assert_eq!(
+        config_before.remove("task_retention_hours").as_deref(),
+        Some("24")
+    );
+    assert_eq!(
+        config_after.remove("task_retention_days").as_deref(),
+        Some("1")
     );
     let signing_key = SealedSetting::SignaturePrivateKey.key();
     let sealed = config_after.remove(signing_key).unwrap();
@@ -169,13 +180,13 @@ async fn seeded_database_imports_the_infrastructure_tables() {
         );
     }
 
-    // §11: the processing row (12) and the unsent invitations (11, 13) are dropped; every other
-    // row keeps its status, attempts, schedule and payload.
+    // §11: the processing row (12) and the unsent link mails (invitations 11 and 13, Kate's
+    // reset 14) are dropped; every other row keeps its status, attempts, schedule and payload.
     let kept: Vec<_> = outbox_before
         .into_iter()
-        .filter(|row| !matches!(row[0].as_deref(), Some("11" | "12" | "13")))
+        .filter(|row| !matches!(row[0].as_deref(), Some("11" | "12" | "13" | "14")))
         .collect();
-    assert_eq!(kept.len(), 11);
+    assert_eq!(kept.len(), 10);
     assert_eq!(outbox(&db, "aster_forge_mail_outbox").await, kept);
 
     // §14: the expired lease is gone; the schedule moved to the reverse-DNS namespace.
@@ -197,6 +208,39 @@ async fn seeded_database_imports_the_infrastructure_tables() {
             .iter()
             .all(|row| row[0].as_deref() == Some("com.astercosm.yggdrasil")),
         "{scheduled:?}"
+    );
+
+    // §14: the preview tasks (3 and 4 succeeded, 17 pending) move to the product's namespace
+    // with their status and token; the 14 scheduled-run history rows are not copied.
+    // The order names the table: on PostgreSQL the cast's output column is also called `id`.
+    let tasks = rows(
+        &db,
+        &format!(
+            "SELECT {}, namespace, kind, status, {} FROM aster_forge_tasks ORDER BY aster_forge_tasks.id",
+            text(backend, "id"),
+            text(backend, "processing_token")
+        ),
+        5,
+    )
+    .await;
+    let task = |id: &str, status: &str, token: &str| {
+        [
+            id,
+            "com.astercosm.yggdrasil",
+            "texture_preview_generate",
+            status,
+            token,
+        ]
+        .map(|value| Some(value.to_owned()))
+        .to_vec()
+    };
+    assert_eq!(
+        tasks,
+        vec![
+            task("3", "succeeded", "1"),
+            task("4", "succeeded", "1"),
+            task("17", "pending", "0"),
+        ]
     );
 
     // A restart finds nothing left to import, and the sealed key stays byte for byte.

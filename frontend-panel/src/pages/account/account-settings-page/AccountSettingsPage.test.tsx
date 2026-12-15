@@ -116,7 +116,7 @@ describe("AccountSettingsPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useAuthStore.getState().clear();
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: true });
+		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 		authServiceMock.me.mockResolvedValue(baseUser);
 		authServiceMock.requestEmailChange.mockResolvedValue("sent");
 		authServiceMock.resendEmailChange.mockResolvedValue("sent");
@@ -302,7 +302,7 @@ describe("AccountSettingsPage", () => {
 	});
 
 	it("offers no email change when the site sends no mail", () => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
 		renderPage();
 
 		expect(

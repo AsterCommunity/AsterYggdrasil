@@ -6,7 +6,9 @@
 //! request. A stored value that does not parse refuses the startup with its key; after a reload
 //! the flows keep the policy in force instead (`AccountKernel::refresh_flow_policy`).
 
-use aster_forge_auth::flows::{FlowPolicy, MailPolicies, MailPolicy, PasswordSignIn};
+use aster_forge_auth::flows::{
+    FlowPolicy, MailPolicies, MailPolicy, PasswordSignIn, RegistrationWindow,
+};
 use aster_forge_auth::verification::{Allowance, CooldownPeriod, Lifetime, TokenTtl};
 use aster_forge_config::system::{ConfigReadError, ConfigValueLookup};
 
@@ -14,7 +16,7 @@ use crate::config::RuntimeValues;
 use crate::config::auth_runtime::{
     AUTH_CONTACT_CHANGE_TTL_SECS, AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
     AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
-    AUTH_REGISTER_ACTIVATION_TTL_SECS,
+    AUTH_REGISTER_ACTIVATION_TTL_SECS, AUTH_USER_INVITATION_TTL_SECS,
 };
 use crate::config::definitions::Product;
 use crate::config::site_url::PUBLIC_SITE_URL;
@@ -23,7 +25,7 @@ use crate::runtime::accounts::USERNAME_POLICY;
 
 /// An activation link lives as long as the registration window (Forge ends it with the window
 /// anyway). Every window (10 minutes to 30 days) is a link lifetime (1 second to 30 days).
-fn activation_lifetime(window: aster_forge_auth::flows::RegistrationWindow) -> Lifetime {
+fn activation_lifetime(window: RegistrationWindow) -> Lifetime {
     Lifetime::new(TokenTtl::try_from(window.as_secs()).unwrap_or(TokenTtl::secs::<2_592_000>()))
 }
 
@@ -40,6 +42,8 @@ const ADDRESS_TAKEN_NOTICE_PERIOD: CooldownPeriod = CooldownPeriod::secs::<3_600
 /// - A password reset link lives `auth_password_reset_ttl_secs`; one is mailed (new or again)
 ///   per `auth_password_reset_request_cooldown_secs`.
 /// - An email change's link lives `auth_contact_change_ttl_secs`, under the same resend cooldown.
+/// - An invitation and its link live `auth_user_invitation_ttl_secs`; an issue takes the lifetime
+///   of the policy at its moment.
 /// - Mailed links point at the `public_site_url` origin the request names, else the first.
 ///
 /// The settings are read from the runtime cache with their typed keys. A reload that lands
@@ -81,7 +85,8 @@ fn flow_policy_read(
         Allowance::one_per(ADDRESS_TAKEN_NOTICE_PERIOD),
         PUBLIC_SITE_URL.read(values)?,
     )
-    .with_registration_window(window))
+    .with_registration_window(window)
+    .with_invitation_lifetime(AUTH_USER_INVITATION_TTL_SECS.read(values)?))
 }
 
 #[cfg(test)]

@@ -102,10 +102,6 @@ define_error_codes! {
     AuthCaptchaExpired => "auth.captcha_expired",
     ContactVerificationInvalid => "auth.contact_verification_invalid",
     ContactVerificationExpired => "auth.contact_verification_expired",
-    AuthInvitationInvalid => "auth.invitation_invalid",
-    AuthInvitationExpired => "auth.invitation_expired",
-    AuthInvitationAccepted => "auth.invitation_accepted",
-    AuthInvitationRevoked => "auth.invitation_revoked",
     MailNotConfigured => "mail.not_configured",
     MailDeliveryFailed => "mail.delivery_failed",
 

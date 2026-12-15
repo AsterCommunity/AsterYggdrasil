@@ -357,6 +357,7 @@ export type TemplateVariableGroup =
 export type TemplateVariableItem =
 	components["schemas"]["TemplateVariableItem"];
 export type TaskInfo = components["schemas"]["TaskInfo"];
+export type AdminTaskEntry = components["schemas"]["AdminTaskEntry"];
 export type TaskCreatorSummary = components["schemas"]["TaskCreatorSummary"];
 export type TaskPresentation = components["schemas"]["TaskPresentation"];
 export type TaskPresentationCode =

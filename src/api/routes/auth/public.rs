@@ -370,18 +370,18 @@ pub async fn confirm_password_reset(
     operation_id = "verify_user_invitation",
     params(("token" = String, Path, description = "Invitation token")),
     responses(
-        (status = 200, description = "Invitation is valid", body = inline(ApiResponse<crate::services::user::invitation::PublicUserInvitationInfo>)),
-        (status = 400, description = "Invalid invitation"),
+        (status = 200, description = "The invitation's address and end", body = inline(ApiResponse<crate::services::user::invitation::PublicUserInvitationInfo>)),
+        (status = 400, description = "`auth.link_not_valid`: the link does not work any more"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Validates an invitation token and returns its public info for the
-/// invitation acceptance page.
+/// Returns the invited address and the invitation's end for the acceptance page, before its
+/// form. The token is the one the mailed link's fragment carries.
 pub async fn verify_user_invitation(
     state: web::Data<AppState>,
     path: web::Path<String>,
 ) -> Result<HttpResponse> {
-    let info = user::invitation::verify_public_invitation(state.get_ref(), &path).await?;
+    let info = user::invitation::find_public_invitation(state.get_ref(), &path).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(info)))
 }
 
@@ -393,13 +393,14 @@ pub async fn verify_user_invitation(
     params(("token" = String, Path, description = "Invitation token")),
     request_body = AcceptUserInvitationReq,
     responses(
-        (status = 201, description = "Invitation accepted", body = inline(ApiResponse<local::AuthUserInfo>)),
-        (status = 400, description = "Invalid invitation or validation error"),
+        (status = 201, description = "Invitation accepted: the account exists, its address proven; sign in next", body = inline(ApiResponse<local::AuthUserInfo>)),
+        (status = 400, description = "`auth.link_not_valid`, a taken username or address, or a validation error"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Consumes an invitation token to create the invited account with the
-/// supplied username and password, returning the new user's info.
+/// Accepts an invitation with its mailed link's token: creates the invited account with the
+/// supplied username and password (Forge audits it) and returns the new user's info. It issues
+/// no session: the invitee signs in next.
 pub async fn accept_user_invitation(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -414,19 +415,14 @@ pub async fn accept_user_invitation(
         body.captcha_answer.as_deref(),
     )
     .await?;
-    let (user_id, username) =
-        user::invitation::accept_invitation(state.get_ref(), &path, &body.username, &body.password)
-            .await?;
-    audit::log(
+    let user_id = user::invitation::accept_invitation(
         state.get_ref(),
-        &audit::AuditContext::from_request(&req, user_id),
-        audit::AuditAction::UserRegister,
-        audit::AuditEntityType::User,
-        Some(user_id),
-        Some(&username),
-        None,
+        &path,
+        &body.username,
+        &body.password,
+        &audit::AuditRequestInfo::from_request(&req),
     )
-    .await;
+    .await?;
     let user = crate::services::user::account::AccountUser::find(
         state.writer_db(),
         state.accounts().accounts(),

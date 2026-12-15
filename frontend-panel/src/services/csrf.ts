@@ -12,6 +12,11 @@ export function setCsrfCookieName(name: string | null) {
 	csrfCookieName = name;
 }
 
+/** Whether the server has named the CSRF cookie yet (the frontend config is known). */
+export function hasCsrfCookieName(): boolean {
+	return csrfCookieName !== null;
+}
+
 export function readCookie(name: string): string | null {
 	if (typeof document === "undefined") {
 		return null;
