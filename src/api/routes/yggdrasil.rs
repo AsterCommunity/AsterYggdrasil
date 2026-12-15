@@ -139,16 +139,16 @@ pub async fn metadata(state: web::Data<AppState>) -> HttpResponse {
         (status = 200, description = "Yggdrasil access token and available profiles", body = aster_yggdrasil_protocol::YggdrasilAuthenticateResp),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials or forbidden profile", body = YggdrasilErrorBody),
-        (status = 429, description = "Per-IP rate limit, per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP rate limit, the identifier's attempt bucket or login failure backoff", body = YggdrasilErrorBody),
     ),
 )]
 /// Authenticates a player by name and password (`authserver/authenticate`),
 /// returning a Yggdrasil access token and the account's available profiles.
 ///
-/// Order: per-IP limit (route middleware) -> per-username token bucket ->
-/// request validation -> per-account failure backoff -> credentials. A
-/// request the IP limit rejects never reaches the backoff, so it neither
-/// counts as a failure nor extends a running block.
+/// Order: per-IP limit (route middleware) -> request validation -> Forge's
+/// verifier (the identifier-and-source failure backoff, then the identifier's
+/// attempt bucket) -> credentials. A request the IP limit rejects never reaches
+/// the backoff, so it neither counts as a failure nor extends a running block.
 pub async fn authenticate(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -164,18 +164,6 @@ pub async fn authenticate(
         request_user = body.request_user,
         "received yggdrasil authenticate request"
     );
-    if let Some(rejection) = state
-        .yggdrasil_rate_limiter()
-        .check_authenticate(&body.username)
-        .await
-    {
-        tracing::warn!(
-            username_hash = %aster_forge_crypto::sha256_hex(body.username.trim().to_ascii_lowercase().as_bytes()),
-            retry_after_seconds = rejection.retry_after_seconds(),
-            "yggdrasil authenticate request rate limited"
-        );
-        return rejection.into_response();
-    }
     if let Err(error) = validate_request(&body) {
         tracing::debug!(
             message = %error.message(),
@@ -365,12 +353,12 @@ pub async fn invalidate(
         (status = 204, description = "All tokens for the account were revoked"),
         (status = 400, description = "Invalid request", body = YggdrasilErrorBody),
         (status = 403, description = "Invalid credentials", body = YggdrasilErrorBody),
-        (status = 429, description = "Per-IP rate limit, per-username rate limit or login failure backoff", body = YggdrasilErrorBody),
+        (status = 429, description = "Per-IP rate limit, the identifier's attempt bucket or login failure backoff", body = YggdrasilErrorBody),
     ),
 )]
 /// Revokes every launcher session of an account using name and password instead
 /// of a token (`authserver/signout`); per-IP limited (route middleware), then
-/// per-username rate limited.
+/// limited by Forge's verifier like `authenticate`.
 pub async fn signout(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -381,18 +369,6 @@ pub async fn signout(
         username_len = body.username.len(),
         "received yggdrasil signout request"
     );
-    if let Some(rejection) = state
-        .yggdrasil_rate_limiter()
-        .check_signout(&body.username)
-        .await
-    {
-        tracing::warn!(
-            username_hash = %aster_forge_crypto::sha256_hex(body.username.trim().to_ascii_lowercase().as_bytes()),
-            retry_after_seconds = rejection.retry_after_seconds(),
-            "yggdrasil signout request rate limited"
-        );
-        return rejection.into_response();
-    }
     if let Err(error) = validate_request(&body) {
         tracing::debug!(
             message = %error.message(),

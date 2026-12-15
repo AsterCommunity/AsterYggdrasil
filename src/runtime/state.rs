@@ -1,7 +1,6 @@
 //! Shared product runtime state.
 
 use crate::api::middleware::rate_limit::{IpRateLimits, rate_limit_metrics};
-use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::AccountKernel;
@@ -65,8 +64,6 @@ pub struct AppState {
     pub mail_outbox: MailOutbox,
     /// Monotonic instant the process state was assembled, used for uptime.
     pub started_at: Instant,
-    /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
-    pub yggdrasil_rate_limiter: YggdrasilRateLimiter,
     /// Per-IP rate limit tiers installed by route registration; built once so
     /// every HTTP worker shares one quota state.
     pub ip_rate_limits: IpRateLimits,
@@ -132,11 +129,6 @@ impl AppState {
     /// forward HTTP client, dispatch wakeup) that cannot be injected.
     pub fn from_parts(parts: AppStateParts) -> Result<Self> {
         let rate_limit_metrics = rate_limit_metrics(&parts.metrics)?;
-        let yggdrasil_rate_limiter = YggdrasilRateLimiter::new(
-            &parts.rate_limiter,
-            &parts.config.rate_limit,
-            &rate_limit_metrics,
-        );
         let ip_rate_limits = IpRateLimits::new(
             &parts.rate_limiter,
             &parts.config.rate_limit,
@@ -163,7 +155,6 @@ impl AppState {
             runtime_lease_store: parts.runtime_lease_store,
             scheduled_task_store: parts.scheduled_task_store,
             started_at: Self::new_started_at(),
-            yggdrasil_rate_limiter,
             ip_rate_limits,
             yggdrasil_session_forward_http_client,
             background_task_dispatch_wakeup: Self::new_background_task_dispatch_wakeup(),
@@ -299,11 +290,6 @@ impl AppState {
     /// Time elapsed since the process state was assembled.
     pub fn uptime(&self) -> Duration {
         self.started_at.elapsed()
-    }
-
-    /// Rate limiter shared by Yggdrasil protocol endpoints.
-    pub fn yggdrasil_rate_limiter(&self) -> &YggdrasilRateLimiter {
-        &self.yggdrasil_rate_limiter
     }
 
     /// Per-IP rate limit tiers for route registration.
