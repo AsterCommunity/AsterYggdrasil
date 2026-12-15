@@ -4190,14 +4190,14 @@ export interface components {
              * @description Effective page size.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
              * @description Total number of items matching the query.
@@ -9549,7 +9549,14 @@ export interface operations {
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
