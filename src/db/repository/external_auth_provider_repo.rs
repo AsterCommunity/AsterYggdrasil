@@ -95,12 +95,15 @@ async fn fetch_display_name_cursor(
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorPage::from_overfetch(items, total, limit, |provider| {
-        StringIdCursor {
+    Ok(CursorPage::from_overfetch(
+        items,
+        total,
+        limit,
+        |provider| StringIdCursor {
             value: provider.display_name.clone(),
             id: provider.id,
-        }
-    }))
+        },
+    ))
 }
 
 /// Lists all providers of one kind, ordered by display name then id ascending.

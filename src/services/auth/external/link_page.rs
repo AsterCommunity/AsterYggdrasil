@@ -164,14 +164,17 @@ pub async fn decline_link<S: SharedRuntimeState>(
         Ok(link) => link,
         Err(refused) => return Ok(refused),
     };
-    let declined = state
+    let Answered {
+        answer: (),
+        cookies,
+    } = state
         .accounts()
         .external()
         .decline_link(&link, cookies)
         .await?;
     Ok(Answered {
-        answer: Ok(declined.answer),
-        cookies: declined.cookies,
+        answer: Ok(()),
+        cookies,
     })
 }
 

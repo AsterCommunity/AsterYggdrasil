@@ -8,7 +8,7 @@ use crate::api::response::ApiResponse;
 use crate::config::frontend::app_path;
 use crate::config::site_url;
 use crate::errors::{AsterError, Result};
-use crate::runtime::AppState;
+use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local::AuthUserInfo;
 use crate::services::auth::request::BrowserHeaders;
 use crate::services::{auth::external, auth::local};
@@ -490,14 +490,9 @@ pub async fn complete_link(
     // The session's own check (source and CSRF for a cookie request) runs here.
     let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
     let cookies = FlowCookies::of(state.get_ref(), &req)?;
-    let completed = external::complete_link(
-        state.get_ref(),
-        &req,
-        &proof,
-        &body.pending,
-        cookies.read(),
-    )
-    .await?;
+    let completed =
+        external::complete_link(state.get_ref(), &req, &proof, &body.pending, cookies.read())
+            .await?;
     respond(
         state.get_ref(),
         &req,
@@ -678,7 +673,11 @@ fn page_location(state: &AppState, page: &str, pending: &str) -> String {
 
 /// Signed in: on to `return_path`, or first to the access review or the forced password change
 /// the session is restricted to.
-fn signed_in_location(state: &AppState, session: &local::PanelSession, return_path: &str) -> String {
+fn signed_in_location(
+    state: &AppState,
+    session: &local::PanelSession,
+    return_path: &str,
+) -> String {
     let restricted = match session.response().status {
         local::AuthTokenStatus::Authenticated => None,
         local::AuthTokenStatus::PasswordChangeRequired => Some(app_path("/force-password-change")),

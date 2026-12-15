@@ -35,7 +35,7 @@ use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
 use crate::services::commit_effects::{CommitEffects, EffectHandles};
-use crate::services::mail::template::{MailTemplatePayload, format_mail_duration_seconds};
+use crate::services::mail::template::{MailTemplatePayload, format_mail_duration};
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::{texture, yggdrasil::session_flow};
 
@@ -154,7 +154,7 @@ impl YggdrasilAccountHooks {
             mail.to(),
             &mail.url(INVITATION_PAGE),
             &self.site_name(),
-            &crate::services::mail::template::format_mail_duration(lifetime.as_secs()),
+            &format_mail_duration(lifetime.as_secs()),
         ))
     }
 }
@@ -343,14 +343,16 @@ impl AccountHooks for YggdrasilAccountHooks {
             // The external sign-in's mail step: no account yet, so the mail names none. Forge
             // builds the link's URL (the secret and the pending sign-in in its fragment).
             FlowMail::ExternalMailStep(step) => {
-                let expires_in = (step.expires_at() - chrono::Utc::now()).num_seconds();
+                let expires_in =
+                    u64::try_from((step.expires_at() - chrono::Utc::now()).num_seconds())
+                        .unwrap_or(0);
                 let payload = MailTemplatePayload::external_auth_email_verification(
                     step.to(),
                     &step.url(EXTERNAL_MAIL_STEP_PAGE),
                     step.provider(),
                     step.external_account(),
                     &self.site_name(),
-                    &format_mail_duration_seconds(expires_in),
+                    &format_mail_duration(expires_in),
                 );
                 let template = MailTemplate::ExternalAuthEmailVerification;
                 Self::outbox_row(mail, template, &payload, None)

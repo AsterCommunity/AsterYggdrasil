@@ -24,10 +24,6 @@ use crate::services::ops::audit::AuditRequestInfo;
 
 /// What confirming the mail step ended with.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one outcome per request, moved straight into the response"
-)]
 pub enum MailStepOutcome {
     /// The account was created, linked and signed in.
     SignedIn {

@@ -815,23 +815,6 @@ fn deserialize_payload<T: DeserializeOwned>(
     )
 }
 
-/// A validity for a mail ("15 minutes", "7 days"): whole days or hours when exact, otherwise
-/// minutes rounded up, seconds under a minute; at least one second.
-pub fn format_mail_duration_seconds(total_secs: i64) -> String {
-    let total_secs = total_secs.max(1);
-    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
-        (total_secs / 86_400, "day")
-    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
-        (total_secs / 3_600, "hour")
-    } else if total_secs >= 60 {
-        ((total_secs + 59) / 60, "minute")
-    } else {
-        (total_secs, "second")
-    };
-    let suffix = if value == 1 { "" } else { "s" };
-    format!("{value} {unit}{suffix}")
-}
-
 type PlaceholderSet = aster_forge_mail::TemplatePlaceholderSet;
 
 fn placeholder_set(

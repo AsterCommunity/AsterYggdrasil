@@ -9,8 +9,7 @@ use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_config::system::{
-    PresentedSystemConfig, StorageValue, SystemConfigEntry, SystemConfigStore,
-    SystemConfigUpsert,
+    PresentedSystemConfig, StorageValue, SystemConfigEntry, SystemConfigStore, SystemConfigUpsert,
 };
 use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SealedSetting};
 use serde::Serialize;

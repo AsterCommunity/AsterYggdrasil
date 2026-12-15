@@ -23,8 +23,8 @@ use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
     external_auth::ExternalAuthProviderOptions, permission::PermissionId, user::UserBanStatus,
-    user::UserRole, user::UserStatus,
-    yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardServerSortBy,
+    user::UserRole, user::UserStatus, yggdrasil::YggdrasilSessionForwardEndpointKind,
+    yggdrasil::YggdrasilSessionForwardServerSortBy,
 };
 
 /// Admin request body for setting a runtime config value.

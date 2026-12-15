@@ -12,7 +12,9 @@ use aster_forge_api::{CursorPage, NullablePatch, StringIdCursor};
 use aster_forge_external_auth::provider::microsoft::{
     normalize_microsoft_tenant_input, normalize_microsoft_tenant_or_issuer_url,
 };
-use aster_forge_external_auth::provider::normalize::{self as forge_normalize, EndpointRequirement};
+use aster_forge_external_auth::provider::normalize::{
+    self as forge_normalize, EndpointRequirement,
+};
 use aster_forge_external_auth::provider::{
     ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, ProviderEndpoint, default_registry,
 };
@@ -30,13 +32,13 @@ use super::normalize::{
     normalize_required, normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
     parse_allowed_domains,
 };
-use super::{EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
 use super::provider_config::{driver_config, stored_options, trusted_tenant};
 use super::{
     AdminExternalAuthProviderInfo, CreateExternalAuthProviderInput, ExternalAuthProviderKindInfo,
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
     ExternalAuthProviderTestResult, ExternalAuthPublicProvider, UpdateExternalAuthProviderInput,
 };
+use super::{EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
 
 fn descriptor_to_info(descriptor: ExternalAuthProviderDescriptor) -> ExternalAuthProviderKindInfo {
     ExternalAuthProviderKindInfo {
@@ -408,7 +410,12 @@ pub async fn list_public_providers_paginated(
     )
     .await?;
     let items = page.items.into_iter().map(provider_to_public).collect();
-    Ok(CursorPage::new(items, page.total, page.limit, page.next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Lists enabled public providers restricted to one kind (e.g. only OIDC).
@@ -447,7 +454,12 @@ pub async fn list_public_providers_by_kind_paginated(
         .filter(|provider| default_registry().contains(provider.provider_kind.into()))
         .map(provider_to_public)
         .collect();
-    Ok(CursorPage::new(items, page.total, page.limit, page.next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Cursor-paginated admin listing of every configured provider, including
@@ -470,7 +482,12 @@ pub async fn list_admin_providers(
         .into_iter()
         .map(provider_to_admin)
         .collect::<Result<Vec<_>>>()?;
-    Ok(CursorPage::new(items, page.total, page.limit, page.next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Returns capability metadata for every provider kind registered in the
