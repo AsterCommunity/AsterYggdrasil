@@ -41,8 +41,8 @@ pub(super) struct Before {
     pub(super) users: Vec<LegacyUser>,
     /// Accounts with a linked external identity.
     pub(super) linked: BTreeSet<i64>,
-    /// `(table, column)` of every key to `users`, with its values (sorted, `NULL` left out),
-    /// pending invitations left out.
+    /// `(table, column)` of every key to `users`, with its values (sorted, `NULL` left out), the
+    /// tables the adoption drops left out.
     pub(super) keys: BTreeMap<(String, String), Vec<i64>>,
 }
 
@@ -81,7 +81,7 @@ impl Before {
             .collect();
         let mut keys = BTreeMap::new();
         for (table, column) in referencing(db, "users").await {
-            if DROPPED.contains(&table.as_str()) {
+            if DROPPED.contains(&table.as_str()) || table == INVITATIONS {
                 continue;
             }
             let values = key_values(db, &table, &column).await;
@@ -307,8 +307,7 @@ pub(super) async fn referencing(db: &DatabaseConnection, parent: &str) -> Vec<(S
     found
 }
 
-/// The non-`NULL` values of `table.column`, sorted; for invitations, of those not pending (the
-/// adoption deletes pending invitations).
+/// The non-`NULL` values of `table.column`, sorted.
 async fn key_values(db: &DatabaseConnection, table: &str, column: &str) -> Vec<i64> {
     let mut select = Query::select();
     select
@@ -316,9 +315,6 @@ async fn key_values(db: &DatabaseConnection, table: &str, column: &str) -> Vec<i
         .from(Alias::new(table))
         .and_where(Expr::col(Alias::new(column)).is_not_null())
         .order_by(Alias::new(column), Order::Asc);
-    if table == "user_invitations" {
-        select.and_where(Expr::col(Alias::new("status")).ne("pending"));
-    }
     db.query_all(&select)
         .await
         .unwrap()
