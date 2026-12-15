@@ -5,7 +5,7 @@ use crate::config::auth_runtime::RuntimeCaptchaPolicy;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_cache::CacheExt;
-use aster_forge_crypto as hash;
+use aster_forge_crypto::TokenHash;
 use aster_forge_utils::numbers::{i64_to_u64, u32_to_usize, u64_to_usize};
 use captcha_rs::CaptchaBuilder;
 use chrono::{DateTime, Duration, Utc};
@@ -95,7 +95,7 @@ where
     let captcha = render_challenge_blocking(policy).await?;
     let challenge_id = aster_forge_utils::id::new_short_token();
     let state_value = CaptchaChallengeState {
-        answer_hash: answer_hash(&captcha.answer),
+        answer_hash: TokenHash::of(&normalize_answer(&captcha.answer)).into(),
         attempts: 0,
         max_attempts: policy.max_attempts,
         expires_at: Utc::now()
@@ -195,7 +195,8 @@ where
         return Err(captcha_expired_error());
     }
 
-    if challenge.answer_hash == answer_hash(answer) {
+    // `TokenHash` compares in constant time.
+    if TokenHash::of(&normalize_answer(answer)) == challenge.answer_hash.as_str() {
         delete_challenge(state, challenge_id).await;
         return Ok(());
     }
@@ -256,10 +257,6 @@ where
     S: CacheRuntimeState,
 {
     state.cache().delete(&cache_key(challenge_id)).await;
-}
-
-fn answer_hash(answer: &str) -> String {
-    hash::sha256_hex(normalize_answer(answer).as_bytes())
 }
 
 fn normalize_answer(answer: &str) -> String {

@@ -12,6 +12,7 @@ vi.mock("@/services/frontendConfigService", () => ({
 
 const frontendConfig = {
 	version: 1,
+	csrf_cookie_name: "ygg-csrf",
 	branding: {
 		allow_user_registration: true,
 		mail_delivery_configured: false,
@@ -113,6 +114,33 @@ describe("frontendConfigStore cache", () => {
 
 		expect(useFrontendConfigStore.getState().isLoaded).toBe(false);
 		expect(localStorage.getItem(STORAGE_KEYS.cachedFrontendConfig)).toBeNull();
+	});
+
+	it("drops a cached config from before the server named its CSRF cookie", async () => {
+		const { csrf_cookie_name: _, ...beforeUpgrade } = frontendConfig;
+		localStorage.setItem(
+			STORAGE_KEYS.cachedFrontendConfig,
+			JSON.stringify({ config: beforeUpgrade, cachedAt: 123 }),
+		);
+
+		const { useFrontendConfigStore } = await loadStore();
+
+		expect(useFrontendConfigStore.getState().isLoaded).toBe(false);
+		expect(localStorage.getItem(STORAGE_KEYS.cachedFrontendConfig)).toBeNull();
+	});
+
+	it("sends the CSRF token from the cookie the config names", async () => {
+		const { useFrontendConfigStore } = await loadStore();
+		const { getCsrfToken } = await import("@/services/csrf");
+		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
+		document.cookie = "ygg-csrf=token-from-cookie; path=/";
+
+		await useFrontendConfigStore.getState().load({ force: true });
+
+		expect(getCsrfToken()).toBe("token-from-cookie");
+		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
+		document.cookie =
+			"ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 	});
 
 	it("writes fetched configs to cache", async () => {

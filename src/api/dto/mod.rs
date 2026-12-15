@@ -29,7 +29,7 @@ pub use auth::{
     ConfirmEmailChangeReq, LoginReq, LogoutResp, PasskeyLoginFinishReq, PasskeyLoginStartReq,
     PasskeyRegisterFinishReq, PasskeyRegisterStartReq, PasswordResetConfirmReq,
     PasswordResetPreviewQuery, PasswordResetRequestReq, PatchPasskeyReq, PublicCaptchaPolicyResp,
-    RefreshReq, RegisterReq, RequestEmailChangeReq, ResendRegisterActivationReq, SetupReq,
+    RegisterReq, RequestEmailChangeReq, ResendRegisterActivationReq, SetupReq,
     UpdateAvatarSourceReq, UpdateProfileReq,
 };
 pub use external_auth::{ExternalAuthCallbackQuery, StartExternalAuthReq};

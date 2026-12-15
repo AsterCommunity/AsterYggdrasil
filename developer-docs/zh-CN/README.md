@@ -138,11 +138,12 @@ audit runtime component、`audit_logs` 共享 schema、基础写入、批量写�
 - `auth-session-cleanup`
 - `external-auth-flow-cleanup`
 - `mail-outbox-dispatch`
-- `audit-cleanup`
 - `task-cleanup`
 - `yggdrasil-token-cleanup`
 - `yggdrasil-storage-consistency-check`
 - `yggdrasil-texture-cleanup`
+
+定时维护任务在 `src/runtime/tasks.rs` 里注册到 AsterForge 的租约组；它们的运行状态记在 AsterForge 的定时任务目录(`ScheduledTaskDbStore::statuses`),管理概览读的就是它。审计日志和邮件 outbox 的清理是同一组里的 AsterForge upkeep 任务(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`),保留天数分别是 `audit_log_retention_days` 和 `mail_outbox_retention_days`。
 
 Admin API 可以 list、retry、cleanup；普通用户任务 API 当前没有。新增业务 task kind 时，payload/result 类型、registry、retry 分类、初始 steps、presentation、可见性规则和测试要一起设计。
 

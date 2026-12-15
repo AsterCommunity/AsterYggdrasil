@@ -15,9 +15,9 @@
 //!   outcome is unknown (the server may have committed although the client saw
 //!   an error), so a committed-but-unreported change never leaves stale cache
 //!   entries behind;
-//! - physical cleanup (blob deletion) runs only after a confirmed commit; a
-//!   rolled back or uncertain transaction keeps the objects, and the persistent
-//!   blob lifecycle retries them later.
+//! - physical cleanup (blob deletion, a purged account's uploaded avatar) runs
+//!   only after a confirmed commit; a rolled back or uncertain transaction keeps
+//!   the objects, and the persistent blob lifecycle retries blobs later.
 //!
 //! A transaction that is known to have rolled back skips both: nothing was
 //! changed, and some invalidations (profile touch) are themselves writes.
@@ -26,6 +26,7 @@ use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRunt
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
+use aster_yggdrasil_model::entities::account_profile;
 use sea_orm::DatabaseConnection;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -40,6 +41,7 @@ pub(crate) struct CommitEffects {
     profile_names: BTreeSet<String>,
     texture_hashes: BTreeSet<String>,
     blob_cleanups: BTreeMap<i64, &'static str>,
+    avatar_releases: Vec<account_profile::Model>,
 }
 
 /// Owned handles the effects run against once the transaction has ended.
@@ -47,8 +49,10 @@ pub(crate) struct CommitEffects {
 /// The collector owns them instead of borrowing the caller's state, so the
 /// effect future is `'static` and stays `Send` under the higher-ranked
 /// lifetimes of scheduled tasks. Effects run after the transaction, so every
-/// database access goes to the writer.
-struct EffectHandles {
+/// database access goes to the writer. Code that starts collectors without the
+/// application state (Forge's account purge) keeps a copy.
+#[derive(Clone)]
+pub(crate) struct EffectHandles {
     cache: Arc<dyn CacheBackend>,
     writer: DatabaseConnection,
     texture_storage: Arc<dyn TextureStore>,
@@ -76,6 +80,21 @@ impl TextureStorageRuntimeState for EffectHandles {
     }
 }
 
+impl EffectHandles {
+    /// The handles of `cache`, the writer database and `texture_storage`.
+    pub(crate) fn new(
+        cache: Arc<dyn CacheBackend>,
+        writer: DatabaseConnection,
+        texture_storage: Arc<dyn TextureStore>,
+    ) -> Self {
+        Self {
+            cache,
+            writer,
+            texture_storage,
+        }
+    }
+}
+
 impl CommitEffects {
     /// Starts an empty collector whose effects run against `state`'s cache,
     /// writer database, and texture storage.
@@ -84,15 +103,16 @@ impl CommitEffects {
         S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
     {
         Self {
-            handles: EffectHandles {
-                cache: Arc::clone(state.cache()),
-                writer: state.writer_db().clone(),
-                texture_storage: Arc::clone(state.texture_storage()),
-            },
+            handles: EffectHandles::new(
+                Arc::clone(state.cache()),
+                state.writer_db().clone(),
+                Arc::clone(state.texture_storage()),
+            ),
             profile_texture_ids: BTreeSet::new(),
             profile_names: BTreeSet::new(),
             texture_hashes: BTreeSet::new(),
             blob_cleanups: BTreeMap::new(),
+            avatar_releases: Vec::new(),
         }
     }
 
@@ -117,6 +137,12 @@ impl CommitEffects {
     pub(crate) fn cleanup_blob_after_commit(&mut self, blob_id: i64, reason: &'static str) {
         self.blob_cleanups.entry(blob_id).or_insert(reason);
     }
+
+    /// Deletes the uploaded avatar objects of `profile` (a purged account's profile row) once
+    /// the commit is confirmed; an uncertain commit keeps them.
+    pub(crate) fn release_avatar_after_commit(&mut self, profile: account_profile::Model) {
+        self.avatar_releases.push(profile);
+    }
 }
 
 impl TransactionEffects for CommitEffects {
@@ -138,10 +164,12 @@ impl TransactionEffects for CommitEffects {
             crate::services::texture::invalidate_texture_hash_caches(state, hash).await;
         }
         if !outcome.is_committed() {
-            if !self.blob_cleanups.is_empty() {
+            if !self.blob_cleanups.is_empty() || !self.avatar_releases.is_empty() {
                 tracing::warn!(
                     blob_count = self.blob_cleanups.len(),
-                    "commit outcome unknown; blob cleanup deferred to the maintenance sweep"
+                    avatar_count = self.avatar_releases.len(),
+                    "commit outcome unknown; blob cleanup deferred to the maintenance sweep, \
+                     avatar objects kept"
                 );
             }
             return;
@@ -149,6 +177,9 @@ impl TransactionEffects for CommitEffects {
         for (blob_id, reason) in self.blob_cleanups {
             crate::services::texture::cleanup_texture_blob_if_unreferenced(state, blob_id, reason)
                 .await;
+        }
+        for profile in &self.avatar_releases {
+            crate::services::user::profile::delete_upload_objects(state, profile).await;
         }
     }
 }

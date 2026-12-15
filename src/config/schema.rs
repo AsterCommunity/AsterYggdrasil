@@ -18,14 +18,6 @@ use aster_forge_utils::net::TrustedProxies;
 use aster_yggdrasil_texture_storage::TextureStorageConfig;
 use secrecy::SecretString;
 
-/// Fixed CSRF cookie name shared across Aster products (Drive uses the same
-/// name); cookies are host-only, so same-named cookies cannot collide across
-/// deployment hosts.
-pub const DEFAULT_AUTH_CSRF_COOKIE_NAME: &str = "aster_csrf";
-/// Fixed CSRF request header name aligned with AsterDrive and common backend
-/// framework conventions.
-pub const DEFAULT_AUTH_CSRF_HEADER_NAME: &str = "X-CSRF-Token";
-
 /// Default per-process limit for concurrent Argon2 password hash/verify jobs,
 /// sourced from `aster_forge_auth` so Aster product defaults stay coherent.
 pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: PasswordHashConcurrency =
@@ -188,9 +180,6 @@ pub struct AuthConfig {
     /// value requires a restart.
     #[serde(default = "AuthConfig::default_password_hash_max_concurrency")]
     pub password_hash_max_concurrency: PasswordHashConcurrency,
-    /// Whether the first system_config seed should set auth_cookie_secure to false.
-    #[serde(default = "AuthConfig::default_bootstrap_insecure_cookies")]
-    pub bootstrap_insecure_cookies: bool,
 }
 
 impl Default for AuthConfig {
@@ -199,7 +188,6 @@ impl Default for AuthConfig {
             jwt_secret: Self::default_jwt_secret(),
             mfa_secret_key: Self::default_mfa_secret_key(),
             password_hash_max_concurrency: Self::default_password_hash_max_concurrency(),
-            bootstrap_insecure_cookies: Self::default_bootstrap_insecure_cookies(),
         }
     }
 }
@@ -211,16 +199,12 @@ impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 4)?;
+        let mut state = serializer.serialize_struct("AuthConfig", 3)?;
         state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
         state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
         state.serialize_field(
             "password_hash_max_concurrency",
             &self.password_hash_max_concurrency,
-        )?;
-        state.serialize_field(
-            "bootstrap_insecure_cookies",
-            &self.bootstrap_insecure_cookies,
         )?;
         state.end()
     }
@@ -243,9 +227,6 @@ impl AuthConfig {
     }
     fn default_password_hash_max_concurrency() -> PasswordHashConcurrency {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
-    }
-    fn default_bootstrap_insecure_cookies() -> bool {
-        false
     }
 }
 

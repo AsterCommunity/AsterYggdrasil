@@ -4,29 +4,27 @@
 //! account flows (setup, registration, contact verification, password reset,
 //! invitations), [`session`] the login session lifecycle, [`profile`] the
 //! signed-in user's profile and email, and [`passkeys`] WebAuthn credentials.
-//! This module owns route registration and the response/CSRF helpers the
-//! groups share.
+//! This module owns route registration and the helpers the groups share: the
+//! session cookies Forge sets, copied onto the response, and Forge's source
+//! check for the steps no session authenticates.
 
-mod cookies;
 pub mod external;
 pub mod passkeys;
 pub mod profile;
 pub mod public;
 pub mod session;
 
-use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::auth::local;
+use crate::services::auth::request::{BrowserHeaders, refusal_error};
 use actix_web::http::header;
-use actix_web::{HttpRequest, HttpResponse, web};
-use aster_forge_middleware::csrf::{RequestSourceMode, build_csrf_token};
-use aster_forge_utils::numbers::u64_to_i64;
+use actix_web::{HttpRequest, HttpResponse, HttpResponseBuilder, web};
+use aster_forge_auth::browser::RequestSourceMode;
+use aster_forge_auth::cookies::CookieIntent;
 use serde::Serialize;
-
-use self::cookies::{build_access_cookie, build_csrf_cookie, build_refresh_cookie};
 
 /// Configures the user-facing account endpoints under `/auth`: registration and
 /// login, password and email flows, profile/avatar, sessions, and passkeys.
@@ -183,72 +181,80 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     );
 }
 
+/// `builder` with the cookies Forge set or cleared, rendered with the request's own transport
+/// (its scheme and the configured public origins decide `__Host-` and `Secure`), and
+/// `Cache-Control: no-store`.
+///
+/// # Errors
+///
+/// An internal error without the request's origin (the client-address middleware is missing).
+pub(super) fn with_cookies(
+    state: &AppState,
+    req: &HttpRequest,
+    mut builder: HttpResponseBuilder,
+    cookies: &[CookieIntent],
+) -> Result<HttpResponseBuilder> {
+    let headers = BrowserHeaders::of(req)?;
+    let transport = state
+        .accounts()
+        .browser(state.runtime_config())
+        .transport(&headers.request());
+    for header in transport.response_headers(cookies) {
+        builder.append_header(header);
+    }
+    Ok(builder)
+}
+
+/// A new session's `200` answer with `body`, its cookies set.
 pub(super) fn authenticated_response_with_body<T: Serialize>(
     state: &AppState,
-    session: local::AuthTokenBundle,
+    req: &HttpRequest,
+    session: &local::PanelSession,
     body: T,
 ) -> Result<HttpResponse> {
-    let secure = state.runtime_config().auth().cookie_secure;
-    let csrf_token = build_csrf_token();
-    // The cookies live as long as the tokens they carry, as issued.
-    let access_ttl = u64_to_i64(session.expires_in, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(session.refresh_expires_in, "refresh token ttl")?;
-
-    Ok(HttpResponse::Ok()
-        .cookie_0_18(build_access_cookie(
-            &session.access_token,
-            access_ttl,
-            secure,
-        ))
-        .cookie_0_18(build_refresh_cookie(
-            &session.refresh_token,
-            refresh_ttl,
-            secure,
-        ))
-        .cookie_0_18(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
-        .json(ApiResponse::ok(body)))
+    Ok(
+        with_cookies(state, req, HttpResponse::Ok(), session.cookies())?
+            .json(ApiResponse::ok(body)),
+    )
 }
 
+/// A new session's `200` answer: its status and the access token's lifetime, its cookies set.
 fn authenticated_response(
     state: &AppState,
-    session: local::AuthTokenBundle,
+    req: &HttpRequest,
+    session: &local::PanelSession,
 ) -> Result<HttpResponse> {
-    let response = session.response();
-    authenticated_response_with_body(state, session, response)
+    authenticated_response_with_body(state, req, session, session.response())
 }
 
+/// A new session's redirect to `location`, its cookies set.
 pub(super) fn authenticated_redirect_response(
     state: &AppState,
-    session: local::AuthTokenBundle,
+    req: &HttpRequest,
+    session: &local::PanelSession,
     location: String,
 ) -> Result<HttpResponse> {
-    let secure = state.runtime_config().auth().cookie_secure;
-    let csrf_token = build_csrf_token();
-    // The cookies live as long as the tokens they carry, as issued.
-    let access_ttl = u64_to_i64(session.expires_in, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(session.refresh_expires_in, "refresh token ttl")?;
-
-    Ok(HttpResponse::Found()
-        .append_header((header::LOCATION, location))
-        .cookie_0_18(build_access_cookie(
-            &session.access_token,
-            access_ttl,
-            secure,
-        ))
-        .cookie_0_18(build_refresh_cookie(
-            &session.refresh_token,
-            refresh_ttl,
-            secure,
-        ))
-        .cookie_0_18(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
-        .finish())
+    let mut builder = HttpResponse::Found();
+    builder.append_header((header::LOCATION, location));
+    Ok(with_cookies(state, req, builder, session.cookies())?.finish())
 }
 
-fn ensure_cookie_write_allowed(state: &AppState, req: &HttpRequest) -> Result<()> {
-    csrf::ensure_request_source_allowed(
-        req,
-        state.runtime_config(),
-        RequestSourceMode::OptionalWhenPresent,
-    )?;
-    csrf::ensure_double_submit_token(req)
+/// Refuses an unsafe step no session authenticates but that issues one (a sign-in, setup, a
+/// registration that signs in, an activation or reset link, a passkey sign-in, an external
+/// sign-in step) from an untrusted source: Forge's source check.
+///
+/// # Errors
+///
+/// The forbidden answer of a refused source.
+pub(super) fn ensure_trusted_source(
+    state: &AppState,
+    req: &HttpRequest,
+    mode: RequestSourceMode,
+) -> Result<()> {
+    let headers = BrowserHeaders::of(req)?;
+    state
+        .accounts()
+        .browser(state.runtime_config())
+        .check_source(&headers.request(), mode)
+        .map_err(refusal_error)
 }

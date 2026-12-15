@@ -38,7 +38,6 @@ use crate::services::user::profile::{self, AvatarAudience, UserProfileInfo};
 
 pub use create::create_user;
 pub use delete::delete_user;
-pub(crate) use delete::purge_deleted_user;
 pub use update::{revoke_user_sessions, update_user};
 
 /// Who stands behind an account's address, as an administrator sees it.
@@ -165,9 +164,8 @@ pub struct AdminUpdateUserInput {
     pub operator_scopes: Option<Vec<PermissionId>>,
     /// Replacement status; disabling ends every session.
     pub status: Option<UserStatus>,
-    /// `true` requires a password change at the next sign-in and ends every session; `false` is
-    /// refused (`auth.password_change_waiver_unsupported`): a required change clears only when
-    /// the account sets a new password.
+    /// `true` requires a password change at the next sign-in, `false` clears a required one;
+    /// either ends every session when it changes something.
     pub must_change_password: Option<bool>,
     /// `true` activates an account awaiting activation without its mail (its address becomes
     /// assumed); any other account is left as it is.

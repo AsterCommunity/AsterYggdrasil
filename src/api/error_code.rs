@@ -90,11 +90,10 @@ define_error_codes! {
     AuthUserDisabled => "auth.user_disabled",
     AuthPendingActivation => "auth.pending_activation",
     AuthPasswordChangeRequired => "auth.password_change_required",
-    AuthPasswordChangeWaiverUnsupported => "auth.password_change_waiver_unsupported",
     AuthAccessReviewRequired => "auth.access_review_required",
     AuthAccessReviewNotDue => "auth.access_review_not_due",
-    // TODO(forge-689): answered (409) once the consumer has AsterForge #700: a sign-in (password,
-    // passkey, linked provider, email code) while the account's access review is due.
+    // A first factor (password, passkey, linked provider) while the account's access review is
+    // due: only the session the password reset signed in may go on (409).
     AuthAccessReviewPending => "auth.access_review_pending",
     AuthRecentSignInRequired => "auth.recent_sign_in_required",
     AuthPasskeyLoginDisabled => "auth.passkey_login_disabled",
@@ -142,6 +141,7 @@ define_error_codes! {
     ConfigNotFound => "config.not_found",
     ConfigReadOnly => "config.read_only",
     ConfigValidationFailed => "config.validation_failed",
+    ConfigValueTooLarge => "config.value_too_large",
     ConfigActionNotFound => "config.action_not_found",
     ConfigActionInvalid => "config.action_invalid",
     ConfigActionFailed => "config.action_failed",

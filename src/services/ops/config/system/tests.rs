@@ -1,8 +1,7 @@
 use super::{
-    ConfigValue, bootstrap_insecure_cookies, delete, delete_with_audit, get_by_key, list_cursor,
-    set_with_audit, set_with_visibility,
+    ConfigValue, delete, delete_with_audit, get_by_key, list_cursor, set_with_audit,
+    set_with_visibility,
 };
-use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
 use crate::config::branding::BRANDING_TITLE;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::site_url::PUBLIC_SITE_URL;
@@ -13,7 +12,8 @@ use crate::services::ops::audit::AuditContext;
 use crate::services::ops::config::SystemConfig;
 use crate::services::ops::config::system::SystemConfigMutationState;
 use aster_forge_config::system::{
-    ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry, config_value_audit_string,
+    ConfigSensitivity, ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry,
+    config_value_audit_string,
 };
 
 async fn build_test_state() -> AppState {
@@ -54,7 +54,7 @@ fn system_config_value_storage_rules_match_value_type() {
         config_value_audit_string(
             ConfigValueType::StringArray,
             r#"["b","a"]"#.to_string(),
-            false,
+            ConfigSensitivity::NotSensitive,
             |_| {}
         ),
         r#"["b","a"]"#
@@ -177,33 +177,6 @@ async fn list_get_and_set_system_config_updates_runtime_snapshot() {
 
     let missing = get_by_key(&state, "missing.config.key").await.unwrap_err();
     assert!(missing.message().contains("missing.config.key"));
-}
-
-#[tokio::test]
-async fn bootstrap_insecure_cookies_seeds_cookie_secure_false_when_missing() {
-    let database = test_support::connect_in_memory().await;
-    let store = test_support::system_config_store(&database.ready);
-
-    bootstrap_insecure_cookies(&store, true).await.unwrap();
-
-    let config = store.find(AUTH_COOKIE_SECURE.key()).await.unwrap().unwrap();
-    assert_eq!(config.value, "false");
-    assert_eq!(config.source, ConfigSource::System);
-}
-
-#[tokio::test]
-async fn bootstrap_insecure_cookies_does_not_override_existing_cookie_secure() {
-    let state = build_test_state().await;
-
-    set(&state, AUTH_COOKIE_SECURE.key(), "true", 42)
-        .await
-        .unwrap();
-    bootstrap_insecure_cookies(state.system_config(), true)
-        .await
-        .unwrap();
-
-    let config = get_by_key(&state, AUTH_COOKIE_SECURE.key()).await.unwrap();
-    assert_eq!(config.value, ConfigValue::String("true".to_string()));
 }
 
 #[tokio::test]

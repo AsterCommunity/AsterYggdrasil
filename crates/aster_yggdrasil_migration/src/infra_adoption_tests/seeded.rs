@@ -121,10 +121,17 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     // §12: every audit row, with its action, actor, entity and timestamp.
     assert_eq!(audit(&db, "aster_forge_audit_logs").await, audit_before);
 
-    // §13: every key keeps its value, the changed ones included; the signing key is stored
-    // sealed now and opens to the same PEM, so signatures still verify against the unchanged
-    // public key the metadata publishes (the SMTP password is not set: it stays empty).
+    // §13: every key keeps its value, the changed ones included. The only key added is the
+    // outbox retention: an existing installation keeps its outbox rows forever, as master did
+    // (`m20261210_000006_legacy_maintenance_settings`). The signing key is stored sealed now and
+    // opens to the same PEM, so signatures still verify against the unchanged public key the
+    // metadata publishes (the SMTP password is not set: it stays empty).
     let mut config_after = config(&db, "aster_forge_system_config").await;
+    assert_eq!(
+        config_after.remove("mail_outbox_retention_days").as_deref(),
+        Some("0"),
+        "an existing installation keeps its outbox rows"
+    );
     let signing_key = SealedSetting::SignaturePrivateKey.key();
     let sealed = config_after.remove(signing_key).unwrap();
     let mut expected = config_before.clone();

@@ -7,12 +7,14 @@ use utoipa::ToSchema;
 use crate::db::repository::{background_task_repo, minecraft_profile_repo, minecraft_texture_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::runtime::tasks::{
+    SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
+};
 use crate::services::ops::audit::{self, AuditLogEntry};
 use crate::services::ops::health::{self, SystemInfoResponse};
-use crate::services::ops::task;
-use crate::services::ops::task::types::{RuntimeSystemHealthStatus, RuntimeTaskResult};
+use aster_forge_auth::sessions::SessionCredential;
+use aster_forge_tasks::{ScheduledHealth, ScheduledTaskStatus};
 use aster_yggdrasil_model::types::audit::AuditAction;
-use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
 const RECENT_ACTIVITY_LIMIT: u64 = 6;
 const ACTIVITY_TREND_DAYS: i64 = 7;
 const USER_ACTIVITY_ACTIONS: &[AuditAction] = &[
@@ -118,48 +120,33 @@ pub enum AdminOverviewSystemHealthStatus {
     Unhealthy,
 }
 
-impl From<RuntimeSystemHealthStatus> for AdminOverviewSystemHealthStatus {
-    fn from(value: RuntimeSystemHealthStatus) -> Self {
-        match value {
-            RuntimeSystemHealthStatus::Healthy => Self::Healthy,
-            RuntimeSystemHealthStatus::Degraded => Self::Degraded,
-            RuntimeSystemHealthStatus::Unhealthy => Self::Unhealthy,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-/// One runtime component's health verdict for the overview health panel.
+/// One scheduled check's verdict for the overview health panel.
 pub struct AdminOverviewSystemHealthComponent {
-    /// Stable component identifier (e.g. `database`, `cache`).
+    /// Stable check identifier (`system_health_check`, `yggdrasil_storage_consistency`).
     pub name: String,
     /// Verdict for this component.
     pub status: AdminOverviewSystemHealthStatus,
     /// Human-readable explanation of the verdict.
     pub message: String,
-    /// Structured key/value details for diagnostics; omitted when empty.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub details: Vec<aster_forge_runtime::HealthComponentDetail>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-/// Latest known system health for the overview panel, sourced from the most
-/// recent health-check and storage-consistency tasks rather than a live
-/// probe.
+/// Latest known system health for the overview panel, sourced from the run
+/// status of the scheduled health check and storage consistency check rather
+/// than a live probe.
 pub struct AdminOverviewSystemHealthSummary {
     /// Worst verdict across all reported components.
     pub status: AdminOverviewSystemHealthStatus,
-    /// Per-component verdicts.
+    /// One verdict per scheduled check that has run.
     pub components: Vec<AdminOverviewSystemHealthComponent>,
     /// When the sourced report was produced (UTC); absent when no check has
     /// run yet.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// Background task record the report came from, when one exists.
-    pub task_id: Option<i64>,
-    /// Report summary line, falling back to the task's status text.
+    /// The failing health check's report, when it fails.
     pub summary: Option<String>,
 }
 
@@ -213,10 +200,15 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
         .await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    // TODO(forge-698): `Sessions::count_live(SessionKind::Browser|Bearer)` (AsterForge #698)
-    // replaces these two compile stubs once it is on the consumer.
-    let active_session_count = todo_forge_698()?;
-    let active_yggdrasil_token_count = todo_forge_698()?;
+    // Forge counts the sessions it would accept now (AsterForge#705): revoked, expired and
+    // stale ones, and those of accounts that may not sign in, are left out.
+    let sessions = state.accounts.sessions();
+    let active_session_count = sessions
+        .count_live_in(state.reader_db(), SessionCredential::Browser)
+        .await?;
+    let active_yggdrasil_token_count = sessions
+        .count_live_in(state.reader_db(), SessionCredential::Bearer)
+        .await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -340,135 +332,59 @@ fn action_wire_values(actions: &[AuditAction]) -> Vec<&'static str> {
 }
 
 async fn load_system_health_summary(state: &AppState) -> Result<AdminOverviewSystemHealthSummary> {
-    let mut summary = load_core_system_health_summary(state).await?;
-    if let Some(observation) = load_yggdrasil_storage_consistency_observation(state).await? {
-        summary.status = worst_system_health_status(summary.status, observation.component.status);
-        summary.components.push(observation.component);
-        summary.task_id = latest_task_id(
-            summary.task_id,
-            summary.checked_at,
-            observation.task_id,
-            observation.checked_at,
-        );
-        summary.checked_at = latest_checked_at(summary.checked_at, observation.checked_at);
+    let statuses = state
+        .scheduled_task_store()
+        .statuses(&crate::config::PRODUCT_NAMESPACE)
+        .await?;
+    let status_of = |name: aster_forge_tasks::ScheduledTaskName| {
+        statuses
+            .iter()
+            .find(|status| status.name == name.as_str() && status.last_run_at.is_some())
+    };
+    let core = status_of(SYSTEM_HEALTH_CHECK);
+    let mut summary = AdminOverviewSystemHealthSummary {
+        status: core.map_or(AdminOverviewSystemHealthStatus::Unknown, verdict),
+        components: Vec::new(),
+        checked_at: None,
+        summary: core.and_then(|status| status.last_error.clone()),
+    };
+    for (name, status) in [
+        ("system_health_check", core),
+        (
+            "yggdrasil_storage_consistency",
+            status_of(YGGDRASIL_STORAGE_CONSISTENCY_CHECK),
+        ),
+    ] {
+        let Some(status) = status else { continue };
+        let component_status = verdict(status);
+        summary.status = worst_system_health_status(summary.status, component_status);
+        summary.checked_at = latest_checked_at(summary.checked_at, status.last_run_at);
+        summary.components.push(AdminOverviewSystemHealthComponent {
+            name: name.to_string(),
+            status: component_status,
+            message: status
+                .last_error
+                .clone()
+                .or_else(|| status.last_summary.clone())
+                .unwrap_or_else(|| status.display_name.clone()),
+        });
     }
-
     Ok(summary)
 }
 
-async fn load_core_system_health_summary(
-    state: &AppState,
-) -> Result<AdminOverviewSystemHealthSummary> {
-    let task = task::runtime::find_latest_system_runtime_by_task_name(
-        state,
-        task::SystemRuntimeTaskKind::SystemHealthCheck,
-    )
-    .await?;
-    let Some(task) = task else {
-        return Ok(unknown_system_health(None, None, None));
-    };
-
-    let checked_at = task.finished_at.or(Some(task.updated_at));
-    let task_id = Some(task.id);
-    let fallback_summary = task.status_text.clone();
-    let Some(result_json) = task.result_json.as_ref() else {
-        return Ok(unknown_system_health(task_id, checked_at, fallback_summary));
-    };
-
-    let result = match serde_json::from_str::<RuntimeTaskResult>(result_json.as_ref()) {
-        Ok(result) => result,
-        Err(error) => {
-            tracing::warn!(
-                task_id = task.id,
-                error = %error,
-                "failed to decode latest system health task result"
-            );
-            return Ok(unknown_system_health(task_id, checked_at, fallback_summary));
-        }
-    };
-
-    let summary = result.summary.or(fallback_summary);
-    let Some(system_health) = result.system_health else {
-        return Ok(unknown_system_health(task_id, checked_at, summary));
-    };
-
-    Ok(AdminOverviewSystemHealthSummary {
-        status: system_health.status.into(),
-        components: system_health
-            .components
-            .into_iter()
-            .map(|component| AdminOverviewSystemHealthComponent {
-                name: component.name,
-                status: component.status.into(),
-                message: component.message,
-                details: component.details,
-            })
-            .collect(),
-        checked_at,
-        task_id,
-        summary,
-    })
-}
-
-#[derive(Debug, Clone)]
-struct AdminOverviewHealthObservation {
-    component: AdminOverviewSystemHealthComponent,
-    checked_at: Option<chrono::DateTime<chrono::Utc>>,
-    task_id: Option<i64>,
-}
-
-async fn load_yggdrasil_storage_consistency_observation(
-    state: &AppState,
-) -> Result<Option<AdminOverviewHealthObservation>> {
-    let task = task::runtime::find_latest_system_runtime_by_task_name(
-        state,
-        task::SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
-    )
-    .await?;
-    let Some(task) = task else {
-        return Ok(None);
-    };
-
-    let checked_at = task.finished_at.or(Some(task.updated_at));
-    let result_summary =
-        task.result_json.as_ref().and_then(|result_json| {
-            match serde_json::from_str::<RuntimeTaskResult>(result_json.as_ref()) {
-                Ok(result) => result.summary,
-                Err(error) => {
-                    tracing::warn!(
-                        task_id = task.id,
-                        error = %error,
-                        "failed to decode latest yggdrasil storage consistency task result"
-                    );
-                    None
-                }
+/// A scheduled check's verdict from its last run: healthy unless failing, and a failing system
+/// health check tells degraded from unhealthy by its code.
+fn verdict(status: &ScheduledTaskStatus) -> AdminOverviewSystemHealthStatus {
+    match status.state.health {
+        ScheduledHealth::Healthy => AdminOverviewSystemHealthStatus::Healthy,
+        ScheduledHealth::Failing { .. } => {
+            if status.last_error_code.as_deref() == Some(SYSTEM_DEGRADED) {
+                AdminOverviewSystemHealthStatus::Degraded
+            } else {
+                AdminOverviewSystemHealthStatus::Unhealthy
             }
-        });
-    let status = match task.status {
-        BackgroundTaskStatus::Succeeded => AdminOverviewSystemHealthStatus::Healthy,
-        BackgroundTaskStatus::Failed => AdminOverviewSystemHealthStatus::Unhealthy,
-        BackgroundTaskStatus::Pending
-        | BackgroundTaskStatus::Processing
-        | BackgroundTaskStatus::Retry => AdminOverviewSystemHealthStatus::Degraded,
-        BackgroundTaskStatus::Canceled => AdminOverviewSystemHealthStatus::Unknown,
-    };
-    let message = task
-        .last_error
-        .clone()
-        .or_else(|| result_summary.clone())
-        .or_else(|| task.status_text.clone())
-        .unwrap_or_else(|| format!("Yggdrasil storage consistency task {}", task.status));
-
-    Ok(Some(AdminOverviewHealthObservation {
-        component: AdminOverviewSystemHealthComponent {
-            name: "yggdrasil_storage_consistency".to_string(),
-            status,
-            message,
-            details: Vec::new(),
-        },
-        checked_at,
-        task_id: Some(task.id),
-    }))
+        }
+    }
 }
 
 fn latest_checked_at(
@@ -480,32 +396,6 @@ fn latest_checked_at(
         (Some(current), None) => Some(current),
         (None, Some(candidate)) => Some(candidate),
         (None, None) => None,
-    }
-}
-
-fn latest_task_id(
-    current_task_id: Option<i64>,
-    current_checked_at: Option<chrono::DateTime<chrono::Utc>>,
-    candidate_task_id: Option<i64>,
-    candidate_checked_at: Option<chrono::DateTime<chrono::Utc>>,
-) -> Option<i64> {
-    match (
-        current_task_id,
-        current_checked_at,
-        candidate_task_id,
-        candidate_checked_at,
-    ) {
-        (Some(current_task_id), Some(current_at), Some(candidate_task_id), Some(candidate_at)) => {
-            if candidate_at > current_at {
-                Some(candidate_task_id)
-            } else {
-                Some(current_task_id)
-            }
-        }
-        (None, _, Some(candidate_task_id), _) => Some(candidate_task_id),
-        (Some(current_task_id), _, None, _) => Some(current_task_id),
-        (Some(_current_task_id), None, Some(candidate_task_id), Some(_)) => Some(candidate_task_id),
-        (current_task_id, _, _, _) => current_task_id,
     }
 }
 
@@ -527,28 +417,6 @@ fn system_health_status_rank(status: AdminOverviewSystemHealthStatus) -> u8 {
         AdminOverviewSystemHealthStatus::Degraded => 2,
         AdminOverviewSystemHealthStatus::Unhealthy => 3,
     }
-}
-
-fn unknown_system_health(
-    task_id: Option<i64>,
-    checked_at: Option<chrono::DateTime<chrono::Utc>>,
-    summary: Option<String>,
-) -> AdminOverviewSystemHealthSummary {
-    AdminOverviewSystemHealthSummary {
-        status: AdminOverviewSystemHealthStatus::Unknown,
-        components: Vec::new(),
-        checked_at,
-        task_id,
-        summary,
-    }
-}
-
-/// TODO(forge-698): compile stub (lead plan Revision 14), never shipped: the overview answers
-/// "unavailable" until Forge's live session counts are on the consumer.
-fn todo_forge_698() -> Result<u64> {
-    Err(AsterError::runtime_unavailable_retryable(
-        "live session counts are unavailable until AsterForge #698",
-    ))
 }
 
 #[cfg(test)]

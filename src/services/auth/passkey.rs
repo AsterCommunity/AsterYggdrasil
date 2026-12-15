@@ -89,7 +89,7 @@ pub struct PasskeyLoginStartResp {
 /// for audit and UI feedback.
 pub struct PasskeyLoginResult {
     /// Fresh token pair for the authenticated user.
-    pub session: local::AuthTokenBundle,
+    pub session: local::PanelSession,
     /// Passkey row that authenticated the user.
     pub passkey_id: i64,
     /// Label of the passkey that authenticated the user.
@@ -525,20 +525,9 @@ pub async fn list_passkeys_cursor(
     limit: u64,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<aster_forge_api::CursorPage<PasskeyInfo, aster_forge_api::DateTimeIdCursor>> {
-    let limit = limit.clamp(1, 100);
     tracing::debug!(user_id, limit, "listing passkeys page");
     let page =
         passkey_repo::list_for_user_cursor(state.writer_db(), user_id, limit, cursor).await?;
-    let next_cursor = if page.has_more {
-        page.items
-            .last()
-            .map(|passkey| aster_forge_api::DateTimeIdCursor {
-                value: passkey.created_at,
-                id: passkey.id,
-            })
-    } else {
-        None
-    };
     let items = page
         .items
         .into_iter()
@@ -548,14 +537,14 @@ pub async fn list_passkeys_cursor(
         user_id,
         returned = items.len(),
         total = page.total,
-        limit,
+        limit = page.limit,
         "listed passkeys page"
     );
     Ok(aster_forge_api::CursorPage::new(
         items,
         page.total,
-        limit,
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 
@@ -933,7 +922,7 @@ pub async fn finish_login(
         FactorRecheck::Passkey {
             passkey_id: passkey.id,
         },
-        &RequestClient::of(state, req),
+        &RequestClient::of(req)?,
     )
     .await?
     .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;

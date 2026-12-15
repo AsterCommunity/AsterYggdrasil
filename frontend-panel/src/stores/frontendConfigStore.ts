@@ -12,6 +12,7 @@ import {
 	STORAGE_KEYS,
 	writeJsonStorageItem,
 } from "@/lib/storage";
+import { setCsrfCookieName } from "@/services/csrf";
 import { frontendConfigService } from "@/services/frontendConfigService";
 import type {
 	PublicBranding,
@@ -143,6 +144,7 @@ function isFrontendConfig(value: unknown): value is PublicFrontendConfig {
 		isRecord(value) &&
 		typeof value.version === "number" &&
 		Number.isFinite(value.version) &&
+		typeof value.csrf_cookie_name === "string" &&
 		isPublicBranding(value.branding) &&
 		(value.captcha === undefined || isPublicCaptchaConfig(value.captcha)) &&
 		(value.texture_library === undefined ||
@@ -202,6 +204,7 @@ function clearCachedFrontendConfig() {
 
 function applyFrontendConfig(config: PublicFrontendConfig) {
 	const normalizedConfig = normalizeFrontendConfig(config);
+	setCsrfCookieName(normalizedConfig.csrf_cookie_name);
 	const branding = resolveBranding(normalizedConfig.branding);
 	applyBranding(branding);
 	return {
@@ -244,6 +247,7 @@ function shouldSkipRevalidation(force: boolean, isLoaded: boolean) {
 
 const initialCachedPayload = readCachedFrontendConfig();
 const initialCachedConfig = initialCachedPayload?.config ?? null;
+setCsrfCookieName(initialCachedConfig?.csrf_cookie_name ?? null);
 const initialBranding = resolveBranding(initialCachedConfig?.branding ?? null);
 
 export const useFrontendConfigStore = create<FrontendConfigState>(

@@ -330,6 +330,10 @@ async fn build_state(
     state
 }
 
+/// The test app's own origin (`actix-web`'s default host): a page of the site, for the
+/// session-less steps that must name their source.
+pub const BROWSER_ORIGIN: &str = "http://localhost:8080";
+
 pub fn bearer_header(access_token: impl AsRef<str>) -> (&'static str, String) {
     ("Authorization", format!("Bearer {}", access_token.as_ref()))
 }
@@ -543,18 +547,15 @@ pub fn system_config_model(
 #[macro_export]
 macro_rules! create_test_app {
     ($state:expr) => {{
-        use actix_web::{App, test, web};
+        use actix_web::{test, web};
 
         let state = $state;
         let metrics = state.metrics.clone();
         let rate_limits = state.ip_rate_limits.clone();
+        let trusted_proxies = state.config.network_trust.trusted_proxies.clone();
 
         test::init_service(
-            App::new()
-                .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
-                .wrap(aster_yggdrasil::api::middleware::cors::RuntimeCors)
-                .wrap(aster_forge_middleware::security_headers::actix::default_headers())
-                .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
+            aster_yggdrasil::api::http::product_app(trusted_proxies)
                 .app_data(web::PayloadConfig::new(10 * 1024 * 1024))
                 .app_data(web::JsonConfig::default().limit(1024 * 1024))
                 .app_data(web::Data::new(metrics))
@@ -613,6 +614,7 @@ macro_rules! setup_admin {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/setup")
+            .insert_header(("Origin", common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "admin",
@@ -639,6 +641,7 @@ macro_rules! register_user {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
+            .insert_header(("Origin", common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": $username,
@@ -689,6 +692,7 @@ macro_rules! register_and_login {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
+            .insert_header(("Origin", common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "testuser",

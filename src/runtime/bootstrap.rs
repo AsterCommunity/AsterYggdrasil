@@ -31,10 +31,6 @@ pub async fn bootstrap(
     dotenvy::dotenv().ok();
 
     let (config, notes) = crate::config::init_config_at(location)?;
-    crate::api::middleware::csrf::init_token_names(
-        crate::config::DEFAULT_AUTH_CSRF_COOKIE_NAME,
-        crate::config::DEFAULT_AUTH_CSRF_HEADER_NAME,
-    )?;
 
     // Notes the configuration file work produced reach the log once it runs.
     let logging = aster_forge_logging::Logging::from_config(&config.logging)

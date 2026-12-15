@@ -5,8 +5,9 @@
 
 use aster_forge_auth::flows::{Activation, RequestRefused};
 use aster_forge_auth::sign_in::FirstFactor;
+use aster_forge_utils::url::RequestOrigin;
 
-use super::session::AuthTokenBundle;
+use super::session::PanelSession;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::ops::audit::AuditRequestInfo;
@@ -20,26 +21,32 @@ use actix_web::HttpRequest;
 )]
 pub enum ActivationOutcome {
     /// Activated and signed in.
-    SignedIn(AuthTokenBundle),
+    SignedIn(PanelSession),
     /// The link is unknown, used, expired or superseded, or the account no longer takes it.
     LinkNotValid,
 }
 
 /// Asks for the activation mail again, for an account named by its username or address. The
 /// answer is the same whether such an account awaits activation or not; Forge's worker mails
-/// the link (the live one again, or a new one) within the resend allowance.
+/// the link (the live one again, or a new one) within the resend allowance, pointing at the
+/// public origin `origin` names (the first one otherwise).
 ///
 /// # Errors
 ///
 /// A malformed identifier is a validation error; a stopped mail worker is retryable.
-pub fn request_activation<S>(state: &S, identifier: &str, info: AuditRequestInfo) -> Result<()>
+pub fn request_activation<S>(
+    state: &S,
+    identifier: &str,
+    origin: &RequestOrigin,
+    info: AuditRequestInfo,
+) -> Result<()>
 where
     S: SharedRuntimeState,
 {
     state
         .accounts()
         .flows()
-        .request_activation(identifier.trim(), info)
+        .request_activation(identifier.trim(), origin, info)
         .map_err(request_refused)
 }
 
@@ -54,18 +61,18 @@ pub async fn confirm_activation<S>(
 where
     S: SharedRuntimeState,
 {
-    let info = AuditRequestInfo::from_request(state, req);
+    let info = AuditRequestInfo::from_request(req);
     // The sign-in backoff counts a wrong password against the same source as a sign-in.
-    let source = super::sign_in::RequestClient::of(state, req).backoff_source()?;
+    let client = super::sign_in::RequestClient::of(req)?;
     match state
         .accounts()
         .flows()
-        .confirm_activation(token.trim(), password, source, &info)
+        .confirm_activation(token.trim(), password, client.address(), &info)
         .await?
     {
         Activation::Activated(first_factor) => {
-            Ok(match sign_in_after(state, &first_factor, req).await? {
-                Some(bundle) => ActivationOutcome::SignedIn(bundle),
+            Ok(match sign_in_after(state, &first_factor, &client).await? {
+                Some(session) => ActivationOutcome::SignedIn(session),
                 // The account's sessions ended between the activation and the sign-in.
                 None => ActivationOutcome::LinkNotValid,
             })
@@ -90,8 +97,8 @@ where
 pub(super) async fn sign_in_after<S>(
     state: &S,
     first_factor: &FirstFactor,
-    req: &HttpRequest,
-) -> Result<Option<AuthTokenBundle>>
+    client: &super::sign_in::RequestClient,
+) -> Result<Option<PanelSession>>
 where
     S: SharedRuntimeState,
 {
@@ -100,7 +107,7 @@ where
         first_factor,
         // Forge's lock checks the account version the link was confirmed at.
         super::sign_in::FactorRecheck::Nothing,
-        &super::sign_in::RequestClient::of(state, req),
+        client,
     )
     .await
 }
@@ -111,6 +118,10 @@ pub(super) fn request_refused(refused: RequestRefused) -> AsterError {
         RequestRefused::Malformed => {
             AsterError::validation_error("the username or address is malformed")
         }
+        RequestRefused::NoPublicOrigin => AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigPublicSiteUrlRequired,
+            "public_site_url must be configured before a link can be mailed",
+        ),
         RequestRefused::WorkerStopped => {
             AsterError::runtime_unavailable_retryable("the mail worker is not running")
         }

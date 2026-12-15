@@ -1,6 +1,5 @@
-use actix_web::HttpRequest;
-
-use crate::runtime::AppConfigRuntimeState;
+use actix_web::{HttpMessage, HttpRequest};
+use aster_forge_utils::net::ClientAddress;
 
 const MAX_AUDIT_USER_AGENT_LEN: usize = 512;
 
@@ -39,12 +38,8 @@ impl AuditContext {
 
     /// Captures request metadata from the HTTP request and attributes it to
     /// the given acting user.
-    pub fn from_request<S: AppConfigRuntimeState>(
-        state: &S,
-        req: &HttpRequest,
-        user_id: i64,
-    ) -> Self {
-        AuditRequestInfo::from_request(state, req).to_context(user_id)
+    pub fn from_request(req: &HttpRequest, user_id: i64) -> Self {
+        AuditRequestInfo::from_request(req).to_context(user_id)
     }
 }
 
@@ -52,16 +47,19 @@ impl AuditRequestInfo {
     /// Reads the client IP and the User-Agent, truncating the User-Agent to
     /// its audit length limit.
     ///
-    /// The IP is the connection's peer, or the `X-Forwarded-For` hop when the
-    /// peer is one of the configured trusted proxies; a forwarding header from
-    /// any other peer is ignored, since every client can send one.
-    pub fn from_request<S: AppConfigRuntimeState>(state: &S, req: &HttpRequest) -> Self {
+    /// The IP is the request's `ClientAddress`, which Forge's middleware
+    /// resolved once from the trusted proxies. Without it (the middleware is
+    /// missing, a wiring bug) the record keeps no address and one ERROR says
+    /// so: the audited action itself still answers.
+    pub fn from_request(req: &HttpRequest) -> Self {
+        let client = req.extensions().get::<ClientAddress>().copied();
+        if client.is_none() {
+            tracing::error!(
+                "audit request has no client address: ClientAddressMiddleware is missing"
+            );
+        }
         Self {
-            ip_address: aster_forge_middleware::client_ip::actix::client_ip(
-                req,
-                &state.config().network_trust.trusted_proxies,
-            )
-            .map(|address| address.to_string()),
+            ip_address: client.map(|client| client.ip().to_string()),
             user_agent: req
                 .headers()
                 .get(actix_web::http::header::USER_AGENT)

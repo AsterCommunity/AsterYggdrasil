@@ -456,6 +456,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/setup")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin",
@@ -499,6 +500,7 @@ async fn register_skips_activation_when_activation_is_disabled() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "direct-user",
@@ -624,6 +626,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "captcha-user",
@@ -655,6 +658,7 @@ async fn auth_captcha_disabled_keeps_password_flows_compatible() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "no-captcha-user",
@@ -707,6 +711,7 @@ async fn auth_captcha_respects_password_flow_switches() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "switch-user",
@@ -820,6 +825,7 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/setup")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin",
@@ -847,6 +853,7 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/setup")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin",
@@ -1649,6 +1656,7 @@ async fn auth_register_requires_username_at_least_four_characters() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "abc",
             "email": "abc@example.com",
@@ -1695,6 +1703,7 @@ async fn auth_register_enforces_username_policy_boundaries() {
     {
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
+            .insert_header(("Origin", TEST_BROWSER_ORIGIN))
             .set_json(serde_json::json!({
                 "username": username,
                 "email": format!("invalid-username-{index}@example.com"),
@@ -1717,6 +1726,7 @@ async fn auth_register_enforces_username_policy_boundaries() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "user-name_123456",
             "email": "user-name-123456@example.com",
@@ -1735,6 +1745,7 @@ async fn auth_register_requires_password_at_least_eight_characters() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "shortpass",
             "email": "shortpass@example.com",
@@ -1755,6 +1766,7 @@ async fn auth_register_requires_password_at_least_eight_characters() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "eightpass",
             "email": "eightpass@example.com",
@@ -1777,6 +1789,7 @@ async fn auth_register_enforces_password_policy_boundaries() {
     ] {
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
+            .insert_header(("Origin", TEST_BROWSER_ORIGIN))
             .set_json(serde_json::json!({
                 "username": username,
                 "email": format!("{username}@example.com"),
@@ -1797,6 +1810,7 @@ async fn auth_register_enforces_password_policy_boundaries() {
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "pwboundary",
             "email": "pwboundary@example.com",

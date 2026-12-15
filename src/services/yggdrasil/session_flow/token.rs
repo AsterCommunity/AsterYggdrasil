@@ -8,9 +8,8 @@
 //! is refused too. Nothing is cached.
 
 use aster_forge_auth::accounts::{Account, AccountLock};
-use aster_forge_auth::sessions::BearerIssue;
+use aster_forge_auth::sessions::{BearerIssue, Revocation};
 use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
-use aster_forge_auth::stage::{Flow, Mfa};
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_auth::{AccountId, AuthConnection, SessionId};
 use aster_forge_db::transaction::with_transaction;
@@ -81,10 +80,21 @@ fn lifetime(policy: &RuntimeYggdrasilPolicy) -> Result<TokenLifetime> {
         .map_err(|error| AsterError::internal_error(format!("launcher session lifetime: {error}")))
 }
 
-/// Issues a launcher session for `factor` (a verified password), with its protocol state, in one
-/// transaction under the account's lock. `None` when the account may not sign in now (gone,
-/// disabled, awaiting activation, its sessions ended after the password passed, or it must
-/// change its password first, which a launcher cannot do).
+/// What [`issue`] did.
+#[derive(Debug)]
+pub(super) enum LauncherIssue {
+    /// A new launcher session: its access token.
+    Issued(String),
+    /// The account's access review is due: only the reset's session may go on.
+    AccessReviewInProgress,
+    /// The account may not sign in now (gone, disabled, awaiting activation, its sessions ended
+    /// after the password passed, or it must change its password first, which a launcher cannot
+    /// do).
+    Refused,
+}
+
+/// Issues a launcher session for `factor` (an admitted password), with its protocol state, in
+/// one transaction under the account's lock.
 ///
 /// # Errors
 ///
@@ -96,26 +106,27 @@ pub(super) async fn issue<S: SharedRuntimeState>(
     selected_profile_id: Option<i64>,
     policy: &RuntimeYggdrasilPolicy,
     client: &RequestClient,
-) -> Result<Option<String>> {
+) -> Result<LauncherIssue> {
     let kernel = state.accounts();
     let lifetime = lifetime(policy)?;
     let keep = policy.max_active_tokens;
-    let address = client.address().map(|address| address.to_string());
+    let address = client.ip_text();
     with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<Option<String>> {
-            let SignInLock::Pending(pending) =
-                kernel.accounts().lock_first_factor(auth, factor).await?
-            else {
-                return Ok(None);
+        async |auth| -> Result<LauncherIssue> {
+            let pending = match kernel.accounts().lock_first_factor(auth, factor).await? {
+                SignInLock::Pending(pending) => pending,
+                SignInLock::AccessReviewInProgress => {
+                    return Ok(LauncherIssue::AccessReviewInProgress);
+                }
+                SignInLock::Refused => return Ok(LauncherIssue::Refused),
             };
-            let pending = pending.advance::<Flow>();
             let Some(signed_in) = kernel
                 .no_second_factors()
-                .sign_in(pending.advance::<Mfa>(), SecondFactorInput::None)
+                .sign_in(pending, SecondFactorInput::None)
                 .await?
             else {
-                return Ok(None);
+                return Ok(LauncherIssue::Refused);
             };
             match kernel
                 .sessions()
@@ -130,13 +141,13 @@ pub(super) async fn issue<S: SharedRuntimeState>(
                             client_token,
                             selected_profile_id,
                             user_agent: client.user_agent(),
-                            ip_address: address.as_deref(),
+                            ip_address: Some(&address),
                         },
                     )
                     .await?;
-                    Ok(Some(issued.into_token().into_string()))
+                    Ok(LauncherIssue::Issued(issued.into_token().into_string()))
                 }
-                BearerIssue::Restricted(..) => Ok(None),
+                BearerIssue::Restricted(..) => Ok(LauncherIssue::Refused),
             }
         },
     )
@@ -271,11 +282,11 @@ pub(super) async fn revoke<S: SharedRuntimeState>(
         return Ok(None);
     };
     let account = request.account().id();
-    let revoked = with_transaction(
+    let revocation = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<bool> {
+        async |auth| -> Result<Revocation> {
             let AccountLock::Held(held) = kernel.accounts().lock(auth, account).await? else {
-                return Ok(false);
+                return Ok(Revocation::NotLive);
             };
             Ok(kernel
                 .sessions()
@@ -284,11 +295,14 @@ pub(super) async fn revoke<S: SharedRuntimeState>(
         },
     )
     .await?;
-    Ok(revoked.then(|| LauncherSession {
-        account: request.account().clone(),
-        session: request.session().clone(),
-        extras,
-    }))
+    Ok(match revocation {
+        Revocation::Revoked => Some(LauncherSession {
+            account: request.account().clone(),
+            session: request.session().clone(),
+            extras,
+        }),
+        Revocation::NotLive => None,
+    })
 }
 
 /// Revokes every live launcher session of `account` (`signout`); panel sessions stay. Returns

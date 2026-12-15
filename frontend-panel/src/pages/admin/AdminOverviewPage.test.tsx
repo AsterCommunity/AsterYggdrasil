@@ -193,14 +193,13 @@ function overview(overrides: Partial<AdminOverview> = {}): AdminOverview {
 			checked_at: "2026-06-15T08:30:00.000Z",
 			components: [
 				{
-					message: "database check passed",
-					name: "database",
+					message: "System health check",
+					name: "system_health_check",
 					status: "healthy",
 				},
 			],
 			status: "healthy",
-			summary: "system health is healthy",
-			task_id: 12,
+			summary: null,
 		},
 		...overrides,
 	};
@@ -310,9 +309,6 @@ describe("AdminOverviewPage", () => {
 		expect(screen.queryByText("Daily average")).not.toBeInTheDocument();
 		expect(screen.queryByText("Latest day")).not.toBeInTheDocument();
 		expect(screen.queryByText("Peak day")).not.toBeInTheDocument();
-		expect(
-			screen.getByRole("link", { name: /View task history/ }),
-		).toHaveAttribute("href", "/app/admin/tasks");
 		expect(screen.getByText(/player-1/)).toBeInTheDocument();
 		expect(screen.getByText(/player-1/)).toHaveClass("truncate");
 		expect(screen.getByRole("link", { name: /Manage users/ })).toHaveAttribute(
@@ -405,20 +401,15 @@ describe("AdminOverviewPage", () => {
 		expect(screen.getByText("2 / 3")).toBeInTheDocument();
 	});
 
-	it("renders degraded system health issues from the latest health check", async () => {
+	it("renders the failing scheduled checks of the latest runs", async () => {
 		vi.mocked(adminOverviewService.get).mockResolvedValue(
 			overview({
 				system_health: {
 					checked_at: "2026-06-15T08:31:00.000Z",
 					components: [
 						{
-							message: "database check passed",
-							name: "database",
-							status: "healthy",
-						},
-						{
-							message: "cache backend is unavailable; using fallback",
-							name: "cache",
+							message: "cache=degraded: memory fallback active",
+							name: "system_health_check",
 							status: "degraded",
 						},
 						{
@@ -428,8 +419,7 @@ describe("AdminOverviewPage", () => {
 						},
 					],
 					status: "degraded",
-					summary: "cache degraded",
-					task_id: 32,
+					summary: "cache=degraded: memory fallback active",
 				},
 			}),
 		);
@@ -444,19 +434,21 @@ describe("AdminOverviewPage", () => {
 		).not.toBeInTheDocument();
 		expect(
 			screen.getByText(
-				"Affected checks: Cache, Yggdrasil storage consistency.",
+				"Affected checks: System health check, Yggdrasil storage consistency.",
 			),
 		).toBeInTheDocument();
-		expect(screen.getByText("Cache: Degraded")).toBeInTheDocument();
+		expect(
+			screen.getByText("System health check: Degraded"),
+		).toBeInTheDocument();
 		expect(
 			screen.getByText("Yggdrasil storage consistency: Unhealthy"),
 		).toBeInTheDocument();
 		expect(
-			screen.getByRole("link", { name: /View task history/ }),
-		).toHaveAttribute("href", "/app/admin/tasks");
+			screen.queryByRole("link", { name: /View task history/ }),
+		).not.toBeInTheDocument();
 	});
 
-	it("renders unhealthy system health without task details", async () => {
+	it("renders unhealthy system health without check details", async () => {
 		vi.mocked(adminOverviewService.get).mockResolvedValue(
 			overview({
 				system_health: {
@@ -464,7 +456,6 @@ describe("AdminOverviewPage", () => {
 					components: [],
 					status: "unhealthy",
 					summary: "runtime dispatcher stalled",
-					task_id: 33,
 				},
 			}),
 		);
@@ -483,7 +474,7 @@ describe("AdminOverviewPage", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("renders unknown system health without task history when no task exists", async () => {
+	it("renders unknown system health when no check has run", async () => {
 		vi.mocked(adminOverviewService.get).mockResolvedValue(
 			overview({
 				system_health: {
@@ -491,7 +482,6 @@ describe("AdminOverviewPage", () => {
 					components: [],
 					status: "unknown",
 					summary: null,
-					task_id: null,
 				},
 			}),
 		);
@@ -502,9 +492,6 @@ describe("AdminOverviewPage", () => {
 			await screen.findAllByText("Health check not available"),
 		).toHaveLength(2);
 		expect(screen.getByText("Not checked")).toBeInTheDocument();
-		expect(
-			screen.queryByRole("link", { name: /View task history/ }),
-		).not.toBeInTheDocument();
 	});
 
 	it("lets the operator retry after a failed overview load", async () => {

@@ -1,7 +1,7 @@
 //! Minecraft profile repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::search_query;
 use aster_forge_db::transaction::InTransaction;
@@ -12,6 +12,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, Set,
 };
+use std::num::NonZeroU64;
 
 /// Optional filters for admin profile listing; all set filters combine with AND.
 #[derive(Debug, Clone, Default)]
@@ -226,23 +227,23 @@ pub async fn list_by_user<C: ConnectionTrait>(
 
 /// Paginates profiles using a keyset cursor over ascending id with the given filters.
 ///
-/// The returned [`CursorSlice`] carries the filtered total count; its next cursor is the last
-/// item's id (absent on the last page). `limit` 0 yields an empty page.
+/// The page carries the filtered total count; its next cursor is the last item's id (absent on
+/// the last page). `limit` 0 yields an empty page.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
     filters: MinecraftProfileFilters,
     limit: u64,
     after_id: Option<i64>,
-) -> Result<CursorSlice<minecraft_profile::Model>> {
+) -> Result<CursorPage<minecraft_profile::Model, IdCursor>> {
     let base = apply_filters(MinecraftProfile::find(), &filters);
     let total = base
         .clone()
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if total == 0 || limit == 0 {
-        return Ok(CursorSlice::empty(total));
-    }
+    let Some(limit) = NonZeroU64::new(limit) else {
+        return Ok(CursorPage::new(Vec::new(), total, 0, None));
+    };
 
     let mut query = base;
     if let Some(after_id) = after_id {
@@ -251,11 +252,13 @@ pub async fn list_cursor<C: ConnectionTrait>(
 
     let items = query
         .order_by_asc(minecraft_profile::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit))
+    Ok(CursorPage::from_overfetch(items, total, limit, |profile| {
+        IdCursor { id: profile.id }
+    }))
 }
 
 fn apply_filters(

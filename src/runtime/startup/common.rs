@@ -79,11 +79,6 @@ async fn prepare_state(
         MailOutboxStore::connect(&database.ready, config_sync.runtime_id().clone())?;
     let db_handles = database.handles;
 
-    crate::services::ops::config::bootstrap_insecure_cookies(
-        &system_config,
-        config.auth.bootstrap_insecure_cookies,
-    )
-    .await?;
     crate::services::ops::config::ensure_defaults(&system_config).await?;
     // The signature key is written before the runtime config loads, so the cache starts with it.
     crate::services::yggdrasil::signature::ensure_signature_key(
@@ -136,8 +131,15 @@ async fn prepare_state(
             runtime_id: config_sync.runtime_id().clone(),
             audit_store: &audit_store,
             mail_wakeup: mail_outbox.wakeup().clone(),
-            rate_limit_enabled: config.rate_limit.enabled,
+            rate_limit: &config.rate_limit,
             cache: Arc::clone(&cache),
+            rate_limiter: rate_limiter.clone(),
+            tasks: task_queue.clone(),
+            purge_effects: crate::services::commit_effects::EffectHandles::new(
+                Arc::clone(&cache),
+                db_handles.writer().clone(),
+                Arc::clone(&texture_storage),
+            ),
             time_source,
         },
     )

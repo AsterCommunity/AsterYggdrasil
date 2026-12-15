@@ -572,6 +572,7 @@ async fn test_invitations_require_admin_but_accept_when_public_registration_disa
 
     let req = test::TestRequest::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", common::BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "public_closed",
             "email": "public-closed@example.com",

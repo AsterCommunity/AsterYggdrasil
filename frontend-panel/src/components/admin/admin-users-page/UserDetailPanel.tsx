@@ -388,13 +388,11 @@ export function UserDetailPanel({
 		);
 	};
 
-	// A required change can only be set here: it clears when the user sets a new password, and
-	// the server refuses a request to clear it.
 	const handleForcePasswordChangeToggle = async (value: boolean) => {
-		if (!value || user.must_change_password) return;
+		if (value === user.must_change_password) return;
 		await runPanelAction(
 			"savingForcePasswordChange",
-			async () => onUpdate(user.id, { must_change_password: true }),
+			async () => onUpdate(user.id, { must_change_password: value }),
 			t("admin.users.updated"),
 		);
 	};

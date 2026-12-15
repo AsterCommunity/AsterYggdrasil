@@ -37,8 +37,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Settings that only work through mail need mail delivery.** Turning on registration activation (`auth_register_activation_enabled`) or email sign-in codes (`auth_email_code_login_enabled`) is refused until mail delivery is configured (`mail_smtp_host` and `mail_from_address`), and clearing either mail setting is refused while one of those switches is on; the error names the setting to change first.
 - **Such a switch stored on without mail delivery is turned off by the upgrade**, with a warning in the server log naming it. In that state it never worked: activation mails were never sent and new accounts stayed awaiting activation. Accounts already awaiting activation are recovered from the admin user page with **Activate account**, which accepts their address without a mail and lets them sign in.
 - **The first account is no longer special.** Administrators manage each other; only the last active administrator cannot be disabled, demoted or deleted.
-- **A required password change cannot be cleared for now.** The user clears it by setting a new password. This is temporary: administrators will be able to clear it again in a later release (AsterForge#720).
-- **Deleting a user is two steps.** The account's sessions, launcher sessions, passkeys and linked sign-ins end at once and its name is free; a background task (`account_purge` in the task list) then removes its Minecraft profiles, textures and avatar.
+- **Deleting a user is two steps.** The account's sessions, launcher sessions, passkeys and linked sign-ins end at once and its name is free; a background task (the account purge, `com.astercosm.forge.auth.account_purge`, in the task list) then removes its Minecraft profiles, textures and avatar.
 - **Administrative changes are audited by the account kernel**, with the administrator as actor, in the same transaction as the change.
 - **External sign-in:**
   - accounts are never linked automatically by email address; a taken address answers "sign in and link";
@@ -52,7 +51,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Permanent mail failures are not retried.** A mail the SMTP server refuses permanently (a 5xx reply other than an authentication failure), or one with an unparsable recipient, fails on its first attempt.
 - **The admin overview counts temporarily invalid launcher tokens as active.** A launcher token that is temporarily invalid after a profile rename is still a live session, so the active launcher token count includes it.
 - **Database errors no longer show driver text** in responses.
-- **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid`, `auth.email_change_limited` and `auth.password_change_waiver_unsupported` (an administrator's `must_change_password: false` is refused for now; the refusal is lifted once administrators can clear the requirement again, AsterForge#720); `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish` (when no review is due it answers HTTP 409 `auth.access_review_not_due` and changes no cookie: clients just continue); `GET /api/v1/auth/contact-verification/confirm` is removed.
+- **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid`, and `auth.email_change_limited`; an administrator's `must_change_password: false` clears a required password change; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish` (when no review is due it answers HTTP 409 `auth.access_review_not_due` and changes no cookie: clients just continue); `GET /api/v1/auth/contact-verification/confirm` is removed.
 - **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`.
 
 ## Setting bounds
@@ -61,11 +60,15 @@ This release moves accounts, sessions, mail, audit, configuration and background
 |---|---|
 | Access and refresh token lifetimes | up to 365 days |
 | Link lifetimes (password reset, email change, invitation, email code) | up to 30 days |
-| **Activation link lifetime** (`auth_register_activation_ttl_secs`) | **10 minutes to 30 days, read at startup: a change needs a restart** |
+| **Activation link lifetime** (`auth_register_activation_ttl_secs`) | **10 minutes to 30 days**; a change applies to the next registration |
 | Cooldowns | up to 1 day |
 | CAPTCHA lifetime | up to 1 hour |
-| Audit retention | up to 36500 days |
-| Task retention | up to 10 years |
+| Audit retention (`audit_log_retention_days`) | up to 36500 days; `0` keeps forever |
+| Mail outbox retention (`mail_outbox_retention_days`) | up to 36500 days; `0` keeps forever |
+| Task retention (`task_retention_days`, was `task_retention_hours`) | whole days; `0` keeps forever |
+| Maintenance interval (`maintenance_cleanup_interval_secs`) | 60 seconds to 1 day |
+
+An out-of-range stored value refuses the startup, naming the key, except where the upgrade converts it first (see the CHANGELOG's maintenance-settings entry): the maintenance interval is clamped into its range (3600 for an unreadable value), the audit retention keeps what earlier releases ran (90 days for `0`, negative or non-integer), and task retention hours become whole days rounded up.
 
 Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot be represented refuse the startup. With Redis as the cache, the eviction policy is checked at startup.
 

@@ -1,5 +1,16 @@
-export const CSRF_COOKIE_NAME = "aster_csrf";
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
+
+/**
+ * The CSRF cookie's name as the server names it for this origin (the public
+ * frontend config's `csrf_cookie_name`: `__Host-` over HTTPS). Until the config
+ * is known no header is sent, and the server refuses cookie-authenticated
+ * unsafe requests.
+ */
+let csrfCookieName: string | null = null;
+
+export function setCsrfCookieName(name: string | null) {
+	csrfCookieName = name;
+}
 
 export function readCookie(name: string): string | null {
 	if (typeof document === "undefined") {
@@ -21,5 +32,5 @@ export function readCookie(name: string): string | null {
 }
 
 export function getCsrfToken(): string | null {
-	return readCookie(CSRF_COOKIE_NAME);
+	return csrfCookieName === null ? null : readCookie(csrfCookieName);
 }

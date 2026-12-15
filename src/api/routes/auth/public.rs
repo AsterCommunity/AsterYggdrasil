@@ -2,7 +2,7 @@
 //! setup, registration and activation, password reset,
 //! and invitation acceptance.
 
-use super::{authenticated_response, authenticated_response_with_body};
+use super::{authenticated_response, authenticated_response_with_body, ensure_trusted_source};
 use crate::api::dto::{
     AcceptUserInvitationReq, ActionMessageResp, ActivateAccountReq, CheckResp,
     PasswordResetConfirmReq, PasswordResetPreviewQuery, PasswordResetRequestReq, RegisterReq,
@@ -12,8 +12,10 @@ use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::{AccountRuntimeState as _, AppState};
+use crate::services::auth::request::request_origin;
 use crate::services::{auth::captcha, auth::local, ops::audit, user};
 use actix_web::{HttpRequest, HttpResponse, web};
+use aster_forge_auth::browser::RequestSourceMode;
 
 #[aster_forge_api_docs_macros::path(
     get,
@@ -85,11 +87,13 @@ pub async fn issue_captcha(state: web::Data<AppState>) -> Result<HttpResponse> {
     responses(
         (status = 200, description = "First admin account created and session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "System is already initialized or input is invalid"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Creates the first admin account on an uninitialized instance and issues
-/// session cookies; rejected once any user account already exists.
+/// session cookies; rejected once any user account already exists. No session vouches for it,
+/// so a request naming another site as its source is refused, as at sign-in.
 pub async fn setup(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -101,7 +105,12 @@ pub async fn setup(
         "auth setup request received"
     );
     validate_request(&*body)?;
-    let data = local::setup_first_admin(
+    ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
+    let session = local::setup_first_admin(
         state.get_ref(),
         &body.username,
         &body.email,
@@ -110,7 +119,7 @@ pub async fn setup(
         &req,
     )
     .await?;
-    authenticated_response(state.get_ref(), data)
+    authenticated_response(state.get_ref(), &req, &session)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -122,12 +131,15 @@ pub async fn setup(
     responses(
         (status = 200, description = "User account created; session cookies are issued when activation is not required", body = inline(ApiResponse<local::RegisterResponse>)),
         (status = 400, description = "Input is invalid"),
-        (status = 403, description = "Registration is disabled"),
+        (status = 403, description = "Registration is disabled, or a registration that signs in names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
 /// Registers a new account, issuing session cookies immediately when activation
-/// is not required and otherwise leaving the account pending email activation.
+/// is not required and otherwise leaving the account pending email activation. A registration
+/// that signs in (no activation, or the instance's first account, which is setup by another
+/// door) is refused when it names another site as its source, as at sign-in; one awaiting
+/// activation issues no session.
 pub async fn register(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -138,6 +150,17 @@ pub async fn register(
         "auth register request received"
     );
     validate_request(&*body)?;
+    // A registration signs in when it needs no activation, or when it creates the instance's
+    // first account. One reading of the policy decides both the check and the registration; an
+    // account that ever existed keeps counting, so a later registration is never the first.
+    let policy = *state.runtime_config().auth();
+    if !policy.register_activation_enabled || !local::has_any_user(state.get_ref()).await? {
+        ensure_trusted_source(
+            state.get_ref(),
+            &req,
+            RequestSourceMode::OptionalWhenPresent,
+        )?;
+    }
     captcha::verify_if_required(
         state.get_ref(),
         captcha::CaptchaRequirement::Register,
@@ -147,6 +170,7 @@ pub async fn register(
     .await?;
     let data = local::register(
         state.get_ref(),
+        policy,
         &body.username,
         &body.email,
         &body.password,
@@ -156,7 +180,7 @@ pub async fn register(
     let response = data.response();
     match data {
         local::RegisterOutcome::SignedIn(session) => {
-            authenticated_response_with_body(state.get_ref(), session, response)
+            authenticated_response_with_body(state.get_ref(), &req, &session, response)
         }
         local::RegisterOutcome::CheckYourMail => {
             Ok(HttpResponse::Ok().json(ApiResponse::ok(response)))
@@ -193,7 +217,8 @@ pub async fn resend_register_activation(
     local::request_activation(
         state.get_ref(),
         &body.identifier,
-        audit::AuditRequestInfo::from_request(state.get_ref(), &req),
+        &request_origin(&req)?,
+        audit::AuditRequestInfo::from_request(&req),
     )?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "If the account can be reactivated, an activation email will be sent".to_string(),
@@ -217,6 +242,7 @@ fn link_not_valid() -> crate::errors::AsterError {
         (status = 200, description = "Account activated and session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "The link is not valid any more"),
         (status = 401, description = "Wrong password"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit or sign-in backoff"),
     ),
 )]
@@ -227,9 +253,15 @@ pub async fn activate_account(
     body: web::Json<ActivateAccountReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
+    // It signs in without a session: checked before the link is used, as at sign-in.
+    ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
     match local::confirm_activation(state.get_ref(), &body.token, &body.password, &req).await? {
         local::ActivationOutcome::SignedIn(session) => {
-            authenticated_response(state.get_ref(), session)
+            authenticated_response(state.get_ref(), &req, &session)
         }
         local::ActivationOutcome::LinkNotValid => Err(link_not_valid()),
     }
@@ -258,7 +290,8 @@ pub async fn request_password_reset(
     local::request_password_reset(
         state.get_ref(),
         &body.email,
-        audit::AuditRequestInfo::from_request(state.get_ref(), &req),
+        &request_origin(&req)?,
+        audit::AuditRequestInfo::from_request(&req),
     )?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "If the account is eligible, a password reset email will be sent".to_string(),
@@ -296,6 +329,7 @@ pub async fn preview_password_reset(
     responses(
         (status = 200, description = "Password reset; with a session, its cookies are issued for reviewing access", body = inline(ApiResponse<local::PasswordResetResponse>)),
         (status = 400, description = "The link is not valid any more, or the password breaks the rules"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
@@ -307,6 +341,12 @@ pub async fn confirm_password_reset(
     body: web::Json<PasswordResetConfirmReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
+    // It signs in without a session: checked before the link is used, as at sign-in.
+    ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
     match local::confirm_password_reset(state.get_ref(), &body.token, &body.new_password, &req)
         .await?
     {
@@ -314,7 +354,7 @@ pub async fn confirm_password_reset(
             let body = local::PasswordResetResponse {
                 session: Some(session.response()),
             };
-            authenticated_response_with_body(state.get_ref(), session, body)
+            authenticated_response_with_body(state.get_ref(), &req, &session, body)
         }
         local::PasswordResetOutcome::SignInLater => Ok(HttpResponse::Ok().json(ApiResponse::ok(
             local::PasswordResetResponse { session: None },
@@ -379,7 +419,7 @@ pub async fn accept_user_invitation(
             .await?;
     audit::log(
         state.get_ref(),
-        &audit::AuditContext::from_request(state.get_ref(), &req, user_id),
+        &audit::AuditContext::from_request(&req, user_id),
         audit::AuditAction::UserRegister,
         audit::AuditEntityType::User,
         Some(user_id),

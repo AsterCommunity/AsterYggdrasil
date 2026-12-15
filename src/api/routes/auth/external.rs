@@ -3,7 +3,6 @@
 use super::cookies::{build_external_sign_in_cookie, external_sign_in_cookie_values};
 use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_request};
 use crate::api::middleware::auth::JwtAuth;
-use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::config::frontend::app_path;

@@ -10,23 +10,25 @@ use actix_web::HttpRequest;
 use aster_forge_api::{CursorPage, DateTimeStringCursor};
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::SessionId;
-use aster_forge_auth::sessions::{Recency, SessionCredential, SessionInfo, SessionLock};
+use aster_forge_auth::accounts::Account;
+use aster_forge_auth::browser::BrowserSession;
+use aster_forge_auth::cookies::{Answered, CookieIntent};
+use aster_forge_auth::sessions::{
+    IssuedSession, Recency, Revocation, SessionCredential, SessionInfo, SessionLock,
+};
+use aster_forge_auth::tokens::{Restriction, TokenLifetimes};
 use aster_forge_db::transaction::with_transaction;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use super::shared::AuthUserInfo;
 use super::signed_in::SignedInUser;
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::auth_session_extra_repo;
 use crate::errors::{AsterError, Result};
-use crate::runtime::{AccountRuntimeState, SharedRuntimeState};
+use crate::runtime::{AccountRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState};
 use crate::services::ops::audit;
-
-/// How many ended sessions one cleanup run deletes at most.
-const CLEANUP_BATCH: std::num::NonZeroU32 = std::num::NonZeroU32::MIN.saturating_add(999);
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
@@ -46,7 +48,7 @@ pub enum AuthTokenStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-/// Client-safe subset of a token bundle; tokens themselves travel in cookies.
+/// What a sign-in or refresh tells the client; the tokens themselves travel in cookies.
 pub struct AuthTokenResponse {
     /// Access token lifetime in seconds.
     pub expires_in: u64,
@@ -54,30 +56,70 @@ pub struct AuthTokenResponse {
     pub status: AuthTokenStatus,
 }
 
-#[derive(Debug, Clone)]
-/// A freshly issued access/refresh token pair plus the session metadata the
-/// route layer needs to respond and audit.
-pub struct AuthTokenBundle {
-    /// Signed JWT access token.
-    pub access_token: String,
-    /// Signed JWT refresh token.
-    pub refresh_token: String,
-    /// Access token lifetime in seconds.
-    pub expires_in: u64,
-    /// Refresh token lifetime in seconds, for the refresh and CSRF cookies.
-    pub refresh_expires_in: u64,
-    /// Whether this is a full session or a restricted one.
-    pub status: AuthTokenStatus,
-    /// Authenticated user snapshot returned alongside the tokens.
-    pub user: AuthUserInfo,
+/// A browser session a sign-in or a refresh started: the cookies Forge's transport sets (the
+/// tokens never leave Forge) and what the client is told.
+#[derive(Debug)]
+pub struct PanelSession {
+    session: Answered<BrowserSession>,
+    expires_in: u64,
 }
 
-impl AuthTokenBundle {
-    /// Strips the token values and user, leaving the client-safe response.
+impl PanelSession {
+    /// The browser session of `issued`, its access token living `lifetimes.access`.
+    ///
+    /// # Errors
+    ///
+    /// The store's clock error.
+    pub(crate) fn issue<S: AccountRuntimeState + RuntimeConfigRuntimeState>(
+        state: &S,
+        issued: IssuedSession,
+        lifetimes: TokenLifetimes,
+    ) -> Result<Self> {
+        let session = state
+            .accounts()
+            .browser(state.runtime_config())
+            .issue(issued)?;
+        Ok(Self::of(session, lifetimes))
+    }
+
+    /// A rotated session's answer.
+    pub(crate) fn of(session: Answered<BrowserSession>, lifetimes: TokenLifetimes) -> Self {
+        Self {
+            session,
+            expires_in: lifetimes.access.as_secs(),
+        }
+    }
+
+    /// The account the session is of.
+    #[must_use]
+    pub fn account(&self) -> &Account {
+        self.session.answer.account()
+    }
+
+    /// The cookies to set on the response.
+    #[must_use]
+    pub fn cookies(&self) -> &[CookieIntent] {
+        &self.session.cookies
+    }
+
+    /// The client-safe answer: the access token's lifetime and the session's restriction.
+    #[must_use]
     pub fn response(&self) -> AuthTokenResponse {
         AuthTokenResponse {
             expires_in: self.expires_in,
-            status: self.status,
+            status: AuthTokenStatus::of(self.session.answer.restriction()),
+        }
+    }
+}
+
+impl AuthTokenStatus {
+    /// The status of a session with `restriction`.
+    #[must_use]
+    pub const fn of(restriction: Restriction) -> Self {
+        match restriction {
+            Restriction::None => Self::Authenticated,
+            Restriction::MustChangePassword => Self::PasswordChangeRequired,
+            Restriction::ReviewAccess => Self::AccessReviewRequired,
         }
     }
 }
@@ -195,9 +237,9 @@ pub async fn revoke_session<S: SharedRuntimeState>(
     let target = SessionId::new(session_id).map_err(|_invalid| not_found())?;
     let proof = signed_in.proof()?;
     let kernel = state.accounts();
-    let revoked = with_transaction(
+    let revocation = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<bool> {
+        async |auth| -> Result<Revocation> {
             let SessionLock::Held(held) = kernel
                 .accounts()
                 .lock_session(auth, &proof, Recency::Any)
@@ -209,12 +251,12 @@ pub async fn revoke_session<S: SharedRuntimeState>(
         },
     )
     .await?;
-    if !revoked {
+    if revocation == Revocation::NotLive {
         return Err(not_found());
     }
     let revoked_current = session_id == signed_in.session_id();
     let user_id = signed_in.user().id();
-    let audit_ctx = audit::AuditContext::from_request(state, req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(req, user_id);
     audit::log_with_details(
         state,
         &audit_ctx,
@@ -264,7 +306,7 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
     )
     .await?;
     let user_id = signed_in.user().id();
-    let audit_ctx = audit::AuditContext::from_request(state, req, user_id);
+    let audit_ctx = audit::AuditContext::from_request(req, user_id);
     audit::log_with_details(
         state,
         &audit_ctx,
@@ -283,19 +325,4 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
     .await;
     tracing::debug!(user_id, removed, "other auth sessions revoked");
     Ok(removed)
-}
-
-/// Deletes ended sessions (revoked or expired) and expired pending sign-ins, at most
-/// [`CLEANUP_BATCH`] of each per run; their extras go with them. Returns how many rows were
-/// deleted; for the cleanup task.
-///
-/// # Errors
-///
-/// The store's database error; batches deleted before it stay deleted.
-pub async fn cleanup_expired_auth_sessions<S: AccountRuntimeState>(state: &S) -> Result<u64> {
-    Ok(state
-        .accounts()
-        .sessions()
-        .delete_expired(CLEANUP_BATCH)
-        .await?)
 }

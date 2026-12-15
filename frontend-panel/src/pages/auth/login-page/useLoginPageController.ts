@@ -204,8 +204,6 @@ export function useLoginPageController() {
 	/**
 	 * A refused sign-in's message. While the account's access review is due,
 	 * only the session the password reset signed in may go on: say so.
-	 * TODO(forge-689): the server answers `auth.access_review_pending` once
-	 * AsterForge #700 is adopted.
 	 */
 	function signInErrorMessage(error: unknown): string {
 		if (
