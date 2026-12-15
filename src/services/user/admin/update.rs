@@ -1,6 +1,6 @@
 //! An administrator changes an account: one batch through Forge's administration
-//! (`AccountFlows::administer_in`: name, address, temporary password, status, a required
-//! password change, ending every session), all or nothing, and Yggdrasil's role and operator
+//! (`AccountFlows::administer_in`: name, address, temporary password, status, whether a
+//! password change is due, ending every session), all or nothing, and Yggdrasil's role and operator
 //! scopes in the same transaction, under the same locks.
 //!
 //! Every administrator may manage every other one; the only rule is the last active
@@ -9,7 +9,7 @@
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::accounts::lifecycle::{AdminChange, OtherWaysIn};
+use aster_forge_auth::accounts::lifecycle::{AdminChange, OtherWaysIn, PasswordChangeDue};
 use aster_forge_auth::credentials::NewPasswordHash;
 use aster_forge_auth::flows::AdminOutcome;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
@@ -62,21 +62,12 @@ struct ParsedChanges {
     email: Option<NormalizedEmail>,
     password: Option<NewPasswordHash>,
     status: Option<UserStatus>,
-    require_password_change: bool,
+    password_change: Option<PasswordChangeDue>,
     activate: bool,
 }
 
 impl ParsedChanges {
     async fn parse<S: SharedRuntimeState>(state: &S, input: &AdminUpdateUserInput) -> Result<Self> {
-        // Forge's administration has no change that waives a required password change: it clears
-        // when the account sets a new password. Asking to clear it refuses the whole request
-        // before anything is hashed or written.
-        if input.must_change_password == Some(false) {
-            return Err(AsterError::validation_error_code(
-                AsterErrorCode::AuthPasswordChangeWaiverUnsupported,
-                "a required password change can't be cleared; it clears when the user sets a new password",
-            ));
-        }
         let username = input
             .username
             .as_deref()
@@ -98,23 +89,14 @@ impl ParsedChanges {
             .transpose()?;
         // Argon2 runs before the transaction: the locks are never held across a hash.
         let password = match input.password.as_deref() {
-            Some(password) => {
-                local::validate_password(password)?;
-                Some(
-                    state
-                        .accounts()
-                        .credentials()
-                        .hash_new_password(password)
-                        .await
-                        .map_err(aster_forge_auth::flows::FlowError::<AsterError>::from)?
-                        .ok_or_else(|| {
-                            AsterError::validation_error_code(
-                                AsterErrorCode::AuthPasswordPolicyFailed,
-                                "password must be 8-128 characters",
-                            )
-                        })?,
-                )
-            }
+            Some(password) => Some(
+                state
+                    .accounts()
+                    .credentials()
+                    .hash_new_password(password)
+                    .await
+                    .map_err(local::new_password_error)?,
+            ),
             None => None,
         };
         Ok(Self {
@@ -122,7 +104,15 @@ impl ParsedChanges {
             email,
             password,
             status: input.status,
-            require_password_change: input.must_change_password == Some(true),
+            // The administrator's call either way (AsterForge#720): a required change is set or
+            // cleared as asked.
+            password_change: input.must_change_password.map(|due| {
+                if due {
+                    PasswordChangeDue::Required
+                } else {
+                    PasswordChangeDue::Waived
+                }
+            }),
             activate: input.activate == Some(true),
         })
     }
@@ -143,12 +133,13 @@ impl ParsedChanges {
         if let Some(email) = &self.email {
             changes.push(AdminChange::Email(email));
         }
-        match &self.password {
-            Some(hash) => changes.push(AdminChange::TemporaryPassword(hash, OtherWaysIn::Keep)),
-            None if self.require_password_change => {
-                changes.push(AdminChange::RequirePasswordChange);
-            }
-            None => {}
+        if let Some(hash) = &self.password {
+            changes.push(AdminChange::TemporaryPassword(hash, OtherWaysIn::Keep));
+        }
+        match (self.password.is_some(), self.password_change) {
+            // A temporary password already makes the change due.
+            (true, Some(PasswordChangeDue::Required)) | (_, None) => {}
+            (_, Some(due)) => changes.push(AdminChange::PasswordChange(due)),
         }
         changes
     }

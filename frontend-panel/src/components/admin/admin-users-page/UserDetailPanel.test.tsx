@@ -456,18 +456,14 @@ describe("UserDetailPanel", () => {
 		expect(onUpdate).toHaveBeenCalledWith(7, { must_change_password: true });
 	});
 
-	it("does not offer clearing a required password change", () => {
+	it("clears a required password change from the security action", () => {
 		const { onUpdate } = renderPanel({ must_change_password: true });
 
 		const toggle = screen.getByRole("switch", { name: "下次登录必须修改密码" });
 		expect(toggle).toBeChecked();
-		expect(toggle).toHaveAttribute("aria-disabled", "true");
 		fireEvent.click(toggle);
 
-		expect(onUpdate).not.toHaveBeenCalled();
-		expect(
-			screen.getByText("已要求用户修改密码，用户设置新密码后自动解除。"),
-		).toBeInTheDocument();
+		expect(onUpdate).toHaveBeenCalledWith(7, { must_change_password: false });
 	});
 
 	it("revokes sessions from the security action", () => {

@@ -90,7 +90,6 @@ define_error_codes! {
     AuthUserDisabled => "auth.user_disabled",
     AuthPendingActivation => "auth.pending_activation",
     AuthPasswordChangeRequired => "auth.password_change_required",
-    AuthPasswordChangeWaiverUnsupported => "auth.password_change_waiver_unsupported",
     AuthAccessReviewRequired => "auth.access_review_required",
     AuthAccessReviewNotDue => "auth.access_review_not_due",
     // A first factor (password, passkey, linked provider) while the account's access review is
