@@ -5,15 +5,15 @@ use std::collections::{HashMap, HashSet};
 
 use aster_forge_api::{CursorPage, IdCursor, PageLimit};
 use aster_forge_tasks::{
-    CancelOutcome, RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskSetAside, TaskStatus,
-    TaskView,
+    CancelOutcome, RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskHandler as _,
+    TaskSetAside, TaskStatus, TaskView,
 };
 use aster_forge_utils::numbers::i64_to_i32;
 use chrono::Utc;
 use sea_orm::DatabaseConnection;
 
 use super::presentation::build_task_presentation;
-use super::texture_preview::{self, TexturePreview};
+use super::texture_preview::TexturePreview;
 use super::types::{
     AdminTaskEntry, BackgroundTaskKind, BackgroundTaskStatus, TaskCreatorSummary, TaskInfo,
     TaskPayload, TaskResult,
@@ -222,7 +222,7 @@ fn task_entry(task: &TaskView) -> AdminTaskEntry {
                 (
                     payload.map(TaskPayload::TexturePreviewGenerate),
                     output.map(TaskResult::TexturePreviewGenerate),
-                    texture_preview::MAX_ATTEMPTS.get(),
+                    TexturePreview::MAX_ATTEMPTS.get(),
                 )
             }),
     };
