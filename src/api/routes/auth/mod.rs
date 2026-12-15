@@ -20,7 +20,6 @@ use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::auth::local;
 use crate::services::auth::request::{BrowserHeaders, refusal_error};
-use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, HttpResponseBuilder, web};
 use aster_forge_auth::browser::RequestSourceMode;
 use aster_forge_auth::cookies::CookieIntent;
@@ -225,18 +224,6 @@ fn authenticated_response(
     session: &local::PanelSession,
 ) -> Result<HttpResponse> {
     authenticated_response_with_body(state, req, session, session.response())
-}
-
-/// A new session's redirect to `location`, its cookies set.
-pub(super) fn authenticated_redirect_response(
-    state: &AppState,
-    req: &HttpRequest,
-    session: &local::PanelSession,
-    location: String,
-) -> Result<HttpResponse> {
-    let mut builder = HttpResponse::Found();
-    builder.append_header((header::LOCATION, location));
-    Ok(with_cookies(state, req, builder, session.cookies())?.finish())
 }
 
 /// Refuses an unsafe step no session authenticates but that issues one (a sign-in, setup, a

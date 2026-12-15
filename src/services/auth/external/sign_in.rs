@@ -1,13 +1,15 @@
 //! A sign-in through an external provider on Forge's external flows: the start (the driver's
-//! authorization URL and the login flow, bound to the browser by a cookie the route sets) and the
-//! callback (the login flow consumed in that browser, the code exchanged with no transaction open,
-//! then Forge's decision). An identity already linked signs its account in; a new one creates an
+//! authorization URL and the login flow, bound to the browser by Forge's cookie) and the callback
+//! (the login flow consumed in that browser, the code exchanged with no transaction open, then
+//! Forge's decision). Every answer carries the cookies Forge set or cleared, refusals included:
+//! the route copies them onto its response whatever it answers. An identity already linked signs its account in; a new one creates an
 //! account only when the provider vouches for a free address and creation is immediate. An address
 //! an account has is never linked by itself: its owner signs in and links on the link page.
 
 use actix_web::HttpRequest;
+use aster_forge_auth::cookies::{Answered, CookieHeaders};
 use aster_forge_auth::external::sign_in::{
-    BrowserProofs, ExternalRejection, ExternalSignIn, PendingLink, SignedInHow,
+    ExternalRejection, ExternalSignIn, LoginStart, PendingLink, SignedInHow,
 };
 use aster_forge_external_auth::provider::default_registry;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
@@ -21,26 +23,10 @@ use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::auth::local::{
-    AuthTokenBundle, FactorRecheck, RequestClient, issue_panel_session,
+    FactorRecheck, PanelSession, RequestClient, issue_panel_session,
 };
+use crate::services::auth::request::request_origin;
 use crate::services::ops::audit::{self, AuditRequestInfo};
-
-/// A started sign-in: the route sends the browser to `authorization_url` and keeps
-/// `browser_secret` in a new sign-in cookie. `Debug` hides the secret.
-pub struct ExternalLoginStarted {
-    /// Where the browser goes.
-    pub authorization_url: String,
-    /// The sign-in cookie's value: only this browser continues the sign-in.
-    pub browser_secret: String,
-}
-
-impl std::fmt::Debug for ExternalLoginStarted {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ExternalLoginStarted")
-            .finish_non_exhaustive()
-    }
-}
 
 /// What a callback ended with.
 #[derive(Debug)]
@@ -52,7 +38,7 @@ pub enum ExternalCallbackOutcome {
     /// Signed in: a new panel session.
     SignedIn {
         /// The session.
-        session: AuthTokenBundle,
+        session: PanelSession,
         /// Where the browser goes after.
         return_path: String,
     },
@@ -77,22 +63,29 @@ struct ExternalLoginAuditDetails<'a> {
 }
 
 /// Starts a sign-in through the enabled provider `kind`/`key`: the driver's authorization URL for
-/// this instance's callback, and the login flow Forge keeps for 10 minutes.
+/// this instance's callback, and the login flow Forge keeps for 10 minutes, bound to this browser
+/// by the cookie the answer sets.
 ///
 /// # Errors
 ///
 /// Not found for an unknown provider, forbidden for a disabled one, a validation error for a bad
-/// return path or a callback URL that can't be built, and the driver's or store's error.
+/// return path or while no public origin is configured (the callback URL), and the driver's or
+/// store's error.
 pub async fn start_login<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
     kind: ExternalAuthProviderKind,
     key: &str,
     return_path: Option<&str>,
-) -> Result<ExternalLoginStarted> {
+) -> Result<Answered<LoginStart>> {
     let provider = enabled_provider(state, kind, key).await?;
     let return_path = normalize_return_path(return_path)?;
-    let redirect_uri = callback_redirect_uri(state, req, provider.provider_kind, &provider.key)?;
+    let redirect_uri = callback_redirect_uri(
+        state,
+        &request_origin(req)?,
+        provider.provider_kind,
+        &provider.key,
+    )?;
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let started = state
@@ -101,61 +94,77 @@ pub async fn start_login<S: SharedRuntimeState>(
         .start_login(&config, driver.as_ref(), &redirect_uri, &return_path)
         .await?;
     tracing::debug!(provider_id = provider.id, "external sign-in started");
-    Ok(ExternalLoginStarted {
-        authorization_url: started.authorization_url,
-        browser_secret: started.browser_secret,
-    })
+    Ok(started)
 }
 
-/// Takes the provider's callback in the browser that started the sign-in (`browser`, its sign-in
-/// cookies): consumes the login flow, exchanges the code with the driver, and lets Forge decide.
+/// Takes the provider's callback in the browser that started the sign-in (`cookies`, the
+/// request's): consumes the login flow, exchanges the code with the driver, and lets Forge decide.
+/// The answer's cookies (the sign-in's, cleared once it ended) go onto the response whatever it
+/// is, a refusal included.
 ///
 /// # Errors
 ///
-/// The provider's error answer, a missing code or state, an unknown, used, expired or other
-/// browser's flow ("start again"), a flow of another provider than the URL names, a rejection
-/// (as its error code), and the driver's or store's error.
+/// The outer error is a failure (the driver, the stores): no cookie changed. The answer's own
+/// error is the provider's error answer, a missing code or state, an unknown, used, expired or
+/// other browser's flow ("start again"), a flow of another provider than the URL names, or a
+/// rejection (as its error code).
 pub async fn finish_login<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
     kind: ExternalAuthProviderKind,
     key: &str,
     query: &ExternalAuthCallbackQuery,
-    browser: BrowserProofs<'_>,
-) -> Result<ExternalCallbackOutcome> {
+    cookies: CookieHeaders<'_>,
+) -> Result<Answered<Result<ExternalCallbackOutcome>>> {
+    let refused = |error| Answered {
+        answer: Err(error),
+        cookies: Vec::new(),
+    };
     if let Some(error) = query.error.as_deref() {
         tracing::debug!(error, "the provider answered the callback with an error");
-        return Err(AsterError::auth_forbidden_code(
+        return Ok(refused(AsterError::auth_forbidden_code(
             AsterErrorCode::ExternalAuthCallbackFailed,
             "the provider did not sign you in",
-        ));
+        )));
     }
     let (Some(code), Some(flow_state)) = (query.code.as_deref(), query.state.as_deref()) else {
-        return Err(AsterError::validation_error_code(
+        return Ok(refused(AsterError::validation_error_code(
             AsterErrorCode::ExternalAuthStateInvalid,
             "the callback carries no code or state",
-        ));
+        )));
     };
     let external = state.accounts().external();
-    let Some(callback) = external.begin_callback(flow_state, browser).await? else {
-        return Err(start_again());
+    let Answered {
+        answer: callback,
+        cookies: mut cleared,
+    } = external.begin_callback(flow_state, cookies).await?;
+    let Some(callback) = callback else {
+        return Ok(Answered {
+            answer: Err(start_again()),
+            cookies: cleared,
+        });
     };
     let provider =
         external_auth_provider_repo::find_by_id(state.writer_db(), callback.provider().get())
             .await?;
     if provider.provider_kind != kind || provider.key != normalize_key(key)? {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::ExternalAuthStateInvalid,
-            "the callback names another provider than the sign-in started with",
-        ));
+        return Ok(Answered {
+            answer: Err(AsterError::validation_error_code(
+                AsterErrorCode::ExternalAuthStateInvalid,
+                "the callback names another provider than the sign-in started with",
+            )),
+            cookies: cleared,
+        });
     }
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let profile = driver
         .exchange_callback(&config, callback.exchange(code.to_owned()))
         .await?;
-    let info = AuditRequestInfo::from_request(state, req);
-    match external.finish_callback(callback, &profile, &info).await? {
+    let info = AuditRequestInfo::from_request(req);
+    let decided = external.finish_callback(callback, &profile, &info).await?;
+    cleared.extend(decided.cookies);
+    let answer = match decided.answer {
         ExternalSignIn::SignedIn {
             first_factor,
             how,
@@ -165,27 +174,33 @@ pub async fn finish_login<S: SharedRuntimeState>(
                 state,
                 &first_factor,
                 FactorRecheck::Nothing,
-                &RequestClient::of(state, req),
+                &RequestClient::of(req)?,
             )
             .await?
-            .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
-            audit::log(
-                state,
-                &audit::AuditContext::from_request(state, req, session.user.id),
-                audit::AuditAction::UserExternalAuthLogin,
-                audit::AuditEntityType::AuthSession,
-                None,
-                Some(&session.user.username),
-                audit::details(ExternalLoginAuditDetails {
-                    provider_key: &provider.key,
-                    created: how == SignedInHow::Created,
-                }),
-            )
-            .await;
-            Ok(ExternalCallbackOutcome::SignedIn {
-                session,
-                return_path,
-            })
+            .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"));
+            match session {
+                Ok(session) => {
+                    let account = session.account();
+                    audit::log(
+                        state,
+                        &audit::AuditContext::from_request(req, account.id().get()),
+                        audit::AuditAction::UserExternalAuthLogin,
+                        audit::AuditEntityType::AuthSession,
+                        None,
+                        Some(account.username()),
+                        audit::details(ExternalLoginAuditDetails {
+                            provider_key: &provider.key,
+                            created: how == SignedInHow::Created,
+                        }),
+                    )
+                    .await;
+                    Ok(ExternalCallbackOutcome::SignedIn {
+                        session,
+                        return_path,
+                    })
+                }
+                Err(error) => Err(error),
+            }
         }
         ExternalSignIn::SignInToLink { link, .. } => {
             Ok(ExternalCallbackOutcome::SignInToLink { pending: link })
@@ -194,7 +209,11 @@ pub async fn finish_login<S: SharedRuntimeState>(
             Ok(ExternalCallbackOutcome::VerificationRequired { pending: link })
         }
         ExternalSignIn::Rejected(rejection) => Err(rejected(rejection)),
-    }
+    };
+    Ok(Answered {
+        answer,
+        cookies: cleared,
+    })
 }
 
 /// The provider `kind`/`key`, enabled.
@@ -225,6 +244,17 @@ async fn enabled_provider<S: SharedRuntimeState>(
 /// "Start again" when it isn't one.
 pub(super) fn pending_link(value: &str) -> Result<PendingLink> {
     PendingLink::parse(value.trim()).ok_or_else(start_again)
+}
+
+/// The pending sign-in `pending` names, or the answer refusing a malformed one ("start again";
+/// no cookie changed).
+pub(super) fn pending_answer<T>(
+    pending: &str,
+) -> std::result::Result<PendingLink, Answered<Result<T>>> {
+    pending_link(pending).map_err(|error| Answered {
+        answer: Err(error),
+        cookies: Vec::new(),
+    })
 }
 
 /// The sign-in is gone, expired, used or another browser's.
@@ -281,6 +311,6 @@ fn rejected(rejection: ExternalRejection) -> AsterError {
         }
         ExternalRejection::RegistrationClosed => registration_closed(),
         ExternalRejection::TryAgain => try_again(),
-        ExternalRejection::ProviderChanged => start_again(),
+        ExternalRejection::ProviderChanged | ExternalRejection::LoginExpired => start_again(),
     }
 }

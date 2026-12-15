@@ -310,6 +310,7 @@ use utoipa::{Modify, OpenApi};
             crate::services::auth::external::ExternalAuthMailStepConfirmRequest,
             crate::services::auth::external::ExternalAuthPendingSignInRequest,
             crate::services::auth::external::ExternalLinkDescription,
+            crate::services::auth::external::ExternalLinkAddress,
             crate::services::auth::external::ExternalLinkStatus,
             crate::api::routes::auth::external::ExternalMailStepStatus,
             crate::api::routes::auth::external::ExternalMailStepConfirmResponse,

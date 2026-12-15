@@ -1,14 +1,18 @@
 //! The external sign-in's link page, on Forge's external flows: a signed-in account links the
 //! identity of a pending sign-in started in the same browser, or declines it. Nothing is
-//! preselected; linking needs a sign-in within the last 10 minutes.
+//! preselected; linking needs a sign-in within the last 10 minutes. The answers that end the
+//! sign-in carry the cookie Forge clears, refusals included.
 
 use actix_web::HttpRequest;
-use aster_forge_auth::external::sign_in::{BrowserProofs, LinkCompletion, NotLinked};
+use aster_forge_auth::cookies::{Answered, CookieHeaders};
+use aster_forge_auth::external::sign_in::{LinkCompletion, NotLinked, ReportedAddress};
 use aster_forge_auth::sessions::SessionProof;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::Serialize;
 
-use super::sign_in::{domain_not_allowed, pending_link, provider_unavailable, start_again};
+use super::sign_in::{
+    domain_not_allowed, pending_answer, pending_link, provider_unavailable, start_again,
+};
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
@@ -27,10 +31,37 @@ pub struct ExternalLinkDescription {
     pub provider_icon_url: Option<String>,
     /// The external account: its login, else its id at the provider.
     pub external_account: String,
-    /// Its address, only when the provider reported it verified.
-    pub email: Option<String>,
-    /// Whether that address belongs to another account here.
-    pub address_has_another_account: bool,
+    /// The address the provider reported verified, and whether another account here has it.
+    pub address: ExternalLinkAddress,
+}
+
+/// The address a pending sign-in's provider reported verified, as the link page shows it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ExternalLinkAddress {
+    /// The provider reported no verified address.
+    None,
+    /// No other account here has the address.
+    NoOtherAccount {
+        /// The address.
+        email: String,
+    },
+    /// Another account here has the address.
+    AnotherAccount {
+        /// The address.
+        email: String,
+    },
+}
+
+impl From<ReportedAddress> for ExternalLinkAddress {
+    fn from(address: ReportedAddress) -> Self {
+        match address {
+            ReportedAddress::None => Self::None,
+            ReportedAddress::NoOtherAccount(email) => Self::NoOtherAccount { email },
+            ReportedAddress::AnotherAccount(email) => Self::AnotherAccount { email },
+        }
+    }
 }
 
 /// What linking did.
@@ -44,8 +75,8 @@ pub enum ExternalLinkStatus {
     AlreadyLinked,
 }
 
-/// What the link page shows for the pending sign-in `pending` started in this browser, to the
-/// account of the session `by`.
+/// What the link page shows for the pending sign-in `pending` started in this browser
+/// (`cookies`), to the account of the session `by`.
 ///
 /// # Errors
 ///
@@ -55,13 +86,13 @@ pub async fn describe_link<S: SharedRuntimeState>(
     state: &S,
     by: &SessionProof,
     pending: &str,
-    browser: BrowserProofs<'_>,
+    cookies: CookieHeaders<'_>,
 ) -> Result<ExternalLinkDescription> {
     let link = pending_link(pending)?;
     let description = state
         .accounts()
         .external()
-        .describe_link(by, &link, browser)
+        .describe_link(by, &link, cookies)
         .await?
         .ok_or_else(start_again)?;
     let provider =
@@ -72,33 +103,37 @@ pub async fn describe_link<S: SharedRuntimeState>(
         provider_display_name: provider.display_name,
         provider_icon_url: provider.icon_url,
         external_account: description.external_account,
-        email: description.email,
-        address_has_another_account: description.address_has_another_account,
+        address: description.email.into(),
     })
 }
 
-/// Links the identity of the pending sign-in `pending` (this browser) to the account of the
-/// session `by`.
+/// Links the identity of the pending sign-in `pending` (this browser, `cookies`) to the account
+/// of the session `by`.
 ///
 /// # Errors
 ///
-/// "Recent sign-in required" when the session signed in more than 10 minutes ago (or the account
-/// may no longer sign in), the reason it was not linked as its error code, and the store's error.
+/// The outer error is a failure (the stores). The answer's own error is "start again" for a
+/// malformed pending sign-in id, "recent sign-in required" when the session signed in more than
+/// 10 minutes ago (or the account may no longer sign in), or the reason it was not linked as its
+/// error code.
 pub async fn complete_link<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
     by: &SessionProof,
     pending: &str,
-    browser: BrowserProofs<'_>,
-) -> Result<ExternalLinkStatus> {
-    let link = pending_link(pending)?;
-    let info = AuditRequestInfo::from_request(state, req);
-    match state
+    cookies: CookieHeaders<'_>,
+) -> Result<Answered<Result<ExternalLinkStatus>>> {
+    let link = match pending_answer(pending) {
+        Ok(link) => link,
+        Err(refused) => return Ok(refused),
+    };
+    let info = AuditRequestInfo::from_request(req);
+    let completed = state
         .accounts()
         .external()
-        .complete_link(by, &link, browser, &info)
-        .await?
-    {
+        .complete_link(by, &link, cookies, &info)
+        .await?;
+    let answer = match completed.answer {
         LinkCompletion::Linked => Ok(ExternalLinkStatus::Linked),
         LinkCompletion::AlreadyLinked => Ok(ExternalLinkStatus::AlreadyLinked),
         LinkCompletion::SignInAgain => Err(AsterError::auth_unauthorized_code(
@@ -106,26 +141,38 @@ pub async fn complete_link<S: SharedRuntimeState>(
             "sign in again to link this account",
         )),
         LinkCompletion::NotLinked(reason) => Err(not_linked(reason)),
-    }
+    };
+    Ok(Answered {
+        answer,
+        cookies: completed.cookies,
+    })
 }
 
-/// Declines the pending sign-in `pending` started in this browser: nothing links it later.
+/// Declines the pending sign-in `pending` started in this browser (`cookies`): nothing links it
+/// later.
 ///
 /// # Errors
 ///
-/// A malformed pending sign-in id ("start again") and the store's error.
+/// The outer error is the store's. The answer's own error is "start again" for a malformed
+/// pending sign-in id.
 pub async fn decline_link<S: SharedRuntimeState>(
     state: &S,
     pending: &str,
-    browser: BrowserProofs<'_>,
-) -> Result<()> {
-    let link = pending_link(pending)?;
-    state
+    cookies: CookieHeaders<'_>,
+) -> Result<Answered<Result<()>>> {
+    let link = match pending_answer(pending) {
+        Ok(link) => link,
+        Err(refused) => return Ok(refused),
+    };
+    let declined = state
         .accounts()
         .external()
-        .decline_link(&link, browser)
+        .decline_link(&link, cookies)
         .await?;
-    Ok(())
+    Ok(Answered {
+        answer: Ok(declined.answer),
+        cookies: declined.cookies,
+    })
 }
 
 fn not_linked(reason: NotLinked) -> AsterError {

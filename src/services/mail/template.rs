@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::config::mail::MailTemplate;
 use crate::config::{RuntimeConfig, branding, site_url};
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_auth::flows::LinkPage;
 use aster_forge_mail::StoredMailPayload;
 use aster_forge_mail::{
     MailTemplateCatalog, MailTemplateCatalogBuilder, MailTemplateCatalogError,
@@ -83,15 +84,14 @@ pub struct ContactChangeNoticePayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Variables for the `external_auth_email_verification` template: the external sign-in's mail
 /// step, sent when the provider vouches for no address. A row queued before the adoption has no
-/// `pending` and fails to decode; its link is dead (the pending sign-ins were discarded).
+/// `verification_url` and fails to decode; its link is dead (the pending sign-ins were
+/// discarded).
 pub struct ExternalAuthEmailVerificationPayload {
     /// Address being verified.
     pub email: String,
-    /// The link's secret; embedded into `verification_url` at render time.
-    pub token: String,
-    /// The pending sign-in's public id; embedded into `verification_url` beside the token, so
-    /// the page continues that sign-in.
-    pub pending: String,
+    /// The link Forge built: the mail step's page, with the secret and the pending sign-in in its
+    /// fragment.
+    pub verification_url: String,
     /// Display name of the external provider that started the login.
     pub provider_name: String,
     /// The external account (its login, or its id at the provider).
@@ -161,15 +161,6 @@ pub struct SignInMethodAddedPayload {
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
-}
-
-/// The two halves of the mail step's link: the pending sign-in it continues and its secret.
-#[derive(Debug, Clone, Copy)]
-pub struct ExternalMailStepLink<'a> {
-    /// The pending sign-in's public id.
-    pub pending: &'a str,
-    /// The link's secret.
-    pub token: &'a str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,7 +243,7 @@ impl MailTemplatePayload {
     /// Builds the external auth email verification payload for the outbox.
     pub fn external_auth_email_verification(
         email: &str,
-        link: ExternalMailStepLink<'_>,
+        verification_url: &str,
         provider_name: &str,
         external_account: &str,
         site_name: &str,
@@ -260,8 +251,7 @@ impl MailTemplatePayload {
     ) -> Self {
         Self::ExternalAuthEmailVerification(ExternalAuthEmailVerificationPayload {
             email: email.to_string(),
-            token: link.token.to_string(),
-            pending: link.pending.to_string(),
+            verification_url: verification_url.to_string(),
             provider_name: provider_name.to_string(),
             external_account: external_account.to_string(),
             site_name: site_name.to_string(),
@@ -687,13 +677,7 @@ pub fn render(
             ],
         ),
         MailTemplatePayload::ExternalAuthEmailVerification(payload) => {
-            let verification_url = external_auth_email_verification_link(
-                runtime_config,
-                ExternalMailStepLink {
-                    pending: &payload.pending,
-                    token: &payload.token,
-                },
-            );
+            let verification_url = payload.verification_url.clone();
             placeholder_set(
                 vec![
                     ("email", payload.email.clone()),
@@ -829,23 +813,9 @@ fn app_link(runtime_config: &RuntimeConfig, page: &str, token: &str) -> String {
     )
 }
 
-/// The mail step's page: it continues the pending sign-in in the browser that started it.
-fn external_auth_email_verification_link(
-    runtime_config: &RuntimeConfig,
-    link: ExternalMailStepLink<'_>,
-) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &crate::config::frontend::app_path(&format!(
-            "{EXTERNAL_MAIL_STEP_PAGE}?pending={}&token={}",
-            urlencoding::encode(link.pending),
-            urlencoding::encode(link.token)
-        )),
-    )
-}
-
-/// The app page the mail step's link opens (under the app's base path).
-pub const EXTERNAL_MAIL_STEP_PAGE: &str = "/external-auth/confirm-email";
+/// The app page the mail step's link opens: Forge puts the secret and the pending sign-in in the
+/// fragment, and the page continues that sign-in in the browser that started it.
+pub const EXTERNAL_MAIL_STEP_PAGE: LinkPage = LinkPage::new("/app/external-auth/confirm-email");
 
 /// A validity for a mail ("15 minutes", "7 days"): whole days or hours when exact, otherwise
 /// minutes rounded up, seconds under a minute; at least one second.

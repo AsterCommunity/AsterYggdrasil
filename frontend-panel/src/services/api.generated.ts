@@ -5539,12 +5539,25 @@ export interface components {
              */
             authorization_url: string;
         };
+        /** @description The address a pending sign-in's provider reported verified, as the link page shows it. */
+        ExternalLinkAddress: {
+            /** @enum {string} */
+            kind: "none";
+        } | {
+            /** @description The address. */
+            email: string;
+            /** @enum {string} */
+            kind: "no_other_account";
+        } | {
+            /** @description The address. */
+            email: string;
+            /** @enum {string} */
+            kind: "another_account";
+        };
         /** @description What the link page shows about a pending sign-in. */
         ExternalLinkDescription: {
-            /** @description Whether that address belongs to another account here. */
-            address_has_another_account: boolean;
-            /** @description Its address, only when the provider reported it verified. */
-            email?: string | null;
+            /** @description The address the provider reported verified, and whether another account here has it. */
+            address: components["schemas"]["ExternalLinkAddress"];
             /** @description The external account: its login, else its id at the provider. */
             external_account: string;
             /** @description The provider's name. */

@@ -67,15 +67,11 @@ fn render_register_activation_builds_link_and_escapes_html() {
 }
 
 #[test]
-fn render_external_auth_email_verification_builds_link_and_escapes_html() {
+fn render_external_auth_email_verification_keeps_forges_link_and_escapes_html() {
     let runtime_config = runtime_config();
-    let link = super::ExternalMailStepLink {
-        pending: "pending-1",
-        token: "token-123",
-    };
     let payload = MailTemplatePayload::external_auth_email_verification(
         "oidc+user@example.com",
-        link,
+        "https://sso.example.com/app/external-auth/confirm-email#token=token-123&pending=pending-1",
         "Acme <SSO>",
         "octo&cat",
         "Drive & Files",
@@ -92,7 +88,7 @@ fn render_external_auth_email_verification_builds_link_and_escapes_html() {
     assert!(
         rendered
             .text_body
-            .contains("/app/external-auth/confirm-email?pending=pending-1&token=token-123"),
+            .contains("/app/external-auth/confirm-email#token=token-123&pending=pending-1"),
         "{}",
         rendered.text_body
     );
