@@ -195,10 +195,6 @@ where
         .is_some())
 }
 
-/// What a reading taken before a ban transaction may wait for: the locks of the other ban
-/// transactions on the same account.
-const BAN_TRANSACTIONS: WaitBound = WaitBound::RowLocksOf("a user ban transaction");
-
 /// Returns the ban record currently effective on the scope, if any; a record
 /// is effective while it is active, unrevoked, started and not expired.
 /// Reads the writer handle: this is an authorization decision on the latest
@@ -211,6 +207,7 @@ pub async fn active_user_ban_for_scope<S>(
 where
     S: DatabaseRuntimeState,
 {
+    // No lock: a plain read that waits for no row lock.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     user_ban_repo::find_effective_for_scope(state.writer_db(), user_id, scope, now).await
 }
@@ -221,6 +218,7 @@ pub async fn active_user_bans<S>(state: &S, user_id: i64) -> Result<Vec<UserBanI
 where
     S: DatabaseRuntimeState,
 {
+    // No lock: a plain read that waits for no row lock.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let bans = user_ban_repo::list_effective_for_user(state.reader_db(), user_id, now).await?;
     Ok(bans.iter().map(|ban| ban_info_at(ban, now)).collect())
@@ -237,6 +235,7 @@ where
     S: DatabaseRuntimeState,
 {
     let scope_filter = input.scope.as_ref();
+    // No lock: a plain read that waits for no row lock.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let page = user_ban_repo::list_cursor(
         state.reader_db(),
@@ -272,6 +271,7 @@ where
     let ban = user_ban(state.reader_db(), ban_id).await?;
     Ok(ban_info_at(
         &ban,
+        // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
     ))
 }
@@ -288,11 +288,9 @@ pub async fn create_user_ban<S>(
 where
     S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
-    let starts_at = match input.starts_at {
-        Some(starts_at) => starts_at,
-        None => state.clock().now_unlocked(BAN_TRANSACTIONS)?,
-    };
-    validate_time_range(starts_at, input.expires_at)?;
+    if let Some(starts_at) = input.starts_at {
+        validate_time_range(starts_at, input.expires_at)?;
+    }
     let reason = normalize_required_text(
         input.reason,
         REASON_MAX_CHARS,
@@ -319,13 +317,15 @@ where
         // scope serialize here instead of both passing the duplicate-scope
         // check and stacking two effective bans the revoke path cannot
         // fully lift.
-        account_profile_repo::lock_by_id(txn, input.target_user_id)
+        let target = account_profile_repo::lock_by_id(txn, input.target_user_id)
             .await?
             .ok_or_else(|| {
                 AsterError::record_not_found(format!("user #{}", input.target_user_id))
             })?;
-        // Read after the target's lock: nothing below waits for another ban transaction.
-        let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+        let now = state.clock().now(&target)?;
+        // A ban without a start starts at the reading under the target's lock.
+        let starts_at = input.starts_at.unwrap_or(now);
+        validate_time_range(starts_at, input.expires_at)?;
         let scopes = normalize_scopes(state.permission_registry(), input.scopes)?;
         reject_duplicate_effective_scopes(txn, input.target_user_id, scopes.as_slice(), None, now)
             .await?;
@@ -367,6 +367,7 @@ where
 
     Ok(ban_info_at(
         &ban,
+        // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
     ))
 }
@@ -397,8 +398,8 @@ where
                     format!("user ban {ban_id}"),
                 )
             })?;
-        // Read after the ban's lock: nothing below waits for another ban transaction.
-        let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+        let now = state.clock().now(&ban)?;
+        let ban = ban.into_row();
         if !is_effective(&ban, now) {
             return Err(AsterError::validation_error_code(
                 AsterErrorCode::UserBanNotActive,
@@ -514,6 +515,7 @@ where
     .await?;
     Ok(ban_info_at(
         &updated,
+        // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
     ))
 }
@@ -535,7 +537,6 @@ where
         AsterErrorCode::UserBanReasonInvalid,
         "ban revoke note",
     )?;
-    let revoked_at = state.clock().now_unlocked(BAN_TRANSACTIONS)?;
     let updated = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         // Lock the target user first (same order as patch), then re-read
         // the ban: both paths serialize on the same two rows in the same
@@ -551,8 +552,8 @@ where
                     format!("user ban {ban_id}"),
                 )
             })?;
-        // Read after the ban's lock: nothing below waits for another ban transaction.
-        let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+        let now = state.clock().now(&ban)?;
+        let ban = ban.into_row();
         if !is_effective(&ban, now) {
             return Err(AsterError::validation_error_code(
                 AsterErrorCode::UserBanNotActive,
@@ -562,21 +563,15 @@ where
         let previous_status = ban.status;
         let previous_scopes = ban_scopes(&ban)?;
         let previous_expires_at = ban.expires_at;
-        let updated = user_ban_repo::revoke(
-            txn,
-            ban,
-            Some(actor_user_id),
-            revoke_note.clone(),
-            revoked_at,
-            now,
-        )
-        .await?
-        .ok_or_else(|| {
-            AsterError::validation_error_code(
-                AsterErrorCode::UserBanNotActive,
-                "user ban was concurrently revoked or is no longer active",
-            )
-        })?;
+        let updated =
+            user_ban_repo::revoke(txn, ban, Some(actor_user_id), revoke_note.clone(), now)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::validation_error_code(
+                        AsterErrorCode::UserBanNotActive,
+                        "user ban was concurrently revoked or is no longer active",
+                    )
+                })?;
         user_ban_repo::create_event(
             txn,
             user_ban_repo::CreateUserBanEvent {
@@ -599,6 +594,7 @@ where
     .await?;
     Ok(ban_info_at(
         &updated,
+        // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
     ))
 }
@@ -832,3 +828,6 @@ fn normalize_nullable_text_patch(
         Some(NullablePatch::Absent) | None => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests;

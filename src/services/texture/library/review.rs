@@ -9,7 +9,6 @@ use crate::runtime::{
     AccountRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
     TextureStorageRuntimeState,
 };
-use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::deletion;
 use crate::services::texture::validation::{
     admin_wardrobe_texture, ensure_texture_library_enabled, normalize_review_note_optional,
@@ -18,6 +17,7 @@ use crate::services::texture::validation::{
 use crate::services::user;
 use crate::services::user::account::AccountUser;
 use aster_forge_api::{CursorPage, PageLimit};
+use aster_forge_db::lock::Locked;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;
@@ -49,7 +49,7 @@ async fn require_round_status_locked<C: aster_forge_db::transaction::InTransacti
             "texture library round is not in the expected state",
         ));
     };
-    Ok(round)
+    Ok(round.into_row())
 }
 
 /// Submits a user's public wardrobe texture to the public texture library.
@@ -68,17 +68,11 @@ where
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
 
-    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let policy = state.runtime_config().texture_library();
     let entry_status = if policy.review_required {
         MinecraftTextureLibraryRoundStatus::PendingReview
     } else {
         MinecraftTextureLibraryRoundStatus::Published
-    };
-    let reviewed_at = if policy.review_required {
-        None
-    } else {
-        Some(now)
     };
     // The eligibility checks (ownership, wardrobe membership, public
     // visibility) run on the **locked** asset row inside the submit
@@ -99,6 +93,13 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            let reviewed_at = if policy.review_required {
+                None
+            } else {
+                Some(now)
+            };
             let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .ok_or_else(|| {
@@ -122,6 +123,7 @@ where
             // never be left published with an empty review stamp.
             let entry = match texture_library_round_repo::find_active_by_texture(txn, texture.id)
                 .await?
+                .map(Locked::into_row)
             {
                 Some(active) if active.status == MinecraftTextureLibraryRoundStatus::Published => {
                     return Err(AsterError::validation_error_code(
@@ -209,6 +211,8 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .ok_or_else(|| {
@@ -223,6 +227,7 @@ where
             // left): surfaced as NotFound.
             let active = texture_library_round_repo::find_active_by_texture(txn, texture.id)
                 .await?
+                .map(Locked::into_row)
                 .ok_or_else(|| {
                     AsterError::record_not_found_code(
                         crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
@@ -235,7 +240,7 @@ where
                 MinecraftTextureLibraryRoundStatus::Withdrawn,
                 active.status,
                 active.submitted_at,
-                state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
+                now,
                 None,
                 None,
             )
@@ -318,7 +323,6 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let reviewed_at = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let note = normalize_review_note_optional(review_note)?;
     // The review decision, the tag replacement, and the listing-order touch
     // commit together: a failed tag write rolls the publication back instead
@@ -343,6 +347,8 @@ where
                 .ok_or_else(|| {
                     AsterError::record_not_found(format!("texture #{source_texture_id}"))
                 })?;
+            let reviewed_at = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             if texture.visibility != MinecraftTextureVisibility::Public {
                 return Err(AsterError::validation_error_code(
                     crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
@@ -417,7 +423,6 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_required(review_note)?;
-    let reviewed_at = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     // Same shape as the approve path: texture row locked first, round
     // re-read and verified under the lock, decision conditional on the
     // exact round, all response rows carried out.
@@ -435,6 +440,8 @@ where
                 .ok_or_else(|| {
                     AsterError::record_not_found(format!("texture #{source_texture_id}"))
                 })?;
+            let reviewed_at = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             let locked_round = require_round_status_locked(
                 txn,
                 round_id,
@@ -499,7 +506,6 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_optional(review_note)?;
-    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     // The takedown and the auto-acceptance of the texture's pending reports
     // commit together — and the report disposition only runs after the
     // conditional review update is confirmed to have landed, so a miss
@@ -524,6 +530,8 @@ where
                 .ok_or_else(|| {
                     AsterError::record_not_found(format!("texture #{source_texture_id}"))
                 })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             let locked_round = require_round_status_locked(
                 txn,
                 round_id,

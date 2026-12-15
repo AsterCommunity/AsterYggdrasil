@@ -6,7 +6,7 @@
 //! an external provider's `account_created_in`), after Forge's lock, never before it.
 
 use crate::errors::{AsterError, Result};
-use aster_forge_db::lock::{LockedOne, LockingSelect};
+use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::account_profile::{self, Entity as AccountProfile};
 use aster_yggdrasil_model::types::user::{AvatarSource, UserRole};
@@ -48,24 +48,19 @@ pub async fn find_by_ids<C: ConnectionTrait>(
 pub async fn lock_by_id<T: InTransaction>(
     txn: &T,
     id: i64,
-) -> Result<Option<account_profile::Model>> {
-    Ok(
-        match AccountProfile::find_by_id(id)
-            .one_for_update(txn)
-            .await
-            .map_err(AsterError::from)?
-        {
-            LockedOne::Found(row) => Some(row.into_row()),
-            LockedOne::Absent => None,
-        },
-    )
+) -> Result<Option<Locked<'_, account_profile::Model>>> {
+    Ok(AccountProfile::find_by_id(id)
+        .one_for_update(txn)
+        .await
+        .map_err(AsterError::from)?
+        .into_option())
 }
 
 /// Locks every administrator's profile row, in ascending id order, and returns their ids: the
 /// guard of the last-administrator rule. Two administrative changes that could each remove an
 /// administrator serialize here, so neither decides on a count the other is about to change.
 /// Taken after Forge's administrator lock (the accounts), in one order for every caller.
-pub async fn lock_administrators<T: InTransaction>(txn: &T) -> Result<Vec<i64>> {
+pub async fn lock_administrators<T: InTransaction>(txn: &T) -> Result<Vec<Locked<'_, i64>>> {
     Ok(AccountProfile::find()
         .filter(account_profile::Column::Role.eq(UserRole::Admin))
         .order_by_asc(account_profile::Column::Id)
@@ -73,7 +68,7 @@ pub async fn lock_administrators<T: InTransaction>(txn: &T) -> Result<Vec<i64>> 
         .await
         .map_err(AsterError::from)?
         .into_iter()
-        .map(|row| row.into_row().id)
+        .map(|row| row.map(|profile| profile.id))
         .collect())
 }
 

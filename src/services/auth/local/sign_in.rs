@@ -352,6 +352,7 @@ pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Res
             user_agent: client.user_agent(),
             ip_address: Some(&address),
         },
+        // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
         state.clock().now_unlocked(WaitBound::NoLock)?,
     )
     .await?;

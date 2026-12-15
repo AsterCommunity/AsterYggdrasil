@@ -573,6 +573,7 @@ pub async fn create_provider(
         descriptor.protocol.into(),
     )?;
     let allowed_domains = normalize_allowed_domains(input.allowed_domains)?;
+    // No lock: it stamps a new row no other transaction holds.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let model = external_auth_provider::ActiveModel {
         key: Set(key),
@@ -793,6 +794,7 @@ pub async fn update_provider(
     if let Some(tenant) = changed.trusted_tenant.as_deref() {
         active.trusted_tenant = Set(Some(trusted_tenant(&changed, tenant)?.as_str().to_owned()));
     }
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     active.updated_at = Set(state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?);
@@ -848,6 +850,7 @@ pub async fn test_provider(
     external_auth_provider_repo::touch_updated_at(
         state.writer_db(),
         id,
+        // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
         state
             .clock()
             .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?,

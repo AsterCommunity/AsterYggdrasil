@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::yggdrasil::{
@@ -89,11 +89,11 @@ pub async fn find_by_id<C: ConnectionTrait>(
 pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     round_id: i64,
-) -> Result<Option<texture_library_round::Model>> {
+) -> Result<Option<Locked<'_, texture_library_round::Model>>> {
     texture_library_round::Entity::find_by_id(round_id)
         .one_for_update(db)
         .await
-        .map(|row| row.into_option().map(Locked::into_row))
+        .map(LockedOne::into_option)
         .map_aster_err(AsterError::database_operation)
 }
 
@@ -102,7 +102,7 @@ pub async fn find_by_id_locked<C: InTransaction>(
 pub async fn find_active_by_texture<C: InTransaction>(
     db: &C,
     texture_id: i64,
-) -> Result<Option<texture_library_round::Model>> {
+) -> Result<Option<Locked<'_, texture_library_round::Model>>> {
     texture_library_round::Entity::find()
         .filter(texture_library_round::Column::TextureId.eq(texture_id))
         .filter(
@@ -115,7 +115,7 @@ pub async fn find_active_by_texture<C: InTransaction>(
         )
         .one_for_update(db)
         .await
-        .map(|row| row.into_option().map(Locked::into_row))
+        .map(LockedOne::into_option)
         .map_err(AsterError::from)
 }
 

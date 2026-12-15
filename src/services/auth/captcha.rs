@@ -99,6 +99,7 @@ where
         answer_hash: TokenHash::of(&normalize_answer(&captcha.answer)).into(),
         attempts: 0,
         max_attempts: policy.max_attempts,
+        // No lock: the challenge lives in the cache, not in a locked row.
         expires_at: state.clock().now_unlocked(WaitBound::NoLock)?
             + Duration::seconds(
                 i64::try_from(policy.ttl_secs)
@@ -191,6 +192,7 @@ where
     let Some(mut challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
+    // No lock: the challenge lives in the cache, not in a locked row.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     if challenge.expires_at <= now {
         delete_challenge(state, challenge_id).await;

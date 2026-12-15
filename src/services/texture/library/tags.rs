@@ -61,6 +61,7 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
             "texture library tag name already exists",
         ));
     }
+    // No lock: it stamps a new row no other transaction holds.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let tag = minecraft_texture_tag_repo::create(
         state.writer_db(),
@@ -113,6 +114,7 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
         None => (None, None),
     };
     let color = color.map(normalize_texture_tag_color).transpose()?;
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     let now = state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("a texture library tag transaction"))?;

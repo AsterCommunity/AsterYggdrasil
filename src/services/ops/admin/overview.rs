@@ -299,6 +299,7 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
 /// Builds the last [`ACTIVITY_TREND_DAYS`] days of per-day activity counts
 /// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
+    // No lock: a plain read that waits for no row lock.
     let today = state.clock().now_unlocked(WaitBound::NoLock)?.date_naive();
     let audit_store = state.audit_store();
     let user_actions = action_wire_values(USER_ACTIVITY_ACTIONS);

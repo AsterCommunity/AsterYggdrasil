@@ -254,7 +254,7 @@ where
                 let txn = held.auth().transaction();
                 let now = held.locked_at();
                 let mut active: aster_yggdrasil_model::entities::account_profile::ActiveModel =
-                    profile.into();
+                    profile.into_row().into();
                 active.role = Set(role);
                 active.updated_at = Set(now);
                 active.update(&txn).await?;

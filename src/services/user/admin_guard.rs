@@ -99,10 +99,13 @@ pub(crate) async fn standing_in<T: InTransaction>(
     target: AccountId,
 ) -> Result<AdministratorStanding> {
     let administrators = account_profile_repo::lock_administrators(txn).await?;
-    if !administrators.contains(&target.get()) {
+    if !administrators.iter().any(|id| **id == target.get()) {
         return Ok(AdministratorStanding::Unguarded);
     }
-    let ids: Vec<AccountId> = administrators.into_iter().map(AccountId::new).collect();
+    let ids: Vec<AccountId> = administrators
+        .iter()
+        .map(|id| AccountId::new(**id))
+        .collect();
     let read = accounts
         .find_many_in(txn, &ids)
         .await

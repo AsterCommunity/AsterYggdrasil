@@ -103,6 +103,7 @@ async fn prepare_state(
         .map_err(|error| AsterError::config_error(error.to_string()))?;
     crate::services::yggdrasil::session_forward::ensure_builtin_servers(
         db_handles.writer(),
+        // No lock: it stamps a new row no other transaction holds.
         clock.now_unlocked(aster_forge_db::clock::WaitBound::NoLock)?,
     )
     .await?;

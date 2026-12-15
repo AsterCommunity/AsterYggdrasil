@@ -50,6 +50,7 @@ pub async fn send_test_email(
     email: &str,
     triggered_by: Option<&str>,
 ) -> Result<()> {
+    // No lock: the time leaves the database.
     let timestamp = state.clock().now_unlocked(WaitBound::NoLock)?.to_rfc3339();
     let site_url = site_url::public_site_url(state.runtime_config())
         .unwrap_or_else(|| "(not configured)".to_string());

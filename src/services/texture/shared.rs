@@ -44,6 +44,7 @@ where
     crate::services::yggdrasil::session_flow::invalidate_profile_properties(state, profile_id)
         .await;
     let touched: crate::errors::Result<()> = async {
+        // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
         let now = state
             .clock()
             .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;

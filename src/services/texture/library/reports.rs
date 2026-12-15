@@ -44,11 +44,12 @@ where
     )
     .await?;
     let message = normalize_report_message(message)?;
-    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let report = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| -> Result<_> {
         let texture = minecraft_texture_repo::lock_by_id(txn, texture_id).await?
             .filter(|texture| texture.visibility == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Public)
             .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer public"))?;
+        let now = state.clock().now(&texture)?;
+        let texture = texture.into_row();
         let round = texture_library_round_repo::find_active_by_texture(txn, texture_id).await?
             .filter(|round| round.status == MinecraftTextureLibraryRoundStatus::Published)
             .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer published"))?;
@@ -113,7 +114,6 @@ where
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
-    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     // The takedown and the report disposition commit together. The asset
     // row is locked first (shared lock order with the submission path), then
     // the report's own round is read under lock. When that round is still
@@ -128,7 +128,13 @@ where
             async move |txn| -> Result<
                 aster_yggdrasil_model::entities::minecraft_texture_report::Model,
             > {
-                minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                let texture = minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                let now = match &texture {
+                    Some(texture) => state.clock().now(texture)?,
+                    // The reported texture is gone and nothing is locked; the round's lock below
+                    // may still wait for another texture transaction.
+                    None => state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
+                };
                 // An old report may resolve its own publication only. It
                 // must never take down a newer reviewed publication.
                 if let Some(round_id) = report.round_id
@@ -201,6 +207,7 @@ where
             status: MinecraftTextureReportStatus::Rejected,
             admin_note: normalize_admin_report_note(admin_note)?,
             handled_by_user_id: handler_user_id,
+            // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
             handled_at: state
                 .clock()
                 .now_unlocked(WaitBound::RowLocksOf("a texture report transaction"))?,

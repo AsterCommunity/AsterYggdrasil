@@ -20,6 +20,7 @@ use aster_forge_auth::flows::{
     AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, InvitationMail, LinkMail,
     LinkPage, MailFlow, PurgeStep,
 };
+use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::TransactionRef;
 use aster_forge_mail::MailOutboxCreate;
 use aster_forge_validation::email::NormalizedEmail;
@@ -254,7 +255,10 @@ impl AccountHooks for YggdrasilAccountHooks {
         txn: TransactionRef<'_>,
         account: &Account,
     ) -> Result<Option<account_profile::Model>> {
-        account_profile_repo::lock_by_id(&txn, account.id().get()).await
+        // Forge's hook answers the row itself: the account's own lock is the hook's witness.
+        Ok(account_profile_repo::lock_by_id(&txn, account.id().get())
+            .await?
+            .map(Locked::into_row))
     }
 
     async fn admits_in(
@@ -346,6 +350,7 @@ impl AccountHooks for YggdrasilAccountHooks {
             // builds the link's URL (the secret and the pending sign-in in its fragment).
             FlowMail::ExternalMailStep(step) => {
                 let expires_in = u64::try_from(
+                    // No lock: the time leaves the database.
                     (step.expires_at() - self.effects.clock().now_unlocked(WaitBound::NoLock)?)
                         .num_seconds(),
                 )
@@ -446,25 +451,20 @@ impl AccountHooks for YggdrasilAccountHooks {
     ) -> Result<PurgeStep> {
         let id = account.id().get();
         let profile = account_profile_repo::lock_by_id(&txn, id).await?;
-        // Read after the account's lock; the asset statements below may still wait for other
-        // texture transactions.
-        let now = self
-            .effects
-            .clock()
-            .now_unlocked(texture::TEXTURE_TRANSACTIONS)?;
+        let clock = self.effects.clock();
         let mut profiles = 0_usize;
         let mut profile_textures = 0_usize;
         for minecraft in minecraft_profile_repo::list_by_user(&txn, id).await? {
-            let deleted = session_flow::delete_profile_on(&txn, effects, &minecraft, now).await?;
+            let deleted = session_flow::delete_profile_on(&txn, effects, &minecraft, clock).await?;
             profiles = profiles.saturating_add(1);
             profile_textures = profile_textures.saturating_add(deleted.deleted_texture_count);
         }
-        let wardrobe = texture::delete_all_assets_for_user_on(&txn, effects, id, now)
+        let wardrobe = texture::delete_all_assets_for_user_on(&txn, effects, id, clock)
             .await?
             .wardrobe;
         if let Some(profile) = profile {
             account_profile_repo::delete_by_id(&txn, id).await?;
-            effects.release_avatar_after_commit(profile);
+            effects.release_avatar_after_commit(profile.into_row());
         }
         tracing::debug!(
             user_id = id,

@@ -23,6 +23,7 @@ use crate::services::texture::shared::{
     PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::user as user_services;
+use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
@@ -448,10 +449,6 @@ where
     let texture_type = binding.binding.texture_type;
     let scanned_texture_id = binding.texture.id;
     let owner_id = binding.texture.user_id;
-    let now = state
-        .clock()
-        .now_unlocked(TEXTURE_TRANSACTIONS)
-        .map_err(AsterError::from)?;
     let decision = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -463,6 +460,8 @@ where
             else {
                 return Ok(None);
             };
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             // Binding changes lock the asset first, so this count is stable
             // until commit: an asset the player unbound since the scan is
             // left to unreferenced cleanup instead of entering the wardrobe.
@@ -572,6 +571,7 @@ where
             .map_err(AsterError::from)
             .map_err(TextureError::from)?;
         let storage_key = object_storage_key(&processing.hash);
+        // No lock: it stamps a new row no other transaction holds.
         let now = state
             .clock()
             .now_unlocked(WaitBound::NoLock)
@@ -611,10 +611,14 @@ where
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
             async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
-                // Read after the owner's lock; the asset statements below may still wait for
-                // other texture transactions.
-                let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
+                let owner =
+                    crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
+                let now = match &owner {
+                    Some(owner) => state.clock().now(owner)?,
+                    // No profile row to lock (never for a live account): the asset statements
+                    // below may still wait for other texture transactions.
+                    None => state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
+                };
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
                     user_id,
@@ -626,6 +630,7 @@ where
                 {
                     let existing = minecraft_texture_repo::lock_by_id(txn, existing.id)
                         .await?
+                        .map(Locked::into_row)
                         .ok_or_else(|| {
                             AsterError::record_not_found("reused texture disappeared")
                         })?;

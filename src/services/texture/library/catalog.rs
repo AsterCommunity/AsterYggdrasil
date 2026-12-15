@@ -6,7 +6,6 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::query::{
     public_texture_library_metadata_for_published, wardrobe_texture_metadata_with_tags_on,
 };
@@ -165,7 +164,6 @@ where
     // the source (which may drop the blob when it was the last reference)
     // then serializes after this copy commits, and the reference count
     // still sees the copy — the blob survives for both.
-    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let (copied, source_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             // The locked row is the source of truth: the owner may have
@@ -183,6 +181,8 @@ where
                         format!("source texture #{texture_id}"),
                     )
                 })?;
+            let now = state.clock().now(&source)?;
+            let source = source.into_row();
             let published = crate::db::repository::texture_library_round_repo::find_active_by_texture(txn, source.id).await?
                 .is_some_and(|round| round.status == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Published);
             if !published || !wardrobe_item_repo::exists_for_texture(txn, source.id).await? {

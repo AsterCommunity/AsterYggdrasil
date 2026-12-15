@@ -663,6 +663,7 @@ pub async fn finish_registration(
     };
     let (credential, transports, backup_eligible, backed_up, sign_count) =
         passkey_metadata(&passkey)?;
+    // No lock: it stamps a new row no other transaction holds.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let model = passkey::ActiveModel {
         user_id: Set(user_id),
@@ -748,6 +749,7 @@ pub async fn rename_passkey(
 ) -> Result<PasskeyInfo> {
     tracing::debug!(user_id, passkey_id = id, "renaming passkey");
     let name = normalize_passkey_name(Some(name))?;
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     let now = state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("a passkey transaction"))?;
@@ -888,6 +890,7 @@ pub async fn finish_login(
         ));
     }
 
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     let now = state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("a passkey transaction"))?;

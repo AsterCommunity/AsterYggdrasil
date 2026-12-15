@@ -8,7 +8,7 @@
 //! makes a session live: a row whose session ended is deleted by Forge's cleanup.
 
 use crate::errors::{AsterError, Result};
-use aster_forge_db::lock::{LockedOne, LockingSelect};
+use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::yggdrasil_session_extra::{
     self, Entity as YggdrasilSessionExtra,
@@ -67,17 +67,12 @@ pub async fn find_by_session_id<C: ConnectionTrait>(
 pub async fn lock_by_session_id<T: InTransaction>(
     txn: &T,
     session_id: &str,
-) -> Result<Option<yggdrasil_session_extra::Model>> {
-    Ok(
-        match YggdrasilSessionExtra::find_by_id(session_id.to_owned())
-            .one_for_update(txn)
-            .await
-            .map_err(AsterError::from)?
-        {
-            LockedOne::Found(row) => Some(row.into_row()),
-            LockedOne::Absent => None,
-        },
-    )
+) -> Result<Option<Locked<'_, yggdrasil_session_extra::Model>>> {
+    Ok(YggdrasilSessionExtra::find_by_id(session_id.to_owned())
+        .one_for_update(txn)
+        .await
+        .map_err(AsterError::from)?
+        .into_option())
 }
 
 /// A refresh's protocol state: the selected profile (kept, or chosen now) and the temporary

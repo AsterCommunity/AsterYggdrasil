@@ -968,7 +968,7 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     texture: TextureAsset,
     user_id: i64,
     input: UpdateWardrobeTextureMetadata,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &aster_forge_db::clock::Clock,
 ) -> Result<Option<TextureAsset>> {
     if texture.user_id != user_id {
         return Ok(None);
@@ -982,7 +982,8 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     let Some(texture) = lock_by_id(db, texture.id).await? else {
         return Ok(None);
     };
-    let mut active: minecraft_texture::ActiveModel = texture.texture.into();
+    let now = clock.now(&texture)?;
+    let mut active: minecraft_texture::ActiveModel = texture.into_row().texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
     }
@@ -1027,18 +1028,21 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
 /// concurrent rows referencing this asset via foreign-key checks (e.g. a
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
-    let texture = MinecraftTexture::find()
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<Locked<'_, TextureAsset>>> {
+    let Some(texture) = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .one_for_update(db)
         .await
         .map_aster_err(AsterError::database_operation)?
         .into_option()
-        .map(Locked::into_row);
-    match texture {
-        Some(row) => Ok(Some(attach_blob(db, row).await?)),
-        None => Ok(None),
-    }
+    else {
+        return Ok(None);
+    };
+    let asset = attach_blob(db, (*texture).clone()).await?;
+    Ok(Some(texture.map(|_| asset)))
 }
 
 /// Deletes any texture asset row by id for administrative cleanup, returning

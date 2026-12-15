@@ -33,6 +33,7 @@ async fn delete_recording_orphan_cleanup(
                 texture_id,
                 super::deletion::AssetDeletionGuard::AdminWardrobe,
                 "commit outcome test",
+                state.clock(),
             )
             .await?
             .expect("the wardrobe asset should be deletable");

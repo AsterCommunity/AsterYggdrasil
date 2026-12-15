@@ -48,6 +48,7 @@ where
     );
 
     let key_pair = generate_profile_key_pair().map_err(YggdrasilError::from)?;
+    // No lock: the reading only dates the response.
     let now = state
         .clock()
         .now_unlocked(WaitBound::NoLock)

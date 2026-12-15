@@ -91,7 +91,6 @@ where
     // visibility switch to `Private` also removes the library entry inside
     // `update_wardrobe_metadata_for_user`, so a partial failure must not
     // leave a public texture without its moderation history.
-    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let updated = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -105,7 +104,7 @@ where
                     texture_model,
                     visibility,
                 },
-                now,
+                state.clock(),
             )
             .await?;
             // `display_name` is `Option<NullablePatch<String>>`: a present
@@ -210,6 +209,7 @@ where
             "one or more texture library tags were not found",
         ));
     }
+    // No lock: the texture's tag links are replaced without a lock on the texture.
     let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     minecraft_texture_tag_repo::replace_texture_tags(
         state.writer_db(),

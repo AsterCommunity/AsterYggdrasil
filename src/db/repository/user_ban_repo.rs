@@ -2,7 +2,7 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
-use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
 use aster_yggdrasil_model::entities::user_ban_event::{self, Entity as UserBanEvent};
@@ -134,11 +134,11 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<us
 pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<user_ban::Model>> {
+) -> Result<Option<Locked<'_, user_ban::Model>>> {
     UserBan::find_by_id(id)
         .one_for_update(db)
         .await
-        .map(|row| row.into_option().map(Locked::into_row))
+        .map(LockedOne::into_option)
         .map_err(AsterError::from)
 }
 
@@ -311,7 +311,6 @@ pub async fn revoke<C: ConnectionTrait>(
     revoked_by_user_id: Option<i64>,
     revoke_note: Option<String>,
     revoked_at: DateTime<Utc>,
-    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<user_ban::Model>> {
     use sea_orm::sea_query::Expr;
     let outcome = UserBan::update_many()
@@ -325,11 +324,8 @@ pub async fn revoke<C: ConnectionTrait>(
             Expr::value(revoked_by_user_id),
         )
         .col_expr(user_ban::Column::RevokeNote, Expr::value(revoke_note))
-        // `updated_at` is stamped with the write time, not the caller's
-        // `revoked_at` (captured before the locks): stamping it with the
-        // older value would make the admin view show a regressed
-        // last-modified time when a concurrent note edit lands in between.
-        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(now)))
+        // The caller reads `revoked_at` under the ban's lock, so it is also the write time.
+        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(revoked_at)))
         .filter(user_ban::Column::Id.eq(ban.id))
         .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
         .filter(user_ban::Column::RevokedAt.is_null())

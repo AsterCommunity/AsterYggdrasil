@@ -252,6 +252,7 @@ where
     let priority = normalize_priority(input.priority.unwrap_or(100))?;
     let weight = normalize_weight(input.weight.unwrap_or(1))?;
     let timeout_ms = normalize_timeout_ms(input.timeout_ms.unwrap_or(1500))?;
+    // No lock: it stamps a new row no other transaction holds.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
 
     let server = yggdrasil_session_forward_server::ActiveModel {
@@ -336,6 +337,7 @@ where
         }
         active.texture_forward_enabled = Set(texture_forward_enabled);
     }
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     active.updated_at = Set(state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("a session forward server update"))?);

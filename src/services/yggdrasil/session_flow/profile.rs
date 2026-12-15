@@ -136,6 +136,7 @@ where
     // unique index is the hard backstop for a concurrent collision, and it
     // surfaces as the friendly "name taken" error instead of a raw DB
     // error.
+    // No lock: it stamps a new row no other transaction holds.
     let now = state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
@@ -224,7 +225,6 @@ async fn delete_profile<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let now = state.clock().now_unlocked(texture::TEXTURE_TRANSACTIONS)?;
     let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -234,7 +234,7 @@ where
             else {
                 return Ok(None);
             };
-            delete_profile_on(txn, effects, &profile, now)
+            delete_profile_on(txn, effects, &profile, state.clock())
                 .await
                 .map(Some)
         },
@@ -266,10 +266,10 @@ pub(crate) async fn delete_profile_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile: &minecraft_profile::Model,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &aster_forge_db::clock::Clock,
 ) -> Result<DeleteMinecraftProfileResult> {
     let deleted_textures =
-        texture::delete_all_textures_for_profile_on(txn, effects, profile.id, now).await?;
+        texture::delete_all_textures_for_profile_on(txn, effects, profile.id, clock).await?;
     let revoked_token_count = yggdrasil_session_repo::delete_for_profile(txn, profile.id).await?;
     effects.invalidate_profile_textures(profile.id);
     effects.invalidate_profile_name(&profile.name);
@@ -351,9 +351,6 @@ where
     if name_taken {
         return Err(profile_name_taken_error());
     }
-    let now = state
-        .clock()
-        .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
     let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -367,6 +364,8 @@ where
                 .ok_or_else(|| {
                     AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
                 })?;
+            let now = state.clock().now(&locked)?;
+            let locked = locked.into_row();
             if locked.name == new_name {
                 return Ok(RenameMinecraftProfileResult {
                     old_name: locked.name.clone(),

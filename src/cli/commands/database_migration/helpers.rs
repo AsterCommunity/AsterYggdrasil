@@ -20,6 +20,7 @@ where
 }
 
 pub(super) fn now_ms() -> i64 {
+    // No lock: the time leaves the database.
     crate::runtime::clock::system_clock()
         .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
         .map_or(0, |now| now.timestamp_millis())

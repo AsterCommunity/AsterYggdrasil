@@ -2,7 +2,7 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::{CursorPage, IdCursor, PageLimit};
-use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
 use aster_forge_db::search_query;
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
@@ -159,11 +159,11 @@ pub async fn delete_by_id<C: ConnectionTrait>(
 pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<minecraft_profile::Model>> {
+) -> Result<Option<Locked<'_, minecraft_profile::Model>>> {
     MinecraftProfile::find_by_id(id)
         .one_for_update(db)
         .await
-        .map(|row| row.into_option().map(Locked::into_row))
+        .map(LockedOne::into_option)
         .map_aster_err(AsterError::database_operation)
 }
 

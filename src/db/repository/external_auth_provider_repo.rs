@@ -8,7 +8,7 @@ use sea_orm::{
 
 use crate::errors::{AsterError, Result};
 use aster_forge_api::{CursorPage, PageLimit, StringIdCursor};
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::lock::{LockingSelect, Shared};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::external_auth_provider::{
     self, Entity as ExternalAuthProvider,
@@ -220,12 +220,11 @@ pub async fn update(
 pub async fn lock_by_id<T: InTransaction>(
     txn: &T,
     id: i64,
-) -> Result<Option<external_auth_provider::Model>> {
-    Ok(ExternalAuthProvider::find_by_id(id)
+) -> Result<Option<Shared<'_, external_auth_provider::Model>>> {
+    ExternalAuthProvider::find_by_id(id)
         .one_for_share(txn)
         .await
-        .map_err(AsterError::from)?
-        .map(|row| row.into_row()))
+        .map_err(AsterError::from)
 }
 
 /// Deletes a provider by id, in the caller's transaction: whether a row was deleted (the

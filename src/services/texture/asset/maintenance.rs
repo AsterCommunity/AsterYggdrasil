@@ -95,6 +95,7 @@ where
     }
 
     // Retry failed deletes and reclaim crashed uploads after the IO budget.
+    // No lock: a stale cutoff only reclaims fewer uploads.
     let cutoff = state.clock().now_unlocked(WaitBound::NoLock)? - chrono::Duration::hours(1);
     for blob in texture_blob_repo::list_all(state.writer_db()).await? {
         let counted_as_skipped = match visited.get(&blob.id) {
@@ -178,6 +179,7 @@ where
             state.writer_db(),
             blob.id,
             cutoff,
+            // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
             state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
         )
         .await?
@@ -290,6 +292,7 @@ where
         && !texture_blob_repo::claim_cleanup(
             state.writer_db(),
             blob.id,
+            // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
             state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
         )
         .await?

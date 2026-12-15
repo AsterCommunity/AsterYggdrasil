@@ -16,20 +16,20 @@ use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
     texture_library_round_repo, wardrobe_item_repo,
 };
-use crate::errors::{AsterError, Result};
+use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user;
-use aster_forge_db::clock::WaitBound;
+use aster_forge_db::clock::{Clock, WaitBound};
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
 
 use crate::services::texture::*;
 
-/// What a reading taken before a texture deletion's transaction may wait for: the locks of the
-/// other transactions on the same asset rows.
+/// What a reading taken outside an asset's lock may wait for: the locks other transactions
+/// hold on the same asset rows.
 pub(crate) const TEXTURE_TRANSACTIONS: WaitBound =
     WaitBound::RowLocksOf("a texture asset transaction");
 
@@ -64,11 +64,12 @@ pub(in crate::services::texture) async fn delete_asset_on(
     texture_id: i64,
     guard: AssetDeletionGuard,
     reason: &'static str,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &Clock,
 ) -> Result<Option<DeletedAsset>> {
     let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
         return Ok(None);
     };
+    let now = clock.now(&texture)?;
     let wardrobe = wardrobe_item_repo::exists_for_texture(txn, texture_id).await?;
     match guard {
         AssetDeletionGuard::OwnedWardrobe(user_id) if texture.user_id != user_id || !wardrobe => {
@@ -97,7 +98,7 @@ pub(in crate::services::texture) async fn delete_asset_on(
     }
     effects.invalidate_texture_hash(&texture.hash);
     effects.cleanup_blob_after_commit(texture.blob_id, reason);
-    Ok(Some((texture, bindings)))
+    Ok(Some((texture.into_row(), bindings)))
 }
 
 /// Deletes exactly one eligible logical asset in its own transaction. Caches
@@ -112,14 +113,12 @@ pub(in crate::services::texture) async fn delete_asset<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let now = state
-        .clock()
-        .now_unlocked(TEXTURE_TRANSACTIONS)
-        .map_err(AsterError::from)?;
     with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
-        async |txn, effects| delete_asset_on(txn, effects, texture_id, guard, reason, now).await,
+        async |txn, effects| {
+            delete_asset_on(txn, effects, texture_id, guard, reason, state.clock()).await
+        },
     )
     .await
     .map_err(TextureError::from)
@@ -137,7 +136,7 @@ async fn unbind_profile_texture_on(
     profile_id: i64,
     texture_type: MinecraftTextureType,
     reason: &'static str,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &Clock,
 ) -> Result<Option<minecraft_profile_texture_repo::ProfileTexture>> {
     let Some(current) =
         minecraft_profile_texture_repo::find_by_profile_and_type(txn, profile_id, texture_type)
@@ -164,7 +163,7 @@ async fn unbind_profile_texture_on(
         current.texture.id,
         AssetDeletionGuard::Unreferenced,
         reason,
-        now,
+        clock,
     )
     .await?;
     effects.invalidate_texture_hash(&current.texture.hash);
@@ -181,15 +180,19 @@ async fn unbind_profile_texture<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    let now = state
-        .clock()
-        .now_unlocked(TEXTURE_TRANSACTIONS)
-        .map_err(AsterError::from)?;
     with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
-            unbind_profile_texture_on(txn, effects, profile_id, texture_type, reason, now).await
+            unbind_profile_texture_on(
+                txn,
+                effects,
+                profile_id,
+                texture_type,
+                reason,
+                state.clock(),
+            )
+            .await
         },
     )
     .await
@@ -291,10 +294,6 @@ where
         tracing::debug!(hash, "delete textures by hash skipped invalid hash");
         return Ok(Vec::new());
     }
-    let now = state
-        .clock()
-        .now_unlocked(TEXTURE_TRANSACTIONS)
-        .map_err(AsterError::from)?;
     with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -309,7 +308,7 @@ where
                     row.id,
                     AssetDeletionGuard::OwnerDeletion(row.user_id),
                     "hash texture delete",
-                    now,
+                    state.clock(),
                 )
                 .await?
                 else {
@@ -338,7 +337,7 @@ pub(crate) async fn delete_all_textures_for_profile_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile_id: i64,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &Clock,
 ) -> Result<Vec<minecraft_profile_texture_repo::ProfileTexture>> {
     let mut deleted = Vec::new();
     for texture in minecraft_profile_texture_repo::list_by_profile(txn, profile_id).await? {
@@ -348,7 +347,7 @@ pub(crate) async fn delete_all_textures_for_profile_on(
             profile_id,
             texture.binding.texture_type,
             "profile texture delete",
-            now,
+            clock,
         )
         .await?
         {
@@ -382,7 +381,7 @@ pub(crate) async fn delete_all_assets_for_user_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     user_id: i64,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &Clock,
 ) -> Result<DeletedUserAssets> {
     let mut deleted = DeletedUserAssets::default();
     for texture_id in minecraft_texture_repo::list_ids_by_owner(txn, user_id).await? {
@@ -393,7 +392,7 @@ pub(crate) async fn delete_all_assets_for_user_on(
             texture_id,
             AssetDeletionGuard::OwnerDeletion(user_id),
             "user delete",
-            now,
+            clock,
         )
         .await?
         .is_some()

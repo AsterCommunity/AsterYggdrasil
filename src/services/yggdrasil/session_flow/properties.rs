@@ -51,6 +51,7 @@ where
         "building yggdrasil profile properties"
     );
     let policy = state.runtime_config().yggdrasil();
+    // No lock: the time leaves the database.
     let now = state
         .clock()
         .now_unlocked(WaitBound::NoLock)

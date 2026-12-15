@@ -75,6 +75,7 @@ where
     } else {
         let mut active: account_profile::ActiveModel = current.into();
         active.display_name = Set(normalized);
+        // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
         active.updated_at = Set(state
             .clock()
             .now_unlocked(WaitBound::RowLocksOf("an account profile update"))?);

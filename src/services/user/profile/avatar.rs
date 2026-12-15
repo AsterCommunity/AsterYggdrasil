@@ -94,6 +94,7 @@ where
     active.avatar_source = Set(AvatarSource::Upload);
     active.avatar_key = Set(Some(prefix_key.clone()));
     active.avatar_version = Set(version);
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     active.updated_at = Set(state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("an account profile update"))?);
@@ -148,6 +149,7 @@ where
     active.avatar_source = Set(source);
     active.avatar_key = Set(None);
     active.avatar_version = Set(existing.avatar_version.saturating_add(1));
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
     active.updated_at = Set(state
         .clock()
         .now_unlocked(WaitBound::RowLocksOf("an account profile update"))?);
