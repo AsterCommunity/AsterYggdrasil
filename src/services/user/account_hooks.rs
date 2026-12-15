@@ -10,14 +10,13 @@ use std::sync::Arc;
 
 use aster_forge_audit::AuditLogCreate;
 use aster_forge_auth::accounts::lifecycle::{
-    AccountEvent, AdminAction, AdminChange, ExpiredRegistration, Permission,
+    AccountEvent, AdminAction, ExpiredRegistration, Permission, ResetCredentials,
 };
-use aster_forge_auth::accounts::{Account, AccountStore, DeletedAccount};
+use aster_forge_auth::accounts::{Account, AccountStore, AdminActor};
 use aster_forge_auth::flows::{
-    AccountHooks, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow,
+    AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow,
 };
-use aster_forge_auth::stage::{Account as AccountStage, Identity};
-use aster_forge_auth::{AccountId, AuthTxn};
+use aster_forge_db::transaction::TransactionRef;
 use aster_forge_mail::MailOutboxCreate;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::account_profile;
@@ -109,7 +108,7 @@ impl YggdrasilAccountHooks {
 }
 
 /// The error of a mail Yggdrasil never asks Forge for: Forge composes it only for a flow
-/// Yggdrasil does not run (second factors, email codes, the external sign-in) or does not admit.
+/// Yggdrasil does not run yet (the external sign-in's mails) or does not admit.
 fn no_mail(what: &str) -> AsterError {
     AsterError::internal_error(format!("Yggdrasil sends no mail for {what}"))
 }
@@ -135,11 +134,11 @@ const fn audit_action(event: AccountEvent) -> AuditAction {
         AccountEvent::CredentialsRemoved => AuditAction::UserCredentialsRemoved,
         AccountEvent::ResetRefused => AuditAction::UserPasswordResetRefused,
         AccountEvent::PasswordChanged => AuditAction::UserChangePassword,
+        AccountEvent::AccessReviewFinished => AuditAction::UserFinishAccessReview,
         AccountEvent::EmailChangeRequested => AuditAction::UserRequestEmailChange,
         AccountEvent::EmailChangeCancelled => AuditAction::UserCancelEmailChange,
         AccountEvent::EmailChanged => AuditAction::UserConfirmEmailChange,
         AccountEvent::EmailChangeRefused => AuditAction::UserEmailChangeRefused,
-        AccountEvent::EmailCodeSent => AuditAction::UserEmailCodeSent,
         AccountEvent::CreatedThroughProvider => AuditAction::UserExternalAuthCreate,
         AccountEvent::ProvenThroughProvider => AuditAction::UserExternalAuthEmailProven,
         AccountEvent::IdentityLinked => AuditAction::UserExternalAuthLink,
@@ -154,7 +153,9 @@ const fn administered_action(action: AdminAction) -> AuditAction {
         AdminAction::Disable => AuditAction::AdminDisableUser,
         AdminAction::Delete => AuditAction::AdminDeleteUser,
         AdminAction::EndSessions => AuditAction::AdminRevokeUserSessions,
+        AdminAction::Create => AuditAction::AdminCreateUser,
         AdminAction::RequirePasswordChange
+        | AdminAction::WaivePasswordChange
         | AdminAction::TemporaryPassword
         | AdminAction::Enable
         | AdminAction::Activate
@@ -180,15 +181,15 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn lock_profile_in(
         &self,
-        txn: &AuthTxn<'_, AccountStage>,
+        txn: TransactionRef<'_>,
         account: &Account,
     ) -> Result<Option<account_profile::Model>> {
-        account_profile_repo::lock_by_id(&txn.transaction(), account.id().get()).await
+        account_profile_repo::lock_by_id(&txn, account.id().get()).await
     }
 
     async fn admits_in(
         &self,
-        _txn: &AuthTxn<'_, AccountStage>,
+        _txn: TransactionRef<'_>,
         account: &Account,
         _profile: &account_profile::Model,
         flow: MailFlow,
@@ -249,10 +250,6 @@ impl AccountHooks for YggdrasilAccountHooks {
             }
             // Not admitted (`admits_in`).
             FlowMail::AddressTaken(_) => Err(no_mail("a taken address")),
-            // Yggdrasil has no second factors and no email codes.
-            FlowMail::SecondFactorRemoved(_) | FlowMail::EmailCode(_) => {
-                Err(no_mail("second factors"))
-            }
             // The external sign-in is not wired into the account flows yet.
             FlowMail::ExternalMailStep(_) | FlowMail::SignInMethodAdded(_) => {
                 Err(no_mail("the external sign-in"))
@@ -292,10 +289,9 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn remove_unactivated_in(
         &self,
-        txn: &AuthTxn<'_, AccountStage>,
+        txn: TransactionRef<'_>,
         account: &Account,
     ) -> Result<ExpiredRegistration> {
-        let txn = txn.transaction();
         let id = account.id().get();
         // A Minecraft profile was granted to it (by an administrator): keep the account.
         let profiles = minecraft_profile_repo::count_by_user_ids(&txn, &[id]).await?;
@@ -308,27 +304,28 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn remove_credentials_in(
         &self,
-        txn: &AuthTxn<'_, Identity>,
+        txn: TransactionRef<'_>,
         account: &Account,
     ) -> Result<()> {
         // Launcher tokens are Forge bearer sessions: the reset's session version already ended
         // them. Passkeys sign in without a password, so they go.
-        passkey_repo::delete_all_for_user_in(&txn.transaction(), account.id().get()).await?;
+        passkey_repo::delete_all_for_user_in(&txn, account.id().get()).await?;
         Ok(())
     }
 
     async fn account_deleted_in(
         &self,
-        _txn: &AuthTxn<'_, Identity>,
+        _txn: TransactionRef<'_>,
         _account: &Account,
     ) -> Result<()> {
-        // TODO(pr4a-purge-task): insert the purge task here (step 3 of PR4a).
+        // Nothing at the deletion itself: Forge queues the account purge, which removes
+        // Yggdrasil's rows of the account through `purge_deleted_in`.
         Ok(())
     }
 
     async fn admits_new_address_in(
         &self,
-        _txn: &AuthTxn<'_, AccountStage>,
+        _txn: TransactionRef<'_>,
         _account: &Account,
         address: &NormalizedEmail,
     ) -> Result<bool> {
@@ -337,9 +334,9 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn account_recovered_in(
         &self,
-        _txn: &AuthTxn<'_, Identity>,
+        _txn: TransactionRef<'_>,
         _account: &Account,
-        _credentials_removed: bool,
+        _credentials: ResetCredentials,
     ) -> Result<()> {
         // Yggdrasil keeps no pending account change of its own: the email change is Forge's.
         Ok(())
@@ -347,13 +344,13 @@ impl AccountHooks for YggdrasilAccountHooks {
 
     async fn account_created_in(
         &self,
-        txn: &AuthTxn<'_, AccountStage>,
+        txn: TransactionRef<'_>,
         account: &Account,
         display_name: Option<&str>,
         _context: &AuditRequestInfo,
     ) -> Result<()> {
         account_profile_repo::create(
-            &txn.transaction(),
+            &txn,
             NewAccountProfile {
                 id: account.id().get(),
                 role: UserRole::User,
@@ -365,52 +362,27 @@ impl AccountHooks for YggdrasilAccountHooks {
         Ok(())
     }
 
-    async fn may_delete_in(
-        &self,
-        txn: &AuthTxn<'_, AccountStage>,
-        _actor: Option<AccountId>,
-        target: &Account,
-    ) -> Result<Permission> {
-        let verdict = admin_guard::verdict_in(
-            &txn.transaction(),
-            &self.accounts,
-            target.id(),
-            GuardedAction::Delete,
-        )
-        .await?;
-        Ok(verdict.into())
-    }
-
-    async fn may_release_name_in(
-        &self,
-        _txn: &AuthTxn<'_, AccountStage>,
-        _actor: Option<AccountId>,
-        _target: &DeletedAccount,
-    ) -> Result<Permission> {
-        // Only administrators reach the release (the route's guard); any of them may.
-        Ok(Permission::Allowed)
-    }
-
     async fn may_administer_in(
         &self,
-        txn: &AuthTxn<'_, AccountStage>,
-        _actor: Option<AccountId>,
-        target: &Account,
-        change: &AdminChange<'_>,
+        txn: TransactionRef<'_>,
+        _actor: AdminActor,
+        request: AdminRequest<'_>,
     ) -> Result<Permission> {
-        match admin_guard::guarded_change(change) {
-            Some(action) => {
-                let verdict = admin_guard::verdict_in(
-                    &txn.transaction(),
-                    &self.accounts,
-                    target.id(),
-                    action,
-                )
-                .await?;
-                Ok(verdict.into())
+        // Any administrator may create, change and delete accounts and release names (the
+        // route's guard): only taking the last active administrator away is refused.
+        let (target, action) = match request {
+            AdminRequest::Change { target, change } => match admin_guard::guarded_change(change) {
+                Some(action) => (target, action),
+                None => return Ok(Permission::Allowed),
+            },
+            AdminRequest::Delete { target } => (target, GuardedAction::Delete),
+            AdminRequest::Create { .. } | AdminRequest::ReleaseName { .. } => {
+                return Ok(Permission::Allowed);
             }
-            None => Ok(Permission::Allowed),
-        }
+        };
+        let verdict =
+            admin_guard::verdict_in(&txn, &self.accounts, target.id(), action).await?;
+        Ok(verdict.into())
     }
 
     fn is_retryable(&self, error: &AsterError) -> bool {

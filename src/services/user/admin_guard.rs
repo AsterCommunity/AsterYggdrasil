@@ -1,5 +1,5 @@
 //! Yggdrasil's rule on administrators, the product's word in Forge's account hooks
-//! (`may_administer_in`, `may_delete_in`): the last active administrator is never disabled,
+//! (`may_administer_in`): the last active administrator is never disabled,
 //! demoted or deleted. No account is special otherwise: administrators manage each other.
 //!
 //! One decision ([`judge`]) over one standing ([`AdministratorStanding`]), read under the locks
@@ -71,7 +71,7 @@ pub(crate) const fn judge(standing: AdministratorStanding, _action: GuardedActio
 
 /// The guarded action an administrator's change through Forge's administration is, if any: only
 /// disabling takes an administrator away (a demotion is Yggdrasil's own role change, and a
-/// deletion has its own hook).
+/// deletion is its own request).
 pub(crate) const fn guarded_change(change: &AdminChange<'_>) -> Option<GuardedAction> {
     match change {
         AdminChange::Status(AccountStatus::Disabled) => Some(GuardedAction::Disable),
@@ -80,7 +80,7 @@ pub(crate) const fn guarded_change(change: &AdminChange<'_>) -> Option<GuardedAc
 }
 
 /// The verdict on `action` to `target` now, decided under the locks: the answer of the account
-/// hooks (`may_administer_in`, `may_delete_in`) and of the role change.
+/// hook (`may_administer_in`) and of the role change.
 pub(crate) async fn verdict_in<T: InTransaction>(
     txn: &T,
     accounts: &AccountStore,

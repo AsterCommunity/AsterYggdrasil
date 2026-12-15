@@ -104,7 +104,7 @@ define_audit_wire_enum! {
     UserCredentialsRemoved => "user_credentials_removed",
     UserCancelEmailChange => "user_cancel_email_change",
     UserEmailChangeRefused => "user_email_change_refused",
-    UserEmailCodeSent => "user_email_code_sent",
+    UserFinishAccessReview => "user_finish_access_review",
     UserUpdateProfile => "user_update_profile",
     UserPasskeyRegister => "user_passkey_register",
     UserPasskeyRename => "user_passkey_rename",
@@ -205,7 +205,7 @@ impl AuditAction {
             | Self::UserCredentialsRemoved
             | Self::UserCancelEmailChange
             | Self::UserEmailChangeRefused
-            | Self::UserEmailCodeSent
+            | Self::UserFinishAccessReview
             | Self::UserUpdateProfile
             | Self::UserPasskeyRegister
             | Self::UserPasskeyRename
