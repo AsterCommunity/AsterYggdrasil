@@ -259,7 +259,7 @@ pub async fn list_minecraft_profiles(
     let limit = page.limit_or(50, 100);
     tracing::debug!(
         user_id = user.id,
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         has_query = query.query.is_some(),
         "listing current user minecraft profiles"
@@ -287,7 +287,7 @@ pub async fn list_minecraft_profiles(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         profiles,
         slice.total,
-        limit,
+        slice.limit,
         slice.next_cursor,
     ))))
 }

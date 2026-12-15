@@ -60,7 +60,7 @@ pub async fn list_users(
     let limit = page.limit_or(20, 100);
     let cursor = parse_datetime_id_cursor(query.after_created_at, query.after_id, "admin user")?;
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_keyword = query.keyword.is_some(),
         role = ?query.role,
         status = ?query.status,

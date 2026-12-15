@@ -14,7 +14,7 @@ use crate::services::texture::validation::{
     normalize_review_note_required, replace_library_texture_tags_on,
 };
 use crate::services::user;
-use aster_forge_api::CursorPage;
+use aster_forge_api::{CursorPage, PageLimit};
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;
@@ -265,7 +265,7 @@ where
 /// Lists collected textures with library review metadata using a keyset cursor.
 pub async fn list_admin_texture_library_textures_cursor<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::AdminTextureLibraryListFilter,
 ) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>

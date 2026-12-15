@@ -16,7 +16,7 @@ use crate::services::ops::config::ConfigActionType;
 use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
-use aster_forge_api::NullablePatch;
+use aster_forge_api::{NullablePatch, PageLimit};
 use aster_forge_config::ConfigValue;
 use aster_forge_config::ConfigVisibility;
 use aster_yggdrasil_model::types::{
@@ -590,11 +590,9 @@ pub struct AdminYggdrasilSessionForwardServerListQuery {
 }
 
 impl AdminYggdrasilSessionForwardServerListQuery {
-    /// Returns the page size clamped to `1..=max`, or `default` when unset.
-    pub fn limit_or(&self, default: u64, max: u64) -> u64 {
-        self.limit
-            .map(|value| value.clamp(1, max))
-            .unwrap_or(default)
+    /// Returns the page size, `default` when unset, clamped to `1..=max`.
+    pub fn limit_or(&self, default: u64, max: u64) -> PageLimit {
+        PageLimit::new(self.limit.unwrap_or(default), max)
     }
 
     /// Returns the requested sort order or the default call order.

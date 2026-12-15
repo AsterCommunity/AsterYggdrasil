@@ -9,7 +9,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::minecraft_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::DatabaseRuntimeState;
-use aster_forge_api::{CursorPage, IdCursor};
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
 use aster_yggdrasil_model::entities::minecraft_profile;
 
 /// Filter shape accepted by [`list_profiles`]; re-exported so callers do not
@@ -76,7 +76,7 @@ pub async fn list_profiles_for_user<S>(
     state: &S,
     user_id: i64,
     query: Option<String>,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
 ) -> Result<CursorPage<minecraft_profile::Model, IdCursor>>
 where
@@ -99,7 +99,7 @@ where
 pub async fn list_profiles<S>(
     state: &S,
     filters: MinecraftProfileFilters,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
 ) -> Result<CursorPage<minecraft_profile::Model, IdCursor>>
 where

@@ -181,7 +181,7 @@ pub async fn list_wardrobe_textures(
         .map(str::to_owned);
     tracing::debug!(
         user_id = user.id,
-        limit,
+        limit = limit.get(),
         has_cursor = cursor.is_some(),
         texture_type = ?texture_type,
         tag_count = tag_ids.len(),
@@ -270,7 +270,7 @@ pub async fn list_texture_library_tags(
         .map(str::to_owned);
     tracing::debug!(
         user_id = user.id,
-        limit,
+        limit = limit.get(),
         has_cursor = after.is_some(),
         has_keyword = keyword.is_some(),
         "listing administrator-managed texture library tags"

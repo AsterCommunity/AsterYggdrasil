@@ -15,7 +15,7 @@ use crate::services::{
     auth::local::shared::{CreateUserWithRoleInput, create_user_with_role},
     mail::template::MailTemplatePayload,
 };
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_crypto as hash;
 use aster_forge_utils::numbers::u64_to_i64;
 use aster_yggdrasil_model::entities::{user, user_invitation};
@@ -149,7 +149,7 @@ where
 /// carries invitation URLs.
 pub async fn list_invitations<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<AdminUserInvitationInfo, DateTimeIdCursor>>
 where
