@@ -48,7 +48,7 @@ async fn gravatar_config_default_and_custom_base_url_drive_avatar_urls() {
     assert!(default_url.contains("s=512"));
     assert!(default_url.contains("r=g"));
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -86,7 +86,7 @@ async fn gravatar_config_normalizes_empty_values_and_trailing_slashes() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -114,7 +114,7 @@ async fn gravatar_config_normalizes_empty_values_and_trailing_slashes() {
         "URL path should not contain double slashes: {mirror_url}"
     );
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -143,7 +143,7 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -159,7 +159,7 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
         "https://mirror.example.com/avatar#section",
         "not a url",
     ] {
-        let req = test::TestRequest::put()
+        let req = crate::common::request::put()
             .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({

@@ -79,7 +79,7 @@ pub fn request(
     uri: &str,
     bearer: Option<&str>,
 ) -> test::TestRequest {
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(method)
         .uri(uri)
         .peer_addr("127.0.0.1:12345".parse().expect("peer address"));

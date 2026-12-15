@@ -147,7 +147,7 @@ const EXEMPT: &[Endpoint] = &[
 ];
 
 fn request(endpoint: Endpoint, peer: &str) -> test::TestRequest {
-    let mut req = test::TestRequest::default()
+    let mut req = crate::common::request::default()
         .method(Method::from_bytes(endpoint.method.as_bytes()).unwrap())
         .uri(endpoint.uri)
         .peer_addr(peer.parse().unwrap());
@@ -301,7 +301,7 @@ async fn yggdrasil_texture_api_uses_api_thresholds_with_the_protocol_body() {
     for (attempt, method) in ["PUT", "DELETE", "PUT"].into_iter().enumerate() {
         let (status, retry_after, body) = send(
             &app,
-            test::TestRequest::default()
+            crate::common::request::default()
                 .method(Method::from_bytes(method.as_bytes()).unwrap())
                 .uri(YGGDRASIL_UPLOAD)
                 .peer_addr(peer.parse().unwrap()),
@@ -316,7 +316,7 @@ async fn yggdrasil_texture_api_uses_api_thresholds_with_the_protocol_body() {
     }
     let (status, retry_after, body) = send(
         &app,
-        test::TestRequest::delete()
+        crate::common::request::delete()
             .uri(YGGDRASIL_UPLOAD)
             .peer_addr(peer.parse().unwrap()),
     )
@@ -545,7 +545,7 @@ async fn api_rejections_have_no_side_effects() {
     let token = setup_admin!(app);
     let peer = "198.51.100.130:12345";
     let patch = |name: &str| {
-        test::TestRequest::patch()
+        crate::common::request::patch()
             .uri("/api/v1/auth/profile")
             .peer_addr(peer.parse().unwrap())
             .insert_header(common::bearer_header(&token))

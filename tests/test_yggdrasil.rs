@@ -245,7 +245,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(common::bearer_header(admin_access))
         .set_json(serde_json::json!({
@@ -278,7 +278,7 @@ where
 {
     let skin = png_texture_with_color(64, 64, color);
     let (content_type, body) = texture_multipart_body_with_name(Some("default"), Some(name), &skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(owner_access))
         .insert_header(("Content-Type", content_type))
@@ -289,7 +289,7 @@ where
     let upload_body: Value = test::read_body_json(resp).await;
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(owner_access))
         .set_json(serde_json::json!({ "visibility": "public" }))
@@ -297,7 +297,7 @@ where
     let resp = test::call_service(app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -310,7 +310,7 @@ where
         .as_i64()
         .unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{round_id}/approve"
         ))
@@ -326,7 +326,7 @@ where
 
 macro_rules! create_profile {
     ($app:expr, $access:expr, $name:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/profiles/minecraft")
             .insert_header(common::bearer_header($access))
             .set_json(serde_json::json!({ "name": $name }))
@@ -340,7 +340,7 @@ macro_rules! create_profile {
 
 macro_rules! ygg_login {
     ($app:expr, $username:expr, $client_token:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/yggdrasil/authserver/authenticate")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -361,7 +361,7 @@ macro_rules! ygg_login {
 
 macro_rules! assert_minecraft_services_not_found {
     ($app:expr, $method:ident, $uri:expr, $path:expr) => {{
-        let req = test::TestRequest::$method().uri($uri).to_request();
+        let req = crate::common::request::$method().uri($uri).to_request();
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 404);
         assert_eq!(
@@ -377,7 +377,7 @@ macro_rules! assert_minecraft_services_not_found {
 
 macro_rules! ygg_login_selected {
     ($app:expr, $client_token:expr, $profile_id:expr, $profile_name:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/yggdrasil/authserver/authenticate")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -392,7 +392,7 @@ macro_rules! ygg_login_selected {
         let body: Value = test::read_body_json(resp).await;
         let access_token = body["accessToken"].as_str().unwrap().to_string();
 
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/yggdrasil/authserver/refresh")
             .set_json(serde_json::json!({
                 "accessToken": access_token,
@@ -415,7 +415,7 @@ macro_rules! ygg_login_selected {
 
 macro_rules! validate_ygg_token_status {
     ($app:expr, $access_token:expr, $client_token:expr, $status:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/yggdrasil/authserver/validate")
             .set_json(serde_json::json!({
                 "accessToken": $access_token,
@@ -430,7 +430,7 @@ macro_rules! validate_ygg_token_status {
 macro_rules! upload_texture_req {
     ($app:expr, $access_token:expr, $profile_id:expr, $texture_type:expr, $model:expr, $png:expr) => {{
         let (content_type, body) = texture_multipart_body($model, $png);
-        let req = test::TestRequest::put()
+        let req = crate::common::request::put()
             .uri(&format!(
                 "/api/yggdrasil/api/user/profile/{}/{}",
                 $profile_id, $texture_type
@@ -446,7 +446,7 @@ macro_rules! upload_texture_req {
 macro_rules! upload_wardrobe_texture_req {
     ($app:expr, $access_token:expr, $texture_type:expr, $model:expr, $png:expr) => {{
         let (content_type, body) = texture_multipart_body($model, $png);
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(&format!("/api/v1/wardrobe/textures/{}", $texture_type))
             .insert_header(common::bearer_header($access_token))
             .insert_header(("Content-Type", content_type))
@@ -458,7 +458,7 @@ macro_rules! upload_wardrobe_texture_req {
 
 macro_rules! list_wardrobe_textures_req {
     ($app:expr, $access_token:expr, $uri:expr) => {{
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri($uri)
             .insert_header(common::bearer_header($access_token))
             .to_request();
@@ -468,7 +468,7 @@ macro_rules! list_wardrobe_textures_req {
 
 macro_rules! post_texture_report_req {
     ($app:expr, $access_token:expr, $texture_id:expr, $reason:expr, $message:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(&format!(
                 "/api/v1/texture-library/textures/{}/reports",
                 $texture_id
@@ -485,7 +485,7 @@ macro_rules! post_texture_report_req {
 
 macro_rules! admin_list_texture_reports_req {
     ($app:expr, $access_token:expr, $uri:expr) => {{
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri($uri)
             .insert_header(common::bearer_header($access_token))
             .to_request();
@@ -495,7 +495,7 @@ macro_rules! admin_list_texture_reports_req {
 
 macro_rules! profile_textures {
     ($app:expr, $profile_id:expr) => {{
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!(
                 "/api/yggdrasil/sessionserver/session/minecraft/profile/{}",
                 $profile_id
@@ -514,7 +514,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "AsterPlayer" }))
@@ -526,7 +526,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     let profile_id = profile_body["data"]["id"].as_str().unwrap().to_string();
     assert_eq!(profile_id.len(), 32);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -549,7 +549,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     assert_ne!(user_id, "1");
     let ygg_access = auth_body["accessToken"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": ygg_access,
@@ -559,7 +559,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": ygg_access,
@@ -586,7 +586,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     );
     assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": ygg_access,
@@ -599,7 +599,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     assert_eq!(error_body["error"], "ForbiddenOperationException");
     assert_eq!(error_body["errorMessage"], "Invalid token.");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({
             "accessToken": refreshed_access,
@@ -620,7 +620,7 @@ async fn yggdrasil_token_cache_invalidates_after_single_token_revoke() {
 
     validate_ygg_token_status!(app, &login.access_token, "token-cache-revoke-client", 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -642,7 +642,7 @@ async fn yggdrasil_token_cache_invalidates_after_refresh_replaces_token() {
 
     validate_ygg_token_status!(app, &login.access_token, "token-cache-refresh-client", 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -667,7 +667,7 @@ async fn yggdrasil_refresh_precondition_failure_keeps_original_token_valid() {
     let profile_id = create_profile!(app, &access, "RefreshBounded");
     let login = ygg_login!(app, "admin@example.com", "refresh-precondition-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -699,7 +699,7 @@ async fn yggdrasil_refresh_old_token_cannot_be_reused_after_success() {
     let _profile_id = create_profile!(app, &access, "RefreshReplay");
     let login = ygg_login!(app, "admin@example.com", "refresh-replay-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -711,7 +711,7 @@ async fn yggdrasil_refresh_old_token_cannot_be_reused_after_success() {
     let body: Value = test::read_body_json(resp).await;
     let refreshed_access = body["accessToken"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -739,7 +739,7 @@ async fn yggdrasil_refresh_with_single_active_token_limit_keeps_replacement_vali
     .await;
     let login = ygg_login!(app, "admin@example.com", "refresh-single-limit-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -762,7 +762,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "ConfigUser" }))
@@ -770,7 +770,9 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -812,7 +814,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
             .any(|domain| domain == "localhost")
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -828,7 +830,9 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
 
     common::store_setting(&state, YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN.key(), "false").await;
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -839,7 +843,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
         "authlib-injector expects dotted feature keys in meta, not nested feature objects"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -857,7 +861,9 @@ async fn yggdrasil_metadata_capability_flags_follow_runtime_config() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -879,7 +885,9 @@ async fn yggdrasil_metadata_capability_flags_follow_runtime_config() {
         common::store_setting(&state, key, "false").await;
     }
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -921,7 +929,9 @@ async fn yggdrasil_metadata_links_respect_registration_policy() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -933,7 +943,9 @@ async fn yggdrasil_metadata_links_respect_registration_policy() {
 
     common::store_setting(&state, AUTH_ALLOW_USER_REGISTRATION.key(), "false").await;
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -952,7 +964,7 @@ async fn minecraft_services_profile_key_certificate_uses_yggdrasil_bearer_token(
     let _profile_id = create_profile!(app, &access, "CertUser");
     let login = ygg_login!(app, "admin@example.com", "cert-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .insert_header(("Authorization", format!("Bearer {}", login.access_token)))
         .to_request();
@@ -995,7 +1007,7 @@ async fn minecraft_services_profile_key_certificate_rejects_missing_unselected_o
     let first_profile_id = create_profile!(app, &access, "CertFirst");
     let _second_profile_id = create_profile!(app, &access, "CertSecond");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1004,7 +1016,7 @@ async fn minecraft_services_profile_key_certificate_rejects_missing_unselected_o
     assert_eq!(body["path"], "/player/certificates");
 
     let login = ygg_login!(app, "admin@example.com", "cert-unselected-client");
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .insert_header(("Authorization", format!("Bearer {}", login.access_token)))
         .to_request();
@@ -1013,7 +1025,7 @@ async fn minecraft_services_profile_key_certificate_rejects_missing_unselected_o
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["path"], "/player/certificates");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .insert_header(("Authorization", "Bearer not-a-token"))
         .to_request();
@@ -1028,7 +1040,7 @@ async fn minecraft_services_profile_key_certificate_rejects_missing_unselected_o
         first_profile_id.as_str(),
         "CertFirst"
     );
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .insert_header((
             "Authorization",
@@ -1048,14 +1060,14 @@ async fn minecraft_services_profile_key_certificate_rejects_revoked_and_wrong_me
     let login = ygg_login!(app, "admin@example.com", "cert-revoked-client");
     let access_token = login.access_token;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .insert_header(("Authorization", format!("Bearer {access_token}")))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({
             "accessToken": access_token,
@@ -1065,7 +1077,7 @@ async fn minecraft_services_profile_key_certificate_rejects_revoked_and_wrong_me
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/minecraftservices/player/certificates")
         .insert_header(("Authorization", format!("Bearer {access_token}")))
         .to_request();
@@ -1083,7 +1095,7 @@ async fn minecraft_services_anti_feature_policy_endpoints_are_served() {
     let login = ygg_login!(app, "admin@example.com", "policy-client");
     let authorization = format!("Bearer {}", login.access_token);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/minecraftservices/privileges")
         .insert_header(("Authorization", authorization.as_str()))
         .to_request();
@@ -1100,7 +1112,7 @@ async fn minecraft_services_anti_feature_policy_endpoints_are_served() {
         "privileges endpoint should not include player attributes fields"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/minecraftservices/player/attributes")
         .insert_header(("Authorization", authorization.as_str()))
         .to_request();
@@ -1121,7 +1133,7 @@ async fn minecraft_services_anti_feature_policy_endpoints_are_served() {
     assert_eq!(body["chatPreferences"]["textCommunication"], "ENABLED");
     assert_eq!(body["banStatus"]["bannedScopes"], serde_json::json!({}));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/minecraftservices/privacy/blocklist")
         .insert_header(("Authorization", authorization.as_str()))
         .to_request();
@@ -1171,13 +1183,13 @@ async fn minecraft_services_anti_feature_policy_requires_valid_bearer_token() {
             "/privacy/blocklist",
         ),
     ] {
-        let req = test::TestRequest::get().uri(uri).to_request();
+        let req = crate::common::request::get().uri(uri).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 401, "missing token should fail: {uri}");
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(body["path"], path);
 
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(uri)
             .insert_header(("Authorization", "Bearer not-a-token"))
             .to_request();
@@ -1187,7 +1199,7 @@ async fn minecraft_services_anti_feature_policy_requires_valid_bearer_token() {
         assert_eq!(body["path"], path);
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({
             "accessToken": revoked_token,
@@ -1208,7 +1220,7 @@ async fn minecraft_services_anti_feature_policy_requires_valid_bearer_token() {
             "/privacy/blocklist",
         ),
     ] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(uri)
             .insert_header(("Authorization", format!("Bearer {revoked_token}")))
             .to_request();
@@ -1230,7 +1242,7 @@ async fn minecraft_services_anti_feature_policy_wrong_methods_are_not_routed() {
         "/api/yggdrasil/minecraftservices/privacy/blocklist",
         "/api/yggdrasil/sessionserver/blockedservers",
     ] {
-        let req = test::TestRequest::post().uri(uri).to_request();
+        let req = crate::common::request::post().uri(uri).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 404, "wrong method should not route: {uri}");
     }
@@ -1241,7 +1253,7 @@ async fn yggdrasil_dto_validation_uses_protocol_error_shape() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": "   "
@@ -1266,7 +1278,7 @@ async fn yggdrasil_api_root_lives_under_subpath_and_frontend_keeps_root() {
     let app = create_test_app!(state);
 
     for uri in ["/api/yggdrasil", "/api/yggdrasil/"] {
-        let req = test::TestRequest::get().uri(uri).to_request();
+        let req = crate::common::request::get().uri(uri).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         assert_eq!(
@@ -1280,7 +1292,7 @@ async fn yggdrasil_api_root_lives_under_subpath_and_frontend_keeps_root() {
         assert!(body["skinDomains"].as_array().is_some());
     }
 
-    let req = test::TestRequest::get().uri("/").to_request();
+    let req = crate::common::request::get().uri("/").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
@@ -1304,7 +1316,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let access = setup_admin!(app);
 
     for invalid_name in ["ab", "bad-name", "nonascii猫", "ABCDEFGHIJKLMNOPQ"] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/profiles/minecraft")
             .insert_header(common::bearer_header(&access))
             .set_json(serde_json::json!({ "name": invalid_name }))
@@ -1324,7 +1336,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let min_profile = create_profile!(app, &access, "Ab1");
     let max_profile = create_profile!(app, &access, "ABCDEFGHIJKLMNOP");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1341,7 +1353,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(items[1]["id"], max_profile);
     assert_eq!(items[1]["name"], "ABCDEFGHIJKLMNOP");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft?limit=9999")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1352,7 +1364,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert!(body["data"].get("offset").is_none());
     assert_eq!(body["data"]["total"], 2);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft?limit=1")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1369,7 +1381,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
         .as_i64()
         .expect("minecraft profile page should expose next cursor id");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/profiles/minecraft?limit=1&after_id={profile_cursor_id}"
         ))
@@ -1385,7 +1397,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(page_items.len(), 1);
     assert_eq!(page_items[0]["id"], max_profile);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft?query=Ab1")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1398,7 +1410,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(search_items[0]["id"], min_profile);
     assert_eq!(search_items[0]["name"], "Ab1");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft?query=mnop")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1410,7 +1422,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(search_items[0]["id"], max_profile);
 
     let uuid_fragment = &min_profile[..12];
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft?query={uuid_fragment}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1422,14 +1434,14 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(search_items[0]["id"], min_profile);
 
     let long_query = "a".repeat(65);
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft?query={long_query}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1438,7 +1450,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let body: Value = test::read_body_json(resp).await;
     let user_id = body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/users/{user_id}/minecraft-profiles"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1450,7 +1462,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(admin_items[0]["id"], min_profile);
     assert_eq!(admin_items[1]["id"], max_profile);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/users/{user_id}/minecraft-profiles?limit=1"
         ))
@@ -1469,7 +1481,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
         .as_i64()
         .expect("admin user minecraft profile page should expose next cursor id");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/users/{user_id}/minecraft-profiles?limit=1&after_id={admin_profile_cursor_id}"
         ))
@@ -1485,7 +1497,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(admin_page_items.len(), 1);
     assert_eq!(admin_page_items[0]["id"], max_profile);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/profiles/minecraft/{min_profile}"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "NewName" }))
@@ -1493,7 +1505,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let resp = test::call_service(&app, req).await;
     assert!(!resp.status().is_success());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1512,7 +1524,7 @@ async fn minecraft_profile_duplicate_names_are_rejected_until_deleted() {
 
     let first_profile = create_profile!(app, &access, "ReusedName");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "ReusedName" }))
@@ -1528,14 +1540,14 @@ async fn minecraft_profile_duplicate_names_are_rejected_until_deleted() {
             .contains("profile name already exists")
     );
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/profiles/minecraft/{first_profile}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "ReusedName" }))
@@ -1555,7 +1567,7 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
     let login = ygg_login!(app, "admin@example.com", "rename-client");
     validate_ygg_token_status!(app, &login.access_token, "rename-client", 204);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameNew" }))
@@ -1572,7 +1584,7 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
         "bound token should become temporarily invalid after profile rename"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -1582,7 +1594,7 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 403, "ForbiddenOperationException", "Invalid token").await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -1593,7 +1605,7 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 403, "ForbiddenOperationException", "Invalid token").await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -1629,7 +1641,7 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
     assert_eq!(details["new_profile_name"], "RenameNew");
     assert_eq!(details["temporarily_invalidated_token_count"], 1);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?limit=20")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1655,7 +1667,7 @@ async fn yggdrasil_profile_name_summary_cache_refreshes_after_rename() {
     let access = setup_admin!(app);
     let profile_id = create_profile!(app, &access, "NameCacheOld");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/api/profiles/minecraft")
         .set_json(serde_json::json!(["NameCacheOld"]))
         .to_request();
@@ -1666,7 +1678,7 @@ async fn yggdrasil_profile_name_summary_cache_refreshes_after_rename() {
     assert_eq!(body[0]["id"], profile_id);
     assert_eq!(body[0]["name"], "NameCacheOld");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "NameCacheNew" }))
@@ -1674,7 +1686,7 @@ async fn yggdrasil_profile_name_summary_cache_refreshes_after_rename() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/api/profiles/minecraft")
         .set_json(serde_json::json!(["NameCacheOld"]))
         .to_request();
@@ -1683,7 +1695,7 @@ async fn yggdrasil_profile_name_summary_cache_refreshes_after_rename() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body.as_array().unwrap().len(), 0);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/api/profiles/minecraft")
         .set_json(serde_json::json!(["NameCacheNew"]))
         .to_request();
@@ -1709,7 +1721,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
         "password1234"
     );
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{first_profile}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "bad-name" }))
@@ -1719,7 +1731,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{first_profile}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameTwo" }))
@@ -1729,7 +1741,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_profile.name_taken");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/profiles/minecraft/not-a-uuid/name")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameOk" }))
@@ -1739,7 +1751,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_profile.uuid_invalid");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{second_profile}/name"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "name": "StolenName" }))
@@ -1750,7 +1762,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     assert_eq!(body["code"], "minecraft_profile.not_found");
 
     let missing_uuid = "00000000000000000000000000000000";
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{missing_uuid}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameOk" }))
@@ -1769,7 +1781,7 @@ async fn minecraft_profile_rename_same_name_is_noop_for_tokens() {
     let profile_id = create_profile!(app, &access, "SameRename");
     let login = ygg_login!(app, "admin@example.com", "same-rename-client");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "SameRename" }))
@@ -1819,14 +1831,14 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     let textures = profile_textures!(app, &profile_id);
     let texture_hash = texture_hash_from_property(&textures, "SKIN").to_string();
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1835,7 +1847,7 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     let body: Value = test::read_body_json(resp).await;
     assert!(body["data"]["items"].as_array().unwrap().is_empty());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -1843,7 +1855,7 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1855,14 +1867,14 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
         .expect("texture response should include etag")
         .to_owned();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
         .insert_header((header::IF_NONE_MATCH, etag))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 304);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1876,7 +1888,7 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     assert_eq!(wardrobe_items.len(), 1);
     assert_eq!(wardrobe_items[0]["hash"], texture_hash);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -1907,7 +1919,7 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     assert_eq!(details["deleted_texture_count"], 1);
     assert_eq!(details["revoked_token_count"], 1);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?limit=20")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -1933,7 +1945,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
     let app = create_test_app!(state);
     let access = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "JoinUser" }))
@@ -1943,7 +1955,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
     let profile_body: Value = test::read_body_json(resp).await;
     let profile_id = profile_body["data"]["id"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -1959,7 +1971,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
     let ygg_access = auth_body["accessToken"].as_str().unwrap().to_string();
     assert_eq!(auth_body["selectedProfile"]["id"], profile_id);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("127.0.0.1:23456".parse().unwrap())
         .set_json(serde_json::json!({
@@ -1971,7 +1983,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=JoinUser&serverId=server-hash")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1993,25 +2005,25 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
             .is_some_and(|signature| !signature.is_empty())
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=JoinUser&serverId=server-hash&ip=127.0.0.1")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=JoinUser&serverId=server-hash&ip=127.0.0.2")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=JoinUser&serverId=missing")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}?unsigned=false"
         ))
@@ -2031,7 +2043,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
             .any(|property| property["name"] == "uploadableTextures"
                 && property["value"] == "skin,cape")
     );
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{default_skin_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -2050,7 +2062,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     let app = create_test_app!(state);
     let admin_access = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "name": "BanJoinUser" }))
@@ -2063,7 +2075,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     let login = ygg_login!(&app, "admin@example.com", "join-ban-client");
     validate_ygg_token_status!(&app, &login.access_token, "join-ban-client", 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/1/bans")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -2084,7 +2096,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
 
     validate_ygg_token_status!(&app, &login.access_token, "join-ban-client", 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/minecraftservices/player/attributes")
         .insert_header(("Authorization", format!("Bearer {}", login.access_token)))
         .to_request();
@@ -2097,7 +2109,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     );
     assert_eq!(attributes["banStatus"]["bannedScopes"]["MULTIPLAYER"], true);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -2108,7 +2120,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 403);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}/revoke"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "revoke_note": "appeal accepted" }))
@@ -2119,7 +2131,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     assert_eq!(revoked_body["data"]["status"], "revoked");
     assert_eq!(revoked_body["data"]["effective"], false);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}/events"))
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -2131,7 +2143,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     assert_eq!(events[0]["event_type"], "revoked");
     assert_eq!(events[1]["event_type"], "created");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("127.0.0.1:23456".parse().unwrap())
         .set_json(serde_json::json!({
@@ -2159,7 +2171,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
     let existing_body: Value = test::read_body_json(resp).await;
     let existing_texture_id = existing_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/1/bans")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -2171,7 +2183,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -2181,7 +2193,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
     let resp = test::call_service(&app, req).await;
     assert_user_ban_api_error(resp).await;
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{existing_texture_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -2189,7 +2201,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
     assert_user_ban_api_error(resp).await;
 
     let (content_type, body) = texture_multipart_body(Some("default"), &png_texture(64, 64));
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&admin_access))
         .insert_header(("Content-Type", content_type))
@@ -2204,7 +2216,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
         .unwrap();
     assert_eq!(texture_count, 1);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -2241,7 +2253,7 @@ async fn yggdrasil_join_records_forwarded_ip_from_trusted_proxy() {
     let profile_id = create_profile!(app, &access, "ProxyJoin");
     let login = ygg_login!(app, "admin@example.com", "trusted-proxy-join-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("10.0.0.5:23456".parse().unwrap())
         .insert_header(("X-Forwarded-For", "203.0.113.10, 198.51.100.2"))
@@ -2257,19 +2269,19 @@ async fn yggdrasil_join_records_forwarded_ip_from_trusted_proxy() {
     // Forge walks X-Forwarded-For right to left and skips trusted hops, so the
     // join session records the last untrusted hop (198.51.100.2), not the
     // spoofable leftmost entry.
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ProxyJoin&serverId=trusted-proxy-server-hash&ip=198.51.100.2")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ProxyJoin&serverId=trusted-proxy-server-hash&ip=203.0.113.10")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ProxyJoin&serverId=trusted-proxy-server-hash&ip=10.0.0.5")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -2289,7 +2301,7 @@ async fn yggdrasil_join_ignores_forwarded_ip_from_untrusted_peer() {
     let profile_id = create_profile!(app, &access, "UntrustedJoin");
     let login = ygg_login!(app, "admin@example.com", "untrusted-proxy-join-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("198.51.100.50:23456".parse().unwrap())
         .insert_header(("X-Forwarded-For", "203.0.113.10, 198.51.100.2"))
@@ -2302,13 +2314,13 @@ async fn yggdrasil_join_ignores_forwarded_ip_from_untrusted_peer() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=UntrustedJoin&serverId=untrusted-proxy-server-hash&ip=203.0.113.10")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=UntrustedJoin&serverId=untrusted-proxy-server-hash&ip=198.51.100.50")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -2356,7 +2368,9 @@ async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -2364,7 +2378,7 @@ async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
         .as_str()
         .expect("metadata public key should be a string");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("127.0.0.1:23456".parse().unwrap())
         .set_json(serde_json::json!({
@@ -2376,7 +2390,7 @@ async fn yggdrasil_has_joined_signs_texture_properties_for_server_validation() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=JoinSkin&serverId=signed-server-hash&ip=127.0.0.1")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -2422,7 +2436,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
         Some("  Wardrobe Jacket  "),
         &png_texture(64, 64),
     );
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -2433,7 +2447,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -2466,7 +2480,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
     let texture_path = texture_url
         .strip_prefix("http://localhost")
         .expect("test texture URL should use configured public_site_url origin");
-    let req = test::TestRequest::get().uri(texture_path).to_request();
+    let req = crate::common::request::get().uri(texture_path).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
@@ -2484,7 +2498,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
     let body = test::read_body(resp).await;
     assert!(!body.is_empty());
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -2493,7 +2507,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -2527,7 +2541,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
         delete_entry.entity_type,
         audit::AuditEntityType::MinecraftTexture
     );
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -2562,7 +2576,9 @@ async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url()
     let profile_id = create_profile!(&app, &access, "CdnSkinUser");
     let login = ygg_login!(&app, "admin@example.com", "cdn-texture-client");
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -2600,7 +2616,7 @@ async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url()
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -2621,7 +2637,7 @@ async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url()
     assert_eq!(textures["textures"]["SKIN"]["metadata"]["model"], "slim");
 
     let default_profile_id = create_profile!(&app, &access, "CdnDefaultUser");
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{default_profile_id}"
         ))
@@ -2691,7 +2707,9 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -2700,7 +2718,7 @@ async fn yggdrasil_profile_textures_are_signed_with_persistent_runtime_key() {
         .expect("metadata public key should be a string");
     assert!(public_key_pem.contains("BEGIN PUBLIC KEY"));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}?unsigned=false"
         ))
@@ -2758,7 +2776,7 @@ async fn yggdrasil_profile_textures_unsigned_queries_omit_signature() {
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}?unsigned=true"
         ),
     ] {
-        let req = test::TestRequest::get().uri(&uri).to_request();
+        let req = crate::common::request::get().uri(&uri).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let profile_body: Value = test::read_body_json(resp).await;
@@ -2795,7 +2813,7 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}?unsigned=false"
         ))
@@ -2818,7 +2836,7 @@ async fn yggdrasil_invalid_public_base_urls_are_refused_and_textures_use_the_pub
 
     // The typed setting refuses invalid entries when it is written, so the texture URLs keep
     // using the public site URL.
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/admin/config/{}",
             YGGDRASIL_PUBLIC_BASE_URL.key()
@@ -2846,7 +2864,7 @@ async fn yggdrasil_invalid_public_base_urls_are_refused_and_textures_use_the_pub
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -2886,7 +2904,7 @@ async fn yggdrasil_profile_textures_require_public_url_configuration() {
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -2910,7 +2928,7 @@ async fn yggdrasil_texture_upload_rejects_invalid_png_dimensions() {
     let login = ygg_login!(&app, "admin@example.com", "bad-texture-client");
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(63, 64));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -2928,7 +2946,7 @@ async fn yggdrasil_texture_upload_rejects_invalid_png_dimensions() {
     .await;
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(22, 17));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -2946,7 +2964,7 @@ async fn yggdrasil_texture_upload_rejects_invalid_png_dimensions() {
     .await;
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/cape"
         ))
@@ -2982,7 +3000,7 @@ async fn yggdrasil_texture_upload_rejects_streams_over_runtime_size_limit() {
     .await;
 
     let (content_type, body) = texture_multipart_body(None, &png);
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3015,7 +3033,7 @@ async fn yggdrasil_texture_upload_rejects_png_header_over_runtime_pixel_limit() 
     .await;
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3043,7 +3061,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
     let other_profile_id = create_profile!(&app, &access, "OtherSkin");
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3053,7 +3071,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 401, "ForbiddenOperationException", "Invalid token").await;
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{other_profile_id}/skin"
         ))
@@ -3070,7 +3088,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
     )
     .await;
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/elytra"
         ))
@@ -3089,7 +3107,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
 
     let (text_content_type, text_body) =
         texture_multipart_body_with_file_content_type(None, &png_texture(64, 64), "text/plain");
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3107,7 +3125,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
     .await;
 
     let (missing_file_content_type, missing_file_body) = texture_multipart_body_without_file();
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3126,7 +3144,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
 
     let (bad_model_content_type, bad_model_body) =
         texture_multipart_body(Some("wide"), &png_texture(64, 64));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3137,7 +3155,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 400, "IllegalArgumentException", "Invalid skin model").await;
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3145,7 +3163,7 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 401, "ForbiddenOperationException", "Invalid token").await;
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/yggdrasil/api/user/profile/not-a-uuid/skin")
         .insert_header(("Authorization", format!("Bearer {}", login.access_token)))
         .to_request();
@@ -3192,7 +3210,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         (&steve_profile, "DefaultSteve", DEFAULT_STEVE_SKIN_HASH),
         (&alex_profile, "DefaultAlex", DEFAULT_ALEX_SKIN_HASH),
     ] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!(
                 "/api/yggdrasil/sessionserver/session/minecraft/profile/{}",
                 profile.uuid
@@ -3206,7 +3224,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         assert_eq!(actual_hash, expected_hash);
         assert!(textures["textures"].get("CAPE").is_none());
 
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!(
                 "/api/v1/profiles/minecraft/{}/textures",
                 profile.uuid
@@ -3220,7 +3238,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         assert_eq!(items.len(), 1);
         assert_default_skin_metadata(&items[0], &profile.uuid, expected_name, expected_hash);
 
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!(
                 "/api/v1/admin/minecraft-profiles/{}/textures",
                 profile.uuid
@@ -3254,7 +3272,7 @@ async fn yggdrasil_existing_skin_is_not_overwritten_by_default_skin() {
     assert_ne!(skin_hash, DEFAULT_ALEX_SKIN_HASH);
     assert_eq!(textures["textures"].as_object().unwrap().len(), 1);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -3290,7 +3308,7 @@ async fn yggdrasil_profile_property_cache_refreshes_after_texture_upload_and_del
         uploaded_hash
     );
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3319,7 +3337,7 @@ async fn yggdrasil_profile_property_cache_refreshes_after_bound_wardrobe_model_u
     let wardrobe_texture_id = upload_body["data"]["id"].as_i64().unwrap();
     let wardrobe_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -3339,7 +3357,7 @@ async fn yggdrasil_profile_property_cache_refreshes_after_bound_wardrobe_model_u
         "slim"
     );
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{wardrobe_texture_id}"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_model": "default" }))
@@ -3383,7 +3401,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -3398,7 +3416,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
 
     // Cold cache: the preview generation is enqueued and the endpoint answers
     // 202 with Retry-After; the worker-side dispatch renders it.
-    let req = test::TestRequest::get().uri(&preview_url).to_request();
+    let req = crate::common::request::get().uri(&preview_url).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 202);
     assert_eq!(
@@ -3414,7 +3432,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
         "the preview task should run"
     );
 
-    let req = test::TestRequest::get().uri(&preview_url).to_request();
+    let req = crate::common::request::get().uri(&preview_url).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
@@ -3438,7 +3456,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
     let bytes = test::read_body(resp).await;
     image::load_from_memory(&bytes).expect("texture preview should decode as png");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&preview_url)
         .insert_header((header::IF_NONE_MATCH, etag))
         .to_request();
@@ -3471,7 +3489,7 @@ async fn yggdrasil_cape_only_profile_keeps_cape_and_adds_default_skin() {
     assert!(textures["textures"]["CAPE"]["url"].as_str().is_some());
     assert_eq!(textures["textures"].as_object().unwrap().len(), 2);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -3499,7 +3517,7 @@ async fn yggdrasil_embedded_default_skin_downloads_and_unknown_hashes_stay_404()
     let app = create_test_app!(state);
 
     for hash in [DEFAULT_STEVE_SKIN_HASH, DEFAULT_ALEX_SKIN_HASH] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!("/api/yggdrasil/textures/{hash}"))
             .to_request();
         let resp = test::call_service(&app, req).await;
@@ -3526,7 +3544,7 @@ async fn yggdrasil_embedded_default_skin_downloads_and_unknown_hashes_stay_404()
         assert_eq!(sha256_hex(&body), hash);
         image::load_from_memory(&body).expect("embedded default skin should decode");
 
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!("/api/yggdrasil/textures/{hash}"))
             .insert_header((header::IF_NONE_MATCH, etag))
             .to_request();
@@ -3534,12 +3552,12 @@ async fn yggdrasil_embedded_default_skin_downloads_and_unknown_hashes_stay_404()
         assert_eq!(resp.status(), 304);
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/textures/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/textures/not-a-valid-hash")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3559,21 +3577,21 @@ async fn yggdrasil_texture_blob_cache_invalidates_after_wardrobe_delete() {
     let texture_id = body["data"]["id"].as_i64().unwrap();
     let texture_hash = body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(sha256_hex(&test::read_body(resp).await), texture_hash);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3587,7 +3605,7 @@ async fn yggdrasil_default_skin_property_requires_public_texture_url_configurati
     let access = setup_admin!(app);
     let profile_id = create_profile!(&app, &access, "NoUrlDefault");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -3618,7 +3636,7 @@ async fn yggdrasil_texture_upload_obeys_runtime_upload_switches() {
     let login = ygg_login!(&app, "admin@example.com", "no-upload-client");
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3662,7 +3680,7 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
     assert!(textures["textures"]["CAPE"]["url"].as_str().is_some());
     let cape_hash = texture_hash_from_property(&textures, "CAPE").to_string();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -3679,7 +3697,7 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
     assert_eq!(cape_metadata["width"], 64);
     assert_eq!(cape_metadata["height"], 32);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{cape_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3777,13 +3795,13 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
         .unwrap();
     assert_eq!(profile_texture_count, 2);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{first_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3791,7 +3809,7 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{profile_id}/skin"
         ))
@@ -3800,12 +3818,12 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/textures/not-a-valid-hash")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/textures/0000000000000000000000000000000000000000000000000000000000000000")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3864,13 +3882,13 @@ async fn yggdrasil_shared_texture_blob_cleanup_keeps_referenced_hashes() {
     let replacement_hash = texture_hash_from_property(&first_textures, "SKIN").to_string();
     assert_ne!(shared_hash, replacement_hash);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{shared_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{second_profile}/skin"
         ))
@@ -3882,19 +3900,19 @@ async fn yggdrasil_shared_texture_blob_cleanup_keeps_referenced_hashes() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{shared_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{replacement_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{first_profile}/skin"
         ))
@@ -3906,7 +3924,7 @@ async fn yggdrasil_shared_texture_blob_cleanup_keeps_referenced_hashes() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{replacement_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3944,7 +3962,7 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -3978,7 +3996,7 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
         "slim"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -4017,7 +4035,7 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
         .unwrap();
     assert_eq!(binding_count, 2);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/yggdrasil/api/user/profile/{first_profile}/skin"
         ))
@@ -4029,20 +4047,20 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{wardrobe_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{wardrobe_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{second_profile}"
         ))
@@ -4093,7 +4111,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     );
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -4115,7 +4133,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     let shared_hash = admin_items[0]["hash"].as_str().unwrap().to_string();
     assert!(admin_items.iter().all(|item| item["hash"] == shared_hash));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures?limit=1")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -4138,7 +4156,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
         urlencoding::encode(cursor_value),
         cursor_id
     );
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&cursor_uri)
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -4153,7 +4171,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     );
     assert!(second_cursor_page_body["data"]["next_cursor"].is_null());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -4226,7 +4244,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     let cape_hash = cape_body["data"]["hash"].as_str().unwrap().to_string();
     assert_eq!(cape_body["data"]["texture_model"], "default");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{cape_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4409,7 +4427,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
         "password1234"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4419,7 +4437,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
         .to_request();
     assert_service_status!(app, req, 403);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4435,7 +4453,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(classic_body["data"]["name"], "Classic");
     assert_eq!(classic_body["data"]["color"], "#aabbcc");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4449,7 +4467,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     let event_body: Value = test::read_body_json(resp).await;
     let event_id = event_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/tags")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -4465,7 +4483,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(tags[0]["id"], event_id);
     assert_eq!(tags[1]["id"], classic_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/tags?limit=30&keyword=cla")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -4479,7 +4497,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(filtered_tags.len(), 1);
     assert_eq!(filtered_tags[0]["id"], classic_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/tags?limit=1")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -4497,7 +4515,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(next_cursor["name"], "Event");
     assert_eq!(next_cursor["id"], event_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/wardrobe/tags?limit=1&after_sort_order={}&after_name={}&after_id={}",
             next_cursor["sort_order"].as_i64().unwrap(),
@@ -4515,7 +4533,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(paged_tags.len(), 1);
     assert_eq!(paged_tags[0]["id"], classic_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/wardrobe/tags?limit=30&after_sort_order=20&after_name=Classic&after_id={classic_id}"
         ))
@@ -4533,7 +4551,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     );
 
     let long_keyword = "a".repeat(97);
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/wardrobe/tags?keyword={long_keyword}"))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -4551,7 +4569,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     let skin = png_texture_with_color(64, 64, image::Rgba([72, 80, 180, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("  Blue Jacket  "), &skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&user_access))
         .insert_header(("Content-Type", content_type))
@@ -4567,7 +4585,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(upload_body["data"]["library_status"], "private");
     assert_eq!(upload_body["data"]["tags"].as_array().unwrap().len(), 0);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4583,7 +4601,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(update_body["data"]["texture_model"], "default");
     assert_eq!(update_body["data"]["visibility"], "public");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4596,7 +4614,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(model_update_body["data"]["display_name"], "Renamed Skin");
     assert_eq!(model_update_body["data"]["texture_model"], "slim");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4613,7 +4631,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(name_only_update_body["data"]["texture_model"], "slim");
     assert_eq!(name_only_update_body["data"]["visibility"], "public");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4633,7 +4651,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     );
     assert_eq!(default_model_update_body["data"]["visibility"], "public");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [classic_id, event_id, event_id] }))
@@ -4646,7 +4664,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(bound_tags[0]["id"], event_id);
     assert_eq!(bound_tags[1]["id"], classic_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/wardrobe/textures?keyword=Renamed&tag_ids={event_id},{classic_id}&tag_search_method=all"
         ))
@@ -4663,7 +4681,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     );
     assert_eq!(list_body["data"]["items"][0]["texture_model"], "default");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/wardrobe/textures?keyword=Renamed&tag_ids={event_id},999999&tag_search_method=all"
         ))
@@ -4678,7 +4696,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
         "wardrobe list should include bound tag metadata"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/wardrobe/textures?keyword=Renamed&tag_ids={event_id},999999&tag_search_method=any"
         ))
@@ -4690,7 +4708,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(any_body["data"]["total"], 1);
     assert_eq!(any_body["data"]["items"][0]["id"], texture_id);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({}))
@@ -4702,7 +4720,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(empty_update_body["data"]["texture_model"], "default");
     assert_eq!(empty_update_body["data"]["visibility"], "public");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "display_name": null }))
@@ -4734,7 +4752,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
         "password1234"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4747,7 +4765,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let tag_body: Value = test::read_body_json(resp).await;
     let tag_id = tag_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4760,7 +4778,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let duplicate_body: Value = test::read_body_json(resp).await;
     assert_eq!(duplicate_body["code"], "texture_library.tag_name_taken");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4786,7 +4804,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let other_texture_body: Value = test::read_body_json(resp).await;
     let other_texture_id = other_texture_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{other_texture_id}/tags"
         ))
@@ -4798,7 +4816,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let cross_user_body: Value = test::read_body_json(resp).await;
     assert_eq!(cross_user_body["code"], "wardrobe.texture_not_found");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{other_texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4811,7 +4829,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(cross_user_patch_body["code"], "wardrobe.texture_not_found");
 
     for missing_texture_id in [0, 9_999_999] {
-        let req = test::TestRequest::patch()
+        let req = crate::common::request::patch()
             .uri(&format!("/api/v1/wardrobe/textures/{missing_texture_id}"))
             .insert_header(common::bearer_header(&user_access))
             .set_json(serde_json::json!({
@@ -4824,7 +4842,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
         assert_eq!(missing_texture_body["code"], "wardrobe.texture_not_found");
     }
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4834,7 +4852,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
@@ -4846,7 +4864,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let valid_model_body: Value = test::read_body_json(resp).await;
     assert_eq!(valid_model_body["data"]["texture_model"], "slim");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id, 999999] }))
@@ -4857,7 +4875,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(missing_tag_body["code"], "texture_library.tag_not_found");
 
     let too_many_tag_ids = (1..=17).collect::<Vec<_>>();
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": too_many_tag_ids }))
@@ -4867,14 +4885,14 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let too_many_body: Value = test::read_body_json(resp).await;
     assert_eq!(too_many_body["code"], "bad_request");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures?tag_ids=-1")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "display_name": "x".repeat(97) }))
@@ -4884,7 +4902,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let long_name_body: Value = test::read_body_json(resp).await;
     assert_eq!(long_name_body["code"], "wardrobe.texture_name_invalid");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id] }))
@@ -4892,14 +4910,14 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/admin/texture-library/tags/{tag_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -4927,7 +4945,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
         "password1234"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4941,7 +4959,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     let alpha_body: Value = test::read_body_json(resp).await;
     let alpha_id = alpha_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4955,14 +4973,14 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     let beta_body: Value = test::read_body_json(resp).await;
     let beta_id = beta_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/texture-library/tags/{alpha_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "name": "User Rename" }))
         .to_request();
     assert_service_status!(app, req, 403);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/texture-library/tags/{alpha_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -4978,7 +4996,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     assert_eq!(updated_body["data"]["color"], "#ddeeff");
     assert_eq!(updated_body["data"]["sort_order"], 5);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/texture-library/tags?limit=1")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -4995,7 +5013,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     assert_eq!(next_cursor["name"], "Gamma");
     assert_eq!(next_cursor["id"], alpha_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/texture-library/tags?limit=1&after_sort_order={}&after_name={}&after_id={}",
             next_cursor["sort_order"].as_i64().unwrap(),
@@ -5010,7 +5028,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     assert_eq!(second_page_body["data"]["items"][0]["id"], beta_id);
     assert_eq!(second_page_body["data"]["items"][0]["name"], "Beta");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/texture-library/tags/{beta_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "name": " gamma " }))
@@ -5020,7 +5038,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     let duplicate_body: Value = test::read_body_json(resp).await;
     assert_eq!(duplicate_body["code"], "texture_library.tag_name_taken");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/texture-library/tags/{beta_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "name": "   " }))
@@ -5030,7 +5048,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     let blank_body: Value = test::read_body_json(resp).await;
     assert_eq!(blank_body["code"], "texture_library.tag_name_invalid");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/admin/texture-library/tags/999999")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "name": "Missing" }))
@@ -5040,7 +5058,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     let missing_body: Value = test::read_body_json(resp).await;
     assert_eq!(missing_body["code"], "texture_library.tag_not_found");
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/admin/texture-library/tags/999999")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
@@ -5049,14 +5067,14 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     let missing_delete_body: Value = test::read_body_json(resp).await;
     assert_eq!(missing_delete_body["code"], "texture_library.tag_not_found");
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/admin/texture-library/tags/{alpha_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/tags")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -5086,7 +5104,7 @@ async fn wardrobe_texture_upload_name_falls_back_when_missing_or_blank() {
     let blank_named_skin = png_texture_with_color(64, 64, image::Rgba([122, 34, 45, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("   "), &blank_named_skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -5107,7 +5125,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     let access = setup_admin!(app);
     let profile_id = create_profile!(&app, &access, "MetaSkin");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5130,7 +5148,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
         Some("  Metadata Skin  "),
         &png_texture(64, 64),
     );
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -5142,7 +5160,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     let wardrobe_texture_id = upload_body["data"]["id"].as_i64().unwrap();
     let texture_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -5165,7 +5183,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
         format!("/api/v1/profiles/minecraft/{profile_id}/textures"),
         format!("/api/v1/admin/minecraft-profiles/{profile_id}/textures"),
     ] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&uri)
             .insert_header(common::bearer_header(&access))
             .to_request();
@@ -5205,7 +5223,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     let unnamed_hash = unnamed_body["data"]["hash"].as_str().unwrap().to_string();
     assert_eq!(unnamed_body["data"]["display_name"], Value::Null);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -5220,14 +5238,14 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     assert_eq!(unnamed_bind_body["data"]["display_name"], Value::Null);
     assert_eq!(unnamed_bind_body["data"]["name"], unnamed_hash[..16]);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft/not-a-uuid/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/minecraft-profiles/not-a-uuid/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5244,7 +5262,7 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
     let beta = create_profile!(app, &access, "AdminBeta");
     let login = ygg_login_selected!(app, "admin-profile-delete", beta.as_str(), "AdminBeta");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5259,7 +5277,7 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
         format!("/api/v1/admin/minecraft-profiles?uuid={alpha}"),
         format!("/api/v1/admin/minecraft-profiles?user_id={user_id}&limit=1"),
     ] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&uri)
             .insert_header(common::bearer_header(&access))
             .to_request();
@@ -5280,7 +5298,7 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
         );
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/minecraft-profiles?limit=1")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5297,7 +5315,7 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
     );
     let cursor_id = cursor["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles?limit=1&after_id={cursor_id}"
         ))
@@ -5313,21 +5331,21 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
         "after_id cursor should advance the profile page"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/minecraft-profiles?uuid=bad-uuid")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/admin/minecraft-profiles/{beta}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/minecraft-profiles?uuid={beta}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5336,7 +5354,7 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["total"], 0);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -5371,7 +5389,7 @@ async fn admin_can_view_single_minecraft_profile_details() {
     let access = setup_admin!(app);
     let profile_id = create_profile!(app, &access, "DetailUser");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/minecraft-profiles/{profile_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5383,7 +5401,7 @@ async fn admin_can_view_single_minecraft_profile_details() {
     assert_eq!(body["data"]["uploadable_textures"], "skin,cape");
     assert_eq!(body["data"]["texture_model"], "default");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/minecraft-profiles/not-a-uuid")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5392,14 +5410,14 @@ async fn admin_can_view_single_minecraft_profile_details() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_profile.uuid_invalid");
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/admin/minecraft-profiles/{profile_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/minecraft-profiles/{profile_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5423,7 +5441,7 @@ async fn admin_can_rename_any_minecraft_profile_and_duplicate_names_are_rejected
         "AdminRenameA"
     );
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{first_profile}/name"
         ))
@@ -5447,7 +5465,7 @@ async fn admin_can_rename_any_minecraft_profile_and_duplicate_names_are_rejected
     let rename_entry = audit_entry(&state, audit::AuditAction::MinecraftProfileRename).await;
     assert_eq!(rename_entry.entity_name.as_deref(), Some("AdminRenamed"));
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -5457,7 +5475,7 @@ async fn admin_can_rename_any_minecraft_profile_and_duplicate_names_are_rejected
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 403, "ForbiddenOperationException", "Invalid token").await;
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{first_profile}/name"
         ))
@@ -5469,7 +5487,7 @@ async fn admin_can_rename_any_minecraft_profile_and_duplicate_names_are_rejected
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_profile.name_taken");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{second_profile}/name"
         ))
@@ -5525,7 +5543,7 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
     let shared_hash =
         texture_hash_from_property(&profile_textures!(app, &first_profile), "SKIN").to_string();
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{first_profile}/textures/skin"
         ))
@@ -5534,7 +5552,7 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{first_profile}/textures"
         ))
@@ -5552,13 +5570,13 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
         expected_default_skin_hash(&first_profile),
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{shared_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{first_profile}/textures/skin"
         ))
@@ -5567,7 +5585,7 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/admin/minecraft-textures/{shared_hash}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5589,13 +5607,13 @@ async fn admin_texture_deletes_by_profile_type_and_hash_with_audit_and_blob_clea
         .unwrap();
     assert_eq!(remaining_count, 0);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{shared_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/admin/minecraft-profiles/00000000000000000000000000000000/textures/skin")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5622,7 +5640,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "AuditMc" }))
@@ -5632,7 +5650,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     let profile_body: Value = test::read_body_json(resp).await;
     let profile_id = profile_body["data"]["id"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5647,7 +5665,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     let auth_body: Value = test::read_body_json(resp).await;
     let ygg_access = auth_body["accessToken"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": ygg_access,
@@ -5660,7 +5678,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     let refresh_body: Value = test::read_body_json(resp).await;
     let refreshed_access = refresh_body["accessToken"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("127.0.0.1:23456".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5672,7 +5690,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({
             "accessToken": refreshed_access,
@@ -5738,7 +5756,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     assert_eq!(details["profile_uuid"], profile_id);
     assert_eq!(details["profile_name"], "AuditMc");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?limit=50")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -5798,7 +5816,7 @@ async fn yggdrasil_authenticate_handles_no_profiles_and_multiple_profile_selecti
     let app = create_test_app!(state);
     let access = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5814,7 +5832,7 @@ async fn yggdrasil_authenticate_handles_no_profiles_and_multiple_profile_selecti
     assert!(body.get("selectedProfile").is_none());
     let unselected_access = body["accessToken"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": unselected_access,
@@ -5828,7 +5846,7 @@ async fn yggdrasil_authenticate_handles_no_profiles_and_multiple_profile_selecti
     let first = create_profile!(app, &access, "MultiOne");
     let second = create_profile!(app, &access, "MultiTwo");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5845,7 +5863,7 @@ async fn yggdrasil_authenticate_handles_no_profiles_and_multiple_profile_selecti
     assert!(body.get("selectedProfile").is_none());
     let access_token = body["accessToken"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": access_token,
@@ -5870,7 +5888,7 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
     let access = setup_admin!(app);
     let profile = create_profile!(app, &access, "RejectUser");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5888,7 +5906,7 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
     )
     .await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5907,7 +5925,7 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
     .await;
 
     let login = ygg_login!(app, "admin@example.com", "reject-client");
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/validate")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -5917,7 +5935,7 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 403, "ForbiddenOperationException", "Invalid token").await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/refresh")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -5948,7 +5966,7 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
     let first = ygg_login!(app, "admin@example.com", "signout-one");
     let second = ygg_login!(app, "admin@example.com", "signout-two");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/signout")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -5963,7 +5981,7 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
         (first.access_token, "signout-one"),
         (second.access_token, "signout-two"),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/yggdrasil/authserver/validate")
             .set_json(serde_json::json!({
                 "accessToken": token,
@@ -5998,7 +6016,7 @@ async fn yggdrasil_signout_accepts_profile_name_when_profile_name_login_is_enabl
     let first = ygg_login!(app, "admin@example.com", "signout-profile-one");
     let second = ygg_login!(app, "admin@example.com", "signout-profile-two");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/signout")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -6013,7 +6031,7 @@ async fn yggdrasil_signout_accepts_profile_name_when_profile_name_login_is_enabl
         (first.access_token, "signout-profile-one"),
         (second.access_token, "signout-profile-two"),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/yggdrasil/authserver/validate")
             .set_json(serde_json::json!({
                 "accessToken": token,
@@ -6102,7 +6120,7 @@ async fn yggdrasil_authenticate_validation_errors_count_toward_account_rate_limi
     let state = setup_yggdrasil_with_strict_auth_rate_limit().await;
     let app = create_test_app!(state);
 
-    let invalid_agent = test::TestRequest::post()
+    let invalid_agent = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -6130,7 +6148,7 @@ where
         >,
     B: actix_web::body::MessageBody + 'static,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -6151,7 +6169,7 @@ where
         >,
     B: actix_web::body::MessageBody + 'static,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/signout")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -6212,7 +6230,7 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     let profile = create_profile!(app, &access, "BatchUser");
     let login = ygg_login!(app, "admin@example.com", "batch-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/api/profiles/minecraft")
         .set_json(serde_json::json!(["BatchUser", "MissingUser"]))
         .to_request();
@@ -6222,7 +6240,7 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     assert_eq!(body.as_array().unwrap().len(), 1);
     assert_eq!(body[0]["id"], profile);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/api/profiles/minecraft")
         .set_json(serde_json::json!(["BatchUser", "bad-name"]))
         .to_request();
@@ -6230,7 +6248,7 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     assert_ygg_error(resp, 400, "IllegalArgumentException", "Invalid request").await;
 
     let too_many = (0..101).map(|idx| format!("User{idx}")).collect::<Vec<_>>();
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/api/profiles/minecraft")
         .set_json(&too_many)
         .to_request();
@@ -6243,19 +6261,19 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/profile/00000000000000000000000000000000")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/profile/not-a-uuid")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -6272,7 +6290,7 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=bad-name&serverId=server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6284,7 +6302,7 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     )
     .await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .peer_addr("127.0.0.1:22222".parse().unwrap())
         .set_json(serde_json::json!({
@@ -6296,13 +6314,13 @@ async fn yggdrasil_profile_lookup_batch_and_session_edges_follow_protocol_status
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=BatchUser&serverId=ip-sensitive&ip=203.0.113.9")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({
             "accessToken": "unknown-but-non-blank",
@@ -6322,7 +6340,7 @@ async fn yggdrasil_join_works_when_cache_disabled_because_memory_fallback_is_use
     let profile = create_profile!(app, &access, "CacheUser");
     let login = ygg_login!(app, "admin@example.com", "cache-client");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -6333,7 +6351,7 @@ async fn yggdrasil_join_works_when_cache_disabled_because_memory_fallback_is_use
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(
             "/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=CacheUser&serverId=cache-fallback",
         )
@@ -6419,7 +6437,7 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
     .expect("hit upstream should insert");
 
     let app = create_test_app!(state.clone());
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=RemoteUser&serverId=remote-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6427,7 +6445,9 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["id"], profile_id);
     assert_eq!(body["name"], "RemoteUser");
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -6544,7 +6564,9 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
         );
     }
 
-    let req = test::TestRequest::get().uri(forwarded_path).to_request();
+    let req = crate::common::request::get()
+        .uri(forwarded_path)
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
@@ -6577,7 +6599,7 @@ async fn yggdrasil_has_joined_allows_remote_priority_before_local_ay() {
     )
     .await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -6610,7 +6632,7 @@ async fn yggdrasil_has_joined_allows_remote_priority_before_local_ay() {
     .await
     .expect("remote upstream should insert");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=RankUser&serverId=rank-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6682,7 +6704,7 @@ async fn yggdrasil_has_joined_uses_mojang_session_endpoint_path() {
     .await
     .expect("mojang endpoint upstream should insert");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=MojangPathUser&serverId=mojang-path-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6725,7 +6747,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
     )
     .await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/yggdrasil/session-forward-servers")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({
@@ -6743,7 +6765,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
     let body: Value = test::read_body_json(resp).await;
     let remote_id = body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ForwardCacheUser&serverId=forward-cache-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6759,7 +6781,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
         1
     );
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!(
             "/api/v1/admin/yggdrasil/session-forward-servers/{remote_id}"
         ))
@@ -6769,7 +6791,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ForwardCacheUser&serverId=forward-cache-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6784,7 +6806,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
         "disabled forward server must not be reused from cached enabled-server list"
     );
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!(
             "/api/v1/admin/yggdrasil/session-forward-servers/{remote_id}"
         ))
@@ -6794,7 +6816,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ForwardCacheUser&serverId=forward-cache-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6808,7 +6830,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
         2
     );
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/admin/yggdrasil/session-forward-servers/{remote_id}"
         ))
@@ -6817,7 +6839,7 @@ async fn yggdrasil_session_forward_cache_invalidates_after_disable_and_delete() 
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=ForwardCacheUser&serverId=forward-cache-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -6844,7 +6866,7 @@ async fn yggdrasil_has_joined_falls_back_to_local_ay_after_remote_no_match() {
     let login = ygg_login!(app, "admin@example.com", "fallback-local-client");
     let (remote_upstream, remote_handle) = start_mock_session_forward_server(204, None).await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
         .set_json(serde_json::json!({
             "accessToken": login.access_token,
@@ -6877,7 +6899,7 @@ async fn yggdrasil_has_joined_falls_back_to_local_ay_after_remote_no_match() {
     .await
     .expect("remote upstream should insert");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=FallbackUser&serverId=fallback-server")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7026,7 +7048,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
         Some("Wardrobe Jacket"),
         &png_texture(64, 64),
     );
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -7043,7 +7065,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(upload_body["data"]["texture_model"], "slim");
     assert_eq!(upload_body["data"]["visibility"], "private");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -7054,13 +7076,13 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(list_body["data"]["items"][0]["id"], wardrobe_texture_id);
     assert_eq!(list_body["data"]["items"][0]["visibility"], "private");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{wardrobe_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -7071,7 +7093,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     let textures = decode_textures_property(&profile_body);
     assert_default_skin_textures(&textures, &profile_id, "WardrobeUser");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -7089,7 +7111,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(bind_body["data"]["hash"], wardrobe_hash);
     assert_eq!(bind_body["data"]["profile_uuid"], profile_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/minecraft-profiles/{profile_id}/textures"
         ))
@@ -7134,7 +7156,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(bind_details["height"], 64);
     assert!(bind_details["file_size"].as_i64().unwrap() > 0);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -7157,14 +7179,14 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
         "minecraft_texture_bound"
     );
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{wardrobe_texture_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -7173,7 +7195,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     let list_body: Value = test::read_body_json(resp).await;
     assert_eq!(list_body["data"]["items"].as_array().unwrap().len(), 0);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
         ))
@@ -7184,7 +7206,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     let textures = decode_textures_property(&profile_body);
     assert_default_skin_textures(&textures, &profile_id, "WardrobeUser");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{wardrobe_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7201,7 +7223,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
         .unwrap()
         .to_string();
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -7221,7 +7243,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
         "metadata name should fall back to hash prefix when display_name is absent"
     );
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -7230,7 +7252,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{replacement_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7246,7 +7268,7 @@ async fn wardrobe_upload_accepts_public_visibility_and_rejects_unknown_values() 
     let public_skin = png_texture_with_color(64, 64, image::Rgba([66, 77, 88, 255]));
     let (content_type, body) =
         texture_multipart_body_with_visibility(Some("default"), Some("public"), &public_skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -7258,7 +7280,7 @@ async fn wardrobe_upload_accepts_public_visibility_and_rejects_unknown_values() 
     let public_texture_id = upload_body["data"]["id"].as_i64().unwrap();
     assert_eq!(upload_body["data"]["visibility"], "public");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -7278,7 +7300,7 @@ async fn wardrobe_upload_accepts_public_visibility_and_rejects_unknown_values() 
         Some("friends-only"),
         &png_texture(64, 64),
     );
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -7306,7 +7328,7 @@ async fn wardrobe_upload_rejects_streams_over_runtime_size_limit() {
     .await;
 
     let (content_type, body) = texture_multipart_body(None, &png);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -7401,7 +7423,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "password1234"
     );
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&publisher_access))
         .set_json(serde_json::json!({ "display_name": "  Texture Artist  " }))
@@ -7413,7 +7435,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
             .await
             .expect("publisher user should exist");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -7427,7 +7449,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let tag_body: Value = test::read_body_json(resp).await;
     let tag_id = tag_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/texture-library/tags?limit=1")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7448,7 +7470,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "public tag list must not expose uploader data"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/texture-library/tags?limit=30&keyword=fea")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7463,7 +7485,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(filtered_public_tags.len(), 1);
     assert_eq!(filtered_public_tags[0]["id"], tag_id);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/texture-library/tags?limit=30&keyword=missing")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7478,7 +7500,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         0
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/tags?limit=30&after_sort_order=1&after_name=Featured&after_id={tag_id}"
         ))
@@ -7498,7 +7520,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     );
 
     let long_keyword = "a".repeat(97);
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/tags?keyword={long_keyword}"
         ))
@@ -7517,7 +7539,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let public_skin = png_texture_with_color(64, 64, image::Rgba([170, 44, 55, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("slim"), Some("  Public Jacket  "), &public_skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&publisher_access))
         .insert_header(("Content-Type", content_type))
@@ -7532,7 +7554,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         .unwrap()
         .to_string();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{public_texture_id}"))
         .insert_header(common::bearer_header(&publisher_access))
         .set_json(serde_json::json!({ "visibility": "public" }))
@@ -7540,7 +7562,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{public_texture_id}/library-submission"
         ))
@@ -7554,7 +7576,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         .as_i64()
         .unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{public_round_id}/approve"
         ))
@@ -7573,7 +7595,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         Value::Null
     );
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{public_texture_id}/tags"
         ))
@@ -7599,7 +7621,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let fallback_skin = png_texture_with_color(64, 64, image::Rgba([172, 46, 57, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Fallback Skin"), &fallback_skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&fallback_publisher_access))
         .insert_header(("Content-Type", content_type))
@@ -7611,7 +7633,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let fallback_texture_id = fallback_body["data"]["id"].as_i64().unwrap();
     let fallback_hash = fallback_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{fallback_texture_id}"))
         .insert_header(common::bearer_header(&fallback_publisher_access))
         .set_json(serde_json::json!({ "visibility": "public" }))
@@ -7619,7 +7641,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{fallback_texture_id}/library-submission"
         ))
@@ -7632,7 +7654,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         .as_i64()
         .unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{fallback_round_id}/approve"
         ))
@@ -7642,7 +7664,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id}&tag_search_method=all"
         ))
@@ -7676,7 +7698,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "public library response must not expose uploader email"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id},999999&tag_search_method=any"
         ))
@@ -7690,7 +7712,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         public_texture_id
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id},999999&tag_search_method=all"
         ))
@@ -7700,7 +7722,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let all_public_miss_body: Value = test::read_body_json(resp).await;
     assert_eq!(all_public_miss_body["data"]["total"], 0);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/texture-library/textures?tag_ids=-1")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7714,7 +7736,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
             .contains("tag_ids must contain positive integers")
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}"
         ))
@@ -7745,7 +7767,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "public texture detail must not expose uploader email"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/texture-library/textures?keyword=Fallback")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7763,7 +7785,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "public library response must not expose fallback uploader email"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?keyword={}",
             &private_hash[..16]
@@ -7774,7 +7796,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let library_body: Value = test::read_body_json(resp).await;
     assert_eq!(library_body["data"]["total"], 0);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures/{private_texture_id}"
         ))
@@ -7787,7 +7809,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "texture_library.texture_not_found"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/texture-library/textures/0")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -7798,14 +7820,14 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         "texture_library.texture_not_found"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
         .to_request();
     assert_service_status!(app, req, 401);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{private_texture_id}/copy"
         ))
@@ -7816,7 +7838,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let missing_body: Value = test::read_body_json(resp).await;
     assert_eq!(missing_body["code"], "texture_library.texture_not_found");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7829,7 +7851,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let malformed_body: Value = test::read_body_json(resp).await;
     assert_eq!(malformed_body["code"], "request.malformed");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7844,7 +7866,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let conflict_skin = png_texture_with_color(64, 64, image::Rgba([173, 47, 58, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Taken Name"), &conflict_skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&consumer_access))
         .insert_header(("Content-Type", content_type))
@@ -7853,7 +7875,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7865,7 +7887,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let taken_body: Value = test::read_body_json(resp).await;
     assert_eq!(taken_body["code"], "wardrobe.texture_name_taken");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7883,7 +7905,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(copied_body["data"]["visibility"], "private");
     assert_eq!(copied_body["data"]["tags"][0]["id"], tag_id);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7896,7 +7918,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(duplicate_body["data"]["id"], copied_id);
     assert_eq!(duplicate_body["data"]["name"], "Library Copy");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7909,7 +7931,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(blank_copy_body["data"]["display_name"], Value::Null);
     assert_ne!(blank_copy_body["data"]["name"], "Public Jacket");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{fallback_texture_id}/copy"
         ))
@@ -7923,7 +7945,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(null_copy_body["data"]["display_name"], Value::Null);
     assert_ne!(null_copy_body["data"]["name"], "Fallback Skin");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{public_texture_id}/copy"
         ))
@@ -7958,7 +7980,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let skin = png_texture_with_color(64, 64, image::Rgba([90, 120, 150, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Review Skin"), &skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -7969,7 +7991,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let upload_body: Value = test::read_body_json(resp).await;
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -7980,7 +8002,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let private_body: Value = test::read_body_json(resp).await;
     assert_eq!(private_body["code"], "texture_library.texture_not_public");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "visibility": "public" }))
@@ -7988,7 +8010,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8000,13 +8022,13 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     assert_eq!(pending_body["data"]["library_status"], "pending_review");
     let texture_round_id = pending_body["data"]["library_round_id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{texture_round_id}/reject"
         ))
@@ -8024,7 +8046,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     common::store_setting(&state, TEXTURE_LIBRARY_REVIEW_REQUIRED.key(), "false").await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8035,7 +8057,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let published_body: Value = test::read_body_json(resp).await;
     assert_eq!(published_body["data"]["library_status"], "published");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -8043,7 +8065,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     common::store_setting(&state, TEXTURE_LIBRARY_ENABLED.key(), "false").await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -8092,7 +8114,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         .await
         .expect("owner avatar source should update");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/texture-library/tags")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
@@ -8109,7 +8131,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let skin = png_texture_with_color(64, 64, image::Rgba([22, 44, 66, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Edge Review"), &skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&user_access))
         .insert_header(("Content-Type", content_type))
@@ -8121,7 +8143,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
     let texture_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "visibility": "public" }))
@@ -8129,7 +8151,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id] }))
@@ -8137,7 +8159,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8146,7 +8168,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8154,7 +8176,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8167,7 +8189,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         .as_i64()
         .unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{scope_round_id}/approve"
         ))
@@ -8179,7 +8201,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         .expect_err("operator without texture_library scope should be rejected");
     assert!(error.to_string().contains("admin permission required"));
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{scope_round_id}/reject"
         ))
@@ -8194,7 +8216,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "texture_library.review_note_invalid"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/texture-library/textures?library_status=pending_review&visibility=public&published=false")
         .insert_header(common::bearer_header(&texture_operator_access))
         .to_request();
@@ -8208,7 +8230,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "https://www.gravatar.com/avatar/3fcb49d34400dab425783471044923f4?d=identicon&s=512&r=g"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures?texture_type=skin&tag_ids={tag_id}&tag_search_method=all&keyword=Edge"
         ))
@@ -8219,7 +8241,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let filtered_list: Value = test::read_body_json(resp).await;
     assert_eq!(filtered_list["data"]["total"], 1);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{scope_round_id}/approve"
         ))
@@ -8239,7 +8261,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "https://www.gravatar.com/avatar/3fcb49d34400dab425783471044923f4?d=identicon&s=512&r=g"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{scope_round_id}/approve"
         ))
@@ -8254,7 +8276,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         "texture_library.texture_not_pending"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/texture-library/textures?published=true&library_status=published")
         .insert_header(common::bearer_header(&texture_operator_access))
         .to_request();
@@ -8263,7 +8285,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let published_list: Value = test::read_body_json(resp).await;
     assert_eq!(published_list["data"]["total"], 1);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8275,7 +8297,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     assert_eq!(withdrawn_body["data"]["library_status"], "private");
     assert_eq!(withdrawn_body["data"]["library_review_note"], Value::Null);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{scope_round_id}/unpublish"
         ))
@@ -8292,7 +8314,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     common::store_setting(&state, TEXTURE_LIBRARY_REVIEW_REQUIRED.key(), "false").await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
         ))
@@ -8301,7 +8323,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "visibility": "private" }))
@@ -8312,7 +8334,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     assert_eq!(private_body["data"]["visibility"], "private");
     assert_eq!(private_body["data"]["library_status"], "private");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?keyword={}",
             &texture_hash[..16]
@@ -8335,7 +8357,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let skin = png_texture_with_color(64, 64, image::Rgba([99, 33, 77, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Delete Me"), &skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&owner_access))
         .insert_header(("Content-Type", content_type))
@@ -8347,7 +8369,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
     let texture_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "visibility": "public" }))
@@ -8355,7 +8377,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
         ))
@@ -8376,7 +8398,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
         texture_hash
     );
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures/{texture_id}"
         ))
@@ -8385,7 +8407,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures/{texture_id}"
         ))
@@ -8418,7 +8440,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
         expected_default_skin_hash(&profile_uuid),
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures/{texture_id}"
         ))
@@ -8429,7 +8451,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let missing_body: Value = test::read_body_json(resp).await;
     assert_eq!(missing_body["code"], "texture_library.texture_not_found");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures?keyword={}",
             &texture_hash[..16]
@@ -8485,7 +8507,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
         .unwrap()
         .hash;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?keyword={}",
             &texture_hash[..16]
@@ -8507,7 +8529,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
             .map(|item| item.texture_id)
             .collect::<Vec<_>>()
     );
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!(
             "/api/v1/admin/texture-library/textures/{texture_id}"
         ))
@@ -8516,7 +8538,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures?keyword={}",
             &texture_hash[..16]
@@ -8567,7 +8589,7 @@ async fn admin_texture_library_delete_enforces_scope_and_not_found_edges() {
     )
     .await;
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/admin/texture-library/textures/1")
         .to_request();
     let error = test::try_call_service(&app, req)
@@ -8575,7 +8597,7 @@ async fn admin_texture_library_delete_enforces_scope_and_not_found_edges() {
         .expect_err("missing token should be rejected");
     assert_eq!(error.error_response().status(), 401);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/admin/texture-library/textures/1")
         .insert_header(common::bearer_header(&users_operator_access))
         .to_request();
@@ -8585,7 +8607,7 @@ async fn admin_texture_library_delete_enforces_scope_and_not_found_edges() {
     assert!(error.to_string().contains("admin permission required"));
 
     for texture_id in [0, 9_999_999] {
-        let req = test::TestRequest::delete()
+        let req = crate::common::request::delete()
             .uri(&format!(
                 "/api/v1/admin/texture-library/textures/{texture_id}"
             ))
@@ -8678,7 +8700,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let private_skin = png_texture_with_color(64, 64, image::Rgba([204, 44, 85, 255]));
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Private Target"), &private_skin);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&publisher_access))
         .insert_header(("Content-Type", content_type))
@@ -8689,7 +8711,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let private_upload_body: Value = test::read_body_json(resp).await;
     let private_texture_id = private_upload_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/texture-library/textures/{reported_texture_id}/reports"
         ))
@@ -8780,7 +8802,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     assert_eq!(pending_copyright_body["data"]["total"], 1);
     assert_eq!(pending_copyright_body["data"]["items"][0]["id"], report_id);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/reports/{report_id}/accept"
         ))
@@ -8792,7 +8814,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         .expect_err("operator without texture_library scope should be rejected");
     assert!(error.to_string().contains("admin permission required"));
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/reports/{report_id}/accept"
         ))
@@ -8828,7 +8850,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     assert_eq!(accepted_texture["library_status"], "private");
     assert_eq!(accepted_texture["library_review_note"], "confirmed copied");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures/{reported_texture_id}"
         ))
@@ -8836,7 +8858,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/reports/{report_id}/reject"
         ))
@@ -8872,7 +8894,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let reject_report_body: Value = test::read_body_json(resp).await;
     let reject_report_id = reject_report_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/reports/{reject_report_id}/reject"
         ))
@@ -8888,7 +8910,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         "published"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/texture-library/textures/{reject_texture_id}"
         ))
@@ -8907,7 +8929,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let unpublish_report_body: Value = test::read_body_json(resp).await;
     let unpublish_report_id = unpublish_report_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/rounds/{unpublish_texture_id_round}/unpublish"
         ))
@@ -8982,20 +9004,20 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     let access = setup_admin!(app);
     let profile_id = create_profile!(&app, &access, "WardrobeEdges");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/wardrobe/textures/1")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -9004,7 +9026,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     assert_eq!(resp.status(), 401);
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/elytra")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -9014,7 +9036,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     assert_eq!(resp.status(), 400);
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(63, 64));
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -9024,7 +9046,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     assert_eq!(resp.status(), 400);
 
     let (content_type, body) = texture_multipart_body_without_file();
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -9035,7 +9057,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
 
     let (content_type, body) =
         texture_multipart_body_with_file_content_type(None, &png_texture(64, 64), "text/plain");
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
@@ -9044,21 +9066,21 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/wardrobe/textures/-1")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/wardrobe/textures/999999")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
         ))
@@ -9084,33 +9106,33 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
         .unwrap()
         .to_string();
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{user_texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{user_texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -9143,7 +9165,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
     let user_upload_body: Value = test::read_body_json(resp).await;
     let other_user_texture_id = user_upload_body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{admin_profile}/textures/skin"
         ))
@@ -9165,7 +9187,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
     let admin_cape_id = admin_cape_body["data"]["id"].as_i64().unwrap();
     assert_eq!(admin_cape_body["data"]["texture_model"], "default");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{admin_profile}/textures/skin"
         ))
@@ -9175,7 +9197,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{user_profile}/textures/cape"
         ))
@@ -9185,7 +9207,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
             "/api/v1/profiles/minecraft/{admin_profile}/textures/elytra"
         ))

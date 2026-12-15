@@ -158,7 +158,7 @@ fn ygg_password_request(path: &str, username: &str, peer: &str) -> test::TestReq
     } else {
         json!({ "username": username, "password": "wrong-password" })
     };
-    test::TestRequest::post()
+    crate::common::request::post()
         .uri(path)
         .peer_addr(peer.parse().unwrap())
         .set_json(body)
@@ -188,7 +188,7 @@ const EXEMPT: &[Endpoint] = &[
 ];
 
 fn request(endpoint: Endpoint, peer: &str) -> test::TestRequest {
-    let mut req = test::TestRequest::default()
+    let mut req = crate::common::request::default()
         .method(Method::from_bytes(endpoint.method.as_bytes()).unwrap())
         .uri(endpoint.uri)
         .peer_addr(peer.parse().unwrap());
@@ -416,7 +416,7 @@ async fn only_trusted_proxies_choose_the_bucket() {
     let mut login_or_authenticate = |surface: &str, peer: &str| {
         sequence += 1;
         if surface == "web" {
-            test::TestRequest::post()
+            crate::common::request::post()
                 .uri(LOGIN.uri)
                 .peer_addr(peer.parse().unwrap())
                 .set_json(json!({ "identifier": format!("user{sequence}"), "password": "wrong" }))

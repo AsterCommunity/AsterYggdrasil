@@ -25,7 +25,7 @@ async fn only_enabled_providers_are_listed() {
     .await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/providers")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -56,7 +56,7 @@ async fn provider_lists_are_paginated_by_display_name() {
     }
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/providers?limit=500")
         .to_request();
     let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
@@ -66,7 +66,7 @@ async fn provider_lists_are_paginated_by_display_name() {
     assert_eq!(body["data"]["items"][0]["key"], "alpha");
     assert!(body["data"]["next_cursor"].is_null());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/oidc/providers?limit=1")
         .to_request();
     let first: Value = test::read_body_json(test::call_service(&app, req).await).await;
@@ -76,7 +76,7 @@ async fn provider_lists_are_paginated_by_display_name() {
     let cursor = &first["data"]["next_cursor"];
     assert_eq!(cursor["value"], "Alpha");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/external-auth/oidc/providers?limit=1&after_display_name={}&after_id={}",
             cursor["value"]

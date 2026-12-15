@@ -57,7 +57,7 @@ async fn start_needs_the_public_site_url_for_the_callback() {
     )
     .await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/auth/external-auth/oidc/{key}/start"))
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
@@ -474,14 +474,14 @@ async fn links_are_listed_and_removed_by_their_account() {
         let resp = sign_in(&app, &mock, &key).await;
         flow::assert_signed_in_redirect(&resp)
     };
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/auth/external-auth/links/{id}"))
         .insert_header(("Cookie", common::access_cookie_header(&other)))
         .insert_header(common::csrf_header_for(&other))
         .to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 404);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/auth/external-auth/links/{id}"))
         .insert_header(("Cookie", common::access_cookie_header(&owner)))
         .insert_header(common::csrf_header_for(&owner))

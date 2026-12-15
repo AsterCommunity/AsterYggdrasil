@@ -36,7 +36,7 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
         "/static/external-auth/mock.svg"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -50,7 +50,7 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
         "***REDACTED***"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/providers")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -71,7 +71,7 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
     let provider_id = created["data"]["id"]
         .as_i64()
         .expect("provider id should be returned");
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{provider_id}"
         ))
@@ -82,7 +82,7 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/providers")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -100,7 +100,7 @@ async fn admin_provider_kind_api_drives_create_contract() {
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/provider-kinds")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -196,7 +196,7 @@ async fn admin_provider_kind_api_drives_create_contract() {
     assert_eq!(qq["supports_pkce"], true);
     assert_eq!(qq["supports_email_verified_claim"], false);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -215,7 +215,7 @@ async fn admin_provider_kind_api_drives_create_contract() {
     assert_eq!(created["data"]["enabled"], true);
     assert!(Uuid::parse_str(created["data"]["key"].as_str().unwrap()).is_ok());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -238,7 +238,7 @@ async fn admin_google_provider_pins_production_issuer_and_oidc_defaults() {
     let (admin_token, _) = register_and_login!(app);
 
     // Google is a preset provider: manual authorization endpoints are rejected.
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -252,7 +252,7 @@ async fn admin_google_provider_pins_production_issuer_and_oidc_defaults() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -283,7 +283,7 @@ async fn admin_create_and_test_microsoft_provider_uses_oidc_defaults() {
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -298,7 +298,7 @@ async fn admin_create_and_test_microsoft_provider_uses_oidc_defaults() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -326,7 +326,7 @@ async fn admin_create_and_test_microsoft_provider_uses_oidc_defaults() {
     assert_eq!(body["data"]["scopes"], "openid profile email");
     assert_eq!(body["data"]["account_creation"], "after_mail_confirmation");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -382,7 +382,7 @@ async fn admin_specialized_providers_reject_configurable_connection_urls() {
                 .as_object_mut()
                 .unwrap()
                 .insert(field.to_string(), Value::String(value.to_string()));
-            let req = test::TestRequest::post()
+            let req = crate::common::request::post()
                 .uri("/api/v1/admin/external-auth/providers")
                 .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
                 .insert_header(common::csrf_header_for(&admin_token))
@@ -400,7 +400,7 @@ async fn admin_specialized_providers_reject_configurable_connection_urls() {
     }
 
     for provider_kind in ["github", "google", "microsoft", "qq"] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/external-auth/providers")
             .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
             .insert_header(common::csrf_header_for(&admin_token))
@@ -419,7 +419,7 @@ async fn admin_specialized_providers_reject_configurable_connection_urls() {
         for (field, value) in url_fields {
             let mut payload = serde_json::Map::new();
             payload.insert(field.to_string(), Value::String(value.to_string()));
-            let req = test::TestRequest::patch()
+            let req = crate::common::request::patch()
                 .uri(&format!(
                     "/api/v1/admin/external-auth/providers/{provider_id}"
                 ))
@@ -449,7 +449,7 @@ async fn admin_microsoft_provider_rejects_issuer_url_configuration() {
         "organizations",
         "https://login.microsoftonline.com/organizations/v2.0",
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/external-auth/providers")
             .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
             .insert_header(common::csrf_header_for(&admin_token))
@@ -468,7 +468,7 @@ async fn admin_microsoft_provider_rejects_issuer_url_configuration() {
         assert!(body["msg"].as_str().unwrap().contains("issuer_url"));
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -485,7 +485,7 @@ async fn admin_microsoft_provider_rejects_issuer_url_configuration() {
     let body: Value = test::read_body_json(resp).await;
     let provider_id = body["data"]["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{provider_id}"
         ))
@@ -525,7 +525,7 @@ async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
     .await
     .expect("invalid legacy Microsoft provider should insert");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{}",
             valid_legacy.id
@@ -542,7 +542,7 @@ async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
         "organizations"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{}",
             invalid_legacy.id
@@ -567,7 +567,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -630,7 +630,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
     assert_eq!(details["key"], "draft");
     assert_eq!(details["success"], true);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -663,7 +663,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
     .expect("audit details should parse");
     assert_eq!(details["success"], false);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -681,7 +681,7 @@ async fn admin_tests_external_auth_provider_draft_params_without_persisting() {
         .as_i64()
         .expect("provider id should be returned");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{provider_id}/test"
         ))
@@ -708,7 +708,7 @@ async fn admin_external_auth_provider_test_reports_discovery_failures_as_bad_req
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -731,7 +731,7 @@ async fn admin_microsoft_trusted_tenant_must_be_the_configured_tenant_id() {
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
     let create = |tenant: &str, trusted: &str| {
-        test::TestRequest::post()
+        crate::common::request::post()
             .uri("/api/v1/admin/external-auth/providers")
             .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
             .insert_header(common::csrf_header_for(&admin_token))

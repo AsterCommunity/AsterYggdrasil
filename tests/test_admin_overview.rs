@@ -19,18 +19,18 @@ async fn admin_overview_route_is_admin_only() {
         "password1234"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/overview")
         .to_request();
     assert_service_status!(app, req, 401);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/overview")
         .insert_header(common::bearer_header(user_token))
         .to_request();
     assert_service_status!(app, req, 403);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/overview")
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .to_request();

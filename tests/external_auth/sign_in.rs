@@ -265,7 +265,7 @@ where
     B: actix_web::body::MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/auth/external-auth/oidc/{key}/start"))
         .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({ "return_path": RETURN_PATH }))
@@ -284,7 +284,7 @@ where
     B: actix_web::body::MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .insert_header(common::csrf_header_for(admin_token))
@@ -376,7 +376,7 @@ async fn an_options_payload_that_is_not_an_options_document_is_refused_at_write(
         serde_json::json!({ "microsoft": 5 }),
         serde_json::json!({ "microsoft": { "tenant": "organizations" } }),
     ] {
-        let req = test::TestRequest::patch()
+        let req = crate::common::request::patch()
             .uri(&format!(
                 "/api/v1/admin/external-auth/providers/{}",
                 provider.id

@@ -34,7 +34,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(json!({

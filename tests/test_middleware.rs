@@ -18,7 +18,7 @@ async fn jwt_auth_missing_token_returns_api_error() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .to_request();
     let err = test::try_call_service(&app, req).await.unwrap_err();
@@ -37,7 +37,7 @@ async fn jwt_auth_invalid_token_returns_api_error() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .insert_header(("Authorization", "Bearer fake.token.here"))
         .to_request();
@@ -58,7 +58,7 @@ async fn global_security_headers_are_applied() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get().uri("/health").to_request();
+    let req = crate::common::request::get().uri("/health").to_request();
     let resp = test::call_service(&app, req).await;
 
     assert_eq!(resp.status(), 200);
@@ -97,7 +97,7 @@ async fn frontend_index_sets_csp_header_and_meta() {
     ))
     .await;
 
-    let req = test::TestRequest::get().uri("/").to_request();
+    let req = crate::common::request::get().uri("/").to_request();
     let resp = test::call_service(&app, req).await;
 
     assert_eq!(resp.status(), 200);

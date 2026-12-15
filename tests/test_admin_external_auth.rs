@@ -11,7 +11,7 @@ async fn admin_external_auth_requires_authentication() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/providers")
         .to_request();
     assert_service_status!(app, req, 401);
@@ -30,7 +30,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -72,7 +72,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
             .await
             .expect("audit writer flush should succeed");
     }
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?action=admin_create_external_auth_provider&limit=1")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -88,7 +88,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
         "generic_oauth2"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/provider-kinds")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -103,7 +103,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
             .any(|kind| kind["kind"] == "oidc")
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -113,7 +113,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     assert_eq!(body["data"]["total"], 1);
     assert_eq!(body["data"]["items"][0]["key"], provider_key);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{provider_id}"
         ))
@@ -127,7 +127,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["display_name"], "Example Login");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{provider_id}/test"
         ))
@@ -145,7 +145,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
             .all(|check| check["success"].as_bool().unwrap_or(false))
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/generic_oauth2/providers")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -158,7 +158,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
         "/static/external-auth/example.svg"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/auth/external-auth/generic_oauth2/{provider_key}/start"
         ))
@@ -213,7 +213,7 @@ async fn admin_external_auth_rejects_immutable_or_legacy_request_fields() {
             "kind": "generic_oauth2"
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/external-auth/providers")
             .insert_header(common::bearer_header(&token))
             .set_json(payload)
@@ -222,7 +222,7 @@ async fn admin_external_auth_rejects_immutable_or_legacy_request_fields() {
         assert_eq!(resp.status(), 400);
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -245,7 +245,7 @@ async fn admin_external_auth_rejects_immutable_or_legacy_request_fields() {
         serde_json::json!({ "kind": "google" }),
         serde_json::json!({ "provider_kind": "google" }),
     ] {
-        let req = test::TestRequest::patch()
+        let req = crate::common::request::patch()
             .uri(&format!(
                 "/api/v1/admin/external-auth/providers/{provider_id}"
             ))

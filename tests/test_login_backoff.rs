@@ -58,7 +58,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(json!({ "identifier": identifier, "password": password }))
@@ -89,7 +89,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(json!({
@@ -307,7 +307,7 @@ where
         &format!("{username}@example.com"),
         "password1234"
     );
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/users/{user_id}"))
         .insert_header(("Cookie", common::access_cookie_header(admin)))
         .insert_header(common::csrf_header_for(admin))

@@ -199,12 +199,12 @@ async fn admin_audit_logs_are_admin_only() {
     let _admin_token = setup_admin!(app);
     let user_token = register_user!(app, "audit-user", "audit-user@example.com", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs")
         .to_request();
     assert_service_status!(app, req, 401);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs")
         .insert_header(common::bearer_header(user_token))
         .to_request();
@@ -230,12 +230,12 @@ async fn account_audit_logs_are_limited_to_current_user() {
     // boundary against already-committed records.
     audit::flush_audit_writer(&audit_writer).await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs")
         .to_request();
     assert_service_status!(app, req, 401);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?limit=20")
         .insert_header(common::bearer_header(&alice_token))
         .to_request();
@@ -253,7 +253,7 @@ async fn account_audit_logs_are_limited_to_current_user() {
         "account audit endpoint must not expose other users: {items:?}"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?limit=20")
         .insert_header(common::bearer_header(&bob_token))
         .to_request();
@@ -307,7 +307,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
         .await;
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?action=minecraft_profile_create&limit=9999")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -327,7 +327,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
     let cursor_value = cursor["value"].as_str().unwrap();
     let cursor_id = cursor["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/account/audit-logs?action=minecraft_profile_create&limit=9999&after_created_at={cursor_value}&after_id={cursor_id}",
         ))
@@ -423,7 +423,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?action=minecraft_texture_upload&entity_type=minecraft_texture&after=2035-02-01T00:01:00Z&before=2035-02-01T00:02:00Z&limit=20")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -443,7 +443,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
         "RFC3339 bounds should be inclusive and exclude values outside the window"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?action=minecraft_texture_upload&entity_type=minecraft_texture&entity_id=20002&limit=20")
         .insert_header(common::bearer_header(token))
         .to_request();
@@ -517,7 +517,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?limit=20")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -541,7 +541,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
         "query must not bypass current-user scoping: {actions:?}"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/audit-logs?limit=20")
         .insert_header(common::bearer_header(other_token))
         .to_request();
@@ -564,7 +564,7 @@ async fn account_overview_returns_recent_current_user_activity() {
     let _login_token = login_user!(app, "overview-user", "password1234");
 
     for name in ["OverviewOne", "OverviewTwo"] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/profiles/minecraft")
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({ "name": name }))
@@ -578,7 +578,7 @@ async fn account_overview_returns_recent_current_user_activity() {
     // operations performed above.
     audit::flush_audit_writer(&audit_writer).await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/overview")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -658,7 +658,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/overview")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -683,7 +683,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
         "overview must not leak newer activity from another user"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/overview")
         .insert_header(common::bearer_header(other_token))
         .to_request();
@@ -707,7 +707,7 @@ async fn admin_can_list_filter_and_page_audit_logs() {
 
     let _login_token = login_user!(app, "admin", "password1234");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!("/api/v1/admin/config/{}", BRANDING_TITLE.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -717,7 +717,7 @@ async fn admin_can_list_filter_and_page_audit_logs() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?limit=50")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -766,7 +766,7 @@ async fn admin_can_list_filter_and_page_audit_logs() {
         "config_value_updated"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?action=config_update&limit=1")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -780,7 +780,7 @@ async fn admin_can_list_filter_and_page_audit_logs() {
         BRANDING_TITLE.key()
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?limit=9999")
         .insert_header(common::bearer_header(token))
         .to_request();
@@ -797,7 +797,7 @@ async fn admin_task_cleanup_records_audit_log() {
     let token = setup_admin!(app);
     let finished_before = chrono::Utc::now();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/tasks/cleanup")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -809,7 +809,7 @@ async fn admin_task_cleanup_records_audit_log() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?action=admin_cleanup_tasks&limit=1")
         .insert_header(common::bearer_header(token))
         .to_request();
@@ -840,14 +840,14 @@ async fn admin_task_retry_records_audit_log() {
     let token = setup_admin!(app);
     let task_id = common::failed_retryable_task(&state_for_insert, "Retry audit task", 2).await;
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/tasks/{task_id}/retry"))
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/audit-logs?action=task_retry&limit=1")
         .insert_header(common::bearer_header(token))
         .to_request();

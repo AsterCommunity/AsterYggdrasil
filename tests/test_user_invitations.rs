@@ -17,7 +17,7 @@ use serde_json::Value;
 
 macro_rules! create_invitation {
     ($app:expr, $admin_token:expr, $email:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/users/invitations")
             .insert_header(("Cookie", common::access_cookie_header(&$admin_token)))
             .insert_header(common::csrf_header_for(&$admin_token))
@@ -32,7 +32,7 @@ macro_rules! create_invitation {
 
 macro_rules! create_invitation_with_status {
     ($app:expr, $admin_token:expr, $email:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/users/invitations")
             .insert_header(("Cookie", common::access_cookie_header(&$admin_token)))
             .insert_header(common::csrf_header_for(&$admin_token))
@@ -47,7 +47,7 @@ macro_rules! create_invitation_with_status {
 
 macro_rules! accept_invitation_with_status {
     ($app:expr, $token:expr, $username:expr, $password:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(&format!(
                 "/api/v1/auth/invitations/{}/accept",
                 urlencoding::encode($token)
@@ -66,7 +66,7 @@ macro_rules! accept_invitation_with_status {
 
 macro_rules! list_invitations {
     ($app:expr, $admin_token:expr) => {{
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri("/api/v1/admin/users/invitations?limit=20")
             .insert_header(("Cookie", common::access_cookie_header(&$admin_token)))
             .insert_header(common::csrf_header_for(&$admin_token))
@@ -187,7 +187,7 @@ async fn test_invitation_lifecycle_accepts_and_marks_user_email_verified() {
     assert_eq!(message.to.address, "invited@example.com");
     assert!(message.text_body.contains(invitation_url));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/invitations/{}",
             urlencoding::encode(&token)
@@ -256,7 +256,7 @@ async fn test_duplicate_invitation_revokes_previous_pending_and_only_new_token_w
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/invitations")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -269,7 +269,7 @@ async fn test_duplicate_invitation_revokes_previous_pending_and_only_new_token_w
     let first_id = first["id"].as_i64().unwrap();
     let first_token = extract_invitation_token(&first);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/invitations")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -297,7 +297,7 @@ async fn test_duplicate_invitation_revokes_previous_pending_and_only_new_token_w
         1
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/invitations/{}",
             urlencoding::encode(&first_token)
@@ -324,7 +324,7 @@ async fn test_invitation_revoke_blocks_accept_and_rejects_non_pending_revoke() {
     let invitation_id = invitation["id"].as_i64().unwrap();
     let token = extract_invitation_token(&invitation);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/users/invitations/{invitation_id}/revoke"
         ))
@@ -342,7 +342,7 @@ async fn test_invitation_revoke_blocks_accept_and_rejects_non_pending_revoke() {
     assert_eq!(status, 400);
     assert_eq!(body["code"], "auth.invitation_revoked");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/users/invitations/{invitation_id}/revoke"
         ))
@@ -364,7 +364,7 @@ async fn test_invitation_create_and_revoke_audit_invitation_entity() {
     let invitation = create_invitation!(app, admin_token, "audit-invite@example.com");
     let invitation_id = invitation["id"].as_i64().unwrap();
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/users/invitations/{invitation_id}/revoke"
         ))
@@ -433,7 +433,7 @@ async fn test_invitation_expiry_is_refreshed_by_verify_list_and_accept() {
     let row = latest_invitation_row(&db, "expired@example.com").await;
     assert_eq!(row.status, UserInvitationStatus::Pending);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/invitations/{}",
             urlencoding::encode(&token)
@@ -535,7 +535,7 @@ async fn test_invitations_require_admin_but_accept_when_public_registration_disa
     );
     let plain_token = login_user!(app, "plainuser", "password123");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/invitations")
         .insert_header(("Cookie", common::access_cookie_header(&plain_token)))
         .insert_header(common::csrf_header_for(&plain_token))
@@ -547,7 +547,7 @@ async fn test_invitations_require_admin_but_accept_when_public_registration_disa
     let invitation = create_invitation!(app, admin_token, "closed-registration@example.com");
     let token = extract_invitation_token(&invitation);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .insert_header(("Origin", common::BROWSER_ORIGIN))
         .set_json(serde_json::json!({

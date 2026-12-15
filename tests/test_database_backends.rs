@@ -146,7 +146,7 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
 
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get().uri("/health").to_request();
+    let req = crate::common::request::get().uri("/health").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -156,7 +156,9 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
         "public health should use a minimal probe response"
     );
 
-    let req = test::TestRequest::get().uri("/health/ready").to_request();
+    let req = crate::common::request::get()
+        .uri("/health/ready")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -164,7 +166,7 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
 
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -177,7 +179,7 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
             .is_some_and(|items| !items.is_empty())
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/tasks?limit=10")
         .insert_header(common::bearer_header(&token))
         .to_request();

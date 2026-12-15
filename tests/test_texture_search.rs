@@ -834,7 +834,8 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let response = test::call_service(app, test::TestRequest::get().uri(uri).to_request()).await;
+    let response =
+        test::call_service(app, crate::common::request::get().uri(uri).to_request()).await;
     let status = response.status();
     let body = test::read_body(response).await;
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))

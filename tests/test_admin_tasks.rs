@@ -36,9 +36,9 @@ async fn admin_task_routes_are_admin_only() {
     ] {
         let request = |token: Option<&str>| {
             let mut req = if method == "GET" {
-                test::TestRequest::get()
+                crate::common::request::get()
             } else {
-                test::TestRequest::post()
+                crate::common::request::post()
             }
             .uri(uri);
             if let Some(token) = token {
@@ -50,7 +50,7 @@ async fn admin_task_routes_are_admin_only() {
         assert_service_status!(app, request(Some(&user_token)), 403);
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/tasks")
         .insert_header(common::bearer_header(admin_token))
         .to_request();
@@ -85,7 +85,7 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/tasks?limit=10&status=failed")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -106,7 +106,7 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
         "texture_preview_generate_hash"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/tasks/{failed}/retry"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -118,7 +118,7 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     assert_eq!(body["data"]["creator"]["email"], "task-creator@example.com");
     assert_eq!(body["data"]["attempt_count"], 0);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/tasks/{queued}/cancel"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -129,13 +129,13 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
 
     // The retried task fails again for good; the cancellation is finished without a render.
     assert_eq!(common::run_due_tasks(&state).await, 2);
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/tasks/{queued}/cancel"))
         .insert_header(common::bearer_header(&token))
         .to_request();
     assert_service_status!(app, req, 400);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/tasks/cleanup")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -148,7 +148,7 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["removed"], 1);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/tasks/{queued}/retry"))
         .insert_header(common::bearer_header(token))
         .to_request();
@@ -170,7 +170,7 @@ async fn admin_tasks_page_by_id_newest_first() {
     }
     queued.reverse();
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/tasks?limit=2")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -183,7 +183,7 @@ async fn admin_tasks_page_by_id_newest_first() {
         .as_i64()
         .expect("a full page has a cursor");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/tasks?limit=2&after_id={after}"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -203,7 +203,7 @@ async fn an_undecodable_task_is_listed_by_id() {
     let id = common::queue_preview_task(&state, MinecraftTextureModel::Default, "a.png", "a").await;
     common::set_task_column(&state, id, "kind = 'retired_kind'").await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/tasks")
         .insert_header(common::bearer_header(&token))
         .to_request();

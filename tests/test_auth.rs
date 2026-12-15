@@ -37,7 +37,7 @@ async fn live_session(state: &AppState, access: &str) -> Option<(SessionId, Rest
 
 macro_rules! login_session {
     ($app:expr, $identifier:expr, $password:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -57,7 +57,7 @@ macro_rules! login_session {
 
 macro_rules! login_session_with_body {
     ($app:expr, $identifier:expr, $password:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -77,7 +77,7 @@ macro_rules! login_session_with_body {
 
 macro_rules! admin_create_user_with_body {
     ($app:expr, $admin_token:expr, $payload:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/users")
             .insert_header(("Cookie", common::access_cookie_header(&$admin_token)))
             .insert_header(common::csrf_header_for(&$admin_token))
@@ -105,7 +105,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .insert_header(common::csrf_header_for(admin_token))
@@ -127,7 +127,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(access_token))
         .to_request();
@@ -196,7 +196,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions")
         .insert_header(("Cookie", common::access_cookie_header(access_token)))
         .to_request();
@@ -224,7 +224,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/register/start")
         .insert_header((
             "Cookie",
@@ -269,7 +269,7 @@ where
         .expect("soft passkey registration should succeed");
     let credential = serde_json::to_value(credential).expect("credential should serialize");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/register/finish")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -308,7 +308,7 @@ where
         Some(identifier) => serde_json::json!({ "identifier": identifier }),
         None => serde_json::json!({}),
     };
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -339,7 +339,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -374,7 +374,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/finish")
         .insert_header(("User-Agent", "AsterYggdrasil Passkey Test/1.0"))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -442,7 +442,7 @@ async fn auth_setup_login_me_and_logout_flow() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/check")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -452,7 +452,7 @@ async fn auth_setup_login_me_and_logout_flow() {
 
     let access_token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/check")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -464,7 +464,7 @@ async fn auth_setup_login_me_and_logout_flow() {
     let login_token = login_user!(app, "admin", "password1234");
     assert!(!login_token.is_empty());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(&access_token))
         .to_request();
@@ -480,7 +480,7 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/setup")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -522,7 +522,7 @@ async fn register_skips_activation_when_activation_is_disabled() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -562,7 +562,7 @@ async fn auth_captcha_policy_and_challenge_are_public() {
         ));
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/captcha/policy")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -574,7 +574,7 @@ async fn auth_captcha_policy_and_challenge_are_public() {
     assert_eq!(body["data"]["invitation_accept_required"], true);
     assert_eq!(body["data"]["register_activation_resend_required"], true);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/captcha")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -607,7 +607,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -620,7 +620,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCaptchaRequired.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/captcha")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -630,7 +630,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
         .as_str()
         .expect("captcha challenge id should be present");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -645,7 +645,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCaptchaInvalid.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -677,7 +677,7 @@ async fn auth_captcha_disabled_keeps_password_flows_compatible() {
     let login_token = login_user!(app, "admin", "password1234");
     assert!(!login_token.is_empty());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -730,7 +730,7 @@ async fn auth_captcha_respects_password_flow_switches() {
     let login_token = login_user!(app, "admin", "password1234");
     assert!(!login_token.is_empty());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -745,7 +745,7 @@ async fn auth_captcha_respects_password_flow_switches() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["requires_activation"], true);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register/resend")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -769,7 +769,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/invitations")
         .insert_header(common::bearer_header(&admin_token))
         .set_json(serde_json::json!({ "email": "invitee@example.com" }))
@@ -788,7 +788,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
     let token = common::extract_token_from_mail_message(&message, "/app/invite/")
         .expect("invitation mail should contain token");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/auth/invitations/{token}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -796,7 +796,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["email"], "invitee@example.com");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/auth/invitations/{token}/accept"))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -821,7 +821,7 @@ async fn admin_invitation_can_be_verified_and_accepted_once() {
         .expect("the invited account should exist");
     assert_eq!(user.username(), "invited-user");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/auth/invitations/{token}/accept"))
         .set_json(serde_json::json!({
             "username": "second-user",
@@ -842,7 +842,7 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/setup")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -870,7 +870,7 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/setup")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -899,7 +899,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -967,7 +967,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -981,7 +981,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
     let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -991,7 +991,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     assert_eq!(body["data"]["username"], "admin");
     assert_eq!(body["data"]["role"], "admin");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1026,7 +1026,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
         "a refresh rotates the same session"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/logout")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1062,7 +1062,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
         "signing out ends the session"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1081,7 +1081,7 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
     let state = common::setup_with_memory_cache().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1108,7 +1108,7 @@ async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_e
         ));
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1141,7 +1141,7 @@ async fn auth_passkey_register_login_and_replay_protection() {
         .expect("stored passkey lookup should succeed")
         .expect("stored passkey should exist");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/passkeys")
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .to_request();
@@ -1252,7 +1252,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
             "false",
         ));
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1296,7 +1296,7 @@ async fn auth_sessions_mark_current_and_revoke_selected_session() {
     let (current_access, current_refresh, current_csrf) =
         login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions")
         .insert_header((
             "Cookie",
@@ -1326,7 +1326,7 @@ async fn auth_sessions_mark_current_and_revoke_selected_session() {
     let (other_session, _) = live_session(&state, &other_access)
         .await
         .expect("other session should be live");
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/auth/sessions/{}", other_session.as_str()))
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1343,7 +1343,7 @@ async fn auth_sessions_mark_current_and_revoke_selected_session() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1367,7 +1367,7 @@ async fn auth_sessions_list_clamps_limit_and_uses_cursor() {
         login_session!(app, "admin", "password1234");
     let _ = login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions?limit=9999")
         .insert_header((
             "Cookie",
@@ -1385,7 +1385,7 @@ async fn auth_sessions_list_clamps_limit_and_uses_cursor() {
     assert!(body["data"].get("offset").is_none());
     assert!(body["data"]["total"].as_u64().unwrap() >= 3);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions?limit=1")
         .insert_header((
             "Cookie",
@@ -1409,7 +1409,7 @@ async fn auth_sessions_list_clamps_limit_and_uses_cursor() {
         .as_str()
         .expect("next cursor should include session id");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/sessions?limit=1&after_last_seen_at={}&after_id={}",
             urlencoding::encode(after_last_seen_at),
@@ -1441,7 +1441,7 @@ async fn auth_sessions_revoke_others_keeps_current_session() {
     let (current_access, current_refresh, current_csrf) =
         login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/auth/sessions/others")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1460,7 +1460,7 @@ async fn auth_sessions_revoke_others_keeps_current_session() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["removed"], 2);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1473,7 +1473,7 @@ async fn auth_sessions_revoke_others_keeps_current_session() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1517,7 +1517,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
         .expect("passkey should insert");
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/passkeys?limit=9999")
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .to_request();
@@ -1533,7 +1533,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     assert_eq!(items[1]["name"], "Device 1");
     assert_eq!(items[2]["name"], "Device 0");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/passkeys?limit=1")
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .to_request();
@@ -1551,7 +1551,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
         .as_i64()
         .expect("next cursor should include passkey id");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/passkeys?limit=1&after_created_at={}&after_id={after_id}",
             urlencoding::encode(after_created_at),
@@ -1576,7 +1576,7 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
         .await
         .expect("current session should be live");
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("/api/v1/auth/sessions/{}", session.as_str()))
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1601,7 +1601,7 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
         Some("")
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
@@ -1635,7 +1635,7 @@ async fn auth_errors_use_stable_public_codes_without_internal_code() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -1660,7 +1660,7 @@ async fn auth_register_requires_username_at_least_four_characters() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1687,7 +1687,7 @@ async fn auth_register_enforces_username_policy_boundaries() {
         .into_iter()
         .enumerate()
     {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/register")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1703,7 +1703,7 @@ async fn auth_register_enforces_username_policy_boundaries() {
         assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1723,7 +1723,7 @@ async fn auth_register_requires_password_at_least_eight_characters() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1739,7 +1739,7 @@ async fn auth_register_requires_password_at_least_eight_characters() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1763,7 +1763,7 @@ async fn auth_register_enforces_password_policy_boundaries() {
         ("pwshort", "1234567".to_string()),
         ("pwlong", "a".repeat(129)),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/register")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1779,7 +1779,7 @@ async fn auth_register_enforces_password_policy_boundaries() {
         assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
@@ -1799,7 +1799,7 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -1815,7 +1815,7 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -1867,7 +1867,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
         .expect("the forced sign-in's session is live");
     assert_eq!(restriction, Restriction::MustChangePassword);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -1876,7 +1876,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -1888,7 +1888,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
         AsterErrorCode::AuthPasswordChangeRequired.as_str()
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
         .insert_header(common::csrf_header_for(&refresh))
@@ -1904,7 +1904,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
         .expect("the rotated session is live");
     assert_eq!(restriction, Restriction::MustChangePassword);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
@@ -1919,7 +1919,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCredentialsFailed.as_str());
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
@@ -1932,7 +1932,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -1941,7 +1941,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
@@ -1958,14 +1958,14 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["status"], "authenticated");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&new_access)))
         .to_request();
@@ -2000,7 +2000,7 @@ async fn forced_password_change_token_can_logout() {
     let refresh = refresh.expect("forced login should issue refresh cookie");
     let csrf = csrf.expect("forced login should issue csrf cookie");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/logout")
         .insert_header((
             "Cookie",
@@ -2012,7 +2012,7 @@ async fn forced_password_change_token_can_logout() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
         .insert_header(common::csrf_header_for(&refresh))
@@ -2099,7 +2099,7 @@ async fn admin_can_require_a_password_change_but_clearing_it_is_refused() {
         .expect("created user should include id");
 
     let patch = |must_change_password: bool| {
-        test::TestRequest::patch()
+        crate::common::request::patch()
             .uri(&format!("/api/v1/admin/users/{user_id}"))
             .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
             .insert_header(common::csrf_header_for(&admin_token))
@@ -2139,7 +2139,7 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let _ = setup_admin!(app);
     let (mut access, _refresh, _) = login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
@@ -2152,7 +2152,7 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
@@ -2167,7 +2167,7 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     access = common::extract_cookie(&resp, "aster_access").expect("new access cookie missing");
     let csrf = common::extract_cookie(&resp, "aster_csrf").expect("new csrf cookie missing");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
@@ -2180,7 +2180,7 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
@@ -2200,7 +2200,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2213,7 +2213,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(body["data"]["profile"]["avatar"]["url_512"], Value::Null);
     assert_eq!(body["data"]["profile"]["avatar"]["url_1024"], Value::Null);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": "  管理员  " }))
@@ -2224,7 +2224,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(body["data"]["display_name"], "管理员");
 
     let max_name = "界".repeat(64);
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": max_name }))
@@ -2235,7 +2235,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(body["data"]["display_name"], "界".repeat(64));
 
     let too_long_name = "界".repeat(65);
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": too_long_name }))
@@ -2245,7 +2245,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": "   " }))
@@ -2262,7 +2262,7 @@ async fn admin_can_update_super_admin_profile_fields() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/admin/users/1")
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -2285,7 +2285,7 @@ async fn admin_can_change_regular_user_role_and_status() {
     let token = setup_admin!(app);
     let user_id = admin_create_user!(app, token, "managed", "managed@example.com", "password1234");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/users/{user_id}"))
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -2309,7 +2309,7 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "gravatar" }))
@@ -2329,7 +2329,7 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
         "https://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?d=identicon&s=1024&r=g"
     );
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "upload" }))
@@ -2339,7 +2339,7 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AvatarSourceInvalid.as_str());
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "none" }))
@@ -2357,7 +2357,7 @@ async fn auth_avatar_read_rejects_missing_upload_and_invalid_size() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2366,7 +2366,7 @@ async fn auth_avatar_read_rejects_missing_upload_and_invalid_size() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AvatarNotFound.as_str());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/128")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2385,7 +2385,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
     let token = setup_admin!(app);
 
     let empty_boundary = "empty-avatar-boundary";
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/profile/avatar/upload")
         .insert_header(common::bearer_header(&token))
         .insert_header((
@@ -2400,7 +2400,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
     assert_eq!(body["code"], AsterErrorCode::AvatarFileRequired.as_str());
 
     let boundary = "avatar-boundary";
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/profile/avatar/upload")
         .insert_header(common::bearer_header(&token))
         .insert_header((
@@ -2445,7 +2445,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
             .unwrap()
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2476,7 +2476,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
         .to_rgba8();
     assert_eq!(decoded.dimensions(), (512, 512));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .insert_header((header::IF_NONE_MATCH, avatar_etag))
@@ -2488,7 +2488,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
         "/api/v1/admin/avatars/users/{}/1024",
         current_user_id(&app, &token).await
     );
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&admin_avatar_url)
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2506,7 +2506,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
         .to_rgba8();
     assert_eq!(decoded.dimensions(), (1024, 1024));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&admin_avatar_url)
         .insert_header(common::bearer_header(&token))
         .insert_header((header::IF_NONE_MATCH, admin_avatar_etag))
@@ -2514,7 +2514,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 304);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "none" }))
@@ -2536,7 +2536,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
             .unwrap()
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2562,7 +2562,7 @@ async fn admin_user_avatar_media_requires_users_scope() {
     let (target_token, _, _) = login_session!(app, "avatar-target", "password123");
 
     let boundary = "avatar-scope-boundary";
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/profile/avatar/upload")
         .insert_header(common::bearer_header(&target_token))
         .insert_header((
@@ -2621,14 +2621,14 @@ async fn admin_user_avatar_media_requires_users_scope() {
     .await;
     let (plain_user_token, _, _) = login_session!(app, "plain-user", "password123");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&users_operator_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&texture_operator_token))
         .to_request();
@@ -2640,7 +2640,7 @@ async fn admin_user_avatar_media_requires_users_scope() {
         actix_web::http::StatusCode::FORBIDDEN
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&plain_user_token))
         .to_request();
@@ -2652,7 +2652,7 @@ async fn admin_user_avatar_media_requires_users_scope() {
         actix_web::http::StatusCode::FORBIDDEN
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/users")
         .insert_header(common::bearer_header(&texture_operator_token))
         .to_request();
@@ -2739,7 +2739,7 @@ async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
             "operator_scopes": ["com.astercosm.yggdrasil.capability.texture.upload"]
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/users")
             .insert_header(common::bearer_header(&admin_token))
             .set_json(payload)
@@ -2768,7 +2768,7 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     );
     let (reader_token, _, _) = login_session!(app, "perm-reader", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions")
         .insert_header(common::bearer_header(&reader_token))
         .to_request();
@@ -2789,7 +2789,7 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
         "capability descriptors must be present for player-facing labels: {ids:?}"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -2821,7 +2821,7 @@ where
         Some(locale) => format!("/api/v1/permissions/localizations?locale={locale}"),
         None => "/api/v1/permissions/localizations".to_string(),
     };
-    let mut req = test::TestRequest::get()
+    let mut req = crate::common::request::get()
         .uri(&uri)
         .insert_header(common::bearer_header(token));
     if let Some(value) = if_none_match {
@@ -2856,7 +2856,7 @@ async fn permission_localizations_resolve_locales_and_cover_every_descriptor() {
     );
     let (token, _, _) = login_session!(app, "perm-l10n", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -3006,7 +3006,7 @@ async fn permission_localizations_reject_malformed_locale_and_anonymous_access()
         assert!(headers.get(header::ETAG).is_none());
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions/localizations?locale=zh-CN")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3028,7 +3028,7 @@ async fn concurrent_password_changes_abort_the_stale_one() {
     // longer verifies (`auth.credentials_failed`). Either way it must never
     // overwrite the winner.
     let change = |new_password: &'static str| {
-        test::TestRequest::put()
+        crate::common::request::put()
             .uri("/api/v1/auth/password")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .insert_header(("Cookie", common::access_cookie_header(&access)))
@@ -3064,7 +3064,7 @@ async fn concurrent_password_changes_abort_the_stale_one() {
     let (status, ..) = login_session_with_body!(app, "admin", winner_password);
     assert_eq!(status, 200, "the stored password is the winning change");
     for password in ["password1234", loser_password] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({ "identifier": "admin", "password": password }))
@@ -3072,7 +3072,7 @@ async fn concurrent_password_changes_abort_the_stale_one() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 401, "{password} no longer signs in");
     }
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();

@@ -136,7 +136,7 @@ async fn a_confirmed_address_of_an_account_asks_its_owner_to_link() {
     assert_eq!(status_of(resp).await, "sign_in_to_link");
 
     // The owner signs in with the password, then links on the link page.
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
         .peer_addr(

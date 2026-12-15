@@ -131,7 +131,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .insert_header(common::csrf_header_for(admin_token))

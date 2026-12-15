@@ -24,7 +24,7 @@ async fn public_frontend_config_returns_default_bootstrap_config() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/public/frontend-config")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -175,7 +175,7 @@ async fn public_frontend_config_uses_runtime_overrides() {
         ));
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/public/frontend-config")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -238,7 +238,7 @@ async fn public_frontend_config_exposes_minimum_positive_texture_limits() {
         ));
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/public/frontend-config")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -268,7 +268,7 @@ async fn public_frontend_config_falls_back_for_invalid_texture_limits() {
         ));
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/public/frontend-config")
         .to_request();
     let resp = test::call_service(&app, req).await;

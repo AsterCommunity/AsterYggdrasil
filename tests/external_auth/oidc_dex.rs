@@ -50,7 +50,7 @@ async fn dex_authorization_code_sign_in() {
     let callback_url =
         complete_dex_password_login(&dex_issuer, &key, &started.authorization_url).await;
     let callback = reqwest::Url::parse(&callback_url).expect("the callback URL parses");
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&callback[url::Position::BeforePath..])
         .insert_header(("Cookie", started.browser_cookie.clone()))
         .peer_addr(

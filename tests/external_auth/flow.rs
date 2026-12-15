@@ -48,7 +48,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/auth/external-auth/{kind}/{provider_key}/start"
         ))
@@ -94,7 +94,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let mut req = test::TestRequest::get()
+    let mut req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/external-auth/{kind}/{provider_key}/callback?code=mock-code&state={}",
             urlencoding::encode(state)
@@ -190,7 +190,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/external-auth/email-verification/start")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .insert_header(("Cookie", browser_cookie.to_string()))
@@ -226,7 +226,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let mut req = test::TestRequest::post()
+    let mut req = crate::common::request::post()
         .uri("/api/v1/auth/external-auth/email-verification/confirm")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr(PEER.parse().expect("the test peer address parses"))
@@ -257,7 +257,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/external-auth/link?pending={}",
             urlencoding::encode(pending)
@@ -279,7 +279,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/external-auth/link")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .insert_header(("Cookie", signed_in_cookies(access_token, browser_cookie)))
@@ -301,7 +301,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/external-auth/link/decline")
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .insert_header(("Cookie", browser_cookie.to_string()))
@@ -327,7 +327,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(access_token)))
         .to_request();
@@ -344,7 +344,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/links")
         .insert_header(("Cookie", common::access_cookie_header(access_token)))
         .to_request();
@@ -364,7 +364,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{provider_id}"
         ))
@@ -383,7 +383,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/users/{user_id}"))
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .insert_header(common::csrf_header_for(admin_token))

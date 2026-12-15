@@ -10,7 +10,7 @@ const EXPECTED_EXPOSE_HEADERS: &str = "content-length, etag, x-request-id";
 
 macro_rules! set_config {
     ($app:expr, $token:expr, $key:expr, $value:expr $(,)?) => {{
-        let req = test::TestRequest::put()
+        let req = crate::common::request::put()
             .uri(&format!("/api/v1/admin/config/{}", $key))
             .insert_header(common::bearer_header(&$token))
             .set_json(serde_json::json!({ "value": $value }))
@@ -56,7 +56,7 @@ async fn runtime_cors_defaults_passthrough_cross_origin_actual_request() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/health")
         .insert_header((header::ORIGIN, "https://app.example.com"))
         .to_request();
@@ -75,7 +75,7 @@ async fn runtime_cors_same_origin_origin_header_is_not_blocked() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/health")
         .insert_header((header::HOST, "localhost:8080"))
         .insert_header((header::ORIGIN, "http://localhost:8080"))
@@ -107,7 +107,7 @@ async fn runtime_cors_hot_reload_updates_whitelist_and_max_age() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["config"]["value"], "https://app.example.com");
 
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/health")
         .insert_header((header::ORIGIN, "https://app.example.com"))
@@ -144,7 +144,7 @@ async fn runtime_cors_hot_reload_updates_whitelist_and_max_age() {
     let resp = set_config!(app, token, "cors_max_age_secs", "600");
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/health")
         .insert_header((header::ORIGIN, "https://app.example.com"))
@@ -153,7 +153,7 @@ async fn runtime_cors_hot_reload_updates_whitelist_and_max_age() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 403);
 
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/health")
         .insert_header((header::ORIGIN, "https://dashboard.example.com"))
@@ -212,7 +212,7 @@ async fn runtime_cors_adds_credentials_header_for_allowed_origin() {
     let resp = set_config!(app, token, "cors_allow_credentials", "true");
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/check")
         .insert_header((header::ORIGIN, "https://panel.example.com"))
         .to_request();
@@ -254,7 +254,7 @@ async fn runtime_cors_wildcard_allows_any_origin_without_credentials() {
     let resp = set_config!(app, token, "cors_allowed_origins", "*");
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/health")
         .insert_header((header::ORIGIN, "https://random.example.com"))
@@ -293,7 +293,7 @@ async fn runtime_cors_rejects_unknown_requested_header() {
     );
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/health")
         .insert_header((header::ORIGIN, "https://panel.example.com"))
@@ -319,7 +319,7 @@ async fn runtime_cors_preflight_lists_expected_methods_and_headers() {
     );
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/health")
         .insert_header((header::ORIGIN, "https://panel.example.com"))
@@ -358,7 +358,7 @@ async fn runtime_cors_preflight_accepts_current_csrf_header_name() {
     assert_eq!(resp.status(), 200);
 
     let csrf_header = aster_yggdrasil::api::middleware::csrf::token_names().header_name_str();
-    let req = test::TestRequest::default()
+    let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/api/v1/auth/profile")
         .insert_header((header::ORIGIN, "https://panel.example.com"))

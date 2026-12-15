@@ -26,7 +26,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(common::bearer_header(admin_access))
         .set_json(json!({
@@ -59,7 +59,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{user_id}/bans"))
         .insert_header(common::bearer_header(access))
         .set_json(json!({
@@ -91,7 +91,7 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{user_id}/bans"))
         .insert_header(common::bearer_header(access))
         .set_json(json!({
@@ -134,7 +134,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
         "password1234"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .to_request();
     let error = test::try_call_service(&app, req)
@@ -145,7 +145,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
         StatusCode::UNAUTHORIZED
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .insert_header(common::bearer_header(&texture_operator_access))
         .set_json(json!({
@@ -186,7 +186,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     );
     assert_eq!(create_body["data"]["admin_note"], "internal note");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(json!({
@@ -216,7 +216,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     assert_eq!(future_body["data"]["effective"], false);
     assert_eq!(future_body["data"]["effective_status"], "expired");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/user-bans?user_id={target_user_id}&limit=1"
         ))
@@ -231,7 +231,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
         .as_object()
         .expect("first page should have next cursor");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/user-bans?user_id={target_user_id}&limit=10&after_created_at={}&after_id={}",
             urlencoding::encode(next_cursor["value"].as_str().unwrap()),
@@ -244,7 +244,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     let second_page: Value = test::read_body_json(resp).await;
     assert_eq!(second_page["data"]["items"].as_array().unwrap().len(), 1);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/user-bans?user_id={target_user_id}&effective_only=true"
         ))
@@ -257,7 +257,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     assert_eq!(effective_page["data"]["items"][0]["id"], ban_id);
 
     let update_expires = (Utc::now() + Duration::days(7)).to_rfc3339();
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}"))
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(json!({
@@ -280,7 +280,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     assert_eq!(update_body["data"]["admin_note"], "updated note");
     assert!(update_body["data"]["expires_at"].is_string());
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/user-bans/{future_ban_id}"))
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(json!({
@@ -292,7 +292,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     let inactive_update_body: Value = test::read_body_json(resp).await;
     assert_eq!(inactive_update_body["code"], "user_ban.not_active");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}"))
         .insert_header(common::bearer_header(&users_operator_access))
         .to_request();
@@ -301,7 +301,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     let detail_body: Value = test::read_body_json(resp).await;
     assert_eq!(detail_body["data"]["id"], ban_id);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}/revoke"))
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(json!({ "revoke_note": "appeal accepted" }))
@@ -313,7 +313,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     assert_eq!(revoked_body["data"]["effective"], false);
     assert_eq!(revoked_body["data"]["revoke_note"], "appeal accepted");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}/revoke"))
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(json!({ "revoke_note": "second revoke" }))
@@ -335,7 +335,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     .await;
     assert_eq!(replacement_body["data"]["effective"], true);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}/events"))
         .insert_header(common::bearer_header(&users_operator_access))
         .to_request();
@@ -420,7 +420,7 @@ async fn user_ban_record_supports_multiple_scopes_and_rejects_overlap() {
         "com.astercosm.yggdrasil.capability.yggdrasil.access",
         "com.astercosm.yggdrasil.capability.profile.manage",
     ] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(&format!(
                 "/api/v1/admin/user-bans?user_id={target_user_id}&scope={scope}&effective_only=true"
             ))
@@ -433,7 +433,7 @@ async fn user_ban_record_supports_multiple_scopes_and_rejects_overlap() {
         assert_eq!(body["data"]["items"][0]["id"], ban_id);
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/user-bans?user_id={target_user_id}&scope=com.astercosm.yggdrasil.capability.texture_library.interact&effective_only=true"
         ))
@@ -451,7 +451,7 @@ async fn user_ban_record_supports_multiple_scopes_and_rejects_overlap() {
             "com.astercosm.yggdrasil.capability.profile.manage"
         ]),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
             .insert_header(common::bearer_header(&admin_access))
             .set_json(json!({
@@ -465,7 +465,7 @@ async fn user_ban_record_supports_multiple_scopes_and_rejects_overlap() {
         assert_eq!(body["code"], "user_ban.already_active");
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(json!({
@@ -481,7 +481,7 @@ async fn user_ban_record_supports_multiple_scopes_and_rejects_overlap() {
         json!(["com.astercosm.yggdrasil.capability.texture_library.interact"])
     );
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/user-bans/{ban_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(json!({
@@ -526,7 +526,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
         "password1234"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users/999999/bans")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(json!({
@@ -556,7 +556,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
             "admin_note": "x".repeat(1001)
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
             .insert_header(common::bearer_header(&admin_access))
             .set_json(payload)
@@ -574,7 +574,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
 
     let starts_at = (Utc::now() + Duration::hours(1)).to_rfc3339();
     let expires_at = (Utc::now() + Duration::minutes(30)).to_rfc3339();
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(json!({
@@ -606,7 +606,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
     assert_eq!(expired_body["data"]["effective"], false);
     assert_eq!(expired_body["data"]["effective_status"], "expired");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/user-bans/{expired_ban_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(json!({ "reason": "late update" }))
@@ -616,7 +616,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "user_ban.not_active");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/user-bans/{expired_ban_id}/revoke"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(json!({ "revoke_note": "late revoke" }))
@@ -631,7 +631,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
         "/api/v1/admin/user-bans/999999",
         "/api/v1/admin/user-bans/999999/events",
     ] {
-        let req = test::TestRequest::get()
+        let req = crate::common::request::get()
             .uri(uri)
             .insert_header(common::bearer_header(&admin_access))
             .to_request();
@@ -679,7 +679,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     let target_access = login_user!(app, "selfbanuser", "password1234");
     let other_access = login_user!(app, "otherbanuser", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/bans")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -722,7 +722,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     )
     .await;
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/bans?limit=1")
         .insert_header(common::bearer_header(&target_access))
         .to_request();
@@ -746,7 +746,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     );
 
     let next_cursor = first_page["data"]["next_cursor"].as_object().unwrap();
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/account/bans?limit=10&after_created_at={}&after_id={}",
             urlencoding::encode(next_cursor["value"].as_str().unwrap()),
@@ -759,7 +759,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     let second_page: Value = test::read_body_json(resp).await;
     assert_eq!(second_page["data"]["items"].as_array().unwrap().len(), 1);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/bans?effective_only=true")
         .insert_header(common::bearer_header(&target_access))
         .to_request();
@@ -774,7 +774,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
         "active"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/bans?status=active&scope=com.astercosm.yggdrasil.capability.profile.manage")
         .insert_header(common::bearer_header(&target_access))
         .to_request();
@@ -788,7 +788,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
         "expired"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/account/bans")
         .insert_header(common::bearer_header(&other_access))
         .to_request();
@@ -825,7 +825,7 @@ async fn user_ban_admin_api_rejects_unregistered_or_non_capability_scopes() {
             "reason": "admin area as ban scope"
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
             .insert_header(common::bearer_header(&admin_access))
             .set_json(payload)

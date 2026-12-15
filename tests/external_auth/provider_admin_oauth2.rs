@@ -13,7 +13,7 @@ async fn admin_provider_kind_api_includes_generic_oauth2_contract() {
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/external-auth/provider-kinds")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -77,7 +77,7 @@ async fn admin_create_and_test_generic_oauth2_provider_requires_manual_endpoints
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -103,7 +103,7 @@ async fn admin_create_and_test_generic_oauth2_provider_requires_manual_endpoints
     assert_eq!(created["data"]["client_secret_configured"], true);
     assert_eq!(created["data"]["scopes"], "read:user user:email");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -139,7 +139,7 @@ async fn admin_create_and_test_github_provider_uses_fixed_endpoints() {
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -153,7 +153,7 @@ async fn admin_create_and_test_github_provider_uses_fixed_endpoints() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -174,7 +174,7 @@ async fn admin_create_and_test_github_provider_uses_fixed_endpoints() {
     assert_eq!(body["data"]["userinfo_url"], Value::Null);
     assert_eq!(body["data"]["scopes"], "read:user user:email");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -210,7 +210,7 @@ async fn admin_create_and_test_qq_provider_uses_fixed_endpoints_and_defaults() {
     let app = create_test_app!(state);
     let (admin_token, _) = register_and_login!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -224,7 +224,7 @@ async fn admin_create_and_test_qq_provider_uses_fixed_endpoints_and_defaults() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))
@@ -246,7 +246,7 @@ async fn admin_create_and_test_qq_provider_uses_fixed_endpoints_and_defaults() {
     assert_eq!(body["data"]["scopes"], "get_user_info");
     assert_eq!(body["data"]["account_creation"], "after_mail_confirmation");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers/test")
         .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
         .insert_header(common::csrf_header_for(&admin_token))

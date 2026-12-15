@@ -60,7 +60,7 @@ async fn preview_cache_miss_enqueues_task_and_answers_202() {
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 
-    let req = test::TestRequest::get().uri(&url).to_request();
+    let req = crate::common::request::get().uri(&url).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 202);
     assert_eq!(
@@ -78,7 +78,7 @@ async fn preview_cache_miss_enqueues_task_and_answers_202() {
     assert_eq!(status(&tasks[0]), TaskStatus::Pending);
 
     // A second miss dedupes onto the active task instead of enqueueing again.
-    let req = test::TestRequest::get().uri(&url).to_request();
+    let req = crate::common::request::get().uri(&url).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 202);
     assert_eq!(pending_preview_tasks(&state).await.len(), 1);
@@ -94,7 +94,7 @@ async fn worker_dispatch_renders_and_the_next_request_is_200_immutable() {
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 
-    let req = test::TestRequest::get().uri(&url).to_request();
+    let req = crate::common::request::get().uri(&url).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 202);
 
@@ -112,7 +112,7 @@ async fn worker_dispatch_renders_and_the_next_request_is_200_immutable() {
         "the render must record its preview file name as the task result"
     );
 
-    let req = test::TestRequest::get().uri(&url).to_request();
+    let req = crate::common::request::get().uri(&url).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
@@ -139,13 +139,20 @@ async fn unknown_hash_and_stale_file_name_return_404_without_enqueueing() {
         "/api/v1/texture-previews/{}/stale.png",
         "1111111111111111111111111111111111111111111111111111111111111111"
     );
-    let resp = test::call_service(&app, test::TestRequest::get().uri(&unknown).to_request()).await;
+    let resp = test::call_service(
+        &app,
+        crate::common::request::get().uri(&unknown).to_request(),
+    )
+    .await;
     assert_eq!(resp.status(), 404);
 
     let valid_url = preview_url(&state, STEVE_HASH);
     let stale_url = valid_url.replace(".png", "-stale.png");
-    let resp =
-        test::call_service(&app, test::TestRequest::get().uri(&stale_url).to_request()).await;
+    let resp = test::call_service(
+        &app,
+        crate::common::request::get().uri(&stale_url).to_request(),
+    )
+    .await;
     assert_eq!(resp.status(), 404, "spec-mismatched file names must 404");
 
     assert!(
@@ -164,7 +171,7 @@ async fn failed_generation_answers_404_instead_of_202() {
     let app = create_test_app!(state.clone());
     let url = preview_url(&state, STEVE_HASH);
 
-    let resp = test::call_service(&app, test::TestRequest::get().uri(&url).to_request()).await;
+    let resp = test::call_service(&app, crate::common::request::get().uri(&url).to_request()).await;
     assert_eq!(resp.status(), 202);
 
     let tasks = pending_preview_tasks(&state).await;
@@ -178,7 +185,7 @@ async fn failed_generation_answers_404_instead_of_202() {
     )
     .await;
 
-    let resp = test::call_service(&app, test::TestRequest::get().uri(&url).to_request()).await;
+    let resp = test::call_service(&app, crate::common::request::get().uri(&url).to_request()).await;
     assert_eq!(
         resp.status(),
         404,
