@@ -27,7 +27,7 @@
 //! (0.1.0).
 
 use aster_forge_auth::SESSIONS_TABLE;
-use aster_forge_db_migration::ddl::{binary_key, timestamp};
+use aster_forge_db_migration::ddl::{binary_key, short_text, timestamp};
 use sea_orm_migration::prelude::*;
 
 /// The panel session extras table.
@@ -67,16 +67,8 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(
-                        ColumnDef::new(Alias::new("user_agent"))
-                            .string_len(512)
-                            .null(),
-                    )
-                    .col(
-                        ColumnDef::new(Alias::new("ip_address"))
-                            .string_len(128)
-                            .null(),
-                    )
+                    .col(short_text("user_agent", 512).null())
+                    .col(short_text("ip_address", 128).null())
                     .col(timestamp(backend, "last_seen_at").not_null())
                     .foreign_key(&mut session_key(AUTH_SESSION_EXTRAS))
                     .to_owned(),
@@ -93,27 +85,15 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .primary_key(),
                     )
-                    .col(
-                        ColumnDef::new(Alias::new("client_token"))
-                            .string_len(255)
-                            .not_null(),
-                    )
+                    .col(short_text("client_token", 255).not_null())
                     .col(
                         ColumnDef::new(Alias::new("selected_profile_id"))
                             .big_integer()
                             .null(),
                     )
                     .col(timestamp(backend, "temporarily_invalidated_at").null())
-                    .col(
-                        ColumnDef::new(Alias::new("user_agent"))
-                            .string_len(512)
-                            .null(),
-                    )
-                    .col(
-                        ColumnDef::new(Alias::new("ip_address"))
-                            .string_len(128)
-                            .null(),
-                    )
+                    .col(short_text("user_agent", 512).null())
+                    .col(short_text("ip_address", 128).null())
                     .foreign_key(&mut session_key(YGGDRASIL_SESSION_EXTRAS))
                     .foreign_key(
                         ForeignKey::create()

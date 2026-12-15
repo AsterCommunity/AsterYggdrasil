@@ -28,6 +28,7 @@
 
 use aster_forge_db::ExecuteSql as _;
 use aster_forge_db_migration::ByteExactColumns;
+use aster_forge_db_migration::ddl::{large_text, short_text};
 use sea_orm_migration::prelude::*;
 
 use sea_orm_migration::sea_orm::StatementBuilder;
@@ -56,17 +57,13 @@ impl MigrationTrait for Migration {
         for column in DROPPED {
             drop_column(manager, column).await?;
         }
+        let backend = manager.get_database_backend();
         for column in [
-            ColumnDef::new(Alias::new("authoritative_domains"))
-                .text()
+            large_text(backend, Alias::new("authoritative_domains"))
                 .null()
                 .to_owned(),
-            ColumnDef::new(Alias::new("trusted_tenant"))
-                .string_len(36)
-                .null()
-                .to_owned(),
-            ColumnDef::new(Alias::new(SEALED_CLIENT_SECRET))
-                .text()
+            short_text("trusted_tenant", 36).null().to_owned(),
+            large_text(backend, Alias::new(SEALED_CLIENT_SECRET))
                 .null()
                 .to_owned(),
         ] {
@@ -94,8 +91,7 @@ impl MigrationTrait for Migration {
 async fn account_creation(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     add_column(
         manager,
-        ColumnDef::new(Alias::new(ACCOUNT_CREATION))
-            .string_len(32)
+        short_text(ACCOUNT_CREATION, 32)
             .not_null()
             .default(AFTER_MAIL_CONFIRMATION)
             .to_owned(),

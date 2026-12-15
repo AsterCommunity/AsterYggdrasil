@@ -18,6 +18,7 @@
 //! a pre-migration backup instead.
 
 use aster_forge_db::ExecuteSql;
+use aster_forge_db_migration::ddl::{binary_key, large_text, short_text};
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{DatabaseBackend, Statement};
 
@@ -100,13 +101,9 @@ impl MigrationTrait for Migration {
 enum MinecraftTextureBlobs {
     Table,
     Id,
-    Hash,
     ActiveHash,
-    StorageKey,
-    MimeType,
     FileSize,
     RefCount,
-    State,
     CleanupPendingSince,
     CreatedAt,
     UpdatedAt,
@@ -127,7 +124,6 @@ enum TextureLibraryRounds {
     Table,
     Id,
     TextureId,
-    Origin,
     Status,
     RoundNo,
     SubmittedAt,
@@ -166,32 +162,17 @@ fn utc_timestamp<T: IntoIden>(manager: &SchemaManager<'_>, column: T) -> ColumnD
 }
 
 async fn create_texture_blobs(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    let backend = manager.get_database_backend();
     manager
         .create_table(
             Table::create()
                 .table(MinecraftTextureBlobs::Table)
                 .if_not_exists()
                 .col(big_integer_pk(MinecraftTextureBlobs::Id))
-                .col(
-                    ColumnDef::new(MinecraftTextureBlobs::Hash)
-                        .string_len(128)
-                        .not_null(),
-                )
-                .col(
-                    ColumnDef::new(MinecraftTextureBlobs::ActiveHash)
-                        .string_len(128)
-                        .null(),
-                )
-                .col(
-                    ColumnDef::new(MinecraftTextureBlobs::StorageKey)
-                        .string_len(512)
-                        .not_null(),
-                )
-                .col(
-                    ColumnDef::new(MinecraftTextureBlobs::MimeType)
-                        .string_len(64)
-                        .not_null(),
-                )
+                .col(binary_key(backend, "hash", 128).not_null())
+                .col(binary_key(backend, "active_hash", 128).null())
+                .col(binary_key(backend, "storage_key", 512).not_null())
+                .col(short_text("mime_type", 64).not_null())
                 .col(
                     ColumnDef::new(MinecraftTextureBlobs::FileSize)
                         .big_integer()
@@ -204,8 +185,7 @@ async fn create_texture_blobs(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
                         .default(0),
                 )
                 .col(
-                    ColumnDef::new(MinecraftTextureBlobs::State)
-                        .string_len(24)
+                    binary_key(backend, "state", 24)
                         .not_null()
                         .default("active"),
                 )
@@ -500,7 +480,7 @@ async fn create_wardrobe_items(manager: &SchemaManager<'_>) -> Result<(), DbErr>
                         .not_null()
                         .unique_key(),
                 )
-                .col(ColumnDef::new(WardrobeItems::DisplayName).text().null())
+                .col(large_text(manager.get_database_backend(), WardrobeItems::DisplayName).null())
                 .col(
                     utc_timestamp(manager, WardrobeItems::CreatedAt)
                         .not_null()
@@ -542,22 +522,14 @@ async fn create_texture_library_rounds(manager: &SchemaManager<'_>) -> Result<()
                         .big_integer()
                         .not_null(),
                 )
-                .col(
-                    ColumnDef::new(TextureLibraryRounds::Origin)
-                        .string_len(24)
-                        .not_null(),
-                )
+                .col(short_text("origin", 24).not_null())
                 .col(
                     ColumnDef::new(TextureLibraryRounds::RoundNo)
                         .big_integer()
                         .not_null()
                         .default(1),
                 )
-                .col(
-                    ColumnDef::new(TextureLibraryRounds::Status)
-                        .string_len(16)
-                        .not_null(),
-                )
+                .col(binary_key(manager.get_database_backend(), "status", 16).not_null())
                 .col(
                     utc_timestamp(manager, TextureLibraryRounds::SubmittedAt)
                         .null()
@@ -574,9 +546,11 @@ async fn create_texture_library_rounds(manager: &SchemaManager<'_>) -> Result<()
                         .null(),
                 )
                 .col(
-                    ColumnDef::new(TextureLibraryRounds::ReviewNote)
-                        .text()
-                        .null(),
+                    large_text(
+                        manager.get_database_backend(),
+                        TextureLibraryRounds::ReviewNote,
+                    )
+                    .null(),
                 )
                 .col(
                     utc_timestamp(manager, TextureLibraryRounds::CreatedAt)
