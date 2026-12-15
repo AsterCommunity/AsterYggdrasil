@@ -7,7 +7,7 @@ use crate::db::repository::{background_task_repo, user_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState, TaskRuntimeState};
 use crate::services::ops::audit;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_utils::numbers::i64_to_i32;
 use aster_yggdrasil_model::entities::{background_task, user};
 use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatus};
@@ -32,11 +32,13 @@ pub(crate) struct AdminTaskCleanupFilters {
 
 pub(crate) async fn list_tasks_paginated_for_admin(
     state: &(impl DatabaseRuntimeState + RuntimeConfigRuntimeState),
-    limit: u64,
+    limit: PageLimit,
     filters: AdminTaskListFilters,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<TaskInfo, DateTimeIdCursor>> {
-    let limit = limit.clamp(1, state.runtime_config().operations().task_list_max_limit);
+    let limit = limit
+        .at_most(state.runtime_config().operations().task_list_max_limit)
+        .get();
     tracing::debug!(
         limit,
         kind = ?filters.kind,
