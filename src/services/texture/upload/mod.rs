@@ -452,7 +452,13 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async move |txn, effects| -> crate::errors::Result<Option<BoundTextureCollection>> {
-            crate::db::repository::account_profile_repo::lock_by_id(txn, owner_id).await?;
+            // The scanned owner was purged since the scan, with its assets: nothing to collect.
+            if crate::db::repository::account_profile_repo::lock_by_id(txn, owner_id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
             // The scan snapshot may be stale (model changed, asset deleted);
             // the fingerprint is derived from the locked row.
             let Some(texture) = minecraft_texture_repo::lock_by_id(txn, scanned_texture_id).await?
@@ -609,17 +615,15 @@ where
     for attempt in 0..8 {
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
-            async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                // Every account path creates its account_profiles row in the account's own
-                // transaction: a missing row is an inconsistent database, not a missing user.
-                let owner = crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
-                    .await?
-                    .ok_or_else(|| {
-                        tracing::error!(user_id, "account has no account_profiles row");
-                        AsterError::internal_error(format!(
-                            "account #{user_id} has no account_profiles row"
-                        ))
-                    })?;
+            async |txn| -> crate::errors::Result<Option<minecraft_texture_repo::TextureAsset>> {
+                // No profile row: the uploader's account was deleted and purged while the
+                // upload ran. `None` is answered below with `InvalidToken`, as
+                // `authenticate_texture_access` answers a token that is no longer live.
+                let Some(owner) =
+                    crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?
+                else {
+                    return Ok(None);
+                };
                 let now = state.clock().now(&owner)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
@@ -642,7 +646,7 @@ where
                     {
                         return Err(AsterError::record_not_found("wardrobe entry disappeared"));
                     }
-                    return Ok(existing);
+                    return Ok(Some(existing));
                 }
                 let blob = match crate::db::repository::texture_blob_repo::find_active_by_hash(
                     txn,
@@ -680,7 +684,7 @@ where
                 )
                 .await?;
                 wardrobe_item_repo::create(txn, &texture, input.display_name, now).await?;
-                Ok(texture)
+                Ok(Some(texture))
             },
         )
         .await;
@@ -708,5 +712,7 @@ where
     // Re-read/claim only this immutable generation, even after an ambiguous
     // commit. A committed asset holds a ref and therefore prevents cleanup.
     cleanup_texture_blob_if_unreferenced(state, reserved.id, cleanup_reason).await;
-    outcome.map_err(TextureError::from)
+    outcome
+        .map_err(TextureError::from)?
+        .ok_or_else(|| TextureError::new(TextureErrorKind::InvalidToken))
 }

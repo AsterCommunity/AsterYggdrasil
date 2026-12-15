@@ -6,8 +6,9 @@ use serde::Serialize;
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{account_profile_repo, user_ban_repo};
 use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, PermissionRegistryRuntimeState};
+use crate::runtime::{AccountRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch, PageLimit};
+use aster_forge_auth::AccountId;
 use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::entities::{user_ban, user_ban_event};
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
@@ -286,7 +287,7 @@ pub async fn create_user_ban<S>(
     input: CreateUserBanInput,
 ) -> Result<UserBanInfo>
 where
-    S: DatabaseRuntimeState + PermissionRegistryRuntimeState,
+    S: AccountRuntimeState + DatabaseRuntimeState + PermissionRegistryRuntimeState,
 {
     if let Some(starts_at) = input.starts_at {
         validate_time_range(starts_at, input.expires_at)?;
@@ -317,11 +318,31 @@ where
         // scope serialize here instead of both passing the duplicate-scope
         // check and stacking two effective bans the revoke path cannot
         // fully lift.
-        let target = account_profile_repo::lock_by_id(txn, input.target_user_id)
-            .await?
-            .ok_or_else(|| {
-                AsterError::record_not_found(format!("user #{}", input.target_user_id))
-            })?;
+        let Some(target) = account_profile_repo::lock_by_id(txn, input.target_user_id).await?
+        else {
+            // Only a live account without its profile row breaks the invariant; an unknown id
+            // and a purged account have no row to ban.
+            if state
+                .accounts()
+                .accounts()
+                .find_in(txn, AccountId::new(input.target_user_id))
+                .await?
+                .is_some()
+            {
+                tracing::error!(
+                    user_id = input.target_user_id,
+                    "live account has no account_profiles row"
+                );
+                return Err(AsterError::internal_error(format!(
+                    "live account #{} has no account_profiles row",
+                    input.target_user_id
+                )));
+            }
+            return Err(AsterError::record_not_found(format!(
+                "user #{}",
+                input.target_user_id
+            )));
+        };
         let now = state.clock().now(&target)?;
         // A ban without a start starts at the reading under the target's lock.
         let starts_at = input.starts_at.unwrap_or(now);
@@ -389,7 +410,17 @@ where
         // the ban so the patch decision serializes against concurrent
         // revokes/patches instead of racing them.
         let stale = user_ban(txn, ban_id).await?;
-        account_profile_repo::lock_by_id(txn, stale.user_id).await?;
+        // The account's purge deletes its profile row, and the ban with it (ON DELETE
+        // CASCADE): a purge that committed since the read leaves no ban to act on.
+        if account_profile_repo::lock_by_id(txn, stale.user_id)
+            .await?
+            .is_none()
+        {
+            return Err(AsterError::record_not_found_code(
+                AsterErrorCode::UserBanNotFound,
+                format!("user ban {ban_id}"),
+            ));
+        }
         let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
             .await?
             .ok_or_else(|| {
@@ -407,9 +438,6 @@ where
             ));
         }
 
-        // Lock the target user before the duplicate-scope recheck so two
-        // concurrent patches serialize (same invariant as the create path).
-        account_profile_repo::lock_by_id(txn, ban.user_id).await?;
         let previous_scopes = ban_scopes(&ban)?;
         let next_scopes = match input.scopes {
             Some(scopes) => normalize_scopes(state.permission_registry(), scopes)?,
@@ -543,7 +571,17 @@ where
         // order, so a patch racing a revoke either completes before it or
         // sees the revoked row.
         let stale = user_ban(txn, ban_id).await?;
-        account_profile_repo::lock_by_id(txn, stale.user_id).await?;
+        // The account's purge deletes its profile row, and the ban with it (ON DELETE
+        // CASCADE): a purge that committed since the read leaves no ban to act on.
+        if account_profile_repo::lock_by_id(txn, stale.user_id)
+            .await?
+            .is_none()
+        {
+            return Err(AsterError::record_not_found_code(
+                AsterErrorCode::UserBanNotFound,
+                format!("user ban {ban_id}"),
+            ));
+        }
         let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
             .await?
             .ok_or_else(|| {

@@ -482,7 +482,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 
-async fn publish_public_texture(
+pub(super) async fn publish_public_texture(
     state: &crate::runtime::AppState,
     owner: i64,
     root: &std::path::Path,

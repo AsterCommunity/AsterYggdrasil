@@ -219,9 +219,16 @@ where
                 }
             };
             let txn = held.auth().transaction();
+            // Forge holds the live account: a live account always has its profile row, so a
+            // missing one is an inconsistent database, not a missing user.
             let profile = account_profile_repo::lock_by_id(&txn, id)
                 .await?
-                .ok_or_else(|| AsterError::record_not_found(format!("user #{id}")))?;
+                .ok_or_else(|| {
+                    tracing::error!(user_id = id, "live account has no account_profiles row");
+                    AsterError::internal_error(format!(
+                        "live account #{id} has no account_profiles row"
+                    ))
+                })?;
             let role_change = input.role.is_some() || input.operator_scopes.is_some();
             let new_role = if role_change {
                 let existing_scopes = user_operator_scope_repo::list_for_user(&txn, id).await?;

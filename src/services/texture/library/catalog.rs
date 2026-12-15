@@ -171,7 +171,14 @@ where
             // and a private source must not yield a wardrobe copy that
             // shares its storage key. Copy from the locked model, not the
             // stale snapshot.
-            crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
+            // The caller's account was deleted and purged while the request ran: answer as the
+            // session check answers an account without its profile row.
+            if crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
+                .await?
+                .is_none()
+            {
+                return Err(AsterError::auth_token_invalid("the account has no profile"));
+            }
             let source = minecraft_texture_repo::lock_by_id(txn, source.id)
                 .await?
                 .filter(|locked| locked.visibility == MinecraftTextureVisibility::Public)
