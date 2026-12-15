@@ -12,7 +12,7 @@
 			"inviteEmail": "Invited email",
 			"sendInvitation": "Send invitation",
 			"invitationCreated": "Invitation created",
-			"inviteNeedsMail": "Configure mail delivery to invite users: an invitation is sent by mail only.",
+			"inviteNeedsMail": "Configure mail delivery and the public site URL to invite users: an invitation is sent by mail only.",
 			"invitationMailed": "Its link was mailed to {{email}}.",
 			"invitationsTitle": "Invitation management",
 			"invitationsDescription": "Review invitation records, or revoke invitations that are still pending.",

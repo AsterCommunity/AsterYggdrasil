@@ -41,9 +41,10 @@ export function InviteUserDialog({
 	onSubmit,
 }: InviteUserDialogProps) {
 	const { t } = useTranslation();
-	// An invitation is only a mail: without mail delivery the server refuses it.
-	const mailDeliveryConfigured = useFrontendConfigStore(
-		(state) => state.mailDeliveryConfigured,
+	// An invitation is only a mailed link: without mail delivery and a public site URL the
+	// server refuses it.
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
 	);
 	const emailErrorId = "invite-user-email-error";
 
@@ -84,7 +85,7 @@ export function InviteUserDialog({
 							</p>
 						) : null}
 					</div>
-					{mailDeliveryConfigured ? null : (
+					{mailLinksAvailable ? null : (
 						<p className="text-sm text-muted-foreground">
 							{t("admin.users.inviteNeedsMail")}
 						</p>
@@ -114,7 +115,7 @@ export function InviteUserDialog({
 							type="submit"
 							loading={inviting}
 							icon="EnvelopeSimple"
-							disabled={!mailDeliveryConfigured}
+							disabled={!mailLinksAvailable}
 						>
 							{t("admin.users.sendInvitation")}
 						</LoadingButton>

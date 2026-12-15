@@ -16,9 +16,9 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Everyone signs in again**, in the panel and in every launcher. Earlier panel sessions and launcher tokens no longer work.
 - **Pending links are void.** Activation, password reset and email change links mailed before the upgrade stop working, and such mails not sent yet are dropped; request new ones. A pending email change is dropped: change the address again. An account still awaiting activation asks for a new activation mail.
 - **Unaccepted invitations are voided on upgrade.** Their unsent mails are dropped too. Administrators re-send them.
-- **Invitations are mailed only.** The invitation link goes to the invited address and nowhere else; the admin panel no longer shows a link to copy. Without mail delivery configured, inviting is refused (`mail.not_configured`): configure mail before inviting.
+- **Invitations are mailed only.** The invitation link goes to the invited address and nowhere else; the admin panel no longer shows a link to copy. Without mail delivery (`mail.not_configured`) or `public_site_url` (`config.public_site_url_required`), inviting is refused: configure both before inviting.
 - **Invited accounts start with a proven address.** Only the mail to the address carried the link, so accepting it proves the address.
-- **Mailed links need the public site URL.** Activation, reset, email change and invitation links point at the configured `public_site_url` the request names, with their secret in the URL's fragment (`#token=…`). Without `public_site_url`, these flows answer `config.public_site_url_required`.
+- **Mailed links need the public site URL.** Activation, reset, email change and invitation links point at the configured `public_site_url` the request names, with their secret in the URL's fragment (`#token=…`). Without `public_site_url`, these flows answer `500 config.public_site_url_required`.
 - **External sign-ins in progress restart.**
 - **Usernames are lowercase.** `CarolCrafts` and `carolcrafts` are the same name; both sign in.
 - **Activation takes the password.** The activation link opens a page that asks for the account's password and signs in.

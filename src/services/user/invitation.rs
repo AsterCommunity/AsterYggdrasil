@@ -112,14 +112,15 @@ fn sign_in_again() -> AsterError {
 
 /// Invites `email`, `actor` acting: any pending invitation to the address is revoked, and the
 /// new one's link is mailed to the address and nowhere else. The address must pass the local
-/// email policy, and mail delivery must be configured: an invitation is only a mail.
+/// email policy, and mail delivery and a public site URL must be configured: an invitation is
+/// only a mailed link.
 ///
 /// # Errors
 ///
-/// `mail.not_configured` without mail delivery; a malformed or refused address;
-/// `auth.email_exists` for an address a live account has; 429 while the address's invitation
-/// mails are used up; `auth.sign_in_again` when the administrator's session ended; 403 for a
-/// refusal; `config.public_site_url_required` without a public origin.
+/// `mail.not_configured` (503) without mail delivery; `config.public_site_url_required` (400)
+/// without a public site URL; a malformed or refused address; `auth.email_exists` for an
+/// address a live account has; 429 while the address's invitation mails are used up;
+/// `auth.sign_in_again` when the administrator's session ended; 403 for a refusal.
 pub async fn issue_invitation<S>(
     state: &S,
     actor: Actor<'_>,
@@ -133,6 +134,19 @@ where
     if !state.runtime_config().mail_settings().is_configured() {
         return Err(AsterError::mail_not_configured(
             "configure mail delivery before inviting: an invitation is only a mail",
+        ));
+    }
+    // An administrator's request that needs the site configured first: a 400 naming the setting,
+    // as enabling passkeys answers, not the 500 of a user's request.
+    if state
+        .runtime_config()
+        .public_site_origins()
+        .as_slice()
+        .is_empty()
+    {
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::ConfigPublicSiteUrlRequired,
+            "configure public_site_url before inviting: the invitation's link points at it",
         ));
     }
     let email = NormalizedEmail::parse(email.trim())

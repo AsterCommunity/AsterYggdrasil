@@ -25,11 +25,11 @@ function renderDialog(
 
 describe("InviteUserDialog", () => {
 	afterEach(() => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: true });
+		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 	});
 
 	it("says where the link went and offers no link to copy", () => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: true });
+		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 		renderDialog(createAdminInvitation());
 
 		expect(screen.getByText("Invitation created")).toBeInTheDocument();
@@ -46,13 +46,13 @@ describe("InviteUserDialog", () => {
 		).toBeEnabled();
 	});
 
-	it("refuses to send without mail delivery", () => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+	it("refuses to send while a mailed link cannot go out", () => {
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
 		renderDialog();
 
 		expect(
 			screen.getByText(
-				"Configure mail delivery to invite users: an invitation is sent by mail only.",
+				"Configure mail delivery and the public site URL to invite users: an invitation is sent by mail only.",
 			),
 		).toBeInTheDocument();
 		expect(
