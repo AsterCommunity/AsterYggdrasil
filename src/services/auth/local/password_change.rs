@@ -3,6 +3,7 @@
 //! goes on with a new token pair; every other session and every reset link of the account ends,
 //! and Forge writes the audit entry in the same transaction.
 
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::flows::{PasswordChange, PasswordChangeRequest};
 use aster_forge_auth::sessions::PasswordChangeProof;
 use aster_forge_utils::net::ClientAddress;
@@ -19,6 +20,7 @@ use actix_web::HttpRequest;
 /// password policy checks it) and answers this session's new browser session.
 pub async fn change_password<S>(
     state: &S,
+    checked: SourceChecked,
     proof: &PasswordChangeProof,
     current: &str,
     new: &str,
@@ -42,7 +44,7 @@ where
         .change_password(state.accounts().sessions(), request, lifetimes, &info)
         .await?
     {
-        PasswordChange::Changed(issued) => PanelSession::issue(state, issued, lifetimes),
+        PasswordChange::Changed(issued) => PanelSession::issue(state, checked, issued, lifetimes),
         PasswordChange::WrongPassword => Err(AsterError::auth_invalid_credentials(
             "current password is incorrect",
         )),
