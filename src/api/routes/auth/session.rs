@@ -7,7 +7,7 @@ use crate::api::dto::{
 };
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
-use crate::runtime::AppState;
+use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::{auth::captcha, auth::local};
 use actix_web::http::header::{HeaderName, HeaderValue};
 use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};

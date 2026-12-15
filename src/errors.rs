@@ -190,6 +190,16 @@ impl AsterError {
         Self::public_error(StatusCode::INTERNAL_SERVER_ERROR, code, message)
     }
 
+    /// The answer of a request that needs to mail a link while no public site URL is configured:
+    /// the request is fine, the server's configuration is not, so a 500 naming the setting
+    /// (`config.public_site_url_required`), as before the adoption.
+    pub fn public_site_url_required() -> Self {
+        Self::internal_error_code(
+            AsterErrorCode::ConfigPublicSiteUrlRequired,
+            "public_site_url must be configured before a link can be mailed",
+        )
+    }
+
     /// Builds a public 503 error carrying a specific AsterErrorCode for
     /// temporarily unavailable services.
     pub fn service_unavailable_code(code: AsterErrorCode, message: impl Into<String>) -> Self {
@@ -594,8 +604,9 @@ impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
 
 /// Forge's account flows, by variant: a product hook's own error comes back as it was, the
 /// stores' database failures keep Forge's outcome classification, a busy password worker asks the
-/// client to retry, a new address taken meanwhile is the address-exists answer, and everything
-/// else (a corrupt row, a refused key, a flow Yggdrasil never switches off) is internal.
+/// client to retry, a new address taken meanwhile is the address-exists answer, a link to mail
+/// without a public origin is the 500 "public site URL required" answer, and everything else (a
+/// corrupt row, a refused key, a flow Yggdrasil never switches off) is internal.
 impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
     fn from(value: aster_forge_auth::flows::FlowError<AsterError>) -> Self {
         use aster_forge_audit::AuditLogStoreError;
@@ -607,7 +618,6 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
         match value {
             FlowError::Hook(error) => error,
             FlowError::Accounts(error) => Self::from(error),
-            FlowError::Tasks(error) => Self::from(error),
             FlowError::Tokens(VerificationStoreError::Database(error))
             | FlowError::Cooldowns(CooldownStoreError::Database(error))
             | FlowError::Outbox(
@@ -619,16 +629,15 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
                 | AuditLogStoreError::AfterInsert(StampError::Database(error)),
             )
             | FlowError::Database(error) => Self::from(error),
+            // The account purge queued with a deletion: the task store's own mapping.
+            FlowError::Tasks(error) => Self::from(error),
+            FlowError::NoPublicOrigin => Self::public_site_url_required(),
             FlowError::PasswordWork(PasswordWorkError::Busy) => {
                 Self::runtime_unavailable_retryable(value.to_string())
             }
             FlowError::AddressTakenMeanwhile => Self::validation_error_code(
                 crate::api::error_code::AsterErrorCode::AuthEmailExists,
                 "email already in use",
-            ),
-            FlowError::NoPublicOrigin => Self::validation_error_code(
-                crate::api::error_code::AsterErrorCode::ConfigPublicSiteUrlRequired,
-                "public_site_url must be configured before sending account mail",
             ),
             FlowError::Tokens(_)
             | FlowError::Cooldowns(_)
