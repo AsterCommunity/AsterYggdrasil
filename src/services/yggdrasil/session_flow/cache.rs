@@ -1,6 +1,6 @@
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
-use aster_forge_cache::{CacheExt, CacheGroup, GroupFill, GroupLookup};
+use aster_forge_cache::{CacheExt, CacheGroup, FillOutcome, GroupFill, GroupLookup};
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_session_forward_server};
 use aster_yggdrasil_protocol::{YggdrasilProfile, YggdrasilProfileProperty};
 use serde::{Deserialize, Serialize};
@@ -98,7 +98,7 @@ pub(super) async fn fill_profile_properties<S>(
     state: &S,
     fill: GroupFill,
     properties: &[YggdrasilProfileProperty],
-) -> bool
+) -> FillOutcome
 where
     S: CacheRuntimeState,
 {
@@ -283,7 +283,10 @@ mod tests {
                 .lookup::<Vec<YggdrasilProfileProperty>>(group, "leaf")
                 .await;
             assert!(lookup.value.is_none());
-            assert!(fill_profile_properties(&state, lookup.fill, &properties).await);
+            assert_eq!(
+                fill_profile_properties(&state, lookup.fill, &properties).await,
+                FillOutcome::Stored
+            );
         }
 
         let before = state
@@ -292,8 +295,9 @@ mod tests {
             .await;
         invalidate_profile_properties(&state, 7).await;
 
-        assert!(
-            !fill_profile_properties(&state, before.fill, &properties).await,
+        assert_eq!(
+            fill_profile_properties(&state, before.fill, &properties).await,
+            FillOutcome::NotStored,
             "a fill from before the invalidation must store nothing"
         );
         let after = state

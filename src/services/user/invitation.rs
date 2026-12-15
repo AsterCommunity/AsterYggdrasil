@@ -117,8 +117,8 @@ fn sign_in_again() -> AsterError {
 ///
 /// # Errors
 ///
-/// `mail.not_configured` (503) without mail delivery; `config.public_site_url_required` (400)
-/// without a public site URL; a malformed or refused address; `auth.email_exists` for an
+/// 503 while the server cannot mail the link: `mail.not_configured` without mail delivery,
+/// `config.public_site_url_required` without a public site URL; a malformed or refused address; `auth.email_exists` for an
 /// address a live account has; 429 while the address's invitation mails are used up;
 /// `auth.sign_in_again` when the administrator's session ended; 403 for a refusal.
 pub async fn issue_invitation<S>(
@@ -136,15 +136,15 @@ where
             "configure mail delivery before inviting: an invitation is only a mail",
         ));
     }
-    // An administrator's request that needs the site configured first: a 400 naming the setting,
-    // as enabling passkeys answers, not the 500 of a user's request.
+    // A missing piece of the server's mail setup answers as a missing mail configuration does
+    // (`mail.not_configured`, 503, as before the adoption), with its own code.
     if state
         .runtime_config()
         .public_site_origins()
         .as_slice()
         .is_empty()
     {
-        return Err(AsterError::validation_error_code(
+        return Err(AsterError::service_unavailable_code(
             AsterErrorCode::ConfigPublicSiteUrlRequired,
             "configure public_site_url before inviting: the invitation's link points at it",
         ));

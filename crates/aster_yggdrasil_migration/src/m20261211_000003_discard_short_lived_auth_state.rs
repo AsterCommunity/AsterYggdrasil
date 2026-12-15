@@ -30,7 +30,6 @@
 
 use aster_forge_auth::external::store::legacy;
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::ConnectionTrait as _;
 
 /// The legacy tables dropped without a Forge helper (Forge has no legacy mapping for them).
 pub(crate) const DROPPED: [&str; 2] = ["auth_sessions", "contact_verification_tokens"];

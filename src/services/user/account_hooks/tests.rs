@@ -1,3 +1,4 @@
+use crate::runtime::AccountRuntimeState as _;
 use aster_forge_auth::accounts::lifecycle::{AccountEvent, AdminAction};
 use aster_yggdrasil_model::types::audit::AuditAction;
 
@@ -96,6 +97,7 @@ async fn the_last_administrator_is_neither_deleted_nor_disabled() {
     use aster_forge_validation::email::NormalizedEmail;
     use aster_yggdrasil_model::types::user::UserRole;
 
+    use crate::runtime::AccountRuntimeState as _;
     use crate::runtime::test_support::{TEST_ACCOUNT_PASSWORD, create_account, setup_state};
 
     let state = setup_state().await;

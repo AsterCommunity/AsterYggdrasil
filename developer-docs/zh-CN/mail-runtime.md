@@ -89,17 +89,10 @@ mail::outbox::enqueue(...)
 
 ## Runtime 集成
 
-`mail-outbox-dispatch` 是 `SystemRuntimeTaskKind::MailOutboxDispatch`，presentation code 是 `runtime_task_mail_outbox_dispatch`。
-
-注册点：
-
-- `src/services/task_service/runtime.rs`
-- `src/services/task_service/types.rs`
-- `src/runtime/tasks.rs`
-- `frontend-panel/src/lib/presentation.ts`
-
-它由 Forge runtime lease 和 scheduled task catalog 协调，只有拿到 lease 的实例会执行本轮
-dispatch。邮件投递是外部副作用，不能绕过这层多实例保护。
+邮件投递跑在 AsterForge 的邮件 outbox 组件(`mail_outbox`)上，不是后台任务。消费任务的角色在
+`src/services/mail/outbox_runtime.rs` 里挂载它,`src/services/mail/outbox.rs` 的 `OutboxMailHandler`
+发送每一条被认领的记录。Forge 的 outbox store 每次只把一条记录交给一个认领它的实例，所以多个实例可以同时投递。邮件投递是外部
+副作用，不要绕过 outbox 直接发送。
 
 ## Admin action 和 OpenAPI
 

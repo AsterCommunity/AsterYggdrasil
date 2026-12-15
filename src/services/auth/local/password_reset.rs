@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 
 use super::activation::request_refused;
 use super::session::{AuthTokenResponse, PanelSession};
-use crate::errors::{AsterError, Result};
+use crate::errors::Result;
 use crate::runtime::SharedRuntimeState;
 use crate::services::ops::audit::AuditRequestInfo;
 use actix_web::HttpRequest;
@@ -40,10 +40,6 @@ pub struct PasswordResetResponse {
 
 /// The answer to a reset's confirmation.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one outcome per request, moved straight into the response"
-)]
 pub enum PasswordResetOutcome {
     /// The password is set and the account signed in, restricted to reviewing its access.
     SignedIn(PanelSession),

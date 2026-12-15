@@ -7,6 +7,7 @@ use crate::config::cors::{
     CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED, CORS_MAX_AGE_SECS,
 };
 use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::snapshot;
 
 #[test]
@@ -113,4 +114,20 @@ fn the_write_checks_refuse_credentials_with_a_wildcard() {
             .normalize_value(&wildcard, CORS_ALLOW_CREDENTIALS.key(), "false")
             .is_ok()
     );
+}
+
+/// The site's own public origins reach the policy, so its pages pass whatever CORS admits.
+#[test]
+fn the_public_site_origins_reach_the_policy() {
+    let public_site_url = (PUBLIC_SITE_URL.key(), r#"["https://panel.example.com"]"#);
+    for values in [
+        snapshot(&[public_site_url]),
+        snapshot(&[public_site_url, (CORS_ENABLED.key(), "true")]),
+    ] {
+        let policy = build_cors_policy(&values).unwrap();
+        assert_eq!(
+            policy.public_origins.as_slice(),
+            ["https://panel.example.com".to_owned()]
+        );
+    }
 }

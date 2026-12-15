@@ -34,11 +34,13 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_background_task_dispatch_idle_max_interval_secs_label", "settings_item_background_task_dispatch_idle_max_interval_secs_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
         .described("Maximum idle backoff interval for background task dispatch loops");
-    /// Maximum number of generic background tasks processed concurrently.
+    /// How many background tasks of a lane run at once: at most this many in each process, and
+    /// at most this many across the cluster (the lane's claim counts the running tasks under its
+    /// lock), as earlier releases ran them.
     pub const BACKGROUND_TASK_MAX_CONCURRENCY: Bounded<Positive> = ("background_task_max_concurrency", Bounded::new::<4>)
         .i18n("settings_item_background_task_max_concurrency_label", "settings_item_background_task_max_concurrency_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
-        .described("Maximum number of generic background tasks processed concurrently");
+        .described("Maximum number of background tasks run at once, in each process and across the cluster");
     /// Days a finished background task is kept; 0 keeps them forever. Forge's task queue
     /// upkeep reads it on every run.
     pub const TASK_RETENTION_DAYS: RetentionDays = ("task_retention_days", RetentionDays::new::<1>)
@@ -65,7 +67,7 @@ pub struct RuntimeOperationsPolicy {
     pub background_task_dispatch_interval_secs: u64,
     /// The longest wait between dispatch passes while idle, in seconds.
     pub background_task_dispatch_idle_max_interval_secs: u64,
-    /// Tasks run at once by one process.
+    /// Tasks of a lane run at once, in each process and across the cluster.
     pub background_task_max_concurrency: usize,
     /// The largest page of the admin task list.
     pub task_list_max_limit: u64,
