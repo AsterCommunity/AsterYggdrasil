@@ -8,7 +8,7 @@ use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::utils::OUTBOUND_HTTP_USER_AGENT;
-use aster_forge_api::{CursorPage, NullablePatch, StringIdCursor};
+use aster_forge_api::{CursorPage, NullablePatch, PageLimit, StringIdCursor};
 use aster_forge_external_auth::provider::microsoft::{
     normalize_microsoft_tenant_input, normalize_microsoft_tenant_or_issuer_url,
 };
@@ -396,10 +396,10 @@ pub async fn list_public_providers(
 }
 
 /// Cursor-paginated variant of [`list_public_providers`], ordered by
-/// `(display_name, id)`; the repository clamps `limit` to 1..=100.
+/// `(display_name, id)`; `limit` is the handler's page size.
 pub async fn list_public_providers_paginated(
     state: &impl SharedRuntimeState,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<ExternalAuthPublicProvider, StringIdCursor>> {
     let page = external_auth_provider_repo::find_enabled_cursor(
@@ -434,11 +434,11 @@ pub async fn list_public_providers_by_kind(
 }
 
 /// Cursor-paginated variant of [`list_public_providers_by_kind`], ordered by
-/// `(display_name, id)`; the repository clamps `limit` to 1..=100.
+/// `(display_name, id)`; `limit` is the handler's page size.
 pub async fn list_public_providers_by_kind_paginated(
     state: &impl SharedRuntimeState,
     provider_kind: ExternalAuthProviderKind,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<ExternalAuthPublicProvider, StringIdCursor>> {
     let page = external_auth_provider_repo::find_enabled_by_kind_cursor(
@@ -463,11 +463,10 @@ pub async fn list_public_providers_by_kind_paginated(
 }
 
 /// Cursor-paginated admin listing of every configured provider, including
-/// disabled ones, ordered by `(display_name, id)`; `limit` is clamped to
-/// 1..=100. Kinds without a registered driver are excluded.
+/// disabled ones, ordered by `(display_name, id)`; `limit` is the handler's page size. Kinds without a registered driver are excluded.
 pub async fn list_admin_providers(
     state: &impl SharedRuntimeState,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<AdminExternalAuthProviderInfo, StringIdCursor>> {
     let page = external_auth_provider_repo::find_cursor(

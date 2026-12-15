@@ -10,7 +10,6 @@ use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local::AuthUserInfo;
-use crate::services::auth::request::BrowserHeaders;
 use crate::services::{auth::external, auth::local};
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};
@@ -22,6 +21,7 @@ use aster_forge_api::{CursorPage, DateTimeIdCursor, StringIdCursor};
 use aster_forge_auth::browser::RequestSourceMode;
 use aster_forge_auth::cookies::{CookieHeaders, CookieIntent, CookieTransport};
 use aster_forge_auth::external::store::Unlink;
+use aster_forge_middleware::browser::BrowserHeaders;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::{Deserialize, Serialize};
 
@@ -609,7 +609,8 @@ impl<'r> FlowCookies<'r> {
     /// An internal error without the request's origin (the client-address middleware is
     /// missing).
     fn of(state: &AppState, req: &'r HttpRequest) -> Result<Self> {
-        let headers = BrowserHeaders::of(req)?;
+        let headers = BrowserHeaders::from_actix(req)
+            .map_err(|missing| AsterError::internal_error(missing.to_string()))?;
         let transport = state
             .accounts()
             .browser(state.runtime_config())

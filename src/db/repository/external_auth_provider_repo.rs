@@ -7,14 +7,13 @@ use sea_orm::{
 };
 
 use crate::errors::{AsterError, Result};
-use aster_forge_api::{CursorPage, StringIdCursor};
+use aster_forge_api::{CursorPage, PageLimit, StringIdCursor};
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::external_auth_provider::{
     self, Entity as ExternalAuthProvider,
 };
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
-use std::num::NonZeroU64;
 
 /// A page of providers, ordered by `(display_name, id)`.
 pub type ProviderPage = CursorPage<external_auth_provider::Model, StringIdCursor>;
@@ -52,12 +51,12 @@ pub async fn find_by_ids(
 /// Paginates providers restricted to the registry's supported kinds, ordered by display name
 /// ascending.
 ///
-/// `limit` is clamped to 1..=100; `after` is the `(display_name, id)` cursor of the last item
-/// of the previous page. The page carries the filtered total and a next cursor, which is absent
+/// `limit` is the handler's page size (its endpoint's maximum already applied); `after` is the
+/// `(display_name, id)` cursor of the last item of the previous page. The page carries the filtered total and a next cursor, which is absent
 /// on the last page.
 pub async fn find_cursor(
     db: &DatabaseConnection,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
     supported_kinds: impl IntoIterator<Item = ExternalAuthProviderKind>,
 ) -> Result<ProviderPage> {
@@ -69,10 +68,9 @@ pub async fn find_cursor(
 async fn fetch_display_name_cursor(
     db: &DatabaseConnection,
     base: sea_orm::Select<ExternalAuthProvider>,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<ProviderPage> {
-    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let total = base.clone().count(db).await.map_err(AsterError::from)?;
 
     let mut query = base;
@@ -91,7 +89,7 @@ async fn fetch_display_name_cursor(
     let items = query
         .order_by_asc(external_auth_provider::Column::DisplayName)
         .order_by_asc(external_auth_provider::Column::Id)
-        .limit(limit.get().saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_err(AsterError::from)?;
@@ -135,7 +133,7 @@ pub async fn find_enabled(db: &DatabaseConnection) -> Result<Vec<external_auth_p
 /// as [`find_cursor`].
 pub async fn find_enabled_cursor(
     db: &DatabaseConnection,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
     supported_kinds: impl IntoIterator<Item = ExternalAuthProviderKind>,
 ) -> Result<ProviderPage> {
@@ -164,7 +162,7 @@ pub async fn find_enabled_by_kind(
 pub async fn find_enabled_by_kind_cursor(
     db: &DatabaseConnection,
     kind: ExternalAuthProviderKind,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<ProviderPage> {
     let base = ExternalAuthProvider::find()

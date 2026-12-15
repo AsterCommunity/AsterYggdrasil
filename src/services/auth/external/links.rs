@@ -1,7 +1,7 @@
 //! The external identities linked to an account (Forge's identity store): the account's list and
 //! an unlink under the account's lock. Expired sign-ins are Forge's upkeep (`ExternalStores::upkeep`).
 
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_auth::AccountId;
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::external::store::{ExternalIdentity, IdentityCursor, IdentityId, Unlink};
@@ -15,8 +15,8 @@ use crate::runtime::SharedRuntimeState;
 
 use super::ExternalAuthLinkInfo;
 
-/// The identities linked to `account`, oldest link first, `limit` per page (Forge clamps it to
-/// 1..=100), after `cursor` (the previous page's `next_cursor`). `total` counts the account's
+/// The identities linked to `account`, oldest link first, `limit` per page (the handler's; Forge
+/// cuts it to its own maximum), after `cursor` (the previous page's `next_cursor`). `total` counts the account's
 /// identities (at most one per provider), read with the page. An identity whose provider row is
 /// gone is left out of the page.
 ///
@@ -26,7 +26,7 @@ use super::ExternalAuthLinkInfo;
 pub async fn list_links_paginated(
     state: &impl SharedRuntimeState,
     account: i64,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<ExternalAuthLinkInfo, DateTimeIdCursor>> {
     let cursor = cursor.map(|(created_at, id)| IdentityCursor {
