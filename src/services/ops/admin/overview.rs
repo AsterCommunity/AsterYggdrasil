@@ -13,6 +13,7 @@ use crate::runtime::AppState;
 use crate::runtime::tasks::{SYSTEM_HEALTH_CHECK, YGGDRASIL_STORAGE_CONSISTENCY_CHECK};
 use crate::services::ops::audit::{self, AuditLogEntry};
 use crate::services::ops::health::{self, SystemInfoResponse};
+use aster_forge_api::PageLimit;
 use aster_forge_tasks::{
     ScheduledHealth, ScheduledSeverity, ScheduledTaskStatus, TaskFilter, TaskStatus,
 };
@@ -193,7 +194,11 @@ async fn count_tasks(state: &AppState, statuses: &[TaskStatus]) -> Result<u64> {
         statuses,
         ..TaskFilter::default()
     };
-    Ok(state.task_queue().list(&filter, 1, None).await?.total)
+    Ok(state
+        .task_queue()
+        .list(&filter, PageLimit::new(1, 1), None)
+        .await?
+        .total)
 }
 
 /// Aggregates everything the admin dashboard needs: platform counters,

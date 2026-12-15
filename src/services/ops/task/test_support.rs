@@ -1,5 +1,6 @@
 //! Helpers of the tests that read or run the product's task queue.
 
+use aster_forge_api::PageLimit;
 use aster_forge_tasks::{TaskEntry, TaskFilter, TaskView};
 
 use crate::runtime::AppState;
@@ -8,7 +9,7 @@ use crate::runtime::AppState;
 pub(crate) async fn tasks(state: &AppState) -> Vec<TaskView> {
     state
         .task_queue()
-        .list(&TaskFilter::default(), 1_000, None)
+        .list(&TaskFilter::default(), PageLimit::new(1_000, 1_000), None)
         .await
         .expect("the task list should read")
         .items
