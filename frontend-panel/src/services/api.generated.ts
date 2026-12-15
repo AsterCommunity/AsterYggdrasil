@@ -91,10 +91,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Streams every audit log entry matching the filters as a CSV file, newest first. The cursor
-         *     anchors of the filter query do not apply: the export has no pages.
-         */
+        /** Streams every audit log entry matching the filters as a CSV file, newest first. */
         get: operations["export_audit_logs"];
         put?: never;
         post?: never;
@@ -2790,16 +2787,6 @@ export interface components {
             action?: string | null;
             /** @description Optional inclusive lower time bound; RFC 3339 string. */
             after?: string | null;
-            /**
-             * Format: date-time
-             * @description Cursor: creation timestamp of the last entry on the previous page.
-             */
-            after_created_at?: string | null;
-            /**
-             * Format: int64
-             * @description Cursor: id of the last entry, used as a stable tie breaker.
-             */
-            after_id?: number | null;
             /** @description Optional inclusive upper time bound; RFC 3339 string. */
             before?: string | null;
             /**
@@ -3506,23 +3493,12 @@ export interface components {
              */
             user_id: number;
         };
-        /** @description Query-string filters for the admin audit log listing endpoint. */
+        /** @description Query-string filters of the admin audit log listing and its export. */
         AuditLogFilterQuery: {
             /** @description Only records of this audit action (wire string). */
             action?: string | null;
             /** @description Inclusive lower time bound, RFC 3339. */
             after?: string | null;
-            /**
-             * Format: date-time
-             * @description Cursor pagination anchor: creation timestamp of the last seen record.
-             */
-            after_created_at?: string | null;
-            /**
-             * Format: int64
-             * @description Cursor pagination anchor: ID of the last seen record, breaking
-             *     creation-timestamp ties.
-             */
-            after_id?: number | null;
             /** @description Inclusive upper time bound, RFC 3339. */
             before?: string | null;
             /**
@@ -7560,9 +7536,9 @@ export interface operations {
                 after?: string | null;
                 /** @description Optional inclusive upper time bound; RFC 3339 string. */
                 before?: string | null;
-                /** @description Cursor: creation timestamp of the last entry on the previous page. */
+                /** @description Cursor creation timestamp. */
                 after_created_at?: string | null;
-                /** @description Cursor: id of the last entry, used as a stable tie breaker. */
+                /** @description Cursor numeric id used as a stable tie breaker. */
                 after_id?: number | null;
             };
             header?: never;
@@ -7769,12 +7745,9 @@ export interface operations {
                 after?: string | null;
                 /** @description Inclusive upper time bound, RFC 3339. */
                 before?: string | null;
-                /** @description Cursor pagination anchor: creation timestamp of the last seen record. */
+                /** @description Cursor creation timestamp. */
                 after_created_at?: string | null;
-                /**
-                 * @description Cursor pagination anchor: ID of the last seen record, breaking
-                 *     creation-timestamp ties.
-                 */
+                /** @description Cursor numeric id used as a stable tie breaker. */
                 after_id?: number | null;
             };
             header?: never;
@@ -7852,13 +7825,6 @@ export interface operations {
                 after?: string | null;
                 /** @description Inclusive upper time bound, RFC 3339. */
                 before?: string | null;
-                /** @description Cursor pagination anchor: creation timestamp of the last seen record. */
-                after_created_at?: string | null;
-                /**
-                 * @description Cursor pagination anchor: ID of the last seen record, breaking
-                 *     creation-timestamp ties.
-                 */
-                after_id?: number | null;
             };
             header?: never;
             path?: never;
