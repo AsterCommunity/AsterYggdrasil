@@ -29,14 +29,15 @@ pub mod definitions;
 pub mod deployment;
 /// Static `[frontend]` section: app/landing serving roots and app URL helpers.
 pub mod frontend;
+/// The switches whose flows only work through mail, and their write checks against the SMTP
+/// settings.
+pub mod link_switches;
 /// Static config file discovery, loading, and default generation.
 pub mod loader;
 /// The email allowlist and blocklist for local accounts.
 pub mod local_email_policy;
 /// SMTP and mail-sending runtime configuration helpers.
 pub mod mail;
-/// The switches whose flows only work through mail, and their write checks against the SMTP
-/// settings.
 pub mod mail_only;
 /// Prometheus metrics runtime configuration helpers.
 pub mod metrics;

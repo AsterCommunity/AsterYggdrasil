@@ -73,5 +73,6 @@ Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot
 ## After you upgrade
 
 - Sign in again as an administrator and check the settings page.
+- **Set the public site URL** (`public_site_url`) if it is empty. Until then, registration activation, password reset and the like return a config error (`config.public_site_url_required`), and the server log shows an ERROR at startup naming the setting that needs it. The settings page refuses to turn on activation, or to clear the URL while activation is on.
 - Re-send pending invitations.
 - Tell users to sign in again in their launchers.

@@ -73,7 +73,9 @@ impl RuntimeConfig {
     ///
     /// Every stored value of a registered setting is checked as a write would check it (its
     /// type and its cross-field rules), and every derived value is built: a stored value that
-    /// is refused refuses startup, naming its key and the rule, never the value.
+    /// is refused refuses startup, naming its key and the rule, never the value. A link switch
+    /// stored on without a public site URL starts with an ERROR instead
+    /// ([`crate::config::link_switches`]).
     ///
     /// # Errors
     /// Returns a config error for the first stored value that is refused.
@@ -100,6 +102,8 @@ impl RuntimeConfig {
                     ))
                 })?;
         }
+        // Not refused: an administrator repairs it on the settings page (`link_switches`).
+        crate::config::link_switches::log_unreachable_links(&*config.values);
         Ok(config)
     }
 

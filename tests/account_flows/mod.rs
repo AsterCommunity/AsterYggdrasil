@@ -18,9 +18,15 @@ use aster_yggdrasil::runtime::AppState;
 /// ([`crate::common::BROWSER_ORIGIN`]): a mailed link points at it, and a flow that mails one
 /// refuses without it. The account flows take it at once, as a configuration reload would.
 pub async fn setup_site() -> AppState {
+    let state = crate::common::setup().await;
+    serve_site(&state);
+    state
+}
+
+/// Sets `state`'s public site URL to the test app's own origin, as [`setup_site`] does.
+pub fn serve_site(state: &AppState) {
     use aster_yggdrasil::runtime::AccountRuntimeState as _;
 
-    let state = crate::common::setup().await;
     state
         .runtime_config
         .values()
@@ -29,7 +35,6 @@ pub async fn setup_site() -> AppState {
             &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
         ));
     state.accounts().refresh_flow_policy(&state.runtime_config);
-    state
 }
 
 /// The password every account in these tests registers with.

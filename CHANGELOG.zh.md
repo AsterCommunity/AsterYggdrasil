@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 接受邀请创建的账号，邮箱状态为“假定”，而不是已确认。
   - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
   - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
-  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。
+  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。设置页在 `public_site_url` 为空时拒绝开启 `auth_register_activation_enabled`，在它开启时拒绝清空 `public_site_url`。已存有这种组合的站点仍能启动，服务器日志会输出一条写明该设置的 ERROR：升级后请设置公开站点地址；在此之前，注册激活、重置密码等会返回配置错误。
   - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
   - SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败，不再重试到次数用尽。
   - 管理概览中的活跃启动器令牌数，包含因档案改名而暂时失效的令牌：它们仍是有效会话。
