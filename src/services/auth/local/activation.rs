@@ -118,10 +118,7 @@ pub(super) fn request_refused(refused: RequestRefused) -> AsterError {
         RequestRefused::Malformed => {
             AsterError::validation_error("the username or address is malformed")
         }
-        RequestRefused::NoPublicOrigin => AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::ConfigPublicSiteUrlRequired,
-            "public_site_url must be configured before a link can be mailed",
-        ),
+        RequestRefused::NoPublicOrigin => AsterError::public_site_url_required(),
         RequestRefused::WorkerStopped => {
             AsterError::runtime_unavailable_retryable("the mail worker is not running")
         }
