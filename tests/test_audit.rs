@@ -790,6 +790,50 @@ async fn admin_can_list_filter_and_page_audit_logs() {
     assert_eq!(body["data"]["limit"], 200);
 }
 
+/// The listing reads its filters and its cursor from one query string, as two queries.
+#[actix_web::test]
+async fn admin_audit_logs_page_with_the_cursor_and_the_filters_together() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+    for value in ["First Title", "Second Title"] {
+        let req = crate::common::request::put()
+            .uri(&format!("/api/v1/admin/config/{}", BRANDING_TITLE.key()))
+            .insert_header(common::bearer_header(&token))
+            .set_json(serde_json::json!({ "value": value }))
+            .to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 200);
+    }
+
+    let page = |query: String| {
+        crate::common::request::get()
+            .uri(&format!(
+                "/api/v1/admin/audit-logs?action=config_update&limit=1{query}"
+            ))
+            .insert_header(common::bearer_header(&token))
+            .to_request()
+    };
+    let body: Value =
+        test::read_body_json(test::call_service(&app, page(String::new())).await).await;
+    assert_eq!(body["data"]["total"], 2);
+    let first = body["data"]["items"][0]["id"].as_i64().unwrap();
+    let cursor = &body["data"]["next_cursor"];
+    let query = format!(
+        "&after_created_at={}&after_id={}",
+        cursor["value"].as_str().unwrap().replace('+', "%2B"),
+        cursor["id"].as_i64().unwrap()
+    );
+
+    let body: Value = test::read_body_json(test::call_service(&app, page(query)).await).await;
+    let items = body["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "the second page holds the other update");
+    assert_eq!(
+        items[0]["action"], "config_update",
+        "the filter still applies"
+    );
+    assert_ne!(items[0]["id"].as_i64().unwrap(), first);
+}
+
 #[actix_web::test]
 async fn admin_task_cleanup_records_audit_log() {
     let state = common::setup().await;
