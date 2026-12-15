@@ -83,7 +83,7 @@ impl PanelSession {
     }
 
     /// A rotated session's answer.
-    pub(crate) const fn of(session: Answered<BrowserSession>, lifetimes: TokenLifetimes) -> Self {
+    pub(crate) fn of(session: Answered<BrowserSession>, lifetimes: TokenLifetimes) -> Self {
         Self {
             session,
             expires_in: lifetimes.access.as_secs(),
@@ -92,7 +92,7 @@ impl PanelSession {
 
     /// The account the session is of.
     #[must_use]
-    pub const fn account(&self) -> &Account {
+    pub fn account(&self) -> &Account {
         self.session.answer.account()
     }
 
