@@ -74,9 +74,7 @@ function publicPasskeyLoginEnabled(branding: PublicBranding | null): boolean {
 }
 
 /** Unknown (an older cached payload) offers the mail entry points, as before. */
-function publicMailLinksAvailable(
-	branding: PublicBranding | null,
-): boolean {
+function publicMailLinksAvailable(branding: PublicBranding | null): boolean {
 	if (!branding || !isRecord(branding)) return true;
 	return branding.mail_links_available !== false;
 }
@@ -209,9 +207,7 @@ function applyFrontendConfig(config: PublicFrontendConfig) {
 	applyBranding(branding);
 	return {
 		allowUserRegistration: normalizedConfig.branding.allow_user_registration,
-		mailLinksAvailable: publicMailLinksAvailable(
-			normalizedConfig.branding,
-		),
+		mailLinksAvailable: publicMailLinksAvailable(normalizedConfig.branding),
 		passkeyLoginEnabled: publicPasskeyLoginEnabled(normalizedConfig.branding),
 		branding,
 		captcha: normalizedConfig.captcha,

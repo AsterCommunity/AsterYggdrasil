@@ -225,3 +225,46 @@ async fn an_administrator_activates_an_account_awaiting_activation() {
     assert_eq!(again.status, 200, "nothing to do: {}", again.body);
     assert_eq!(again.body["data"]["email_standing"], "assumed");
 }
+
+/// Without a public site URL a mailed link has nowhere to point: a registration awaiting
+/// activation and a reset request answer 500 `config.public_site_url_required`, and the
+/// registration creates nothing (its name stays free).
+#[actix_web::test]
+async fn link_flows_without_a_public_site_url_answer_500_and_write_nothing() {
+    let state = crate::common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(app);
+    // Stored as before the settings page refused it (no public site URL).
+    state
+        .runtime_config
+        .values()
+        .apply(crate::common::system_config_model(
+            "auth_register_activation_enabled",
+            "true",
+        ));
+
+    let refused = register(&app, "pending_user", "pending@example.org").await;
+    assert_eq!(refused.status, 500, "{}", refused.body);
+    assert_eq!(refused.code(), "config.public_site_url_required");
+    assert!(refused.access.is_none());
+    assert!(
+        admin_view(&app, &admin, "pending_user").await.is_none(),
+        "no account"
+    );
+
+    let reset = post(
+        &app,
+        "/api/v1/auth/password/reset/request",
+        None,
+        json!({ "email": "admin@example.com" }),
+    )
+    .await;
+    assert_eq!(reset.status, 500, "{}", reset.body);
+    assert_eq!(reset.code(), "config.public_site_url_required");
+
+    // The name was never held: with the site configured, it registers.
+    super::serve_site(&state);
+    let registered = register(&app, "pending_user", "pending@example.org").await;
+    assert_eq!(registered.status, 200, "{}", registered.body);
+    assert_eq!(registered.body["data"]["requires_activation"], true);
+}
