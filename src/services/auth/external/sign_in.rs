@@ -166,6 +166,7 @@ pub async fn finish_login<S: SharedRuntimeState>(
             how,
             return_path,
         } => {
+            // FIXME(AsterForge#845): the callback's sign-in needs a source proof from the flow binding
             let session = issue_panel_session(
                 state,
                 &first_factor,
