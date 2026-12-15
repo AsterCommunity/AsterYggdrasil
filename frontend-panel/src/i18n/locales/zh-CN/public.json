@@ -327,7 +327,7 @@
 		"validationEmailInvalid": "请输入有效的邮箱地址。",
 		"validationPasswordRequired": "请输入密码。",
 		"validationCaptchaRequired": "请输入图形验证码。",
-		"validationPasswordLength": "密码长度需为 8-128 个字符。",
+		"validationPasswordLength": "密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）。",
 		"validationConfirmRequired": "请确认密码。",
 		"validationAcceptTerms": "请确认此账户用于 Aster 认证管理。",
 		"passwordStrength": "密码强度",

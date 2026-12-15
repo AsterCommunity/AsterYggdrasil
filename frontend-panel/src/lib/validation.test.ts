@@ -32,6 +32,13 @@ describe("validation schemas", () => {
 		expect(passwordSchema.safeParse("a".repeat(129)).success).toBe(false);
 	});
 
+	it("takes printable ASCII only, spaces included, as the server does", () => {
+		expect(passwordSchema.safeParse(" pass word ~").success).toBe(true);
+		expect(passwordSchema.safeParse("pässword-1").success).toBe(false);
+		expect(passwordSchema.safeParse("密码密码密码密码").success).toBe(false);
+		expect(passwordSchema.safeParse("pass\tword1").success).toBe(false);
+	});
+
 	it("validates password change boundaries", () => {
 		expect(
 			passwordChangeSchema.safeParse({

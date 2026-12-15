@@ -19,7 +19,6 @@ pub struct SetupReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: String,
     /// Administrator password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub password: String,
     /// Optional public site URL recorded during setup; the site default is
     /// used when omitted.
@@ -37,7 +36,6 @@ pub struct RegisterReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: String,
     /// Initial password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub password: String,
     /// Captcha challenge id issued by the captcha endpoint; required when the
     /// register flow enforces captcha.
@@ -87,7 +85,6 @@ pub struct PasswordResetConfirmReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
     pub token: String,
     /// Replacement password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub new_password: String,
 }
 
@@ -99,7 +96,6 @@ pub struct ChangePasswordReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
     pub current_password: String,
     /// Replacement password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub new_password: String,
 }
 
@@ -113,7 +109,6 @@ pub struct AcceptUserInvitationReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_username"))]
     pub username: String,
     /// Initial password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub password: String,
     /// Captcha challenge id issued by the captcha endpoint; required when the
     /// invitation flow enforces captcha.

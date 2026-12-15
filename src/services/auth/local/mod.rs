@@ -26,11 +26,11 @@ pub use registration::{
 };
 pub use session::{
     AuthSessionInfo, AuthTokenResponse, AuthTokenStatus, PanelSession,
-    cleanup_expired_auth_sessions, list_sessions_cursor, revoke_other_sessions, revoke_session,
+    list_sessions_cursor, revoke_other_sessions, revoke_session,
 };
 pub use shared::{
-    AuthUserInfo, auth_request_user_info, auth_user_info, validate_email, validate_password,
-    validate_username,
+    AuthUserInfo, auth_request_user_info, auth_user_info, new_password_error, password_rejected,
+    validate_email, validate_username,
 };
 pub(crate) use sign_in::{
     FactorRecheck, PasswordAdmission, RequestClient, access_review_pending, admit_password,
