@@ -68,6 +68,7 @@ type AdminConfigPath = OperationPath<"get_config">;
 type AdminExternalAuthProviderPath =
 	OperationPath<"admin_get_external_auth_provider">;
 type AdminRetryTaskPath = OperationPath<"admin_retry_task">;
+type AdminCancelTaskPath = OperationPath<"admin_cancel_task">;
 type AdminUserPath = OperationPath<"admin_get_user">;
 type AdminUserBanPath = OperationPath<"admin_get_user_ban">;
 type AdminTextureLibraryTagPath =
@@ -166,7 +167,6 @@ export const adminTaskService = {
 				limit: params.limit,
 				kind: params.kind,
 				status: params.status,
-				after_updated_at: params.after_updated_at,
 				after_id: params.after_id,
 			}),
 		),
@@ -177,6 +177,8 @@ export const adminTaskService = {
 		),
 	retry: (id: AdminRetryTaskPath["id"]) =>
 		api.post<OperationData<"admin_retry_task">>(`/admin/tasks/${id}/retry`),
+	cancel: (id: AdminCancelTaskPath["id"]) =>
+		api.post<OperationData<"admin_cancel_task">>(`/admin/tasks/${id}/cancel`),
 };
 
 export const adminTextureLibraryService = {

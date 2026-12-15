@@ -36,7 +36,7 @@ pub use profiles::{
     list_user_minecraft_profiles, rename_minecraft_profile,
 };
 pub use system_info::get_system_info;
-pub use tasks::{cleanup_tasks, list_tasks, retry_task};
+pub use tasks::{cancel_task, cleanup_tasks, list_tasks, retry_task};
 pub use texture_library::{
     accept_texture_library_report, approve_texture_library_texture, create_texture_library_tag,
     delete_texture_library_tag, delete_texture_library_texture, get_texture_library_report,
@@ -98,7 +98,8 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     .wrap(RequireAdminOrScope::new(permission::admin::TASKS))
                     .route("", web::get().to(list_tasks))
                     .route("/cleanup", web::post().to(cleanup_tasks))
-                    .route("/{id}/retry", web::post().to(retry_task)),
+                    .route("/{id}/retry", web::post().to(retry_task))
+                    .route("/{id}/cancel", web::post().to(cancel_task)),
             )
             .service(
                 web::scope("/texture-library")
@@ -312,6 +313,7 @@ mod tests {
             ("/admin/config/schema", "/admin/config/schema"),
             ("/admin/tasks", "/admin/tasks"),
             ("/admin/tasks/1/retry", "/admin/tasks/{id}/retry"),
+            ("/admin/tasks/1/cancel", "/admin/tasks/{id}/cancel"),
             ("/admin/texture-library/tags", "/admin/texture-library/tags"),
             (
                 "/admin/texture-library/textures",

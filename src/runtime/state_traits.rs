@@ -112,11 +112,10 @@ pub trait MailRuntimeState: SharedRuntimeState {
     fn mail_sender(&self) -> &Arc<dyn MailSender>;
 }
 
-/// Capability for participating in background task dispatch.
-pub trait TaskRuntimeState: SharedRuntimeState {
-    /// Wakes the dispatcher loop so freshly enqueued tasks run without
-    /// waiting for the next polling tick.
-    fn wake_background_task_dispatcher(&self);
+/// Capability for queuing background tasks on the product's task queue.
+pub trait TaskQueueRuntimeState {
+    /// The product's task queue: enqueue in the business transaction, wake it after the commit.
+    fn task_queue(&self) -> &aster_forge_tasks::TaskQueue;
 }
 
 /// Exposes the process-wide permission registry that validates permission
@@ -199,9 +198,9 @@ impl MailRuntimeState for AppState {
     }
 }
 
-impl TaskRuntimeState for AppState {
-    fn wake_background_task_dispatcher(&self) {
-        self.background_task_dispatch_wakeup.notify();
+impl TaskQueueRuntimeState for AppState {
+    fn task_queue(&self) -> &aster_forge_tasks::TaskQueue {
+        self.task_queue()
     }
 }
 

@@ -89,14 +89,12 @@ fn preview_payload() -> TexturePreviewGenerateTaskPayload {
     }
 }
 
-fn retry_class_for(error: &AsterError) -> TaskRetryClass {
-    <crate::services::ops::task::TexturePreviewGenerateTask as aster_forge_tasks::BackgroundTaskSpec<
-        AppState,
-        aster_yggdrasil_model::entities::background_task::Model,
-        crate::config::RuntimeConfig,
-        aster_forge_tasks::TaskExecutionContext,
-        AsterError,
-    >>::retry_class(error)
+/// How the texture preview handler records `error`.
+fn retry_class_for(state: &AppState, error: &AsterError) -> TaskRetryClass {
+    use aster_forge_tasks::TaskHandler as _;
+    crate::services::ops::task::TexturePreview::new(state.clone())
+        .failure(error)
+        .class()
 }
 
 #[tokio::test]
@@ -116,7 +114,7 @@ async fn storage_upload_failure_is_retryable_internal_error() {
         "storage upload maps to InternalError, got {error:?}"
     );
     assert_eq!(
-        retry_class_for(&error),
+        retry_class_for(&state, &error),
         TaskRetryClass::Auto,
         "transient storage IO must be retryable"
     );
@@ -209,7 +207,7 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
         "corrupt source maps to the invalid-png validation error, got {error:?}"
     );
     assert_eq!(
-        retry_class_for(&error),
+        retry_class_for(&state, &error),
         TaskRetryClass::Never,
         "deterministic render failure must never retry"
     );

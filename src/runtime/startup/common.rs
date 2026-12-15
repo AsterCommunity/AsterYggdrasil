@@ -9,6 +9,7 @@ use aster_forge_audit::AuditLogStore;
 use aster_forge_config::system::{SystemConfigStore, SystemConfigStoreConfig};
 use aster_forge_db::schema::ForgeStore;
 use aster_forge_mail::MailOutboxStore;
+use aster_forge_tasks::{TaskQueue, TaskStore};
 
 /// Builds the [`AppState`] shared by every serve role: prepares the runtime
 /// temp dir, re-runs config validation at the runtime entry, then wires
@@ -62,6 +63,10 @@ async fn prepare_state(
     // The process's runtime id: config sync's, recorded by every outbox claim.
     let mail_outbox_store =
         MailOutboxStore::connect(&database.ready, config_sync.runtime_id().clone())?;
+    let task_queue = TaskQueue::new(
+        TaskStore::connect(&database.ready, config_sync.runtime_id().clone())?,
+        crate::config::PRODUCT_NAMESPACE,
+    );
     let db_handles = database.handles;
 
     crate::services::ops::config::bootstrap_insecure_cookies(
@@ -114,6 +119,7 @@ async fn prepare_state(
             &database.ready,
             (),
         )?,
+        task_queue,
         rate_limiter,
     })
 }

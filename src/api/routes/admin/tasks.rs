@@ -10,8 +10,8 @@ use crate::services::auth::local::AuthUserInfo;
 use crate::services::{ops::audit, ops::task};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
+use aster_forge_api::CursorPage;
+use aster_forge_api::{IdCursor, LimitQuery, parse_id_cursor};
 
 fn current_admin_user_id(req: &HttpRequest) -> Result<i64> {
     req.extensions()
@@ -27,21 +27,21 @@ fn current_admin_user_id(req: &HttpRequest) -> Result<i64> {
     operation_id = "admin_list_tasks",
     params(LimitQuery, AdminTaskListQuery),
     responses(
-        (status = 200, description = "Background tasks", body = inline(ApiResponse<CursorPage<task::types::TaskInfo, DateTimeIdCursor>>)),
+        (status = 200, description = "Background tasks", body = inline(ApiResponse<CursorPage<task::types::AdminTaskEntry, IdCursor>>)),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
     ),
     security(("bearer" = [])),
 )]
-/// Lists background tasks with optional kind/status filters and cursor
-/// pagination, for administrator inspection of task records.
+/// Lists background tasks newest first with optional kind/status filters and id-cursor
+/// pagination; a task whose row does not decode is listed by its id.
 pub async fn list_tasks(
     state: web::Data<AppState>,
     page: web::Query<LimitQuery>,
     query: web::Query<AdminTaskListQuery>,
 ) -> Result<HttpResponse> {
     let limit = page.limit_or(20, 100);
-    let cursor = parse_datetime_id_cursor(query.after_updated_at, query.after_id, "admin task")?;
+    let cursor = parse_id_cursor(query.after_id, "admin task")?.map(|id| IdCursor { id });
     tracing::debug!(
         limit,
         kind = ?query.kind,
@@ -81,8 +81,8 @@ pub async fn list_tasks(
     ),
     security(("bearer" = [])),
 )]
-/// Resets a failed background task so it can be dispatched again, and records
-/// the administrative retry in the audit log.
+/// Queues a failed background task again, and records the administrative retry in the audit
+/// log.
 pub async fn retry_task(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -98,6 +98,33 @@ pub async fn retry_task(
         status = ?task.status,
         "admin retry task request completed"
     );
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(task)))
+}
+
+#[aster_forge_api_docs_macros::path(
+    post,
+    path = "/api/v1/admin/tasks/{id}/cancel",
+    tag = "admin",
+    operation_id = "admin_cancel_task",
+    params(("id" = i64, Path, description = "Background task ID")),
+    responses(
+        (status = 200, description = "Cancellation requested", body = inline(ApiResponse<task::types::TaskInfo>)),
+        (status = 400, description = "Task already finished"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
+        (status = 404, description = "Task not found"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Requests the cancellation of a queued or running background task: a worker finishes it as
+/// canceled. Records the cancellation in the audit log.
+pub async fn cancel_task(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<i64>,
+) -> Result<HttpResponse> {
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let task = task::cancel_task_for_admin_with_audit(state.get_ref(), *path, &ctx).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(task)))
 }
 
