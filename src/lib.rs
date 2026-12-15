@@ -22,8 +22,5 @@ pub mod db;
 pub mod errors;
 pub mod runtime;
 pub mod services;
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-pub mod test_support;
 pub mod texture_storage;
 pub mod utils;

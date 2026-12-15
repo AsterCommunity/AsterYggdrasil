@@ -196,8 +196,9 @@ workspace = true
 default = ["server", "operations-cli"]
 server = []
 operations-cli = ["server", "dep:inquire", "serde_json/raw_value"]
-# Hooks for the integration tests under `tests/` (`aster_yggdrasil::test_support`). Only the
-# dev-dependency on this crate itself turns it on; release builds never enable it.
+# Opens `runtime::tasks` (crate-private otherwise) to the integration tests under `tests/`, which
+# run the task consumers. Only the dev-dependency on this crate itself turns it on; release builds
+# never enable it.
 test-support = []
 metrics = [
     "server",

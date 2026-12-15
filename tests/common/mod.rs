@@ -735,7 +735,7 @@ macro_rules! admin_create_user {
 /// Runs every due task of the product's queue to its end on the real consumers, as a worker
 /// would, and returns how many attempts ran.
 pub async fn run_due_tasks(state: &AppState) -> usize {
-    aster_yggdrasil::test_support::task_consumers(state)
+    aster_yggdrasil::runtime::tasks::task_consumers(state)
         .run_due()
         .await
         .expect("the due tasks should run")
