@@ -7,16 +7,15 @@
 use std::cmp::Reverse;
 
 use actix_web::HttpRequest;
-use aster_forge_api::{CursorPage, DateTimeStringCursor};
+use aster_forge_api::{CursorPage, DateTimeStringCursor, PageLimit};
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::SessionId;
-use aster_forge_auth::accounts::Account;
 use aster_forge_auth::browser::BrowserSession;
 use aster_forge_auth::cookies::{Answered, CookieIntent};
 use aster_forge_auth::sessions::{
     IssuedSession, Recency, Revocation, SessionCredential, SessionInfo, SessionLock,
 };
 use aster_forge_auth::tokens::{Restriction, TokenLifetimes};
+use aster_forge_auth::{AccountId, SessionId};
 use aster_forge_db::transaction::with_transaction;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -90,10 +89,16 @@ impl PanelSession {
         }
     }
 
-    /// The account the session is of.
+    /// The id of the account the session is of.
     #[must_use]
-    pub fn account(&self) -> &Account {
+    pub const fn account(&self) -> AccountId {
         self.session.answer.account()
+    }
+
+    /// The username of the account the session is of, as the lock that issued it read it.
+    #[must_use]
+    pub fn username(&self) -> &str {
+        self.session.answer.username()
     }
 
     /// The cookies to set on the response.
@@ -148,7 +153,7 @@ pub struct AuthSessionInfo {
 }
 
 /// Lists the user's live panel sessions, most recently seen first, paginated by
-/// `(last_seen_at, id)` descending; `limit` is clamped to 1..=100.
+/// `(last_seen_at, id)` descending.
 ///
 /// # Errors
 ///
@@ -156,10 +161,9 @@ pub struct AuthSessionInfo {
 pub async fn list_sessions_cursor<S: SharedRuntimeState>(
     state: &S,
     signed_in: &SignedInUser,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(DateTime<Utc>, String)>,
 ) -> Result<CursorPage<AuthSessionInfo, DateTimeStringCursor>> {
-    let limit = limit.clamp(1, 100);
     let sessions: Vec<SessionInfo> = state
         .accounts()
         .sessions()
@@ -191,26 +195,23 @@ pub async fn list_sessions_cursor<S: SharedRuntimeState>(
         .collect();
     items.sort_by_key(|item| Reverse((item.last_seen_at, item.id.clone())));
     let total = aster_forge_utils::numbers::usize_to_u64(items.len(), "session count")?;
-    let page_size = aster_forge_utils::numbers::u64_to_usize(limit, "session page size")?;
-    let mut page: Vec<AuthSessionInfo> = items
+    let overfetch =
+        aster_forge_utils::numbers::u64_to_usize(limit.overfetch(), "session page size")?;
+    let page: Vec<AuthSessionInfo> = items
         .into_iter()
         .filter(|item| {
             cursor.as_ref().is_none_or(|(seen, id)| {
                 (item.last_seen_at, item.id.as_str()) < (*seen, id.as_str())
             })
         })
-        .take(page_size.saturating_add(1))
+        .take(overfetch)
         .collect();
-    let has_more = page.len() > page_size;
-    page.truncate(page_size);
-    let next_cursor = has_more
-        .then(|| page.last())
-        .flatten()
-        .map(|item| DateTimeStringCursor {
+    Ok(CursorPage::from_overfetch(page, total, limit, |item| {
+        DateTimeStringCursor {
             value: item.last_seen_at,
             id: item.id.clone(),
-        });
-    Ok(CursorPage::new(page, total, limit, next_cursor))
+        }
+    }))
 }
 
 /// Revokes one of the user's sessions by id, under the account's lock taken for the request's

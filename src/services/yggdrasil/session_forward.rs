@@ -10,7 +10,7 @@ use crate::db::repository::yggdrasil_session_forward_server_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
 use crate::services::ops::audit;
-use aster_forge_api::{CursorPage, EnabledPriorityIdCursor, IdCursor};
+use aster_forge_api::{CursorPage, EnabledPriorityIdCursor, IdCursor, PageLimit};
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server;
 use aster_yggdrasil_model::types::{
     yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardProviderKind,
@@ -155,10 +155,10 @@ pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<
 }
 
 /// Admin cursor listing of forward servers, ordered either by call order
-/// (enabled/priority/id) or by id; `limit` is clamped to 1-100.
+/// (enabled/priority/id) or by id.
 pub async fn list_servers<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
     after_call_order: Option<(bool, i32, i64)>,
     sort_by: YggdrasilSessionForwardServerSortBy,

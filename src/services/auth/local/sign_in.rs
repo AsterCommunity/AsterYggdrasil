@@ -34,8 +34,9 @@ use crate::db::repository::passkey_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::token_lifetimes;
-use crate::services::auth::request::{BrowserHeaders, refusal_error};
+use crate::services::auth::request::refusal_error;
 use crate::services::ops::audit;
+use aster_forge_middleware::browser::BrowserHeaders;
 
 /// What a password sign-in ended with.
 #[derive(Debug)]
@@ -237,15 +238,14 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     else {
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
-    let account = session.account();
-    let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
+    let audit_ctx = audit::AuditContext::from_request(req, session.account().get());
     audit::log(
         state,
         &audit_ctx,
         audit::AuditAction::UserLogin,
         audit::AuditEntityType::AuthSession,
         None,
-        Some(account.username()),
+        Some(session.username()),
         audit::details(audit::LoginAuditDetails { identifier }),
     )
     .await;
@@ -327,7 +327,7 @@ pub enum PanelRefresh {
 /// The CSRF and forbidden answers of a forged request (nothing changed), and the database error.
 pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Result<PanelRefresh> {
     let lifetimes = token_lifetimes(state.runtime_config())?;
-    let headers = BrowserHeaders::of(req)?;
+    let headers = BrowserHeaders::from_actix(req)?;
     let browser = state.accounts().browser(state.runtime_config());
     let answered = browser.refresh(&headers.request(), lifetimes).await?;
     let session = match answered.answer {
@@ -357,15 +357,14 @@ pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Res
         },
         lifetimes,
     );
-    let account = session.account();
-    let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
+    let audit_ctx = audit::AuditContext::from_request(req, session.account().get());
     audit::log(
         state,
         &audit_ctx,
         audit::AuditAction::UserRefreshToken,
         audit::AuditEntityType::AuthSession,
         None,
-        Some(account.username()),
+        Some(session.username()),
         None,
     )
     .await;
@@ -391,19 +390,19 @@ pub struct PanelSignOut {
 /// The CSRF and forbidden answers of a forged request (nothing revoked, no cookie touched), and
 /// the database error (the cookies stay; the client retries).
 pub async fn sign_out<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Result<PanelSignOut> {
-    let headers = BrowserHeaders::of(req)?;
+    let headers = BrowserHeaders::from_actix(req)?;
     let browser = state.accounts().browser(state.runtime_config());
     let answered = browser.sign_out(&headers.request()).await?;
     let revoked = match answered.answer {
-        SignOut::Revoked(account) => {
-            let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
+        SignOut::Revoked { account, username } => {
+            let audit_ctx = audit::AuditContext::from_request(req, account.get());
             audit::log(
                 state,
                 &audit_ctx,
                 audit::AuditAction::UserLogout,
                 audit::AuditEntityType::AuthSession,
                 None,
-                Some(account.username()),
+                Some(username.as_str()),
                 None,
             )
             .await;

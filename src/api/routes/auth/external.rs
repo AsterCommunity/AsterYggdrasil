@@ -609,8 +609,7 @@ impl<'r> FlowCookies<'r> {
     /// An internal error without the request's origin (the client-address middleware is
     /// missing).
     fn of(state: &AppState, req: &'r HttpRequest) -> Result<Self> {
-        let headers = BrowserHeaders::from_actix(req)
-            .map_err(|missing| AsterError::internal_error(missing.to_string()))?;
+        let headers = BrowserHeaders::from_actix(req)?;
         let transport = state
             .accounts()
             .browser(state.runtime_config())

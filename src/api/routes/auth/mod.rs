@@ -19,10 +19,11 @@ use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local;
-use crate::services::auth::request::{BrowserHeaders, refusal_error};
+use crate::services::auth::request::refusal_error;
 use actix_web::{HttpRequest, HttpResponse, HttpResponseBuilder, web};
 use aster_forge_auth::browser::RequestSourceMode;
 use aster_forge_auth::cookies::CookieIntent;
+use aster_forge_middleware::browser::BrowserHeaders;
 use serde::Serialize;
 
 /// Configures the user-facing account endpoints under `/auth`: registration and
@@ -210,7 +211,7 @@ pub(super) fn cookie_headers(
     req: &HttpRequest,
     cookies: &[CookieIntent],
 ) -> Result<Vec<(&'static str, String)>> {
-    let headers = BrowserHeaders::of(req)?;
+    let headers = BrowserHeaders::from_actix(req)?;
     Ok(state
         .accounts()
         .browser(state.runtime_config())
@@ -252,7 +253,7 @@ pub(super) fn ensure_trusted_source(
     req: &HttpRequest,
     mode: RequestSourceMode,
 ) -> Result<()> {
-    let headers = BrowserHeaders::of(req)?;
+    let headers = BrowserHeaders::from_actix(req)?;
     state
         .accounts()
         .browser(state.runtime_config())

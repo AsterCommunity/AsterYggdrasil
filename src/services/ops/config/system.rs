@@ -5,7 +5,7 @@ use crate::runtime::{
     ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
 };
 use crate::services::ops::audit::{self, AuditContext};
-use aster_forge_api::{CursorPage, IdCursor};
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
 use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_config::system::{
@@ -157,15 +157,15 @@ pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
 
 pub(crate) async fn list_cursor(
     state: &impl RuntimeConfigRuntimeState,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
 ) -> Result<CursorPage<SystemConfig, IdCursor>> {
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
-    // Forge reads the total and the page in one snapshot and clamps the page size.
+    // Forge reads the total and the page in one snapshot and cuts the page size to its ceiling.
     let cursor = after_id.map(|id| IdCursor { id });
     let page = state
         .system_config()

@@ -176,14 +176,13 @@ pub async fn finish_login<S: SharedRuntimeState>(
             .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"));
             match session {
                 Ok(session) => {
-                    let account = session.account();
                     audit::log(
                         state,
-                        &audit::AuditContext::from_request(req, account.id().get()),
+                        &audit::AuditContext::from_request(req, session.account().get()),
                         audit::AuditAction::UserExternalAuthLogin,
                         audit::AuditEntityType::AuthSession,
                         None,
-                        Some(account.username()),
+                        Some(session.username()),
                         audit::details(ExternalLoginAuditDetails {
                             provider_key: &provider.key,
                             created: how == SignedInHow::Created,

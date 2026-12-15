@@ -8,7 +8,7 @@ use crate::runtime::{
     AccountRuntimeState, AuditRuntimeState, DatabaseRuntimeState, SharedRuntimeState,
 };
 use crate::services::user::account::AccountUser;
-use aster_forge_api::{CursorPage, DateTimeIdCursor, SortOrder};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit, SortOrder};
 use aster_forge_audit::{
     AuditLogCursor, AuditLogFilter, AuditLogOrder, AuditLogQuery, AuditLogSortValue,
 };
@@ -105,10 +105,10 @@ async fn build_audit_entries<S: DatabaseRuntimeState + AccountRuntimeState>(
 pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState + AccountRuntimeState>(
     state: &S,
     filters: AuditLogFilters,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> crate::errors::Result<CursorPage<AuditLogEntry, DateTimeIdCursor>> {
-    // Forge clamps the page size to 1..=200 and answers the effective limit.
+    // Forge cuts the page size to its audit ceiling and answers the size it used.
     let cursor = cursor.map(|(created_at, id)| AuditLogCursor {
         direction: SortOrder::Desc,
         value: AuditLogSortValue::CreatedAt(created_at),
@@ -148,6 +148,9 @@ pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState + AccountRuntimeS
     Ok(CursorPage::new(items, page.total, page.limit, next_cursor))
 }
 
+/// The largest audit page Forge answers (`AuditLogQuery::limit`'s ceiling).
+const AUDIT_LOG_PAGE_MAX: u64 = 200;
+
 /// Returns the most recent audit entries matching the filters, without
 /// pagination; backs the admin overview activity feed.
 ///
@@ -159,7 +162,14 @@ pub async fn recent<S: SharedRuntimeState>(
     limit: u64,
 ) -> crate::errors::Result<Vec<AuditLogEntry>> {
     flush_audit_writer(state.audit_writer()).await;
-    Ok(query(state, filters, limit, None).await?.items)
+    Ok(query(
+        state,
+        filters,
+        PageLimit::new(limit, AUDIT_LOG_PAGE_MAX),
+        None,
+    )
+    .await?
+    .items)
 }
 
 #[cfg(test)]
@@ -167,8 +177,9 @@ mod tests {
     use super::super::context::AuditContext;
     use super::super::filters::{AuditLogFilterQuery, AuditLogFilters};
     use super::super::manager::log;
-    use super::{flush_audit_writer, query};
+    use super::{AUDIT_LOG_PAGE_MAX, flush_audit_writer, query};
     use crate::runtime::{AppState, test_support};
+    use aster_forge_api::PageLimit;
     use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
     use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
@@ -214,11 +225,16 @@ mod tests {
                 entity_type: Some(*entity_type),
                 ..AuditLogFilters::default()
             };
-            let page = query(&state, filters, 50, None)
-                .await
-                .unwrap_or_else(|error| {
-                    panic!("filtering by {entity_type} should succeed: {error}");
-                });
+            let page = query(
+                &state,
+                filters,
+                PageLimit::new(50, AUDIT_LOG_PAGE_MAX),
+                None,
+            )
+            .await
+            .unwrap_or_else(|error| {
+                panic!("filtering by {entity_type} should succeed: {error}");
+            });
 
             assert_eq!(
                 page.total, 1,
@@ -232,9 +248,14 @@ mod tests {
             );
         }
 
-        let all = query(&state, AuditLogFilters::default(), 50, None)
-            .await
-            .unwrap();
+        let all = query(
+            &state,
+            AuditLogFilters::default(),
+            PageLimit::new(50, AUDIT_LOG_PAGE_MAX),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(all.total, u64::try_from(AuditEntityType::COUNT).unwrap());
     }
 
@@ -279,7 +300,13 @@ mod tests {
             "the legacy row is new, so the store creates it"
         );
 
-        let result = query(&state, AuditLogFilters::default(), 50, None).await;
+        let result = query(
+            &state,
+            AuditLogFilters::default(),
+            PageLimit::new(50, AUDIT_LOG_PAGE_MAX),
+            None,
+        )
+        .await;
         assert!(
             result.is_err(),
             "a row with an unknown stored entity_type must surface an error, not silently drop"
