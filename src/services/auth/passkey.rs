@@ -525,20 +525,9 @@ pub async fn list_passkeys_cursor(
     limit: u64,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<aster_forge_api::CursorPage<PasskeyInfo, aster_forge_api::DateTimeIdCursor>> {
-    let limit = limit.clamp(1, 100);
     tracing::debug!(user_id, limit, "listing passkeys page");
     let page =
         passkey_repo::list_for_user_cursor(state.writer_db(), user_id, limit, cursor).await?;
-    let next_cursor = if page.has_more {
-        page.items
-            .last()
-            .map(|passkey| aster_forge_api::DateTimeIdCursor {
-                value: passkey.created_at,
-                id: passkey.id,
-            })
-    } else {
-        None
-    };
     let items = page
         .items
         .into_iter()
@@ -548,14 +537,14 @@ pub async fn list_passkeys_cursor(
         user_id,
         returned = items.len(),
         total = page.total,
-        limit,
+        limit = page.limit,
         "listed passkeys page"
     );
     Ok(aster_forge_api::CursorPage::new(
         items,
         page.total,
-        limit,
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 
