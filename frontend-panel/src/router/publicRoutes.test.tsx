@@ -170,8 +170,8 @@ describe("fixed public routes", () => {
 		[publicPaths.privacy, "privacy-page"],
 		[publicPaths.login, "login-page"],
 		[publicPaths.register, "register-page"],
-		["/app/activate?token=t", "activate-account-page"],
-		["/app/invite/test-token", "invite-page"],
+		["/app/activate#token=t", "activate-account-page"],
+		["/app/invite#token=test-token", "invite-page"],
 		[publicPaths.resetPassword, "reset-password-page"],
 	])("renders initialized public route %s", async (path, testId) => {
 		renderPublicRoute(path);

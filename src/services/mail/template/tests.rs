@@ -1,5 +1,6 @@
 use super::{
-    MailTemplatePayload, list_template_variable_groups, render, validate_template_registry,
+    MailTemplatePayload, format_mail_duration, list_template_variable_groups, render,
+    validate_template_registry,
 };
 use crate::config::RuntimeConfig;
 use crate::config::mail::MailTemplate;
@@ -10,19 +11,14 @@ fn runtime_config() -> RuntimeConfig {
 }
 
 #[test]
-fn render_password_reset_links_into_the_app() {
+fn render_password_reset_mails_the_stored_link_whole() {
     let runtime_config = runtime_config();
-    let payload = MailTemplatePayload::password_reset("steve", "token-123", "Skins");
+    let link = "https://skins.example.org/app/reset-password#token=secret-123";
+    let payload = MailTemplatePayload::password_reset("steve", link, "Skins");
     let stored = payload.to_stored().unwrap();
     let rendered = render(&runtime_config, MailTemplate::PasswordReset, &stored).unwrap();
 
-    assert!(
-        rendered
-            .text_body
-            .contains("/app/reset-password?token=token-123"),
-        "{}",
-        rendered.text_body
-    );
+    assert!(rendered.text_body.contains(link), "{}", rendered.text_body);
 }
 
 #[test]
@@ -38,17 +34,14 @@ fn render_email_address_in_use_names_no_account() {
 }
 
 #[test]
-fn render_register_activation_builds_link_and_escapes_html() {
+fn render_register_activation_mails_the_stored_link_and_escapes_html() {
     let runtime_config = runtime_config();
-    let payload = MailTemplatePayload::register_activation("A&B", "token-123", "Drive & Files");
+    let link = "https://skins.example.org/app/activate#token=secret-123";
+    let payload = MailTemplatePayload::register_activation("A&B", link, "Drive & Files");
     let stored = payload.to_stored().unwrap();
     let rendered = render(&runtime_config, MailTemplate::RegisterActivation, &stored).unwrap();
 
-    assert!(
-        rendered.text_body.contains("/app/activate?token=token-123"),
-        "{}",
-        rendered.text_body
-    );
+    assert!(rendered.text_body.contains(link), "{}", rendered.text_body);
     assert!(rendered.html_body.starts_with("<!doctype html>"));
     assert!(rendered.html_body.contains("A&amp;B"));
     assert!(rendered.html_body.contains("Drive &amp; Files"));
@@ -181,10 +174,43 @@ fn render_keeps_existing_full_html_documents() {
         "<!doctype html><html><body><p>Hello {{username}}</p></body></html>",
     ));
 
-    let payload = MailTemplatePayload::password_reset("Alice", "token-123", "AsterYggdrasil");
+    let payload = MailTemplatePayload::password_reset(
+        "Alice",
+        "https://skins.example.org/app/reset-password#token=secret-123",
+        "AsterYggdrasil",
+    );
     let stored = payload.to_stored().unwrap();
     let rendered = render(&runtime_config, MailTemplate::PasswordReset, &stored).unwrap();
 
     assert_eq!(rendered.html_body.matches("<html").count(), 1);
     assert!(rendered.html_body.contains("<p>Hello Alice</p>"));
+}
+
+#[test]
+fn mail_durations_name_whole_units_and_round_minutes_up() {
+    assert_eq!(format_mail_duration(604_800), "7 days");
+    assert_eq!(format_mail_duration(86_400), "1 day");
+    assert_eq!(format_mail_duration(129_600), "36 hours");
+    assert_eq!(format_mail_duration(5_400), "90 minutes");
+    assert_eq!(format_mail_duration(61), "2 minutes");
+    assert_eq!(format_mail_duration(30), "30 seconds");
+    assert_eq!(format_mail_duration(0), "1 second");
+}
+
+#[test]
+fn render_user_invitation_mails_the_stored_link_and_its_lifetime() {
+    let runtime_config = runtime_config();
+    let link = "https://skins.example.org/app/invite#token=secret-123";
+    let payload =
+        MailTemplatePayload::user_invitation("new@example.org", link, "Skins & Capes", "7 days");
+    let stored = payload.to_stored().unwrap();
+    let rendered = render(&runtime_config, MailTemplate::UserInvitation, &stored).unwrap();
+
+    assert!(rendered.text_body.contains(link), "{}", rendered.text_body);
+    assert!(
+        rendered.text_body.contains("7 days"),
+        "{}",
+        rendered.text_body
+    );
+    assert!(rendered.html_body.contains("Skins &amp; Capes"));
 }

@@ -433,7 +433,7 @@
 		"cardDescriptionEmail": "{{email}} 已被邀请加入此服务器。",
 		"cardDescriptionExpiresAt": "邀请将在",
 		"loading": "正在检查邀请",
-		"invalid": "邀请令牌缺失。",
+		"invalid": "邀请链接不完整，请打开邮件中的完整链接。",
 		"accept": "接受邀请",
 		"accepting": "正在创建账户...",
 		"accepted": "账户已创建",

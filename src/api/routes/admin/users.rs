@@ -8,6 +8,7 @@ use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::auth::local::{self, AuthUserInfo};
+use crate::services::auth::request::request_origin;
 use crate::services::ops::audit;
 use crate::services::user;
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
@@ -43,10 +44,7 @@ async fn acting_admin(
     req: &HttpRequest,
 ) -> Result<(SessionProof, audit::AuditRequestInfo)> {
     let admin = local::current_user(state, req).await?;
-    Ok((
-        admin.proof()?,
-        audit::AuditRequestInfo::from_request(req),
-    ))
+    Ok((admin.proof()?, audit::AuditRequestInfo::from_request(req)))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -179,15 +177,17 @@ pub async fn create_user(
     operation_id = "admin_create_user_invitation",
     request_body = CreateUserInvitationReq,
     responses(
-        (status = 201, description = "User invitation created", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
-        (status = 400, description = "Validation error"),
-        (status = 401, description = "Unauthorized"),
+        (status = 201, description = "Invitation issued; its link is mailed to the address only", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
+        (status = 400, description = "Invalid or refused address, an address with an account, or no public site URL"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
+        (status = 429, description = "The address received its invitation mails for now"),
+        (status = 503, description = "`mail.not_configured`: mail delivery is not configured"),
     ),
     security(("bearer" = [])),
 )]
-/// Creates a registration invitation for the given email, queues an
-/// invitation mail, and records the action in the audit log.
+/// Invites an address: Forge mails the invitation's link to it (and nowhere else), revoking any
+/// pending invitation to the same address; the issue is recorded in the audit log.
 pub async fn create_user_invitation(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -196,17 +196,23 @@ pub async fn create_user_invitation(
     let mut body = body.into_inner();
     body.email = body.email.trim().to_string();
     validate_request(&body)?;
-    let admin_user_id = current_admin_user_id(&req)?;
-    let invitation =
-        user::invitation::create_invitation(state.get_ref(), &body.email, admin_user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, admin_user_id);
+    let (proof, info) = acting_admin(state.get_ref(), &req).await?;
+    let invitation = user::invitation::issue_invitation(
+        state.get_ref(),
+        Actor::Session(&proof),
+        &body.email,
+        &request_origin(&req)?,
+        &info,
+    )
+    .await?;
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
         audit::AuditAction::AdminCreateInvitation,
         audit::AuditEntityType::Invitation,
         Some(invitation.id),
-        Some(&invitation.email),
+        invitation.email.as_deref(),
         || invitation_audit_details(&invitation),
     )
     .await;
@@ -251,21 +257,23 @@ pub async fn list_user_invitations(
     params(("id" = i64, Path, description = "Invitation ID")),
     responses(
         (status = 200, description = "User invitation revoked", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
-        (status = 400, description = "Invitation cannot be revoked"),
-        (status = 401, description = "Unauthorized"),
+        (status = 400, description = "The invitation is not pending"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Invitation not found"),
     ),
     security(("bearer" = [])),
 )]
-/// Revokes a pending registration invitation so it can no longer be accepted,
-/// and records the revocation in the audit log.
+/// Revokes a pending invitation so its link stops working, and records the revocation in the
+/// audit log.
 pub async fn revoke_user_invitation(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let invitation = user::invitation::revoke_invitation(state.get_ref(), *path).await?;
+    let (proof, _info) = acting_admin(state.get_ref(), &req).await?;
+    let invitation =
+        user::invitation::revoke_invitation(state.get_ref(), Actor::Session(&proof), *path).await?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
@@ -273,7 +281,7 @@ pub async fn revoke_user_invitation(
         audit::AuditAction::AdminRevokeInvitation,
         audit::AuditEntityType::Invitation,
         Some(invitation.id),
-        Some(&invitation.email),
+        invitation.email.as_deref(),
         || invitation_audit_details(&invitation),
     )
     .await;
@@ -289,7 +297,6 @@ fn invitation_audit_details(
         "invited_by": invitation.invited_by,
         "accepted_user_id": invitation.accepted_user_id,
         "expires_at": invitation.expires_at,
-        "mail_queued": invitation.mail_queued,
     }))
 }
 

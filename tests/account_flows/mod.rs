@@ -215,7 +215,7 @@ where
 }
 
 /// The secret of the newest link mailed to `address` whose URL contains `marker` (for example
-/// `/app/activate?token=`). Forge's deferred worker composes the mail after the request answers,
+/// `/app/activate#token=`). Forge's deferred worker composes the mail after the request answers,
 /// so this drains the outbox until the mail arrives.
 pub async fn mailed_link(state: &AppState, address: &str, marker: &str) -> String {
     for _ in 0..100 {

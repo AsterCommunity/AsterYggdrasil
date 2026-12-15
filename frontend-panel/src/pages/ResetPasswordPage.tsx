@@ -15,6 +15,7 @@ import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { readLinkToken } from "@/lib/linkToken";
 import {
 	confirmPasswordRequiredSchema,
 	emailSchema,
@@ -86,10 +87,6 @@ const resetPasswordSchema = z
 		message: "login.passwordMismatch",
 	});
 
-function readToken(search: string) {
-	return new URLSearchParams(search).get("token")?.trim() ?? "";
-}
-
 function firstIssueMessage(result: z.ZodSafeParseResult<unknown>) {
 	return result.success ? null : (result.error.issues[0]?.message ?? "");
 }
@@ -139,7 +136,7 @@ function reducer(
 
 export default function ResetPasswordPage() {
 	const { t } = useTranslation();
-	const { search } = useLocation();
+	const { hash } = useLocation();
 	const navigate = useNavigate();
 	const confirmPasswordReset = useAuthStore(
 		(state) => state.confirmPasswordReset,
@@ -148,7 +145,7 @@ export default function ResetPasswordPage() {
 	const mailDeliveryConfigured = useFrontendConfigStore(
 		(state) => state.mailDeliveryConfigured,
 	);
-	const token = readToken(search);
+	const token = readLinkToken(hash);
 	const [state, dispatch] = useReducer(reducer, {
 		...initialState,
 		status: token.length > 0 ? "checking" : "form",

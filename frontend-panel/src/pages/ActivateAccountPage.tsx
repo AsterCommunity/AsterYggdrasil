@@ -13,14 +13,11 @@ import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { readLinkToken } from "@/lib/linkToken";
 import { accountPaths, publicPaths } from "@/router/routePaths";
 import { ApiError, formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
-
-function readToken(search: string) {
-	return new URLSearchParams(search).get("token")?.trim() ?? "";
-}
 
 /**
  * The page an activation mail links to: the account's password proves the
@@ -28,11 +25,11 @@ function readToken(search: string) {
  */
 export default function ActivateAccountPage() {
 	const { t } = useTranslation();
-	const { search } = useLocation();
+	const { hash } = useLocation();
 	const navigate = useNavigate();
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const activateAccount = useAuthStore((state) => state.activateAccount);
-	const token = readToken(search);
+	const token = readLinkToken(hash);
 	const [password, setPassword] = useState("");
 	const [showPassword, setShowPassword] = useState(false);
 	const [submitting, setSubmitting] = useState(false);

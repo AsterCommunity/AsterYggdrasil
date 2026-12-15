@@ -237,15 +237,11 @@ export function createAdminInvitation(
 		id: 42,
 		email: "invitee@example.com",
 		status: "pending",
-		invitation_url: "http://localhost:3300/invite/token",
 		invited_by: 1,
-		mail_queued: true,
-		accepted_at: null,
 		accepted_user_id: null,
-		revoked_at: null,
 		expires_at: "2026-06-25T00:00:00.000Z",
 		created_at: "2026-06-18T00:00:00.000Z",
-		updated_at: "2026-06-18T00:00:00.000Z",
+		ended_at: null,
 		...overrides,
 	};
 }

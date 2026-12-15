@@ -10,13 +10,14 @@
 use std::sync::Arc;
 
 use aster_forge_audit::AuditLogCreate;
+use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::lifecycle::{
     AccountEvent, AdminAction, ExpiredRegistration, Permission, ResetCredentials,
 };
 use aster_forge_auth::accounts::{Account, AccountStore, AdminActor, DeletedAccount};
 use aster_forge_auth::flows::{
-    AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow,
-    PurgeStep,
+    AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, InvitationMail, LinkMail,
+    LinkPage, MailFlow, PurgeStep,
 };
 use aster_forge_db::transaction::TransactionRef;
 use aster_forge_mail::MailOutboxCreate;
@@ -28,6 +29,7 @@ use serde::Serialize;
 
 use super::admin_guard::{self, GuardedAction};
 use crate::config::RuntimeConfig;
+use crate::config::auth_runtime::AUTH_USER_INVITATION_TTL_SECS;
 use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
@@ -36,6 +38,14 @@ use crate::services::commit_effects::{CommitEffects, EffectHandles};
 use crate::services::mail::template::MailTemplatePayload;
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::{texture, yggdrasil::session_flow};
+
+/// The app pages the account flows' mailed links open (`/app` is the panel's base path); each
+/// page reads the link's secret from the URL's fragment and posts it to its `/api/v1/auth/...`
+/// route.
+const ACTIVATION_PAGE: LinkPage = LinkPage::new("/app/activate");
+const RESET_PAGE: LinkPage = LinkPage::new("/app/reset-password");
+const EMAIL_CHANGE_PAGE: LinkPage = LinkPage::new("/app/confirm-email");
+const INVITATION_PAGE: LinkPage = LinkPage::new("/app/invite");
 
 /// Yggdrasil's account hooks: the account table (for the administrator rule), the live
 /// configuration (address policy, branding, audit scope), and the handles a purge's effects
@@ -93,28 +103,51 @@ impl YggdrasilAccountHooks {
         })
     }
 
-    /// The payload of a link mail: the link's secret goes into the payload, and the template
-    /// builds the page's URL from it when the mail is rendered.
+    /// The payload of a link mail: Forge's URL of the flow's page, the link's secret in its
+    /// fragment, goes into the payload whole.
     fn link_payload(&self, mail: &LinkMail<'_>) -> Result<(MailTemplate, MailTemplatePayload)> {
         let username = mail.account().username();
-        let secret = mail.link().expose();
         let site = self.site_name();
         Ok(match mail.flow() {
             MailFlow::Activation => (
                 MailTemplate::RegisterActivation,
-                MailTemplatePayload::register_activation(username, secret, &site),
+                MailTemplatePayload::register_activation(
+                    username,
+                    &mail.url(ACTIVATION_PAGE),
+                    &site,
+                ),
             ),
             MailFlow::PasswordReset => (
                 MailTemplate::PasswordReset,
-                MailTemplatePayload::password_reset(username, secret, &site),
+                MailTemplatePayload::password_reset(username, &mail.url(RESET_PAGE), &site),
             ),
             MailFlow::EmailChange => (
                 MailTemplate::ContactChangeConfirmation,
-                MailTemplatePayload::contact_change_confirmation(username, secret, &site),
+                MailTemplatePayload::contact_change_confirmation(
+                    username,
+                    &mail.url(EMAIL_CHANGE_PAGE),
+                    &site,
+                ),
             ),
             // Forge mails the taken-address notice as `FlowMail::AddressTaken`, never as a link.
             MailFlow::AddressTaken => return Err(no_mail("the taken-address notice as a link")),
         })
+    }
+}
+
+impl YggdrasilAccountHooks {
+    /// The payload of an invitation: Forge's URL of the invitation page, and how long the
+    /// invitation lives (the lifetime the issue took, read the same way).
+    fn invitation_payload(&self, mail: &InvitationMail<'_>) -> Result<MailTemplatePayload> {
+        let lifetime = AUTH_USER_INVITATION_TTL_SECS
+            .read(&**self.runtime_config.values())
+            .map_err(|error| AsterError::internal_error(format!("invitation lifetime: {error}")))?;
+        Ok(MailTemplatePayload::user_invitation(
+            mail.to(),
+            &mail.url(INVITATION_PAGE),
+            &self.site_name(),
+            &crate::services::mail::template::format_mail_duration(lifetime.as_secs()),
+        ))
     }
 }
 
@@ -153,6 +186,8 @@ const fn audit_action(event: AccountEvent) -> AuditAction {
         AccountEvent::CreatedThroughProvider => AuditAction::UserExternalAuthCreate,
         AccountEvent::ProvenThroughProvider => AuditAction::UserExternalAuthEmailProven,
         AccountEvent::IdentityLinked => AuditAction::UserExternalAuthLink,
+        // As before the adoption: accepting an invitation registers the account.
+        AccountEvent::CreatedThroughInvitation => AuditAction::UserRegister,
         AccountEvent::Administered(action) => administered_action(action),
         AccountEvent::AdministrationRefused(_) => AuditAction::AdminChangeRefused,
     }
@@ -165,6 +200,7 @@ const fn administered_action(action: AdminAction) -> AuditAction {
         AdminAction::Delete => AuditAction::AdminDeleteUser,
         AdminAction::EndSessions => AuditAction::AdminRevokeUserSessions,
         AdminAction::Create => AuditAction::AdminCreateUser,
+        AdminAction::Invite => AuditAction::AdminCreateInvitation,
         AdminAction::RequirePasswordChange
         | AdminAction::WaivePasswordChange
         | AdminAction::TemporaryPassword
@@ -182,6 +218,18 @@ fn audited_name(account: AuditedAccount<'_>) -> &str {
     match account {
         AuditedAccount::Live(account) => account.username(),
         AuditedAccount::Deleted(account) => account.username(),
+        AuditedAccount::NotCreated(new) => new.username.as_str(),
+        AuditedAccount::NotInvited(email) => email.as_str(),
+    }
+}
+
+/// The audited entity's type: the invitation a refused issue would have made, or an account.
+const fn audited_entity(account: AuditedAccount<'_>) -> AuditEntityType {
+    match account {
+        AuditedAccount::NotInvited(_) => AuditEntityType::Invitation,
+        AuditedAccount::Live(_) | AuditedAccount::Deleted(_) | AuditedAccount::NotCreated(_) => {
+            AuditEntityType::User
+        }
     }
 }
 
@@ -260,6 +308,12 @@ impl AccountHooks for YggdrasilAccountHooks {
                 let payload = MailTemplatePayload::email_address_in_use(&self.site_name());
                 Self::outbox_row(mail, MailTemplate::EmailAddressInUse, &payload, None)
             }
+            FlowMail::Invitation(invitation) => Self::outbox_row(
+                mail,
+                MailTemplate::UserInvitation,
+                &self.invitation_payload(invitation)?,
+                None,
+            ),
             // Not admitted (`admits_in`).
             FlowMail::AddressTaken(_) => Err(no_mail("a taken address")),
             // The external sign-in is not wired into the account flows yet.
@@ -287,11 +341,15 @@ impl AccountHooks for YggdrasilAccountHooks {
         .map_err(|error| AsterError::internal_error(format!("audit details: {error}")))?;
         Ok(Some(AuditLogCreate {
             idempotency_key: audit.idempotency_key().clone(),
-            // The administrator for an administrative event; the account itself otherwise.
-            user_id: audit.actor().unwrap_or_else(|| account.id()).get(),
+            // The administrator for an administrative event, the account itself otherwise; the
+            // system (0) for the command line's refused creation or invitation.
+            user_id: audit
+                .actor()
+                .or_else(|| account.id())
+                .map_or(0, AccountId::get),
             action: action.as_str().to_owned(),
-            entity_type: AuditEntityType::User.as_str().to_owned(),
-            entity_id: Some(account.id().get()),
+            entity_type: audited_entity(account).as_str().to_owned(),
+            entity_id: account.id().map(AccountId::get),
             entity_name: Some(audited_name(account).to_owned()),
             details: Some(details),
             ip_address: context.ip_address.clone(),
@@ -416,15 +474,18 @@ impl AccountHooks for YggdrasilAccountHooks {
         _actor: AdminActor,
         request: AdminRequest<'_>,
     ) -> Result<Permission> {
-        // Any administrator may create, change and delete accounts and release names (the
-        // route's guard): only taking the last active administrator away is refused.
+        // Any administrator may create, change and delete accounts, release names and invite
+        // (the route's guard, as before the adoption): only taking the last active administrator
+        // away is refused.
         let (target, action) = match request {
             AdminRequest::Change { target, change } => match admin_guard::guarded_change(change) {
                 Some(action) => (target, action),
                 None => return Ok(Permission::Allowed),
             },
             AdminRequest::Delete { target } => (target, GuardedAction::Delete),
-            AdminRequest::Create { .. } | AdminRequest::ReleaseName { .. } => {
+            AdminRequest::Create { .. }
+            | AdminRequest::ReleaseName { .. }
+            | AdminRequest::Invite { .. } => {
                 return Ok(Permission::Allowed);
             }
         };

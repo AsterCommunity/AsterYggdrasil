@@ -892,8 +892,8 @@ export interface paths {
         get: operations["admin_list_user_invitations"];
         put?: never;
         /**
-         * Creates a registration invitation for the given email, queues an
-         *     invitation mail, and records the action in the audit log.
+         * Invites an address: Forge mails the invitation's link to it (and nowhere else), revoking any
+         *     pending invitation to the same address; the issue is recorded in the audit log.
          */
         post: operations["admin_create_user_invitation"];
         delete?: never;
@@ -912,8 +912,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes a pending registration invitation so it can no longer be accepted,
-         *     and records the revocation in the audit log.
+         * Revokes a pending invitation so its link stops working, and records the revocation in the
+         *     audit log.
          */
         post: operations["admin_revoke_user_invitation"];
         delete?: never;
@@ -1360,8 +1360,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Validates an invitation token and returns its public info for the
-         *     invitation acceptance page.
+         * Returns the invited address and the invitation's end for the acceptance page, before its
+         *     form. The token is the one the mailed link's fragment carries.
          */
         get: operations["verify_user_invitation"];
         put?: never;
@@ -1382,8 +1382,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Consumes an invitation token to create the invited account with the
-         *     supplied username and password, returning the new user's info.
+         * Accepts an invitation with its mailed link's token: creates the invited account with the
+         *     supplied username and password (Forge audits it) and returns the new user's info. It issues
+         *     no session: the invitee signs in next.
          */
         post: operations["accept_user_invitation"];
         delete?: never;
@@ -3234,19 +3235,22 @@ export interface components {
             /** @description Account username. */
             username: string;
         };
-        /** @description Administrator-facing view of an invitation. */
+        /**
+         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+         *     carries it.
+         */
         AdminUserInvitationInfo: {
-            /** @description Time the invitation was accepted, if accepted. */
-            accepted_at?: string | null;
             /**
              * Format: int64
              * @description Account created by accepting the invitation, once accepted.
              */
             accepted_user_id?: number | null;
-            /** @description Invitation creation time. */
+            /** @description Time the invitation was issued. */
             created_at: string;
-            /** @description Invited email address. */
-            email: string;
+            /** @description Invited address; `None` once accepted (the account has the address then). */
+            email?: string | null;
+            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+            ended_at?: string | null;
             /** @description Time the invitation stops being usable. */
             expires_at: string;
             /**
@@ -3255,23 +3259,13 @@ export interface components {
              */
             id: number;
             /**
-             * @description Registration URL embedding the plaintext token; returned only by the
-             *     create call, never from listings.
-             */
-            invitation_url?: string | null;
-            /**
              * Format: int64
-             * @description Administrator who issued the invitation.
+             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+             *     the administrator's account is gone.
              */
-            invited_by: number;
-            /** @description Whether the invitation mail was enqueued for delivery. */
-            mail_queued: boolean;
-            /** @description Time the invitation was revoked, if revoked. */
-            revoked_at?: string | null;
+            invited_by?: number | null;
             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
             status: components["schemas"]["UserInvitationStatus"];
-            /** @description Invitation last-update time. */
-            updated_at: string;
         };
         /**
          * @description Cursor query for the admin user list, ordered by creation time with id as
@@ -3377,7 +3371,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "auth.invitation_invalid" | "auth.invitation_expired" | "auth.invitation_accepted" | "auth.invitation_revoked" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -4334,17 +4328,17 @@ export interface components {
         CursorPage_AdminUserInvitationInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
-                /** @description Time the invitation was accepted, if accepted. */
-                accepted_at?: string | null;
                 /**
                  * Format: int64
                  * @description Account created by accepting the invitation, once accepted.
                  */
                 accepted_user_id?: number | null;
-                /** @description Invitation creation time. */
+                /** @description Time the invitation was issued. */
                 created_at: string;
-                /** @description Invited email address. */
-                email: string;
+                /** @description Invited address; `None` once accepted (the account has the address then). */
+                email?: string | null;
+                /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                ended_at?: string | null;
                 /** @description Time the invitation stops being usable. */
                 expires_at: string;
                 /**
@@ -4353,23 +4347,13 @@ export interface components {
                  */
                 id: number;
                 /**
-                 * @description Registration URL embedding the plaintext token; returned only by the
-                 *     create call, never from listings.
-                 */
-                invitation_url?: string | null;
-                /**
                  * Format: int64
-                 * @description Administrator who issued the invitation.
+                 * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                 *     the administrator's account is gone.
                  */
-                invited_by: number;
-                /** @description Whether the invitation mail was enqueued for delivery. */
-                mail_queued: boolean;
-                /** @description Time the invitation was revoked, if revoked. */
-                revoked_at?: string | null;
+                invited_by?: number | null;
                 /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                 status: components["schemas"]["UserInvitationStatus"];
-                /** @description Invitation last-update time. */
-                updated_at: string;
             }[];
             /**
              * Format: int64
@@ -6579,9 +6563,9 @@ export interface components {
              */
             width: number;
         };
-        /** @description Minimal invitation details shown to the token holder before registering. */
+        /** @description Minimal invitation details shown to the link's holder before the form. */
         PublicUserInvitationInfo: {
-            /** @description Email address the invitation was issued for; fixed at registration. */
+            /** @description Email address the invitation was issued for; fixed at acceptance. */
             email: string;
             /** @description Time the invitation stops being usable. */
             expires_at: string;
@@ -7476,7 +7460,7 @@ export interface components {
          */
         UserBanStatus: "active" | "revoked" | "expired";
         /**
-         * @description Lifecycle state of a registration invitation.
+         * @description Lifecycle state of an invitation, as an administrator's list shows it.
          * @enum {string}
          */
         UserInvitationStatus: "pending" | "accepted" | "expired" | "revoked";
@@ -11947,7 +11931,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description User invitation created */
+            /** @description Invitation issued; its link is mailed to the address only */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -11955,19 +11939,22 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Administrator-facing view of an invitation. */
+                        /**
+                         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+                         *     carries it.
+                         */
                         data?: {
-                            /** @description Time the invitation was accepted, if accepted. */
-                            accepted_at?: string | null;
                             /**
                              * Format: int64
                              * @description Account created by accepting the invitation, once accepted.
                              */
                             accepted_user_id?: number | null;
-                            /** @description Invitation creation time. */
+                            /** @description Time the invitation was issued. */
                             created_at: string;
-                            /** @description Invited email address. */
-                            email: string;
+                            /** @description Invited address; `None` once accepted (the account has the address then). */
+                            email?: string | null;
+                            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                            ended_at?: string | null;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
                             /**
@@ -11976,37 +11963,27 @@ export interface operations {
                              */
                             id: number;
                             /**
-                             * @description Registration URL embedding the plaintext token; returned only by the
-                             *     create call, never from listings.
-                             */
-                            invitation_url?: string | null;
-                            /**
                              * Format: int64
-                             * @description Administrator who issued the invitation.
+                             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                             *     the administrator's account is gone.
                              */
-                            invited_by: number;
-                            /** @description Whether the invitation mail was enqueued for delivery. */
-                            mail_queued: boolean;
-                            /** @description Time the invitation was revoked, if revoked. */
-                            revoked_at?: string | null;
+                            invited_by?: number | null;
                             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                             status: components["schemas"]["UserInvitationStatus"];
-                            /** @description Invitation last-update time. */
-                            updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Validation error */
+            /** @description Invalid or refused address, an address with an account, or no public site URL */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12015,6 +11992,20 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The address received its invitation mails for now */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `mail.not_configured`: mail delivery is not configured */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12042,19 +12033,22 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Administrator-facing view of an invitation. */
+                        /**
+                         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+                         *     carries it.
+                         */
                         data?: {
-                            /** @description Time the invitation was accepted, if accepted. */
-                            accepted_at?: string | null;
                             /**
                              * Format: int64
                              * @description Account created by accepting the invitation, once accepted.
                              */
                             accepted_user_id?: number | null;
-                            /** @description Invitation creation time. */
+                            /** @description Time the invitation was issued. */
                             created_at: string;
-                            /** @description Invited email address. */
-                            email: string;
+                            /** @description Invited address; `None` once accepted (the account has the address then). */
+                            email?: string | null;
+                            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                            ended_at?: string | null;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
                             /**
@@ -12063,37 +12057,27 @@ export interface operations {
                              */
                             id: number;
                             /**
-                             * @description Registration URL embedding the plaintext token; returned only by the
-                             *     create call, never from listings.
-                             */
-                            invitation_url?: string | null;
-                            /**
                              * Format: int64
-                             * @description Administrator who issued the invitation.
+                             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                             *     the administrator's account is gone.
                              */
-                            invited_by: number;
-                            /** @description Whether the invitation mail was enqueued for delivery. */
-                            mail_queued: boolean;
-                            /** @description Time the invitation was revoked, if revoked. */
-                            revoked_at?: string | null;
+                            invited_by?: number | null;
                             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                             status: components["schemas"]["UserInvitationStatus"];
-                            /** @description Invitation last-update time. */
-                            updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invitation cannot be revoked */
+            /** @description The invitation is not pending */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13972,7 +13956,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Invitation is valid */
+            /** @description The invitation's address and end */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13980,9 +13964,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Minimal invitation details shown to the token holder before registering. */
+                        /** @description Minimal invitation details shown to the link's holder before the form. */
                         data?: {
-                            /** @description Email address the invitation was issued for; fixed at registration. */
+                            /** @description Email address the invitation was issued for; fixed at acceptance. */
                             email: string;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
@@ -13992,7 +13976,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid invitation */
+            /** @description `auth.link_not_valid`: the link does not work any more */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14024,7 +14008,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Invitation accepted */
+            /** @description Invitation accepted: the account exists, its address proven; sign in next */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -14070,7 +14054,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid invitation or validation error */
+            /** @description `auth.link_not_valid`, a taken username or address, or a validation error */
             400: {
                 headers: {
                     [name: string]: unknown;

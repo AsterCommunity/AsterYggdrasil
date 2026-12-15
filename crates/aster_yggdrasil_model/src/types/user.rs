@@ -189,29 +189,17 @@ pub enum AvatarSource {
     Upload,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(16))")]
-/// Lifecycle state of a registration invitation.
+/// Lifecycle state of an invitation, as an administrator's list shows it.
 #[serde(rename_all = "snake_case")]
 pub enum UserInvitationStatus {
-    /// Unused and still within its validity window.
-    #[sea_orm(string_value = "pending")]
+    /// Its link is live: the invitee has not accepted it yet.
     Pending,
-    /// Consumed by a completed registration.
-    #[sea_orm(string_value = "accepted")]
+    /// An account was created with it.
     Accepted,
-    /// No longer usable because its expiry passed.
-    #[sea_orm(string_value = "expired")]
+    /// Its lifetime ended before anyone accepted it.
     Expired,
-    /// Invalidated by an administrator before use.
-    #[sea_orm(string_value = "revoked")]
+    /// Revoked by an administrator, or superseded by a newer invitation to its address.
     Revoked,
-}
-
-impl UserInvitationStatus {
-    /// Whether the invitation can still be redeemed.
-    pub const fn is_pending(self) -> bool {
-        matches!(self, Self::Pending)
-    }
 }

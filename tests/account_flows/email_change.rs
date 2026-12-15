@@ -9,7 +9,7 @@ use super::{PASSWORD, login, mailed_link, post, register, send};
 const CHANGE: &str = "/api/v1/auth/email/change";
 const CONFIRM: &str = "/api/v1/auth/email/change/confirm";
 const RESEND: &str = "/api/v1/auth/email/change/resend";
-const LINK: &str = "/app/confirm-email?token=";
+const LINK: &str = "/app/confirm-email#token=";
 
 #[actix_web::test]
 async fn email_change_is_confirmed_in_the_accounts_own_session() {

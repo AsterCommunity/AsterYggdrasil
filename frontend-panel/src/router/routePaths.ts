@@ -13,7 +13,7 @@ export const publicPaths = {
 	resetPassword: "/app/reset-password",
 	textureLibrary: "/app/textures",
 	textureLibraryDetail: "/app/textures/:textureId",
-	invite: "/app/invite/:token",
+	invite: "/app/invite",
 	init: "/app/init",
 	tos: "/app/tos",
 	privacy: "/app/privacy",

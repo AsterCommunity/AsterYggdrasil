@@ -18,7 +18,6 @@ pub mod texture_blob;
 pub mod texture_library_round;
 pub mod user_ban;
 pub mod user_ban_event;
-pub mod user_invitation;
 pub mod user_operator_scope;
 pub mod wardrobe_item;
 pub mod yggdrasil_session_extra;

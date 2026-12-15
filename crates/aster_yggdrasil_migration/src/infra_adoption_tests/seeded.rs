@@ -142,13 +142,13 @@ async fn seeded_database_imports_the_infrastructure_tables() {
         );
     }
 
-    // §11: the processing row (12) and the unsent invitations (11, 13) are dropped; every other
-    // row keeps its status, attempts, schedule and payload.
+    // §11: the processing row (12) and the unsent link mails (invitations 11 and 13, Kate's
+    // reset 14) are dropped; every other row keeps its status, attempts, schedule and payload.
     let kept: Vec<_> = outbox_before
         .into_iter()
-        .filter(|row| !matches!(row[0].as_deref(), Some("11" | "12" | "13")))
+        .filter(|row| !matches!(row[0].as_deref(), Some("11" | "12" | "13" | "14")))
         .collect();
-    assert_eq!(kept.len(), 11);
+    assert_eq!(kept.len(), 10);
     assert_eq!(outbox(&db, "aster_forge_mail_outbox").await, kept);
 
     // §14: the expired lease is gone; the schedule moved to the reverse-DNS namespace.

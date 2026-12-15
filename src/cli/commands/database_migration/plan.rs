@@ -14,7 +14,6 @@ use super::{
 
 const PRODUCT_TABLE_ORDER: &[&str] = &[
     "account_profiles",
-    "user_invitations",
     "external_auth_providers",
     "external_auth_identities",
     "passkeys",

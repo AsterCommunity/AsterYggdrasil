@@ -7,7 +7,7 @@ use super::{PASSWORD, login, mailed_link, post, register, send, set_config};
 
 const REQUEST: &str = "/api/v1/auth/password/reset/request";
 const CONFIRM: &str = "/api/v1/auth/password/reset/confirm";
-const LINK: &str = "/app/reset-password?token=";
+const LINK: &str = "/app/reset-password#token=";
 const NEW_PASSWORD: &str = "new-password-5678";
 
 fn preview_uri(token: &str) -> String {
@@ -112,7 +112,7 @@ async fn reset_of_a_proven_address_keeps_credentials() {
     )
     .await;
     register(&app, "proven_user", "proven@example.org").await;
-    let activation = mailed_link(&state, "proven@example.org", "/app/activate?token=").await;
+    let activation = mailed_link(&state, "proven@example.org", "/app/activate#token=").await;
     let activated = post(
         &app,
         "/api/v1/auth/register/activate",

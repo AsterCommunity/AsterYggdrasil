@@ -6,7 +6,7 @@ use serde_json::json;
 use super::{PASSWORD, admin_view, login, mailed_link, post, register, send, set_config};
 
 const ACTIVATE: &str = "/api/v1/auth/register/activate";
-const LINK: &str = "/app/activate?token=";
+const LINK: &str = "/app/activate#token=";
 
 #[actix_web::test]
 async fn activation_takes_the_password_signs_in_and_proves_the_address() {

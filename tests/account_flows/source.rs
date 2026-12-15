@@ -16,10 +16,10 @@ const OTHER_SITE: &str = "https://other.example.net";
 const SETUP: &str = "/api/v1/auth/setup";
 const REGISTER: &str = "/api/v1/auth/register";
 const ACTIVATE: &str = "/api/v1/auth/register/activate";
-const ACTIVATION_LINK: &str = "/app/activate?token=";
+const ACTIVATION_LINK: &str = "/app/activate#token=";
 const RESET_REQUEST: &str = "/api/v1/auth/password/reset/request";
 const RESET_CONFIRM: &str = "/api/v1/auth/password/reset/confirm";
-const RESET_LINK: &str = "/app/reset-password?token=";
+const RESET_LINK: &str = "/app/reset-password#token=";
 const NEW_PASSWORD: &str = "new-password-5678";
 
 fn account(username: &str, email: &str) -> Value {
