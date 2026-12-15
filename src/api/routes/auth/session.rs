@@ -42,6 +42,7 @@ pub struct AuthSessionCursorQuery {
         (status = 200, description = "Password updated and fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "Invalid new password"),
         (status = 401, description = "Current password is invalid"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
@@ -86,6 +87,7 @@ pub async fn change_password(
     responses(
         (status = 200, description = "Review finished; this session goes on with fresh cookies and every other session ended", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "The session ended; sign in again"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 409, description = "`auth.access_review_not_due`: no access review is due; the session and its cookies stay as they are"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
