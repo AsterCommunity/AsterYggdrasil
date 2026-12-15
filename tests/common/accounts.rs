@@ -2,20 +2,23 @@
 //! without driving the registration routes.
 
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
+use aster_forge_auth::accounts::{Created, NewAccount};
+use aster_forge_auth::sessions::{Actor, Recency};
 use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::login::LoginIdentifier;
 use aster_yggdrasil::db::repository::account_profile_repo::{self, NewAccountProfile};
 use aster_yggdrasil::runtime::accounts::USERNAME_POLICY;
 use aster_yggdrasil::runtime::{AccountRuntimeState as _, AppState};
+use aster_yggdrasil::services::ops::audit::AuditRequestInfo;
 use aster_yggdrasil::services::user::account::AccountUser;
 use aster_yggdrasil_model::types::user::UserRole;
 
 /// The password of every account [`create_account`] makes.
 pub const TEST_ACCOUNT_PASSWORD: &str = "test-account-password-1";
 
-/// An active account with its profile row, as an administrator creates one (the address assumed,
-/// no password change due), its password [`TEST_ACCOUNT_PASSWORD`]. `username` follows
+/// An active account with its profile row, as the command line's administrator creates one
+/// through Forge's flow (`create_account_in` with `Actor::Offline`: the address assumed, no
+/// password change due), its password [`TEST_ACCOUNT_PASSWORD`]. `username` follows
 /// Yggdrasil's username policy (4 to 16 ASCII letters, digits, `-` and `_`).
 pub async fn create_account(
     state: &AppState,
@@ -29,11 +32,15 @@ pub async fn create_account(
     let email = NormalizedEmail::parse(email).expect("a test address parses");
     let password = state
         .accounts()
-        .hasher()
-        .hash_password(TEST_ACCOUNT_PASSWORD)
+        .credentials()
+        .hash_new_password(TEST_ACCOUNT_PASSWORD)
         .await
-        .expect("the test password should hash");
-    let accounts = state.accounts().accounts();
+        .expect("the test password meets the policy and hashes");
+    let flows = state.accounts().flows();
+    let context = AuditRequestInfo {
+        ip_address: None,
+        user_agent: None,
+    };
     let id = aster_forge_db::transaction::with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> aster_yggdrasil::errors::Result<i64> {
@@ -41,10 +48,12 @@ pub async fn create_account(
                 username: &username,
                 email: &email,
                 password: &password,
-                standing: NewStanding::Assumed,
                 must_change_password: false,
             };
-            let Created::Held(created) = accounts.create(auth, new).await? else {
+            let Created::Held(created) = flows
+                .create_account_in(auth, &Actor::Offline, new, Recency::Any, &context)
+                .await?
+            else {
                 panic!("the test account's username and address are free");
             };
             let id = created.account().id().get();
