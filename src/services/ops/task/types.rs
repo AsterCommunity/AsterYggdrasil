@@ -198,6 +198,11 @@ pub enum TaskResult {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(tag = "entry", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a page is almost all decodable tasks, serialized once and dropped: boxing them would \
+              allocate per task to shrink the rare undecodable entry"
+)]
 pub enum AdminTaskEntry {
     /// A task, read.
     Task(TaskInfo),
