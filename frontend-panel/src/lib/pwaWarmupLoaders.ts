@@ -75,6 +75,11 @@ export const userRouteWarmupLoaders = [
 		load: () => import("@/pages/ResetPasswordPage"),
 	},
 	{
+		key: "route:activate",
+		label: "ActivateAccountPage",
+		load: () => import("@/pages/ActivateAccountPage"),
+	},
+	{
 		key: "route:public-texture-detail",
 		label: "PublicTextureDetailPage",
 		load: () => import("@/pages/PublicTextureDetailPage"),
@@ -126,6 +131,11 @@ export const userRouteWarmupLoaders = [
 		key: "route:access-review",
 		label: "AccessReviewPage",
 		load: () => import("@/pages/AccessReviewPage"),
+	},
+	{
+		key: "route:email-change-confirm",
+		label: "EmailChangeConfirmPage",
+		load: () => import("@/pages/EmailChangeConfirmPage"),
 	},
 ] satisfies WarmupLoaderEntry[];
 
