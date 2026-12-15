@@ -36,8 +36,7 @@
 - **只能靠邮件工作的设置需要先配置邮件发送。** 在配置好邮件发送（`mail_smtp_host` 和 `mail_from_address`）之前，开启注册激活（`auth_register_activation_enabled`）或邮箱登录验证码（`auth_email_code_login_enabled`）会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。错误信息会指出需要先修改哪一项。
 - **升级时，若这类开关已开启但未配置邮件发送，会被自动关闭**，并在服务器日志中输出一条警告，写明是哪项设置。这种状态在升级前就从未生效：激活邮件根本发不出去，新注册的账号一直停在等待激活。已经在等待激活的账号，可以在管理后台的用户页面点击**激活账号**恢复：其邮箱不经邮件确认直接被接受，随后即可登录。
 - **第一个账号不再特殊。** 管理员之间可以互相管理；只有最后一个活跃管理员不能被禁用、降级或删除。
-- **暂时不能取消已要求的强制改密。** 用户设置新密码后该要求自动解除。这是临时限制：后续版本中管理员将可以再次取消该要求（AsterForge#720）。
-- **删除用户分两步。** 账号的会话、启动器会话、通行密钥和关联登录立即结束，用户名立即释放；随后由后台任务（任务列表中的 `account_purge`）删除其 Minecraft 档案、材质和头像。
+- **删除用户分两步。** 账号的会话、启动器会话、通行密钥和关联登录立即结束，用户名立即释放；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其 Minecraft 档案、材质和头像。
 - **管理操作由账号内核审计**，记录操作的管理员，并与操作在同一事务中写入。
 - **外部登录：**
   - 不再按邮箱自动关联账号；邮箱已被占用时提示"先登录再关联"；
@@ -50,7 +49,7 @@
 - **永久性投递失败不再重试。** SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败。
 - **管理概览把暂时失效的启动器令牌计为活跃。** 因档案改名而暂时失效的启动器令牌仍是有效会话，所以计入活跃启动器令牌数。
 - **数据库错误不再在响应中暴露驱动文本。**
-- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited` 和 `auth.password_change_waiver_unsupported`（管理员传 `must_change_password: false` 时暂时拒绝；管理员重新可以取消该要求后，这一拒绝会撤销，见 AsterForge#720）；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
+- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited`；管理员传 `must_change_password: false` 会取消已要求的改密；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
 - **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。
 
 ## 设置取值范围
@@ -59,11 +58,15 @@
 |---|---|
 | 访问令牌和刷新令牌有效期 | 不超过 365 天 |
 | 链接有效期（密码重置、邮箱更换、邀请、邮件验证码） | 不超过 30 天 |
-| **激活链接有效期**（`auth_register_activation_ttl_secs`） | **10 分钟到 30 天，启动时读取：修改后需要重启** |
+| **激活链接有效期**（`auth_register_activation_ttl_secs`） | **10 分钟到 30 天**；修改对之后的注册生效 |
 | 冷却时间 | 不超过 1 天 |
 | 验证码有效期 | 不超过 1 小时 |
-| 审计保留 | 不超过 36500 天 |
-| 任务保留 | 不超过 10 年 |
+| 审计保留（`audit_log_retention_days`） | 不超过 36500 天；`0` 表示永久保留 |
+| 邮件 outbox 保留（`mail_outbox_retention_days`） | 不超过 36500 天；`0` 表示永久保留 |
+| 任务保留（`task_retention_days`，原 `task_retention_hours`） | 整天数；`0` 表示永久保留 |
+| 维护间隔（`maintenance_cleanup_interval_secs`） | 60 秒到 1 天 |
+
+已存值超出范围会拒绝启动并给出键名，升级会先转换的除外（见 CHANGELOG 中维护类设置一条）：维护间隔会钳到范围内（读不出的值改为 3600），审计保留保持旧版本的实际效果（`0`、负数、非整数改为 90 天），任务保留的小时数向上取整为天数。
 
 无效的 `network_trust.trusted_proxies` 条目和无法表示的限流档位会拒绝启动。使用 Redis 作为缓存时，启动时会检查其淘汰策略。
 
