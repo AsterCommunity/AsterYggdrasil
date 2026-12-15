@@ -663,10 +663,10 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     use crate::db::repository::{
         minecraft_profile_repo, minecraft_profile_texture_repo, texture_library_round_repo,
     };
+    use aster_forge_db::ExecuteSql as _;
     use aster_yggdrasil_model::types::yggdrasil::{
         MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
     };
-    use sea_orm::ConnectionTrait;
     let (state, owner, root) = state_and_owner().await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let profile = minecraft_profile_repo::create(
@@ -701,7 +701,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     .unwrap();
     // Fail on the asset row itself: the wardrobe membership and the library
     // round were already deleted in the same transaction by then.
-    state.writer_db().execute_unprepared("CREATE TRIGGER fail_asset_delete BEFORE DELETE ON minecraft_textures BEGIN SELECT RAISE(ABORT, 'injected asset delete failure'); END").await.unwrap();
+    state.writer_db().execute_unprepared_sql("CREATE TRIGGER fail_asset_delete BEFORE DELETE ON minecraft_textures BEGIN SELECT RAISE(ABORT, 'injected asset delete failure'); END", None).await.unwrap();
     assert!(
         delete_textures_by_hash(&state, &stored.texture.hash)
             .await
@@ -739,7 +739,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     assert!(root.join(&stored.texture.storage_key).exists());
     state
         .writer_db()
-        .execute_unprepared("DROP TRIGGER fail_asset_delete")
+        .execute_unprepared_sql("DROP TRIGGER fail_asset_delete", None)
         .await
         .unwrap();
     let deleted = delete_textures_by_hash(&state, &stored.texture.hash)

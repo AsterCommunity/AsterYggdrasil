@@ -390,7 +390,7 @@ pub async fn failed_audit_writer() -> AuditWriter {
         aster_forge_db::DbHandles::single(database.db.clone()),
     )
     .expect("the test audit store should connect");
-    sea_orm::ConnectionTrait::execute_unprepared(&database.db, "DROP TABLE aster_forge_audit_logs")
+    aster_forge_db::ExecuteSql::execute_sql(&database.db, "DROP TABLE aster_forge_audit_logs")
         .await
         .expect("the audit table should drop");
     let writer = AuditWriter::new(store);

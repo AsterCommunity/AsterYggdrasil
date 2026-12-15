@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use aster_forge_db::ExecuteSql as _;
 use aster_yggdrasil_migration::texture_search::{
     MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_EXTENSION, POSTGRES_TRIGRAM_INDEXES,
     SQLITE_SEARCH_TABLES,
@@ -161,18 +162,14 @@ async fn scalar_string<C: ConnectionTrait>(
 /// text when the linked SQLite lacks FTS5 or the trigram tokenizer.
 async fn sqlite_trigram_probe_error<C: ConnectionTrait>(db: &C) -> Result<Option<String>> {
     let drop = format!("DROP TABLE IF EXISTS temp.{SQLITE_TRIGRAM_PROBE_TABLE}");
-    db.execute_unprepared(&drop)
-        .await
-        .map_err(AsterError::from)?;
+    db.execute_sql(&drop).await.map_err(AsterError::from)?;
     let created = db
-        .execute_unprepared(&format!(
+        .execute_sql(&format!(
             "CREATE VIRTUAL TABLE temp.{SQLITE_TRIGRAM_PROBE_TABLE} \
              USING fts5(name, tokenize='trigram')"
         ))
         .await;
-    db.execute_unprepared(&drop)
-        .await
-        .map_err(AsterError::from)?;
+    db.execute_sql(&drop).await.map_err(AsterError::from)?;
     Ok(created.err().map(|error| error.to_string()))
 }
 
@@ -182,10 +179,11 @@ mod tests {
 
     use super::ensure_texture_search_ready;
     use crate::runtime::test_support::connect_in_memory;
+    use aster_forge_db::ExecuteSql as _;
     use aster_yggdrasil_migration::texture_search::{
         MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_INDEXES, SQLITE_SEARCH_TABLES, SearchIndex,
     };
-    use sea_orm::{ConnectionTrait, DbBackend, DbErr, MockDatabase, MockExecResult, Value};
+    use sea_orm::{DbBackend, DbErr, MockDatabase, MockExecResult, Value};
 
     fn name_rows(column: &'static str, names: &[&str]) -> Vec<BTreeMap<&'static str, Value>> {
         names
@@ -315,7 +313,7 @@ mod tests {
                 } else {
                     "TRIGGER"
                 };
-                db.execute_unprepared(&format!("DROP {kind} {object}"))
+                db.execute_unprepared_sql(&format!("DROP {kind} {object}"), None)
                     .await
                     .unwrap();
                 let error = ensure_texture_search_ready(&db)
