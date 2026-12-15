@@ -5,6 +5,7 @@ pub mod activation;
 pub mod email_change;
 pub mod reset;
 pub mod setup;
+pub mod source;
 
 use std::time::Duration;
 
@@ -87,6 +88,26 @@ where
     .await
 }
 
+/// `POST uri` with a JSON body from a page of `origin`, as a browser sends a form.
+pub async fn post_from<S, B>(app: &S, uri: &str, origin: &str, body: Value) -> Answer
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
+    B: actix_web::body::MessageBody,
+{
+    call(
+        app,
+        request(actix_web::http::Method::POST, uri, None)
+            .insert_header(("Origin", origin))
+            .set_json(body)
+            .to_request(),
+    )
+    .await
+}
+
 /// `GET uri` (or another body-less method).
 pub async fn send<S, B>(
     app: &S,
@@ -129,7 +150,7 @@ where
     assert_eq!(answer.status, 200, "set {key}: {}", answer.body);
 }
 
-/// Registers through `POST /auth/register`.
+/// Registers through `POST /auth/register`, from a page of the site.
 pub async fn register<S, B>(app: &S, username: &str, email: &str) -> Answer
 where
     S: actix_web::dev::Service<
@@ -139,10 +160,10 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    post(
+    post_from(
         app,
         "/api/v1/auth/register",
-        None,
+        crate::common::BROWSER_ORIGIN,
         json!({ "username": username, "email": email, "password": PASSWORD }),
     )
     .await

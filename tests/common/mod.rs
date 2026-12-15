@@ -314,6 +314,10 @@ async fn build_state(
     state
 }
 
+/// The test app's own origin (`actix-web`'s default host): a page of the site, for the
+/// session-less steps that must name their source.
+pub const BROWSER_ORIGIN: &str = "http://localhost:8080";
+
 pub fn bearer_header(access_token: impl AsRef<str>) -> (&'static str, String) {
     ("Authorization", format!("Bearer {}", access_token.as_ref()))
 }
@@ -594,6 +598,7 @@ macro_rules! setup_admin {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/setup")
+            .insert_header(("Origin", common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "admin",
@@ -620,6 +625,7 @@ macro_rules! register_user {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
+            .insert_header(("Origin", common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": $username,
@@ -670,6 +676,7 @@ macro_rules! register_and_login {
 
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
+            .insert_header(("Origin", common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "testuser",

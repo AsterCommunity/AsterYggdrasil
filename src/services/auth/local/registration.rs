@@ -26,7 +26,7 @@ use utoipa::ToSchema;
 
 use super::session::AuthTokenBundle;
 use crate::api::error_code::AsterErrorCode;
-use crate::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
+use crate::config::auth_runtime::{AUTH_ALLOW_USER_REGISTRATION, RuntimeAuthPolicy};
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
@@ -312,11 +312,13 @@ where
         .map_err(map_config_core_error)
 }
 
-/// Self-service registration. The instance's first account becomes the administrator and signs
-/// in; later ones are users. With activation on they await the mailed link, and the answer does
+/// Self-service registration under `policy`, the reading the route checked the request's source
+/// with. The instance's first account becomes the administrator and signs in; later ones are
+/// users. With activation on they await the mailed link, and the answer does
 /// not tell a taken address from a free one.
 pub async fn register<S>(
     state: &S,
+    policy: RuntimeAuthPolicy,
     username: &str,
     email: &str,
     password: &str,
@@ -325,7 +327,6 @@ pub async fn register<S>(
 where
     S: SharedRuntimeState,
 {
-    let policy = state.runtime_config().auth();
     if !policy.allow_user_registration {
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthRegistrationDisabled,
