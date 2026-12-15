@@ -1,7 +1,7 @@
 //! Minecraft profile repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::{CursorPage, IdCursor};
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::search_query;
 use aster_forge_db::transaction::InTransaction;
@@ -12,7 +12,6 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, Set,
 };
-use std::num::NonZeroU64;
 
 /// Optional filters for admin profile listing; all set filters combine with AND.
 #[derive(Debug, Clone, Default)]
@@ -228,11 +227,11 @@ pub async fn list_by_user<C: ConnectionTrait>(
 /// Paginates profiles using a keyset cursor over ascending id with the given filters.
 ///
 /// The page carries the filtered total count; its next cursor is the last item's id (absent on
-/// the last page). `limit` 0 yields an empty page.
+/// the last page).
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
     filters: MinecraftProfileFilters,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
 ) -> Result<CursorPage<minecraft_profile::Model, IdCursor>> {
     let base = apply_filters(MinecraftProfile::find(), &filters);
@@ -241,9 +240,6 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let Some(limit) = NonZeroU64::new(limit) else {
-        return Ok(CursorPage::new(Vec::new(), total, 0, None));
-    };
 
     let mut query = base;
     if let Some(after_id) = after_id {
@@ -252,7 +248,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
 
     let items = query
         .order_by_asc(minecraft_profile::Column::Id)
-        .limit(limit.get().saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

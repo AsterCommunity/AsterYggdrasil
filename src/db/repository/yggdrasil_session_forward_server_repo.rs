@@ -5,10 +5,9 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
-use std::num::NonZeroU64;
 
 use crate::errors::{AsterError, Result};
-use aster_forge_api::CursorPage;
+use aster_forge_api::{CursorPage, PageLimit};
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server::{
     self, Entity as YggdrasilSessionForwardServer,
 };
@@ -52,15 +51,13 @@ pub enum SessionForwardServerCursor {
 /// cursor follows `sort_by`.
 ///
 /// `CallOrder` sorting puts enabled servers first, then ascending priority and id — the order
-/// upstreams are consulted in. `Id` sorting is a plain id-ascending listing. `limit` is clamped
-/// to 1..=100; a mismatched `after`/`sort_by` pair starts from the first page.
+/// upstreams are consulted in. `Id` sorting is a plain id-ascending listing. A mismatched `after`/`sort_by` pair starts from the first page.
 pub async fn find_cursor(
     db: &DatabaseConnection,
-    limit: u64,
+    limit: PageLimit,
     after: Option<SessionForwardServerCursor>,
     sort_by: YggdrasilSessionForwardServerSortBy,
 ) -> Result<CursorPage<yggdrasil_session_forward_server::Model, SessionForwardServerCursor>> {
-    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let base = YggdrasilSessionForwardServer::find();
     let total = base.clone().count(db).await.map_err(AsterError::from)?;
     if total == 0 {
@@ -110,7 +107,7 @@ pub async fn find_cursor(
     };
 
     let items = query
-        .limit(limit.get().saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_err(AsterError::from)?;
