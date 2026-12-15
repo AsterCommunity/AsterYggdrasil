@@ -154,7 +154,11 @@ function TaskCancelButton({
 	);
 }
 
-/** Cancel for a queued or running task, retry otherwise (enabled when the failure allows it). */
+/**
+ * Retry when the task allows it (a failure that may be retried, or a task set aside because its
+ * finish kept failing), cancel for any other queued or running task, and a disabled retry
+ * otherwise.
+ */
 function TaskActionButton({
 	onCancel,
 	onRetry,
@@ -162,7 +166,7 @@ function TaskActionButton({
 	task,
 }: TaskActionProps & { task: TaskInfo }) {
 	const pending = pendingTaskId === task.id;
-	return taskIsCancelable(task) ? (
+	return taskIsCancelable(task) && !task.can_retry ? (
 		<TaskCancelButton task={task} pending={pending} onCancel={onCancel} />
 	) : (
 		<TaskRetryButton task={task} retrying={pending} onRetry={onRetry} />

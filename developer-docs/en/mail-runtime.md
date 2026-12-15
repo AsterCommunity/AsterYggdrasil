@@ -89,18 +89,11 @@ The risky case is the duplicate-send window: SMTP succeeds but database `mark_se
 
 ## Runtime Integration
 
-`mail-outbox-dispatch` is `SystemRuntimeTaskKind::MailOutboxDispatch`; its presentation code is `runtime_task_mail_outbox_dispatch`.
-
-Registration points:
-
-- `src/services/task_service/runtime.rs`
-- `src/services/task_service/types.rs`
-- `src/runtime/tasks.rs`
-- `frontend-panel/src/lib/presentation.ts`
-
-It is coordinated by the Forge runtime lease and scheduled task catalog, so only the instance holding
-the lease runs the current dispatch pass. Mail delivery is an external side effect; do not bypass that
-multi-instance guard.
+Mail delivery runs on AsterForge's mail outbox component (`mail_outbox`), not as a background task.
+Task-consuming roles mount it in `src/services/mail/outbox_runtime.rs`; `OutboxMailHandler` in
+`src/services/mail/outbox.rs` sends each claimed row. Forge's outbox store hands each row to one
+claiming instance at a time, so several instances can dispatch at once. Mail delivery is an external side effect; do not send
+outside the outbox.
 
 ## Admin Action And OpenAPI
 
