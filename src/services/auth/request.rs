@@ -29,15 +29,7 @@ impl<'a> BrowserHeaders<'a> {
     /// An internal error without the request's origin: `ClientAddressMiddleware` is missing (a
     /// wiring bug).
     pub(crate) fn of(req: &'a HttpRequest) -> Result<Self> {
-        let origin = req
-            .extensions()
-            .get::<RequestOrigin>()
-            .cloned()
-            .ok_or_else(|| {
-                AsterError::internal_error(
-                    "the request has no origin: ClientAddressMiddleware is missing",
-                )
-            })?;
+        let origin = request_origin(req)?;
         let cookies = req
             .headers()
             .get_all(header::COOKIE)
@@ -67,6 +59,23 @@ impl<'a> BrowserHeaders<'a> {
     fn header(&self, name: &HeaderName) -> Option<&str> {
         self.req.headers().get(name).map(utf8_or_invalid)
     }
+}
+
+/// The origin Forge's client-address middleware resolved for `req`: where a mailed link points
+/// while no public origin is configured, and what the source check compares with then.
+///
+/// # Errors
+///
+/// An internal error without it: `ClientAddressMiddleware` is missing (a wiring bug).
+pub(crate) fn request_origin(req: &HttpRequest) -> Result<RequestOrigin> {
+    req.extensions()
+        .get::<RequestOrigin>()
+        .cloned()
+        .ok_or_else(|| {
+            AsterError::internal_error(
+                "the request has no origin: ClientAddressMiddleware is missing",
+            )
+        })
 }
 
 fn utf8_or_invalid(value: &header::HeaderValue) -> &str {

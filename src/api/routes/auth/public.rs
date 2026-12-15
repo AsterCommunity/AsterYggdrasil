@@ -12,6 +12,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::{AccountRuntimeState as _, AppState};
+use crate::services::auth::request::request_origin;
 use crate::services::{auth::captcha, auth::local, ops::audit, user};
 use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_auth::browser::RequestSourceMode;
@@ -216,7 +217,8 @@ pub async fn resend_register_activation(
     local::request_activation(
         state.get_ref(),
         &body.identifier,
-        audit::AuditRequestInfo::from_request(state.get_ref(), &req),
+        &request_origin(&req)?,
+        audit::AuditRequestInfo::from_request(&req),
     )?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "If the account can be reactivated, an activation email will be sent".to_string(),
@@ -259,7 +261,7 @@ pub async fn activate_account(
     )?;
     match local::confirm_activation(state.get_ref(), &body.token, &body.password, &req).await? {
         local::ActivationOutcome::SignedIn(session) => {
-            authenticated_response(state.get_ref(), session)
+            authenticated_response(state.get_ref(), &req, &session)
         }
         local::ActivationOutcome::LinkNotValid => Err(link_not_valid()),
     }
@@ -288,7 +290,8 @@ pub async fn request_password_reset(
     local::request_password_reset(
         state.get_ref(),
         &body.email,
-        audit::AuditRequestInfo::from_request(state.get_ref(), &req),
+        &request_origin(&req)?,
+        audit::AuditRequestInfo::from_request(&req),
     )?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "If the account is eligible, a password reset email will be sent".to_string(),
@@ -351,7 +354,7 @@ pub async fn confirm_password_reset(
             let body = local::PasswordResetResponse {
                 session: Some(session.response()),
             };
-            authenticated_response_with_body(state.get_ref(), session, body)
+            authenticated_response_with_body(state.get_ref(), &req, &session, body)
         }
         local::PasswordResetOutcome::SignInLater => Ok(HttpResponse::Ok().json(ApiResponse::ok(
             local::PasswordResetResponse { session: None },
@@ -416,7 +419,7 @@ pub async fn accept_user_invitation(
             .await?;
     audit::log(
         state.get_ref(),
-        &audit::AuditContext::from_request(state.get_ref(), &req, user_id),
+        &audit::AuditContext::from_request(&req, user_id),
         audit::AuditAction::UserRegister,
         audit::AuditEntityType::User,
         Some(user_id),

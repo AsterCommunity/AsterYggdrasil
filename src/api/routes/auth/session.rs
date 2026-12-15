@@ -53,13 +53,11 @@ pub async fn change_password(
     body: web::Json<ChangePasswordReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
+    // The browser transport checks a cookie request's source and CSRF token here.
     let user = local::current_session(state.get_ref(), &req).await?;
     let proof = aster_forge_auth::sessions::PasswordChangeProof::new(user.live())
         .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
-    let source = local::RequestClient::of(state.get_ref(), &req).backoff_source()?;
+    let source = local::RequestClient::of(&req)?.address();
     let session = local::change_password(
         state.get_ref(),
         &proof,
@@ -69,7 +67,7 @@ pub async fn change_password(
         &req,
     )
     .await?;
-    authenticated_response(state.get_ref(), session)
+    authenticated_response(state.get_ref(), &req, &session)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -91,14 +89,12 @@ pub async fn finish_access_review(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse> {
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
+    // The browser transport checks a cookie request's source and CSRF token here.
     let user = local::current_session(state.get_ref(), &req).await?;
     let proof = aster_forge_auth::sessions::AccessReviewProof::new(user.live())
         .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
     let session = local::finish_access_review(state.get_ref(), &proof, &req).await?;
-    authenticated_response(state.get_ref(), session)
+    authenticated_response(state.get_ref(), &req, &session)
 }
 
 #[aster_forge_api_docs_macros::path(

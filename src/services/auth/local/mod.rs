@@ -28,7 +28,6 @@ pub use password_reset::{
     PasswordResetOutcome, PasswordResetPreview, PasswordResetResponse, confirm_password_reset,
     preview_password_reset, request_password_reset,
 };
-pub(crate) use registration::hash_new_account_password;
 pub use registration::{
     RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,
 };

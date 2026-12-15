@@ -8,21 +8,18 @@ use crate::api::dto::{
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
+use crate::services::auth::request::request_origin;
 use crate::services::{auth::local, ops::audit, user};
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 
-/// The signed-in session's proof, for the email change flows; a cookie session must pass the
-/// CSRF check first.
+/// The signed-in session's proof, for the email change flows (the browser transport checks a
+/// cookie request's source and CSRF token).
 async fn email_change_session(
     state: &AppState,
     req: &HttpRequest,
 ) -> Result<aster_forge_auth::sessions::SessionProof> {
-    let user = local::current_user(state, req).await?;
-    if access_cookie_token(req).is_some() {
-        ensure_cookie_write_allowed(state, req)?;
-    }
-    user.proof()
+    local::current_user(state, req).await?.proof()
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -47,9 +44,11 @@ pub async fn request_email_change(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
+    let origin = request_origin(&req)?;
+    let info = audit::AuditRequestInfo::from_request(&req);
     let answer =
-        local::request_email_change(state.get_ref(), &proof, &body.new_email, &info).await?;
+        local::request_email_change(state.get_ref(), &proof, &body.new_email, &origin, &info)
+            .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
@@ -73,8 +72,9 @@ pub async fn resend_email_change(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
-    let answer = local::resend_email_change(state.get_ref(), &proof, &info).await?;
+    let origin = request_origin(&req)?;
+    let info = audit::AuditRequestInfo::from_request(&req);
+    let answer = local::resend_email_change(state.get_ref(), &proof, &origin, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
@@ -96,7 +96,7 @@ pub async fn cancel_email_change(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
+    let info = audit::AuditRequestInfo::from_request(&req);
     local::cancel_email_change(state.get_ref(), &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "No email change is pending".to_string(),
@@ -125,7 +125,7 @@ pub async fn confirm_email_change(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
+    let info = audit::AuditRequestInfo::from_request(&req);
     let answer = local::confirm_email_change(state.get_ref(), &body.token, &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }

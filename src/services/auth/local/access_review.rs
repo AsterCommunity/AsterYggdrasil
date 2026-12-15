@@ -3,14 +3,11 @@
 //! account's other sessions and pending second-factor sign-ins, and this session goes on with a
 //! new token pair and the restriction recomputed (a password change an administrator required
 //! stays due).
-//!
-//! TODO(forge-689): written against the planned `AccountFlows::finish_access_review`
-//! (AsterForge #689, PR #700); it compiles once the consumer has it.
 
 use aster_forge_auth::flows::AccessReviewFinish;
 use aster_forge_auth::sessions::AccessReviewProof;
 
-use super::session::AuthTokenBundle;
+use super::session::PanelSession;
 use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
@@ -19,7 +16,7 @@ use crate::services::ops::audit::AuditRequestInfo;
 use actix_web::HttpRequest;
 
 /// Finishes the access review of the session `proof` stands for and answers this session's new
-/// token pair. The lifetimes are read at the issue (#175).
+/// browser session. The lifetimes are read at the issue (#175).
 ///
 /// # Errors
 ///
@@ -30,11 +27,11 @@ pub async fn finish_access_review<S>(
     state: &S,
     proof: &AccessReviewProof,
     req: &HttpRequest,
-) -> Result<AuthTokenBundle>
+) -> Result<PanelSession>
 where
     S: SharedRuntimeState,
 {
-    let info = AuditRequestInfo::from_request(state, req);
+    let info = AuditRequestInfo::from_request(req);
     let lifetimes = token_lifetimes(state.runtime_config())?;
     match state
         .accounts()
@@ -42,9 +39,7 @@ where
         .finish_access_review(state.accounts().sessions(), proof, lifetimes, &info)
         .await?
     {
-        AccessReviewFinish::Finished(issued) => {
-            super::sign_in::bundle(state, issued.into_tokens(), lifetimes).await
-        }
+        AccessReviewFinish::Finished(issued) => PanelSession::issue(state, issued, lifetimes),
         AccessReviewFinish::NothingToDo => Err(AsterError::conflict_code(
             AsterErrorCode::AuthAccessReviewNotDue,
             "no access review is due",

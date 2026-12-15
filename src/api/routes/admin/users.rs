@@ -45,7 +45,7 @@ async fn acting_admin(
     let admin = local::current_user(state, req).await?;
     Ok((
         admin.proof()?,
-        audit::AuditRequestInfo::from_request(state, req),
+        audit::AuditRequestInfo::from_request(req),
     ))
 }
 

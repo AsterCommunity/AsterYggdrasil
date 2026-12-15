@@ -3,12 +3,13 @@
 //! account in to review its access.
 
 use aster_forge_auth::flows::{PasswordReset, ResetPreview};
+use aster_forge_utils::url::RequestOrigin;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
 use super::activation::request_refused;
-use super::session::{AuthTokenBundle, AuthTokenResponse};
+use super::session::{AuthTokenResponse, PanelSession};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::ops::audit::AuditRequestInfo;
@@ -45,7 +46,7 @@ pub struct PasswordResetResponse {
 )]
 pub enum PasswordResetOutcome {
     /// The password is set and the account signed in, restricted to reviewing its access.
-    SignedIn(AuthTokenBundle),
+    SignedIn(PanelSession),
     /// The password is set, but the account may not sign in right now.
     SignInLater,
     /// The link is unknown, used, expired or superseded, or the account no longer takes it.
@@ -59,14 +60,19 @@ pub enum PasswordResetOutcome {
 /// # Errors
 ///
 /// A malformed address is a validation error; a stopped mail worker is retryable.
-pub fn request_password_reset<S>(state: &S, email: &str, info: AuditRequestInfo) -> Result<()>
+pub fn request_password_reset<S>(
+    state: &S,
+    email: &str,
+    origin: &RequestOrigin,
+    info: AuditRequestInfo,
+) -> Result<()>
 where
     S: SharedRuntimeState,
 {
     state
         .accounts()
         .flows()
-        .request_password_reset(email.trim(), info)
+        .request_password_reset(email.trim(), origin, info)
         .map_err(request_refused)
 }
 
@@ -89,8 +95,8 @@ where
     )
 }
 
-/// Sets the new password with the reset link `token`, after Yggdrasil's password rules, then
-/// signs the account in. Every session, other link and pending email change of the account ends;
+/// Sets the new password with the reset link `token` (the verifier's password policy checks it),
+/// then signs the account in. Every session, other link and pending email change of the account ends;
 /// an unproven account also loses its passkeys, linked sign-ins and launcher sessions.
 pub async fn confirm_password_reset<S>(
     state: &S,
@@ -101,8 +107,8 @@ pub async fn confirm_password_reset<S>(
 where
     S: SharedRuntimeState,
 {
-    super::validate_password(new_password)?;
-    let info = AuditRequestInfo::from_request(state, req);
+    let info = AuditRequestInfo::from_request(req);
+    let client = super::sign_in::RequestClient::of(req)?;
     match state
         .accounts()
         .flows()
@@ -110,17 +116,13 @@ where
         .await?
     {
         PasswordReset::Reset(done) => Ok(
-            match super::activation::sign_in_after(state, &done.first_factor(), req).await? {
-                Some(bundle) => PasswordResetOutcome::SignedIn(bundle),
+            match super::activation::sign_in_after(state, &done.first_factor(), &client).await? {
+                Some(session) => PasswordResetOutcome::SignedIn(session),
                 // The password is set; the account may not sign in now (disabled meanwhile).
                 None => PasswordResetOutcome::SignInLater,
             },
         ),
         PasswordReset::LinkNotValid => Ok(PasswordResetOutcome::LinkNotValid),
-        // `validate_password` bounds the length below the verifier's limit.
-        PasswordReset::PasswordTooLong => Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::AuthPasswordPolicyFailed,
-            "password must be 8-128 characters",
-        )),
+        PasswordReset::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
     }
 }

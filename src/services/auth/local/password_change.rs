@@ -3,12 +3,11 @@
 //! goes on with a new token pair; every other session and every reset link of the account ends,
 //! and Forge writes the audit entry in the same transaction.
 
-use std::net::IpAddr;
-
 use aster_forge_auth::flows::{PasswordChange, PasswordChangeRequest};
 use aster_forge_auth::sessions::PasswordChangeProof;
+use aster_forge_utils::net::ClientAddress;
 
-use super::session::AuthTokenBundle;
+use super::session::PanelSession;
 use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
@@ -16,21 +15,20 @@ use crate::runtime::accounts::token_lifetimes;
 use crate::services::ops::audit::AuditRequestInfo;
 use actix_web::HttpRequest;
 
-/// Changes the password of the session's account from `current` to `new`, after Yggdrasil's
-/// password rules, and answers this session's new token pair.
+/// Changes the password of the session's account from `current` to `new` (the verifier's
+/// password policy checks it) and answers this session's new browser session.
 pub async fn change_password<S>(
     state: &S,
     proof: &PasswordChangeProof,
     current: &str,
     new: &str,
-    source: IpAddr,
+    source: ClientAddress,
     req: &HttpRequest,
-) -> Result<AuthTokenBundle>
+) -> Result<PanelSession>
 where
     S: SharedRuntimeState,
 {
-    super::validate_password(new)?;
-    let info = AuditRequestInfo::from_request(state, req);
+    let info = AuditRequestInfo::from_request(req);
     let lifetimes = token_lifetimes(state.runtime_config())?;
     let request = PasswordChangeRequest {
         proof,
@@ -44,9 +42,7 @@ where
         .change_password(state.accounts().sessions(), request, lifetimes, &info)
         .await?
     {
-        PasswordChange::Changed(issued) => {
-            super::sign_in::bundle(state, issued.into_tokens(), lifetimes).await
-        }
+        PasswordChange::Changed(issued) => PanelSession::issue(state, issued, lifetimes),
         PasswordChange::WrongPassword => Err(AsterError::auth_invalid_credentials(
             "current password is incorrect",
         )),
@@ -58,11 +54,7 @@ where
             AsterErrorCode::AuthPasswordPolicyFailed,
             "the new password must differ from the current one",
         )),
-        // `validate_password` bounds the length below the verifier's limit.
-        PasswordChange::PasswordTooLong => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthPasswordPolicyFailed,
-            "password must be 8-128 characters",
-        )),
+        PasswordChange::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
         PasswordChange::SignInAgain => Err(AsterError::auth_unauthorized_code(
             AsterErrorCode::AuthSignInAgain,
             "sign in again to change your password",
