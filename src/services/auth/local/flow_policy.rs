@@ -7,9 +7,9 @@
 //! the flows keep the policy in force instead (`AccountKernel::refresh_flow_policy`).
 
 use aster_forge_auth::flows::{
-    FlowPolicy, MailPolicies, MailPolicy, PasswordSignIn, RegistrationWindow,
+    FlowPolicy, LinkAllowances, MailPolicies, MailPolicy, PasswordSignIn,
 };
-use aster_forge_auth::verification::{Allowance, CooldownPeriod, Lifetime, TokenTtl};
+use aster_forge_auth::verification::{Allowance, CooldownPeriod, Lifetime};
 use aster_forge_config::system::{ConfigReadError, ConfigValueLookup};
 
 use crate::config::RuntimeValues;
@@ -23,12 +23,6 @@ use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 
-/// An activation link lives as long as the registration window (Forge ends it with the window
-/// anyway). Every window (10 minutes to 30 days) is a link lifetime (1 second to 30 days).
-fn activation_lifetime(window: RegistrationWindow) -> Lifetime {
-    Lifetime::new(TokenTtl::try_from(window.as_secs()).unwrap_or(TokenTtl::secs::<2_592_000>()))
-}
-
 /// How often the owner of a taken address hears that someone tried to register with it: one
 /// notice an hour, whatever the number of attempts.
 const ADDRESS_TAKEN_NOTICE_PERIOD: CooldownPeriod = CooldownPeriod::secs::<3_600>();
@@ -36,8 +30,8 @@ const ADDRESS_TAKEN_NOTICE_PERIOD: CooldownPeriod = CooldownPeriod::secs::<3_600
 /// The flows' policy the stored settings give.
 ///
 /// - A registration waits `auth_register_activation_ttl_secs` for its activation (the
-///   registration window, AsterForge#702), and its activation link lives as long; one is mailed
-///   per `auth_contact_verification_resend_cooldown_secs`. A registration takes the window of
+///   registration window, AsterForge#702); Forge gives its activation link the same lifetime
+///   (AsterForge#827). One is mailed per `auth_contact_verification_resend_cooldown_secs`. A registration takes the window of
 ///   the policy at its moment, so a change applies to the next one without a restart.
 /// - A password reset link lives `auth_password_reset_ttl_secs`; one is mailed (new or again)
 ///   per `auth_password_reset_request_cooldown_secs`.
@@ -66,18 +60,12 @@ fn flow_policy_read(
         MailPolicies {
             password_reset: MailPolicy::new(
                 Lifetime::new(AUTH_PASSWORD_RESET_TTL_SECS.read(values)?),
-                reset.clone(),
-                reset,
+                LinkAllowances::new(reset.clone(), reset),
             ),
-            activation: MailPolicy::new(
-                activation_lifetime(window),
-                resend.clone(),
-                resend.clone(),
-            ),
+            activation: LinkAllowances::new(resend.clone(), resend.clone()),
             email_change: MailPolicy::new(
                 Lifetime::new(AUTH_CONTACT_CHANGE_TTL_SECS.read(values)?),
-                resend.clone(),
-                resend,
+                LinkAllowances::new(resend.clone(), resend),
             ),
         },
         Allowance::one_per(ADDRESS_TAKEN_NOTICE_PERIOD),
