@@ -656,6 +656,14 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
     }
 }
 
+/// A browser request without the origin Forge's client-address middleware resolves for it: the
+/// middleware is missing, a wiring bug.
+impl From<aster_forge_middleware::browser::MissingRequestOrigin> for AsterError {
+    fn from(value: aster_forge_middleware::browser::MissingRequestOrigin) -> Self {
+        Self::internal_error(value.to_string())
+    }
+}
+
 /// Opening the database at startup: a refused configuration or an
 /// unsupported server is a configuration error, an unreachable server a
 /// connection error.

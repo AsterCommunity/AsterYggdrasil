@@ -13,7 +13,7 @@ mod update;
 use std::collections::{BTreeMap, HashMap};
 
 use aster_forge_api::SortOrder;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{
     Account, AccountCursor, AccountFilter, AccountOrder, AccountPageQuery, AccountScope,
@@ -243,14 +243,14 @@ fn validate_admin_area_permissions(
 /// status, with the number of accounts the filters keep.
 pub async fn list_users<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     filters: AdminUserListFilters,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<AdminUserInfo, DateTimeIdCursor>>
 where
     S: SharedRuntimeState,
 {
-    let limit = limit.clamp(1, PAGE_LIMIT_MAX);
+    let limit = limit.at_most(PAGE_LIMIT_MAX);
     let filter = AccountFilter {
         status: filters.status.map(account_status),
         standing: None,
@@ -301,7 +301,7 @@ where
         _ => None,
     });
     let items = hydrate_users(state, page.items).await?;
-    Ok(CursorPage::new(items, total, limit, next_cursor))
+    Ok(CursorPage::new(items, total, limit.get(), next_cursor))
 }
 
 /// Loads one live account with the same summaries as the listing.

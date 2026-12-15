@@ -1,7 +1,7 @@
 //! Minecraft texture asset repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorPage;
+use aster_forge_api::{CursorPage, PageLimit};
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
@@ -20,7 +20,6 @@ use sea_orm::{
     ExprTrait, ModelTrait, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
     Set,
 };
-use std::num::NonZeroU64;
 use std::ops::Deref;
 
 /// Logical texture metadata together with the first-class physical blob it references.
@@ -496,7 +495,7 @@ pub async fn list_ids_by_owner<C: ConnectionTrait>(db: &C, user_id: i64) -> Resu
 pub async fn list_by_user_cursor<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
@@ -509,7 +508,7 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
 /// status) with the same cursor semantics as [`list_by_user_cursor`].
 pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
@@ -522,7 +521,7 @@ pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
 /// cursor semantics as [`list_by_user_cursor`].
 pub async fn list_admin_library_textures_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
     filter: AdminTextureLibraryListFilter,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
@@ -637,16 +636,14 @@ fn apply_wardrobe_filter(
 }
 
 /// Fetches one page: newest first without a search, relevance first (then
-/// newest) with one. `limit` is clamped to 1..=100; both fetch `limit + 1` rows to detect a
-/// following page.
+/// newest) with one. Both fetch one row more than `limit` to detect a following page.
 async fn fetch_texture_list_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
     search: Option<&str>,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
-    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     match search {
         Some(search) => fetch_search_slice(db, base, search, limit, after).await,
         None => fetch_updated_at_slice(db, base, limit, after).await,
@@ -656,7 +653,7 @@ async fn fetch_texture_list_slice<C: ConnectionTrait>(
 async fn fetch_updated_at_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
-    limit: NonZeroU64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let total = base
@@ -683,7 +680,7 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
         query
             .order_by_desc(minecraft_texture::Column::UpdatedAt)
             .order_by_desc(minecraft_texture::Column::Id)
-            .limit(limit.get().saturating_add(1)),
+            .limit(limit.overfetch()),
     )
     .await?;
     Ok(CursorPage::from_overfetch(items, total, limit, |last| {
@@ -724,7 +721,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
     search: &str,
-    limit: NonZeroU64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     // No stored name can contain NUL (PostgreSQL text rejects it outright),
@@ -774,7 +771,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .order_by(exprs.rank, Order::Desc)
         .order_by_desc(minecraft_texture::Column::UpdatedAt)
         .order_by_desc(minecraft_texture::Column::Id)
-        .limit(limit.get().saturating_add(1))
+        .limit(limit.overfetch())
         .into_tuple::<(i64, DateTime<Utc>, i64)>()
         .all(db)
         .await

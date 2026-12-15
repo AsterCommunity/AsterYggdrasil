@@ -3,6 +3,7 @@
 use super::tests::{png, test_state};
 use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::services::texture::*;
+use aster_forge_api::PageLimit;
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::types::{
     user::UserRole,
@@ -500,7 +501,7 @@ async fn public_projection_drops_an_entry_withdrawn_after_selection() {
     // The selection saw the published round.
     let selected = minecraft_texture_repo::list_public_wardrobe_cursor(
         state.reader_db(),
-        10,
+        PageLimit::new(10, 100),
         None,
         WardrobeTextureListFilter::default(),
     )
@@ -536,7 +537,7 @@ async fn public_projection_never_renders_a_newer_unpublished_round() {
     let (stored, _) = publish_public_texture(&state, owner, &root).await;
     let selected = minecraft_texture_repo::list_public_wardrobe_cursor(
         state.reader_db(),
-        10,
+        PageLimit::new(10, 100),
         None,
         WardrobeTextureListFilter::default(),
     )
@@ -569,10 +570,14 @@ async fn public_projection_never_renders_a_newer_unpublished_round() {
             .await
             .unwrap();
     assert!(projected.is_empty());
-    let listing =
-        list_public_texture_library_cursor(&state, 10, None, WardrobeTextureListFilter::default())
-            .await
-            .unwrap();
+    let listing = list_public_texture_library_cursor(
+        &state,
+        PageLimit::new(10, 100),
+        None,
+        WardrobeTextureListFilter::default(),
+    )
+    .await
+    .unwrap();
     assert!(listing.items.is_empty());
     assert!(
         get_public_texture_library_texture(&state, stored.texture.id)
@@ -589,10 +594,14 @@ async fn public_catalog_renders_the_published_round_it_selected() {
     let (state, owner, root) = state_and_owner().await;
     let (stored, round) = publish_public_texture(&state, owner, &root).await;
 
-    let listing =
-        list_public_texture_library_cursor(&state, 10, None, WardrobeTextureListFilter::default())
-            .await
-            .unwrap();
+    let listing = list_public_texture_library_cursor(
+        &state,
+        PageLimit::new(10, 100),
+        None,
+        WardrobeTextureListFilter::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(listing.items.len(), 1);
     assert_eq!(listing.items[0].library_round_id, Some(round));
     assert_eq!(
