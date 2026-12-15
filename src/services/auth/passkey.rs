@@ -518,14 +518,14 @@ pub async fn list_passkeys(
 }
 
 /// Cursor-paginated variant of [`list_passkeys`], ordered by
-/// `(created_at, id)`; `limit` is clamped to 1..=100.
+/// `(created_at, id)`.
 pub async fn list_passkeys_cursor(
     state: &impl SharedRuntimeState,
     user_id: i64,
-    limit: u64,
+    limit: aster_forge_api::PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<aster_forge_api::CursorPage<PasskeyInfo, aster_forge_api::DateTimeIdCursor>> {
-    tracing::debug!(user_id, limit, "listing passkeys page");
+    tracing::debug!(user_id, limit = limit.get(), "listing passkeys page");
     let page =
         passkey_repo::list_for_user_cursor(state.writer_db(), user_id, limit, cursor).await?;
     let items = page

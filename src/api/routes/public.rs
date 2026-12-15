@@ -4,9 +4,9 @@ use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::{AccountRuntimeState as _, AppState};
-use crate::services::auth::request::BrowserHeaders;
 use crate::services::ops::config;
 use actix_web::{HttpRequest, HttpResponse, http::header, web};
+use aster_forge_middleware::browser::BrowserHeaders;
 
 /// Registers the unauthenticated `/public` scope with the frontend bootstrap config endpoint,
 /// behind the per-IP `public` tier.
@@ -32,7 +32,7 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
 /// name of the CSRF cookie the page sends back, which Forge names for the request's origin)
 /// that the web panel fetches before login; responses are cacheable for 60s and vary on credentials.
 pub async fn frontend_config(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
-    let headers = BrowserHeaders::of(&req)?;
+    let headers = BrowserHeaders::from_actix(&req)?;
     let csrf_cookie_name = state
         .accounts()
         .browser(state.runtime_config())

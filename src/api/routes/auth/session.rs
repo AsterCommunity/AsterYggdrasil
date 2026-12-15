@@ -132,7 +132,7 @@ pub async fn login(
             }
         };
     tracing::debug!(
-        user_id = session.account().id().get(),
+        user_id = session.account().get(),
         "auth login request completed"
     );
     authenticated_response(state.get_ref(), &req, &session)
@@ -157,7 +157,7 @@ pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
     match local::refresh(state.get_ref(), &req).await? {
         local::PanelRefresh::Rotated(session) => {
             tracing::debug!(
-                user_id = session.account().id().get(),
+                user_id = session.account().get(),
                 "auth refresh request completed"
             );
             authenticated_response(state.get_ref(), &req, &session)

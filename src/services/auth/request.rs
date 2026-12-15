@@ -1,77 +1,13 @@
-//! A request's headers as Forge's browser session transport reads them
-//! ([`aster_forge_auth::browser::BrowserRequest`]): Yggdrasil passes them on as they came and
-//! never reads a session cookie or a CSRF token itself. Which credential a request
-//! carries, the CSRF and source checks and the cookie names are Forge's (AsterForge#788).
+//! What Yggdrasil reads of a request itself: a launcher's bearer token, and the answer to a
+//! refused browser request. The browser session transport reads the rest through Forge's
+//! `aster_forge_middleware::browser::BrowserHeaders` (AsterForge#826): which credential a
+//! request carries, the CSRF and source checks and the cookie names are Forge's (AsterForge#788).
 
-use actix_web::http::header::{self, HeaderName};
-use actix_web::{HttpMessage, HttpRequest};
-use aster_forge_auth::browser::{BrowserRefusal, BrowserRequest, CSRF_HEADER};
-use aster_forge_utils::url::RequestOrigin;
+use actix_web::HttpRequest;
+use actix_web::http::header;
+use aster_forge_auth::browser::BrowserRefusal;
 
-use crate::errors::{AsterError, Result};
-
-/// The value Forge reads for a header that is not UTF-8: it never validates.
-const NOT_UTF8: &str = "\u{fffd}";
-
-/// The headers of one request, borrowed from it, with the origin Forge's client-address
-/// middleware resolved for it.
-pub(crate) struct BrowserHeaders<'a> {
-    req: &'a HttpRequest,
-    cookies: Vec<&'a str>,
-    origin: RequestOrigin,
-}
-
-impl<'a> BrowserHeaders<'a> {
-    /// The headers of `req`.
-    ///
-    /// # Errors
-    ///
-    /// An internal error without the request's origin: `ClientAddressMiddleware` is missing (a
-    /// wiring bug).
-    pub(crate) fn of(req: &'a HttpRequest) -> Result<Self> {
-        let origin = req
-            .extensions()
-            .get::<RequestOrigin>()
-            .cloned()
-            .ok_or_else(|| {
-                AsterError::internal_error(
-                    "the request has no origin: ClientAddressMiddleware is missing",
-                )
-            })?;
-        let cookies = req
-            .headers()
-            .get_all(header::COOKIE)
-            .map(|value| value.to_str().unwrap_or(NOT_UTF8))
-            .collect();
-        Ok(Self {
-            req,
-            cookies,
-            origin,
-        })
-    }
-
-    /// The request as Forge's browser session transport takes it.
-    pub(crate) fn request(&self) -> BrowserRequest<'_> {
-        BrowserRequest {
-            method: self.req.method().as_str(),
-            cookie_headers: &self.cookies,
-            request_origin: &self.origin,
-            origin: self.header(&header::ORIGIN),
-            referer: self.header(&header::REFERER),
-            sec_fetch_site: self.header(&HeaderName::from_static("sec-fetch-site")),
-            csrf_token: self.req.headers().get(CSRF_HEADER).map(utf8_or_invalid),
-            authorization: self.header(&header::AUTHORIZATION),
-        }
-    }
-
-    fn header(&self, name: &HeaderName) -> Option<&str> {
-        self.req.headers().get(name).map(utf8_or_invalid)
-    }
-}
-
-fn utf8_or_invalid(value: &header::HeaderValue) -> &str {
-    value.to_str().unwrap_or(NOT_UTF8)
-}
+use crate::errors::AsterError;
 
 /// A launcher's access token, from `Authorization: Bearer` (the Minecraft services API and the
 /// texture upload, where Yggdrasil's own bearer sessions answer, not the browser transport).
