@@ -41,7 +41,6 @@ mail-outbox-dispatch
 system-health-check
 com.astercosm.forge.auth.upkeep
 external-auth-flow-cleanup
-yggdrasil-token-cleanup
 task-cleanup
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
@@ -53,7 +52,7 @@ Audit log and mail outbox cleanup run as AsterForge's upkeep tasks (`com.asterco
 
 Yggdrasil-specific tasks:
 
-- `yggdrasil-token-cleanup`: deletes expired or revoked tokens.
+- `com.astercosm.forge.auth.upkeep` (AsterForge): deletes ended sessions and expired or revoked launcher tokens.
 - `yggdrasil-storage-consistency-check`: checks whether texture DB rows point to missing objects and whether object storage keys still match their recorded hashes.
 - `yggdrasil-texture-cleanup`: deletes orphan objects with no DB references.
 

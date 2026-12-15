@@ -6,7 +6,9 @@
 //! request. A stored value that does not parse refuses the startup with its key; after a reload
 //! the flows keep the policy in force instead (`AccountKernel::refresh_flow_policy`).
 
-use aster_forge_auth::flows::{FlowPolicy, MailPolicies, MailPolicy, PasswordSignIn};
+use aster_forge_auth::flows::{
+    FlowPolicy, MailPolicies, MailPolicy, PasswordSignIn, RegistrationWindow,
+};
 use aster_forge_auth::verification::{Allowance, CooldownPeriod, Lifetime, TokenTtl};
 use aster_forge_config::system::{ConfigReadError, ConfigValueLookup};
 
@@ -23,7 +25,7 @@ use crate::runtime::accounts::USERNAME_POLICY;
 
 /// An activation link lives as long as the registration window (Forge ends it with the window
 /// anyway). Every window (10 minutes to 30 days) is a link lifetime (1 second to 30 days).
-fn activation_lifetime(window: aster_forge_auth::flows::RegistrationWindow) -> Lifetime {
+fn activation_lifetime(window: RegistrationWindow) -> Lifetime {
     Lifetime::new(TokenTtl::try_from(window.as_secs()).unwrap_or(TokenTtl::secs::<2_592_000>()))
 }
 

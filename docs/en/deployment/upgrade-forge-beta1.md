@@ -31,7 +31,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **Sign-in refusals are one answer.** A wrong password, an unknown account, a disabled account and one awaiting activation all answer "invalid credentials".
 - **Login backoff counts per account name and client source.** Repeated failures from one source (one IPv4 address, or one IPv6 /64) no longer slow down sign-ins from other sources. The per-username limit in front of the launcher `authenticate` still applies across sources.
 - **Legacy password hashes are upgraded** at the next sign-in.
-- **Without mail delivery, mail-only actions are not offered.** While no SMTP host and from address are configured, the sign-in page has no "forgot password" link, the reset page says a reset by mail is unavailable (ask an administrator for a temporary password), and account settings hide the email change (cancelling a change started earlier stays).
+- **Without mail delivery, mail-only actions are not offered.** While no SMTP host and from address are configured, or no `public_site_url` for a mailed link to point at, the sign-in page has no "forgot password" link, the reset page says a reset by mail is unavailable (ask an administrator for a temporary password), and account settings hide the email change (cancelling a change started earlier stays).
 
 ## What changes for administrators
 

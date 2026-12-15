@@ -142,8 +142,8 @@ export default function ResetPasswordPage() {
 		(state) => state.confirmPasswordReset,
 	);
 	const branding = useFrontendConfigStore((state) => state.branding);
-	const mailDeliveryConfigured = useFrontendConfigStore(
-		(state) => state.mailDeliveryConfigured,
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
 	);
 	const token = readLinkToken(hash);
 	const [state, dispatch] = useReducer(reducer, {
@@ -277,7 +277,7 @@ export default function ResetPasswordPage() {
 		? status === "invalid"
 			? t("login.resetPasswordInvalidDescription")
 			: t("login.resetPasswordDescription")
-		: mailDeliveryConfigured
+		: mailLinksAvailable
 			? t("login.passwordResetRequestDescription")
 			: t("login.passwordResetUnavailableDescription");
 
@@ -398,7 +398,7 @@ export default function ResetPasswordPage() {
 									: t("login.resetPasswordSubmit")}
 							</Button>
 						</form>
-					) : !mailDeliveryConfigured ? (
+					) : !mailLinksAvailable ? (
 						<div className="mt-7 grid gap-3">
 							<Button
 								type="button"

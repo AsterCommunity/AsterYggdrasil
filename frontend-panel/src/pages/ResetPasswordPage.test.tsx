@@ -67,7 +67,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("offers no reset by mail when the site sends no mail", async () => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
 		renderResetPasswordPage();
 
 		expect(

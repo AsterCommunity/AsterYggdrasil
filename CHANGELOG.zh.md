@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 邮件中的链接把密钥放在 URL 片段里（`/app/activate#token=…`、`/app/reset-password#token=…`、`/app/confirm-email#token=…`、`/app/invite#token=…`），并指向请求所用的公开站点地址：发送这类链接需要先配置 `public_site_url`（否则返回 `config.public_site_url_required`）。
   - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
   - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
+  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。
   - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
   - SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败，不再重试到次数用尽。
   - 管理概览中的活跃启动器令牌数，包含因档案改名而暂时失效的令牌：它们仍是有效会话。
@@ -39,11 +40,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天（`0` 表示永久保留）；任务保留按整天计（`0` 表示永久保留）；维护间隔 60 秒到 1 天。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，修改对之后的注册生效。** 已存值超出范围会拒绝启动并给出键名，升级会先转换的维护类设置除外（见维护类设置一条）。
   - 无效的 `trusted_proxies` 条目和无法表示的限流档位会拒绝启动；会检查 Redis 淘汰策略。首尾带空白的主密钥会被拒绝。首次启动会重写 `config.toml`（备份为 `config.toml.bak-*`）；`ASTER__CONFIG_SYNC__TOPIC` 会被拒绝。数据库错误不再暴露驱动文本。
   - 外部登录：不再按邮箱自动关联（邮箱已占用时提示"先登录再关联"）；`auto_provision_enabled` 改为账号创建方式，`auto_link_verified_email_enabled` 已移除；受信任的 Microsoft 租户改存租户 UUID（请启用 `xms_edov` 可选声明）；提供方接口仅限管理员，运营人员失去外部认证提供方权限；提供方密钥加密保存。
+- **面板会话改用 AsterForge 的浏览器会话** — 客户端和运维需要相应调整:
+  - `POST /api/v1/auth/refresh` 只读取 refresh cookie,不再接受请求体里的 `refresh_token`。
+  - 会话 cookie 改名为 `ygg-access`、`ygg-refresh` 和 `ygg-csrf`,HTTPS 下带 `__Host-` 前缀;`GET /api/v1/public/frontend-config` 新增 `csrf_cookie_name`,面板从这里读取 CSRF cookie 名。升级后所有人需要重新登录。
+  - 删除了 `auth_cookie_secure` 设置和 `[auth].bootstrap_insecure_cookies`:cookie 属性由每个请求自己的协议决定。
+  - 新密码限定为 8 到 128 个可打印 ASCII 字符;已有密码仍然可以登录。
+  - 账号处于待完成的访问复核时，登录返回 `409 auth.access_review_pending`,启动器的 `authenticate` 返回同样原因的 `ForbiddenOperationException`。
+  - `auth-session-cleanup`、`yggdrasil-token-cleanup` 和 `contact-verification-token-cleanup` 三个任务已删除，改由 AsterForge 的 `com.astercosm.forge.auth.upkeep` 按维护间隔清理已结束的会话、启动器 token 和过期链接。
+  - `auth_register_activation_ttl_secs` 修改后不需要重启，下一次注册就生效。
+
 - **维护类设置改由 AsterForge 的 upkeep 执行** — 审计日志和邮件 outbox 的清理改为 AsterForge 的 upkeep 任务，按维护间隔运行;产品自己的审计清理任务已删除。不可逆迁移 `m20261210_000006_legacy_maintenance_settings` 会让已存的值保持旧版本实际执行的效果，并在 INFO 日志里记下每个被修改或新增的值。
   - `audit_log_retention_days`:`0` 现在表示永久保留审计记录;负数和非整数在写入时会被拒绝。旧版本对已存的 `0`、负数、非整数或读不出来的值实际按 90 天执行，所以升级时把这些值改为 `90`;正整数保持原值(最大 36500)。
   - `maintenance_cleanup_interval_secs` 只接受 60 到 86400 秒。升级时把已存的值钳到这个范围内(小于 60 改为 60,大于 86400 改为 86400);0、负数、非整数或读不出来的值改为旧版本实际执行的 `3600`。超出范围的新值在写入时会被拒绝。
   - 新增设置 `mail_outbox_retention_days`(`0` 表示永久保留):超过这个天数的已投递、失败或被取代的邮件 outbox 记录会被删除。已有站点和以前一样保留所有 outbox 记录：升级时为它们写入 `0`;想开始清理的话，把它设成一个天数。全新安装默认 30 天。
   - 管理概览：系统健康状态改为读取定时检查的最近一次运行结果。`system_health.components` 每项对应一个检查(`system_health_check`、`yggdrasil_storage_consistency`);删除了 `system_health.task_id` 和各项的 `details`。
+
+- **后台任务改由 AsterForge 的任务队列执行** — Yggdrasil 自己的任务表和调度器已删除。材质预览作为 AsterForge 队列上的一种任务运行，名称不变，仍是三次尝试。不可逆迁移 `m20261210_000007_import_background_tasks` 把所有任务搬进 AsterForge 的表，保留 id、状态、尝试次数、结果和时间，然后删除 `background_tasks`。定时维护任务的运行历史(`system_runtime` 任务)不搬，由定时任务自己的运行状态取代。升级前请停掉所有实例。
+  - `task_retention_hours` 改为 `task_retention_days`(`0` 表示永久保留已结束的任务)。升级时把已存的值向上取整到整天(`ceil(小时 / 24)`:1 到 24 小时变成 1 天，25 小时变成 2 天);0、负数、非整数或读不出来的值写入 1 天，也就是旧版本实际执行的 24 小时。没有存值时默认 1 天。每个被转换的值都会记一条 INFO 日志。
+  - 删除 `background_task_max_attempts`:每种任务自己决定尝试次数。启动时会删掉已存的这个键。
+  - 管理端任务 API:列表按从新到旧排序，只用 `after_id` 翻页(删除 `after_updated_at`);每项带 `entry` 字段：`"task"` 表示后面是任务的各字段,`"undecodable"` 表示这个版本读不出的已存任务，只带 `id`。新增状态 `canceling`。删除 `expires_at`。删除 `system_runtime` 类型及其 payload、结果和展示码。新增 `POST /api/v1/admin/tasks/{id}/cancel`,请求取消排队中或运行中的任务(审计动作 `task_cancel`)。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号与未知账号一样返回 `401 auth.credentials_failed`,不再有单独的错误码(见上方 AsterForge beta.1 条目)。

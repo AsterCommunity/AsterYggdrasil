@@ -88,33 +88,18 @@ pub enum AsterError {
     /// Outbound SMTP delivery failed; internal code E031, mapped to a 503
     /// response with `MailDeliveryFailed`, retryable.
     MailDeliveryFailed(String),
-    /// Background task execution stopped by a lease or worker control
-    /// outcome; internal code E040, mapped to a 500 response with
-    /// `InternalServerError`. The task runner matches on `interruption`
-    /// instead of the rendered message.
+    /// A task handler was told to stop (lease lost, shutdown, cancellation); internal code E040,
+    /// mapped to a 500 response with `InternalServerError`. Forge's consumer decides what the
+    /// stop means from its own lease guard, whatever the handler returns.
     TaskInterrupted {
-        /// Structured reason the task body stopped.
-        interruption: TaskInterruption,
+        /// Why the handler stopped.
+        stop: aster_forge_tasks::TaskStop,
         /// Human-readable failure description.
         message: String,
     },
     /// Unclassified internal failure; internal code E004, mapped to a 500
     /// response with `InternalServerError`.
     InternalError(String),
-}
-
-/// Structured reason a background task body stopped before completing,
-/// preserved from Forge's `TaskCoreError` control variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskInterruption {
-    /// Another worker took over the processing lease.
-    LeaseLost,
-    /// The worker did not renew its lease before the safety deadline.
-    LeaseRenewalTimedOut,
-    /// Cooperative cancellation was requested for the task.
-    CancellationRequested,
-    /// The worker is shutting down and should release the lease.
-    WorkerShutdownRequested,
 }
 
 impl AsterError {
@@ -205,6 +190,16 @@ impl AsterError {
         Self::public_error(StatusCode::INTERNAL_SERVER_ERROR, code, message)
     }
 
+    /// The answer of a request that needs to mail a link while no public site URL is configured:
+    /// the request is fine, the server's configuration is not, so a 500 naming the setting
+    /// (`config.public_site_url_required`), as before the adoption.
+    pub fn public_site_url_required() -> Self {
+        Self::internal_error_code(
+            AsterErrorCode::ConfigPublicSiteUrlRequired,
+            "public_site_url must be configured before a link can be mailed",
+        )
+    }
+
     /// Builds a public 503 error carrying a specific AsterErrorCode for
     /// temporarily unavailable services.
     pub fn service_unavailable_code(code: AsterErrorCode, message: impl Into<String>) -> Self {
@@ -277,15 +272,6 @@ impl AsterError {
         match self {
             Self::DatabaseOperationClassified { kind, .. } => Some(*kind),
             Self::DatabaseCommitOutcomeUnknown { kind, .. } => *kind,
-            _ => None,
-        }
-    }
-
-    /// Returns the structured task interruption carried by this error, if
-    /// any.
-    pub fn task_interruption(&self) -> Option<TaskInterruption> {
-        match self {
-            Self::TaskInterrupted { interruption, .. } => Some(*interruption),
             _ => None,
         }
     }
@@ -621,7 +607,7 @@ impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
 /// stores' database failures keep Forge's outcome classification, a busy password worker asks the
 /// client to retry, a new address taken meanwhile is the address-exists answer, an invitation
 /// ended meanwhile is the link-not-valid answer, a link to mail without a public origin is the
-/// "public site URL required" answer, and everything else (a
+/// 500 "public site URL required" answer, and everything else (a
 /// corrupt row, a refused key, a flow Yggdrasil never switches off) is internal.
 impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
     fn from(value: aster_forge_auth::flows::FlowError<AsterError>) -> Self {
@@ -634,6 +620,7 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
         match value {
             FlowError::Hook(error) => error,
             FlowError::Accounts(error) => Self::from(error),
+            FlowError::Tasks(error) => Self::from(error),
             FlowError::Tokens(VerificationStoreError::Database(error))
             | FlowError::Cooldowns(CooldownStoreError::Database(error))
             | FlowError::Outbox(
@@ -647,10 +634,7 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
             | FlowError::Database(error) => Self::from(error),
             // The account purge queued with a deletion: the task store's own mapping.
             FlowError::Tasks(error) => Self::from(error),
-            FlowError::NoPublicOrigin => Self::validation_error_code(
-                crate::api::error_code::AsterErrorCode::ConfigPublicSiteUrlRequired,
-                "public_site_url must be configured before a link can be mailed",
-            ),
+            FlowError::NoPublicOrigin => Self::public_site_url_required(),
             FlowError::PasswordWork(PasswordWorkError::Busy) => {
                 Self::runtime_unavailable_retryable(value.to_string())
             }
@@ -854,34 +838,36 @@ impl From<aster_forge_audit::AuditLogQueryError> for AsterError {
     }
 }
 
+/// A task consumer's wiring mistake (an undeclared lane, a kind added twice, a heartbeat slower
+/// than its lease): a product bug that refuses startup.
 impl From<aster_forge_tasks::TaskCoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskCoreError) -> Self {
-        let interruption = match &value {
-            aster_forge_tasks::TaskCoreError::LeaseLost { .. } => TaskInterruption::LeaseLost,
-            aster_forge_tasks::TaskCoreError::LeaseRenewalTimedOut { .. } => {
-                TaskInterruption::LeaseRenewalTimedOut
-            }
-            aster_forge_tasks::TaskCoreError::CancellationRequested { .. } => {
-                TaskInterruption::CancellationRequested
-            }
-            aster_forge_tasks::TaskCoreError::WorkerShutdownRequested { .. } => {
-                TaskInterruption::WorkerShutdownRequested
-            }
-            aster_forge_tasks::TaskCoreError::Codec { .. }
-            | aster_forge_tasks::TaskCoreError::KindMismatch { .. }
-            | aster_forge_tasks::TaskCoreError::ProcessingTokenOverflow { .. }
-            | aster_forge_tasks::TaskCoreError::ClaimOverCapacity { .. }
-            | aster_forge_tasks::TaskCoreError::InvalidClaim { .. }
-            | aster_forge_tasks::TaskCoreError::UnknownStep { .. }
-            | aster_forge_tasks::TaskCoreError::HeartbeatTooSlow { .. }
-            | aster_forge_tasks::TaskCoreError::ShutdownBudgetTooLong { .. }
-            | aster_forge_tasks::TaskCoreError::Io { .. } => {
-                return Self::internal_error(value.to_string());
-            }
-        };
+        Self::internal_error(value.to_string())
+    }
+}
+
+/// A handler's stop, so `ctx.ensure_active()?` stops a task handler.
+impl From<aster_forge_tasks::TaskStop> for AsterError {
+    fn from(stop: aster_forge_tasks::TaskStop) -> Self {
         Self::TaskInterrupted {
-            interruption,
-            message: value.to_string(),
+            stop,
+            message: stop.to_string(),
+        }
+    }
+}
+
+/// The task queue's errors: a database failure keeps its classification; every other case is a
+/// product bug or a row no Forge version writes, never the caller's input.
+impl From<aster_forge_tasks::TaskStoreError> for AsterError {
+    fn from(value: aster_forge_tasks::TaskStoreError) -> Self {
+        use aster_forge_tasks::TaskStoreError as E;
+        match value {
+            E::Database(error) => Self::from(error),
+            E::InvalidEntry { .. }
+            | E::Clock(_)
+            | E::AfterInsert(_)
+            | E::CorruptRow { .. }
+            | E::Json { .. } => Self::internal_error(value.to_string()),
         }
     }
 }

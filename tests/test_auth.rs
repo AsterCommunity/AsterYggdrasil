@@ -1622,6 +1622,23 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
+    // The refused refresh keeps the error's own answer: its JSON body and Content-Type, with the
+    // clearing cookies added.
+    assert_eq!(
+        resp.headers()
+            .get(actix_web::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/json")
+    );
+    assert!(
+        resp.headers()
+            .get_all(actix_web::http::header::SET_COOKIE)
+            .next()
+            .is_some(),
+        "a refused refresh clears the session cookies"
+    );
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthTokenInvalid.as_str());
 }
 
 #[actix_web::test]

@@ -48,6 +48,7 @@
 				"server_start": "服务启动",
 				"system_setup": "完成系统初始化",
 				"task_retry": "重试任务",
+				"task_cancel": "取消任务",
 				"user_activation_failed": "激活失败",
 				"user_activation_mailed": "发送激活链接",
 				"user_activation_refused": "拒绝激活",

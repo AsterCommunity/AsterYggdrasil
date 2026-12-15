@@ -32,7 +32,6 @@ const PRODUCT_TABLE_ORDER: &[&str] = &[
     "minecraft_texture_tag_bindings",
     "minecraft_texture_reports",
     "yggdrasil_session_forward_servers",
-    "background_tasks",
 ];
 
 /// Every table the copy moves, in copy order: the Forge-owned tables of the

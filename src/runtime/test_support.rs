@@ -106,6 +106,11 @@ async fn state_and_flow_worker(
     let system_config = system_config_store(&ready);
     let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
         .expect("the test mail outbox store should connect");
+    let task_queue = aster_forge_tasks::TaskQueue::new(
+        aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
+            .expect("the test task store should connect"),
+        PRODUCT_NAMESPACE,
+    );
     let db_handles = aster_forge_db::DbHandles::single(db);
     let audit_store = AuditLogStore::connect(&ready, db_handles.clone())
         .expect("the test audit store should connect");
@@ -192,6 +197,7 @@ async fn state_and_flow_worker(
         scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
             .expect("the test scheduled task store should connect"),
         mail_outbox,
+        task_queue,
         rate_limiter,
         accounts,
     })

@@ -1,13 +1,11 @@
 use super::*;
 use crate::runtime::test_support;
+use crate::services::ops::task::test_support::{run_due, tasks};
 use crate::services::ops::task::texture_preview::{
     TexturePreviewTaskState, ensure_texture_preview_task,
 };
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
-use aster_yggdrasil_model::entities::background_task;
-use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
-use sea_orm::{ActiveModelTrait, EntityTrait, Set, Unchanged};
 
 async fn test_state() -> crate::runtime::AppState {
     let root = std::env::temp_dir().join(format!(
@@ -30,34 +28,22 @@ fn expected_file_name(state: &crate::runtime::AppState, model: MinecraftTextureM
 #[tokio::test]
 async fn a_failed_variant_does_not_block_a_new_variant_after_a_spec_change() {
     let state = test_state().await;
+    // Steve is a default-model skin, so a slim render of it fails for good.
     let payload = TexturePreviewGenerateTaskPayload {
         texture_hash: default_skin::STEVE_HASH.to_string(),
-        texture_model: MinecraftTextureModel::Default,
+        texture_model: MinecraftTextureModel::Slim,
     };
 
     // Variant A (current spec) fails terminally.
-    let file_a = expected_file_name(&state, MinecraftTextureModel::Default);
+    let file_a = expected_file_name(&state, MinecraftTextureModel::Slim);
     assert_eq!(
         ensure_texture_preview_task(&state, &payload, &file_a)
             .await
             .expect("variant A ensure should succeed"),
         TexturePreviewTaskState::Pending
     );
-    let tasks = background_task::Entity::find()
-        .all(state.writer_db())
-        .await
-        .expect("task query should succeed");
-    assert_eq!(tasks.len(), 1);
-    let mut failed = background_task::ActiveModel {
-        id: Unchanged(tasks[0].id),
-        ..Default::default()
-    };
-    failed.status = Set(BackgroundTaskStatus::Failed);
-    failed.last_error = Set(Some("render failed".to_string()));
-    failed
-        .update(state.writer_db())
-        .await
-        .expect("failure update should succeed");
+    assert_eq!(tasks(&state).await.len(), 1);
+    assert_eq!(run_due(&state).await, 1);
 
     // Same variant stays refused.
     assert_eq!(
@@ -78,9 +64,9 @@ async fn a_failed_variant_does_not_block_a_new_variant_after_a_spec_change() {
         TexturePreviewTaskState::Pending,
         "a new variant must not inherit the old variant's failure"
     );
-    let tasks = background_task::Entity::find()
-        .all(state.writer_db())
-        .await
-        .expect("task query should succeed");
-    assert_eq!(tasks.len(), 2, "variant B must get its own task record");
+    assert_eq!(
+        tasks(&state).await.len(),
+        2,
+        "variant B must get its own task record"
+    );
 }

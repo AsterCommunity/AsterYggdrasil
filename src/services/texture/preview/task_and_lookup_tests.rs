@@ -1,10 +1,9 @@
 use super::*;
 use crate::runtime::test_support;
+use crate::services::ops::task::test_support::{run_due, tasks};
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
-use aster_yggdrasil_model::entities::background_task;
-use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
+use aster_forge_tasks::TaskStatus;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
-use sea_orm::EntityTrait;
 
 /// Serializes the miss/Ready/failure cases below for their whole
 /// lifetime: they share `default_skin::STEVE_HASH`'s preview key, and
@@ -118,12 +117,8 @@ async fn unknown_hash_fails_resolution_without_creating_tasks() {
     )
     .await;
     assert!(lookup.is_err(), "unknown hashes must 404 before enqueueing");
-    let tasks = background_task::Entity::find()
-        .all(state.writer_db())
-        .await
-        .expect("task query should succeed");
     assert!(
-        tasks.is_empty(),
+        tasks(&state).await.is_empty(),
         "unknown-hash requests must not enqueue tasks"
     );
 }
@@ -168,11 +163,10 @@ async fn filename_mismatch_returns_not_found_without_enqueueing() {
     let lookup =
         texture_preview_by_hash(&state, default_skin::STEVE_HASH, "stale-fingerprint.png").await;
     assert!(lookup.is_err(), "spec-mismatched file names must 404");
-    let tasks = background_task::Entity::find()
-        .all(state.writer_db())
-        .await
-        .expect("task query should succeed");
-    assert!(tasks.is_empty(), "mismatched variants must not enqueue");
+    assert!(
+        tasks(&state).await.is_empty(),
+        "mismatched variants must not enqueue"
+    );
 }
 
 #[tokio::test]
@@ -180,7 +174,9 @@ async fn ensure_is_idempotent_and_refuses_after_failure() {
     let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
     preview_cache::clear_for_tests();
     let state = test_state().await;
-    let model = MinecraftTextureModel::Default;
+    // Steve is a default-model skin: a slim payload is a stale request whose render fails for
+    // good (the texture variant is gone), so the task ends failed.
+    let model = MinecraftTextureModel::Slim;
     let file_name = expected_file_name(&state, model);
     let payload = steve_payload(model);
 
@@ -193,38 +189,56 @@ async fn ensure_is_idempotent_and_refuses_after_failure() {
     assert_eq!(first, TexturePreviewTaskState::Pending);
     let second = ensure_texture_preview_task(&state, &payload, &file_name)
         .await
-        .expect("second ensure should dedupe");
+        .expect("second ensure should keep the active task");
     assert_eq!(second, TexturePreviewTaskState::Pending);
-
-    let tasks = background_task::Entity::find()
-        .all(state.writer_db())
-        .await
-        .expect("task query should succeed");
     assert_eq!(
-        tasks.len(),
+        tasks(&state).await.len(),
         1,
         "the second ensure must reuse the active task, not enqueue a duplicate"
     );
 
-    // Terminal failure: the endpoint must learn the preview is unavailable
+    // The render fails without a retry: the endpoint must learn the preview is unavailable
     // instead of answering 202 forever.
-    use sea_orm::{ActiveModelTrait, Set, Unchanged};
-    let task = &tasks[0];
-    let mut update = background_task::ActiveModel {
-        id: Unchanged(task.id),
-        ..Default::default()
-    };
-    update.status = Set(BackgroundTaskStatus::Failed);
-    update.last_error = Set(Some("render failed".to_string()));
-    update
-        .update(state.writer_db())
-        .await
-        .expect("task failure update should succeed");
+    assert_eq!(run_due(&state).await, 1);
+    let failed = tasks(&state).await;
+    assert_eq!(failed[0].lifecycle().phase.status(), TaskStatus::Failed);
+    assert_eq!(
+        failed[0].lifecycle().attempts,
+        1,
+        "a render failure does not retry"
+    );
 
     let refused = ensure_texture_preview_task(&state, &payload, &file_name)
         .await
         .expect("ensure should not error on a failed task");
     assert_eq!(refused, TexturePreviewTaskState::Failed);
-    let lookup = texture_preview_by_hash(&state, default_skin::STEVE_HASH, &file_name).await;
-    assert!(lookup.is_err(), "a failed generation must 404, not 202");
+    assert_eq!(tasks(&state).await.len(), 1, "a failed task is not rebuilt");
+}
+
+/// The queued task runs on the consumers and the endpoint then serves the preview.
+#[tokio::test]
+async fn a_queued_preview_task_runs_to_success_and_the_preview_is_ready() {
+    let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
+    preview_cache::clear_for_tests();
+    let state = test_state().await;
+    let file_name = expected_file_name(&state, MinecraftTextureModel::Default);
+    let lookup = texture_preview_by_hash(&state, default_skin::STEVE_HASH, &file_name)
+        .await
+        .expect("valid lookup should not error");
+    assert!(matches!(lookup, TexturePreviewLookup::Accepted));
+
+    assert_eq!(run_due(&state).await, 1);
+    let done = tasks(&state).await;
+    assert_eq!(done[0].lifecycle().phase.status(), TaskStatus::Succeeded);
+    let output = done[0]
+        .output::<crate::services::ops::task::TexturePreview>()
+        .expect("the output should decode")
+        .expect("a succeeded task has its output");
+    assert_eq!(output.file_name, file_name);
+    assert!(!output.reused_existing);
+
+    let lookup = texture_preview_by_hash(&state, default_skin::STEVE_HASH, &file_name)
+        .await
+        .expect("lookup after the run should not error");
+    assert!(matches!(lookup, TexturePreviewLookup::Ready(_)));
 }

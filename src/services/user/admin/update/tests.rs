@@ -141,7 +141,10 @@ async fn the_last_active_administrator_is_not_demoted() {
     assert_eq!(refused.api_error_code().as_str(), "forbidden");
     let unchanged = get_user(&state, first).await.unwrap();
     assert_eq!(unchanged.role, UserRole::Admin);
-    assert_eq!(unchanged.username, "first_admin", "nothing in the request applies");
+    assert_eq!(
+        unchanged.username, "first_admin",
+        "nothing in the request applies"
+    );
 
     crate::runtime::test_support::create_account(
         &state,
