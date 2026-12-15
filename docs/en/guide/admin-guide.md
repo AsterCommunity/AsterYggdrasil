@@ -180,7 +180,7 @@ POST /api/v1/admin/tasks/{id}/retry
 
 Watch especially:
 
-- `yggdrasil-token-cleanup`
+- `com.astercosm.forge.auth.upkeep`
 - `yggdrasil-texture-cleanup`
 - `yggdrasil-storage-consistency-check`
 

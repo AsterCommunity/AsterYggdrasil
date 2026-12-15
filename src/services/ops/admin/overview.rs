@@ -4,7 +4,7 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use crate::db::repository::{background_task_repo, minecraft_profile_repo, minecraft_texture_repo};
+use crate::db::repository::{minecraft_profile_repo, minecraft_texture_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::runtime::tasks::{
@@ -13,7 +13,7 @@ use crate::runtime::tasks::{
 use crate::services::ops::audit::{self, AuditLogEntry};
 use crate::services::ops::health::{self, SystemInfoResponse};
 use aster_forge_auth::sessions::SessionCredential;
-use aster_forge_tasks::{ScheduledHealth, ScheduledTaskStatus};
+use aster_forge_tasks::{ScheduledHealth, ScheduledTaskStatus, TaskFilter, TaskStatus};
 use aster_yggdrasil_model::types::audit::AuditAction;
 const RECENT_ACTIVITY_LIMIT: u64 = 6;
 const ACTIVITY_TREND_DAYS: i64 = 7;
@@ -185,6 +185,15 @@ pub struct AdminOverviewResp {
     pub system_info: SystemInfoResponse,
 }
 
+/// How many of the product's tasks are in one of `statuses`: the total of a one-task page.
+async fn count_tasks(state: &AppState, statuses: &[TaskStatus]) -> Result<u64> {
+    let filter = TaskFilter {
+        statuses,
+        ..TaskFilter::default()
+    };
+    Ok(state.task_queue().list(&filter, 1, None).await?.total)
+}
+
 /// Aggregates everything the admin dashboard needs: platform counters,
 /// per-service statuses, latest system health, the 7-day activity trend, and
 /// the most recent audit entries.
@@ -209,9 +218,8 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
     let active_yggdrasil_token_count = sessions
         .count_live_in(state.reader_db(), SessionCredential::Bearer)
         .await?;
-    let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
-    let pending_task_count =
-        background_task_repo::count_pending_or_retry(state.reader_db()).await?;
+    let processing_task_count = count_tasks(state, &[TaskStatus::Processing]).await?;
+    let pending_task_count = count_tasks(state, &[TaskStatus::Pending, TaskStatus::Retry]).await?;
     let recent_activity = audit::recent(
         state,
         audit::AuditLogFilters {

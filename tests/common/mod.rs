@@ -288,6 +288,11 @@ async fn build_state(
             .expect("the test runtime lease store should connect"),
         scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
             .expect("the test scheduled task store should connect"),
+        task_queue: aster_forge_tasks::TaskQueue::new(
+            aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
+                .expect("the test task store should connect"),
+            PRODUCT_NAMESPACE,
+        ),
     })
     .expect("integration test AppState should build");
 
@@ -734,31 +739,76 @@ macro_rules! admin_create_user {
     }};
 }
 
-/// Drives one queue-consumer pass against the real claim/execute path: the
-/// fallback lane consumer claims up to `limit` due tasks and executes each to
-/// terminal state. Mirrors what a worker process does per poll tick.
-pub async fn run_pending_tasks_once(
-    state: &AppState,
-    limit: usize,
-) -> Result<Vec<aster_forge_tasks::TaskDispatchOutcome>, aster_yggdrasil::errors::AsterError> {
-    use aster_forge_tasks::TaskConsumer;
+/// Runs every due task of the product's queue to its end on the real consumers, as a worker
+/// would, and returns how many attempts ran.
+pub async fn run_due_tasks(state: &AppState) -> usize {
+    aster_yggdrasil::runtime::tasks::task_consumers(state)
+        .run_due()
+        .await
+        .expect("the due tasks should run")
+}
 
-    let consumer = aster_yggdrasil::services::ops::task::FallbackTaskConsumer::new(
-        actix_web::web::Data::new(state.clone()),
-    );
-    let claimed = TaskConsumer::claim(&consumer, limit).await?;
-    let mut outcomes = Vec::with_capacity(claimed.len());
-    for (task, lease) in claimed {
-        outcomes.push(
-            TaskConsumer::execute(
-                &consumer,
-                (task, lease),
-                tokio_util::sync::CancellationToken::new(),
-            )
-            .await?,
-        );
-    }
-    Ok(outcomes)
+/// The builtin Steve skin's hash: a preview of it renders without an upload under the default
+/// model, and fails for good under the slim model, a variant that does not exist.
+pub const STEVE_HASH: &str = "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
+
+/// Queues a preview of the builtin Steve skin under `model` for the render variant `variant`,
+/// named `display_name`, and returns the task's id.
+pub async fn queue_preview_task(
+    state: &AppState,
+    model: aster_yggdrasil::types::yggdrasil::MinecraftTextureModel,
+    variant: &str,
+    display_name: &str,
+) -> i64 {
+    use aster_yggdrasil::services::ops::task::TexturePreview;
+    use aster_yggdrasil::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+    let task = aster_forge_tasks::NewTask::<TexturePreview>::new(
+        display_name,
+        TexturePreviewGenerateTaskPayload {
+            texture_hash: STEVE_HASH.to_owned(),
+            texture_model: model,
+        },
+    )
+    .target(format!("{STEVE_HASH}/{variant}"));
+    state
+        .task_queue()
+        .ensure(task)
+        .await
+        .expect("the preview task should queue")
+        .into_task()
+        .id()
+}
+
+/// Writes `assignment` on task `id`, as an imported row or an operator's repair would hold it.
+pub async fn set_task_column(state: &AppState, id: i64, assignment: &str) {
+    use sea_orm::ConnectionTrait;
+    state
+        .writer_db()
+        .execute_raw(sea_orm::Statement::from_string(
+            state.writer_db().get_database_backend(),
+            format!("UPDATE aster_forge_tasks SET {assignment} WHERE id = {id}"),
+        ))
+        .await
+        .expect("the task column should update");
+}
+
+/// A failed preview task an operator may retry, after `attempts` counted attempts.
+pub async fn failed_retryable_task(state: &AppState, display_name: &str, attempts: u32) -> i64 {
+    let id = queue_preview_task(
+        state,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Slim,
+        display_name,
+        display_name,
+    )
+    .await;
+    assert_eq!(run_due_tasks(state).await, 1);
+    set_task_column(
+        state,
+        id,
+        &format!("failure_retry = 'manual', attempt_count = {attempts}"),
+    )
+    .await;
+    id
 }
 
 /// Builds `config`'s cache as startup does, failing the test when it cannot.

@@ -59,6 +59,9 @@ pub struct AppState {
     pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
     /// Forge's scheduled task store: the maintenance tasks' due runs.
     pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
+    /// The product's task queue on Forge's task table: enqueue in the business transaction,
+    /// wake it after the commit.
+    pub task_queue: aster_forge_tasks::TaskQueue,
     /// The mail outbox dispatcher; its wakeup is notified after a transaction that queued mail
     /// commits.
     pub mail_outbox: MailOutbox,
@@ -69,9 +72,6 @@ pub struct AppState {
     pub ip_rate_limits: IpRateLimits,
     /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub yggdrasil_session_forward_http_client: aster_forge_http::HttpClient,
-    /// Coalescing broadcast signal woken when a task is enqueued or task
-    /// configuration changes; every queue consumer subscribes independently.
-    pub background_task_dispatch_wakeup: aster_forge_tasks::TaskWakeup,
     /// Registry of valid permission identifiers used at authorization
     /// boundaries; built-in table plus any injected extras.
     pub permission_registry: Arc<aster_yggdrasil_model::types::permission::PermissionRegistry>,
@@ -116,6 +116,8 @@ pub struct AppStateParts {
     /// The mail outbox dispatcher, built before the account kernel, whose flows notify its
     /// wakeup.
     pub mail_outbox: MailOutbox,
+    /// The product's task queue, over Forge's task store.
+    pub task_queue: aster_forge_tasks::TaskQueue,
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
@@ -154,10 +156,10 @@ impl AppState {
             clock: parts.clock,
             runtime_lease_store: parts.runtime_lease_store,
             scheduled_task_store: parts.scheduled_task_store,
+            task_queue: parts.task_queue,
             started_at: Self::new_started_at(),
             ip_rate_limits,
             yggdrasil_session_forward_http_client,
-            background_task_dispatch_wakeup: Self::new_background_task_dispatch_wakeup(),
             permission_registry: Arc::new(
                 aster_yggdrasil_model::types::permission::PermissionRegistry::builtin().map_err(
                     |error| {
@@ -171,12 +173,6 @@ impl AppState {
     /// Captures the monotonic instant used as the process start time.
     pub fn new_started_at() -> Instant {
         Instant::now()
-    }
-
-    /// Creates a fresh dispatcher wakeup handle; tests use this to build
-    /// isolated states without sharing wake signals.
-    pub fn new_background_task_dispatch_wakeup() -> aster_forge_tasks::TaskWakeup {
-        aster_forge_tasks::TaskWakeup::default()
     }
 
     /// Builds the outbound HTTP client used for Yggdrasil session forwarding,
@@ -302,9 +298,9 @@ impl AppState {
         &self.yggdrasil_session_forward_http_client
     }
 
-    /// Wake signal broadcast to all background task queue consumers.
-    pub fn background_task_dispatch_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
-        &self.background_task_dispatch_wakeup
+    /// The product's task queue.
+    pub fn task_queue(&self) -> &aster_forge_tasks::TaskQueue {
+        &self.task_queue
     }
 
     /// Registry of valid permission identifiers used at authorization

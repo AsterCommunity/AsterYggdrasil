@@ -1,9 +1,9 @@
-//! Background work settings: task dispatch, retries and retention, the mail outbox dispatch and
+//! Background work settings: the task queue's consumers and retention, the mail outbox dispatch and
 //! the maintenance sweep.
 
 use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
 use aster_forge_tasks::{RetentionDays, UpkeepInterval};
-use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive};
+use aster_forge_utils::setting::{Bounded, Positive};
 
 use crate::config::definitions::{
     CONFIG_CATEGORY_RUNTIME_MAIL, CONFIG_CATEGORY_RUNTIME_MAINTENANCE,
@@ -39,16 +39,12 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_background_task_max_concurrency_label", "settings_item_background_task_max_concurrency_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
         .described("Maximum number of generic background tasks processed concurrently");
-    /// Default max attempts for retryable project background tasks.
-    pub const BACKGROUND_TASK_MAX_ATTEMPTS: TaskAttempts = ("background_task_max_attempts", TaskAttempts::new::<3>)
-        .i18n("settings_item_background_task_max_attempts_label", "settings_item_background_task_max_attempts_desc")
+    /// Days a finished background task is kept; 0 keeps them forever. Forge's task queue
+    /// upkeep reads it on every run.
+    pub const TASK_RETENTION_DAYS: RetentionDays = ("task_retention_days", RetentionDays::new::<1>)
+        .i18n("settings_item_task_retention_days_label", "settings_item_task_retention_days_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
-        .described("Default max attempts for retryable project background tasks");
-    /// How long completed background task records and artifacts are retained.
-    pub const TASK_RETENTION_HOURS: TaskRetentionHours = ("task_retention_hours", TaskRetentionHours::new::<24>)
-        .i18n("settings_item_task_retention_hours_label", "settings_item_task_retention_hours_desc")
-        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
-        .described("How long completed background task records and artifacts are retained");
+        .described("Days a finished background task is kept; 0 keeps them forever");
     /// Maximum page size accepted by background task list APIs.
     pub const TASK_LIST_MAX_LIMIT: Bounded<Positive> = ("task_list_max_limit", Bounded::new::<100>)
         .i18n("settings_item_task_list_max_limit_label", "settings_item_task_list_max_limit_desc")
@@ -62,36 +58,6 @@ aster_forge_config::define_config_group! {
         .described("Seconds between maintenance runs, 60 to 86400; also the interval of every Forge upkeep task");
 }
 
-/// The attempts a background task gets: 1 to `i32::MAX`, the width of the stored counter.
-#[derive(Debug)]
-pub enum TaskAttemptsBounds {}
-
-impl Bounds for TaskAttemptsBounds {
-    const MIN: u64 = 1;
-    const MAX: u64 = 0x7fff_ffff;
-    const NAME: &'static str = "background task attempts";
-}
-
-impl CountBounds for TaskAttemptsBounds {}
-
-/// A value of [`TaskAttemptsBounds`].
-pub type TaskAttempts = Bounded<TaskAttemptsBounds>;
-
-/// How long a finished task is kept: 1 hour to 10 years.
-#[derive(Debug)]
-pub enum TaskRetentionHoursBounds {}
-
-impl Bounds for TaskRetentionHoursBounds {
-    const MIN: u64 = 1;
-    const MAX: u64 = 10 * 365 * 24;
-    const NAME: &'static str = "task retention (hours)";
-}
-
-impl CountBounds for TaskRetentionHoursBounds {}
-
-/// A value of [`TaskRetentionHoursBounds`].
-pub type TaskRetentionHours = Bounded<TaskRetentionHoursBounds>;
-
 /// The background work settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeOperationsPolicy {
@@ -101,10 +67,6 @@ pub struct RuntimeOperationsPolicy {
     pub background_task_dispatch_idle_max_interval_secs: u64,
     /// Tasks run at once by one process.
     pub background_task_max_concurrency: usize,
-    /// Attempts before a task fails for good.
-    pub background_task_max_attempts: i32,
-    /// Hours a finished task is kept.
-    pub task_retention_hours: i64,
     /// The largest page of the admin task list.
     pub task_list_max_limit: u64,
     /// Seconds between maintenance sweeps.
@@ -128,8 +90,6 @@ impl RuntimeOperationsPolicy {
                     .read(values)?
                     .into(),
             background_task_max_concurrency: BACKGROUND_TASK_MAX_CONCURRENCY.read(values)?.get(),
-            background_task_max_attempts: BACKGROUND_TASK_MAX_ATTEMPTS.read(values)?.get(),
-            task_retention_hours: TASK_RETENTION_HOURS.read(values)?.get(),
             task_list_max_limit: TASK_LIST_MAX_LIMIT.read(values)?.into(),
             maintenance_cleanup_interval_secs: MAINTENANCE_CLEANUP_INTERVAL_SECS
                 .read(values)?

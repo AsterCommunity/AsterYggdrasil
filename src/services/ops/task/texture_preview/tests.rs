@@ -1,168 +1,189 @@
-use super::*;
-use crate::runtime::AppState;
-use aster_yggdrasil_model::entities::background_task;
-use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
+use aster_forge_tasks::{EnsuredTask, TaskStatus};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
-use sea_orm::{ActiveModelTrait, EntityTrait, Set, Unchanged};
 
-const FILE_NAME: &str = "skin-3d-default-fingerprint.png";
+use super::*;
+use crate::services::ops::task::test_support::{STEVE_HASH, run_due, tasks};
 
-fn payload() -> TexturePreviewGenerateTaskPayload {
+/// A builtin skin, so a run renders without uploads; `model` decides whether it succeeds
+/// (default) or fails for good (slim: the variant does not exist).
+fn payload(model: MinecraftTextureModel) -> TexturePreviewGenerateTaskPayload {
     TexturePreviewGenerateTaskPayload {
-        texture_hash: "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133"
-            .to_string(),
-        texture_model: MinecraftTextureModel::Default,
+        texture_hash: STEVE_HASH.to_owned(),
+        texture_model: model,
     }
 }
 
-async fn tasks(state: &AppState) -> Vec<background_task::Model> {
-    background_task::Entity::find()
-        .all(state.writer_db())
-        .await
-        .expect("task query should succeed")
-}
+const FILE_NAME: &str = "skin-3d-default-0000000000000000.png";
 
-async fn set_status(state: &AppState, id: i64, status: BackgroundTaskStatus) {
-    background_task::ActiveModel {
-        id: Unchanged(id),
-        status: Set(status),
-        ..Default::default()
-    }
-    .update(state.writer_db())
+async fn state() -> AppState {
+    let root = std::env::temp_dir().join(format!("ygg-preview-task-{}", uuid::Uuid::new_v4()));
+    let mut config = crate::config::Config::default();
+    config.texture_storage.local_root = root.join("storage").to_string_lossy().into_owned();
+    config.server.temp_dir = root.join("tmp").to_string_lossy().into_owned();
+    crate::runtime::test_support::setup_state_with_config(
+        crate::runtime::test_support::connect_in_memory().await,
+        std::sync::Arc::new(config),
+    )
     .await
-    .expect("status update should succeed");
 }
 
-/// A state whose only task for the target is in `status`, with the wake of
-/// that first enqueue already observed.
-async fn state_with_latest(
-    status: BackgroundTaskStatus,
-) -> (AppState, aster_forge_tasks::WakeObserver, i64) {
-    let state = crate::runtime::test_support::setup_state().await;
-    let mut wakes = state.background_task_dispatch_wakeup().observe();
-    assert_eq!(
-        ensure_texture_preview_task(&state, &payload(), FILE_NAME)
+/// No task for the target: one pending task, under the preview kind, with the variant target.
+#[tokio::test]
+async fn no_task_enqueues_one() {
+    let state = state().await;
+    let answer =
+        ensure_texture_preview_task(&state, &payload(MinecraftTextureModel::Default), FILE_NAME)
             .await
-            .expect("first ensure should enqueue"),
+            .unwrap();
+    assert_eq!(answer, TexturePreviewTaskState::Pending);
+    let queued = tasks(&state).await;
+    assert_eq!(queued.len(), 1);
+    assert!(queued[0].is::<TexturePreview>());
+    assert_eq!(queued[0].kind(), "texture_preview_generate");
+    assert_eq!(queued[0].lifecycle().phase.status(), TaskStatus::Pending);
+}
+
+/// An active task is kept: a second ensure queues nothing.
+#[tokio::test]
+async fn an_active_task_is_kept() {
+    let state = state().await;
+    for _ in 0..2 {
+        assert_eq!(
+            ensure_texture_preview_task(
+                &state,
+                &payload(MinecraftTextureModel::Default),
+                FILE_NAME
+            )
+            .await
+            .unwrap(),
+            TexturePreviewTaskState::Pending
+        );
+    }
+    assert_eq!(tasks(&state).await.len(), 1);
+}
+
+/// A failed task is reported and not rebuilt; a succeeded one is replaced by a new task.
+#[tokio::test]
+async fn a_failed_task_is_reported_and_a_succeeded_one_rebuilt() {
+    let state = state().await;
+    let failing = payload(MinecraftTextureModel::Slim);
+    ensure_texture_preview_task(&state, &failing, FILE_NAME)
+        .await
+        .unwrap();
+    let succeeding = payload(MinecraftTextureModel::Default);
+    let other_file = "skin-3d-default-1111111111111111.png";
+    ensure_texture_preview_task(&state, &succeeding, other_file)
+        .await
+        .unwrap();
+    assert_eq!(run_due(&state).await, 2);
+
+    assert_eq!(
+        ensure_texture_preview_task(&state, &failing, FILE_NAME)
+            .await
+            .unwrap(),
+        TexturePreviewTaskState::Failed
+    );
+    assert_eq!(
+        ensure_texture_preview_task(&state, &succeeding, other_file)
+            .await
+            .unwrap(),
+        TexturePreviewTaskState::Pending,
+        "a removed preview regenerates"
+    );
+    let statuses: Vec<TaskStatus> = tasks(&state)
+        .await
+        .iter()
+        .map(|task| task.lifecycle().phase.status())
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            TaskStatus::Pending,
+            TaskStatus::Succeeded,
+            TaskStatus::Failed
+        ]
+    );
+}
+
+/// A dedupe key held by a finished task (never set here) means nothing runs: unavailable.
+#[test]
+fn every_ensure_outcome_maps_to_an_answer() {
+    assert_eq!(
+        TexturePreviewTaskState::of(&EnsuredTask::Enqueued(())),
         TexturePreviewTaskState::Pending
     );
-    assert!(wakes.take(), "an enqueue must wake the dispatcher");
-    let first = tasks(&state).await;
-    assert_eq!(first.len(), 1);
-    set_status(&state, first[0].id, status).await;
-    (state, wakes, first[0].id)
-}
-
-#[tokio::test]
-async fn no_task_enqueues_one_pending_task_and_wakes() {
-    let state = crate::runtime::test_support::setup_state().await;
-    let mut wakes = state.background_task_dispatch_wakeup().observe();
-
-    let answer = ensure_texture_preview_task(&state, &payload(), FILE_NAME)
-        .await
-        .expect("ensure should succeed");
-
-    assert_eq!(answer, TexturePreviewTaskState::Pending);
-    let rows = tasks(&state).await;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].status, BackgroundTaskStatus::Pending);
-    assert_eq!(rows[0].kind, BackgroundTaskKind::TexturePreviewGenerate);
-    assert!(wakes.take());
-}
-
-#[tokio::test]
-async fn active_task_is_kept_and_the_dispatcher_woken() {
-    for status in [
-        BackgroundTaskStatus::Pending,
-        BackgroundTaskStatus::Processing,
-        BackgroundTaskStatus::Retry,
-    ] {
-        let (state, mut wakes, id) = state_with_latest(status).await;
-
-        let answer = ensure_texture_preview_task(&state, &payload(), FILE_NAME)
-            .await
-            .expect("ensure should succeed");
-
-        assert_eq!(answer, TexturePreviewTaskState::Pending, "{status:?}");
-        let rows = tasks(&state).await;
-        assert_eq!(rows.len(), 1, "{status:?}: no second task");
-        assert_eq!(rows[0].id, id);
-        assert!(
-            wakes.take(),
-            "{status:?}: an active task wakes the dispatcher"
-        );
-    }
-}
-
-#[tokio::test]
-async fn failed_task_is_not_rebuilt_and_answers_failed() {
-    let (state, mut wakes, id) = state_with_latest(BackgroundTaskStatus::Failed).await;
-
-    let answer = ensure_texture_preview_task(&state, &payload(), FILE_NAME)
-        .await
-        .expect("ensure should not error on a failed task");
-
-    assert_eq!(answer, TexturePreviewTaskState::Failed);
-    let rows = tasks(&state).await;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].id, id);
-    assert!(
-        !wakes.take(),
-        "a failed target must not wake the dispatcher"
+    assert_eq!(
+        TexturePreviewTaskState::of(&EnsuredTask::AlreadyActive(())),
+        TexturePreviewTaskState::Pending
+    );
+    assert_eq!(
+        TexturePreviewTaskState::of(&EnsuredTask::PreviouslyFailed(())),
+        TexturePreviewTaskState::Failed
+    );
+    assert_eq!(
+        TexturePreviewTaskState::of(&EnsuredTask::DedupeKeyHeld(())),
+        TexturePreviewTaskState::Failed
     );
 }
 
-#[tokio::test]
-async fn terminal_task_is_regenerated_when_asked_again() {
-    for status in [
-        BackgroundTaskStatus::Succeeded,
-        BackgroundTaskStatus::Canceled,
-    ] {
-        let (state, mut wakes, id) = state_with_latest(status).await;
-
-        let answer = ensure_texture_preview_task(&state, &payload(), FILE_NAME)
-            .await
-            .expect("regeneration ensure should succeed");
-
-        assert_eq!(answer, TexturePreviewTaskState::Pending, "{status:?}");
-        let rows = tasks(&state).await;
-        assert_eq!(rows.len(), 2, "{status:?}: a terminal task must not block");
-        let fresh = rows
-            .iter()
-            .find(|task| task.id != id)
-            .expect("a fresh task exists");
-        assert_eq!(fresh.status, BackgroundTaskStatus::Pending);
-        assert!(
-            wakes.take(),
-            "{status:?}: the fresh task wakes the dispatcher"
-        );
-    }
-}
-
+/// Two first requests at once both answer 202; at most one redundant render is queued.
 #[tokio::test]
 async fn concurrent_first_requests_both_answer_pending() {
-    let state = crate::runtime::test_support::setup_state().await;
-    let payload = payload();
-
+    let state = state().await;
+    let request = payload(MinecraftTextureModel::Default);
     let (first, second) = tokio::join!(
-        ensure_texture_preview_task(&state, &payload, FILE_NAME),
-        ensure_texture_preview_task(&state, &payload, FILE_NAME),
+        ensure_texture_preview_task(&state, &request, FILE_NAME),
+        ensure_texture_preview_task(&state, &request, FILE_NAME),
     );
+    assert_eq!(first.unwrap(), TexturePreviewTaskState::Pending);
+    assert_eq!(second.unwrap(), TexturePreviewTaskState::Pending);
+    assert!((1..=2).contains(&tasks(&state).await.len()));
+}
 
-    assert_eq!(
-        first.expect("first ensure"),
-        TexturePreviewTaskState::Pending
+/// The handler's failure classes: an outage retries (three attempts), anything else does not.
+#[tokio::test]
+async fn failures_retry_only_for_outages() {
+    use aster_forge_tasks::TaskHandler as _;
+    let handler = TexturePreview::new(state().await);
+    assert_eq!(handler.max_attempts().get(), 3);
+    for (error, class) in [
+        (
+            AsterError::database_connection("down"),
+            TaskRetryClass::Auto,
+        ),
+        (
+            AsterError::internal_error("s3 upload timed out"),
+            TaskRetryClass::Auto,
+        ),
+        (
+            AsterError::DatabaseOperationClassified {
+                message: "write failed".to_owned(),
+                kind: aster_forge_db::DatabaseErrorKind::Deadlock,
+            },
+            TaskRetryClass::Auto,
+        ),
+        (
+            AsterError::validation_error("invalid png"),
+            TaskRetryClass::Never,
+        ),
+        (
+            AsterError::record_not_found("texture"),
+            TaskRetryClass::Never,
+        ),
+    ] {
+        let failure = handler.failure(&error);
+        assert_eq!(failure.class(), class, "{error:?}");
+        assert_eq!(failure.code(), error.code());
+    }
+}
+
+/// An imported task's payload carries the old envelope's `kind` tag; it decodes as the kind's
+/// payload unchanged, so imported tasks run.
+#[test]
+fn an_imported_payload_decodes() {
+    let stored = format!(
+        r#"{{"kind":"texture_preview_generate","texture_hash":"{STEVE_HASH}","texture_model":"slim"}}"#
     );
-    assert_eq!(
-        second.expect("second ensure"),
-        TexturePreviewTaskState::Pending
-    );
-    // Without a dedupe key the race may enqueue one redundant task (both
-    // render the same immutable object), never more, and never none.
-    let rows = tasks(&state).await;
-    assert!((1..=2).contains(&rows.len()), "got {} tasks", rows.len());
-    assert!(
-        rows.iter()
-            .all(|task| task.status == BackgroundTaskStatus::Pending)
-    );
+    let decoded: TexturePreviewGenerateTaskPayload = serde_json::from_str(&stored).unwrap();
+    assert_eq!(decoded, payload(MinecraftTextureModel::Slim));
 }

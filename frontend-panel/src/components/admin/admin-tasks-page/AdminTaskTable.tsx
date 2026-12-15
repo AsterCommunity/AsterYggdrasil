@@ -9,7 +9,6 @@ import {
 	AdminTableRow as TableRow,
 } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -32,25 +31,29 @@ import {
 	stepProgressPercent,
 	taskExecutionAt,
 	taskHasExpandableDetails,
+	taskIsCancelable,
 	taskStatusBadgeClass,
 } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 import type { BackgroundTaskStatus, TaskInfo, TaskStepInfo } from "@/types/api";
 
-interface AdminTaskTableRowProps {
+/** The task actions a row and the detail dialog offer: retry a failure, cancel a live task. */
+interface TaskActionProps {
+	onCancel: (taskId: number) => void;
+	onRetry: (taskId: number) => void;
+	pendingTaskId: number | null;
+}
+
+interface AdminTaskTableRowProps extends TaskActionProps {
 	formatTaskSource: (task: TaskInfo) => ReactNode;
 	onOpenDetail: (taskId: number) => void;
-	onRetry: (taskId: number) => void;
-	retryingTaskId: number | null;
 	task: TaskInfo;
 }
 
-interface AdminTaskDetailDialogProps {
+interface AdminTaskDetailDialogProps extends TaskActionProps {
 	detailTask: TaskInfo | null;
 	formatTaskSource: (task: TaskInfo) => ReactNode;
 	onOpenDetailChange: (open: boolean) => void;
-	onRetry: (taskId: number) => void;
-	retryingTaskId: number | null;
 }
 
 function TaskStatusBadge({ status }: { status: BackgroundTaskStatus }) {
@@ -117,6 +120,72 @@ function TaskRetryButton({
 			/>
 			{t("admin.tasks.retry")}
 		</Button>
+	);
+}
+
+function TaskCancelButton({
+	onCancel,
+	pending,
+	task,
+}: {
+	onCancel: (taskId: number) => void;
+	pending: boolean;
+	task: TaskInfo;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<Button
+			type="button"
+			variant="outline"
+			size="sm"
+			disabled={pending}
+			onClick={(event) => {
+				event.stopPropagation();
+				onCancel(task.id);
+			}}
+		>
+			<Icon
+				name={pending ? "Spinner" : "X"}
+				className={pending ? "size-4 animate-spin" : "size-4"}
+			/>
+			{t("admin.tasks.cancel")}
+		</Button>
+	);
+}
+
+/** Cancel for a queued or running task, retry otherwise (enabled when the failure allows it). */
+function TaskActionButton({
+	onCancel,
+	onRetry,
+	pendingTaskId,
+	task,
+}: TaskActionProps & { task: TaskInfo }) {
+	const pending = pendingTaskId === task.id;
+	return taskIsCancelable(task) ? (
+		<TaskCancelButton task={task} pending={pending} onCancel={onCancel} />
+	) : (
+		<TaskRetryButton task={task} retrying={pending} onRetry={onRetry} />
+	);
+}
+
+/** A task whose stored record this version cannot read, listed where it stands. */
+export function AdminUndecodableTaskRow({ id }: { id: number }) {
+	const { t } = useTranslation();
+
+	return (
+		<TableRow>
+			<TableCell colSpan={7}>
+				<div className="grid min-w-0 gap-1">
+					<span className="truncate text-sm font-medium text-foreground">
+						{t("admin.tasks.undecodable", { id })}
+					</span>
+					<span className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
+						{t("admin.tasks.undecodableDetail")}
+					</span>
+				</div>
+			</TableCell>
+		</TableRow>
 	);
 }
 
@@ -224,67 +293,6 @@ function TaskSteps({ steps, task }: { steps: TaskStepInfo[]; task: TaskInfo }) {
 	);
 }
 
-function RuntimeHealthSummary({ task }: { task: TaskInfo }) {
-	const { t } = useTranslation();
-	if (task.result?.kind !== "system_runtime" || !task.result.system_health) {
-		return null;
-	}
-	const health = task.result.system_health;
-
-	return (
-		<section className="space-y-3">
-			<h3 className="text-sm font-semibold text-foreground">
-				{t("admin.tasks.detail.runtimeHealth")}
-			</h3>
-			<div className="rounded-lg border border-border/70 bg-muted/15 p-3 dark:border-white/10 dark:bg-muted/10">
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="outline">
-						{t(`admin.tasks.runtimeHealth.status.${health.status}`, {
-							defaultValue: health.status,
-						})}
-					</Badge>
-					{task.result.duration_ms != null ? (
-						<span className="text-xs text-muted-foreground">
-							{t("admin.tasks.detail.durationMs", {
-								value: task.result.duration_ms,
-							})}
-						</span>
-					) : null}
-				</div>
-				{health.components.length > 0 ? (
-					<div className="mt-3 grid gap-2 md:grid-cols-2">
-						{health.components.map((component) => (
-							<div
-								key={component.name}
-								className="rounded-lg border border-border/60 bg-background/70 px-3 py-2 dark:border-white/10 dark:bg-background/45"
-							>
-								<div className="flex items-center justify-between gap-2">
-									<span className="truncate text-sm font-medium text-foreground">
-										{t(
-											`admin.tasks.runtimeHealth.component.${component.name}`,
-											{ defaultValue: component.name },
-										)}
-									</span>
-									<span className="text-xs text-muted-foreground">
-										{t(`admin.tasks.runtimeHealth.status.${component.status}`, {
-											defaultValue: component.status,
-										})}
-									</span>
-								</div>
-								{component.message ? (
-									<p className="mt-1 text-xs leading-5 text-muted-foreground">
-										{component.message}
-									</p>
-								) : null}
-							</div>
-						))}
-					</div>
-				) : null}
-			</div>
-		</section>
-	);
-}
-
 export function AdminTaskTableHeader() {
 	const { t } = useTranslation();
 
@@ -317,15 +325,15 @@ export function AdminTaskTableHeader() {
 
 export function AdminTaskTableRow({
 	formatTaskSource,
+	onCancel,
 	onOpenDetail,
 	onRetry,
-	retryingTaskId,
+	pendingTaskId,
 	task,
 }: AdminTaskTableRowProps) {
 	const { t } = useTranslation();
 	const expandable = taskHasExpandableDetails(task);
 	const detail = formatTaskDetail(t, task);
-	const retrying = retryingTaskId === task.id;
 
 	return (
 		<TableRow
@@ -386,7 +394,12 @@ export function AdminTaskTableRow({
 				</span>
 			</TableCell>
 			<TableCell className="text-right">
-				<TaskRetryButton task={task} retrying={retrying} onRetry={onRetry} />
+				<TaskActionButton
+					task={task}
+					pendingTaskId={pendingTaskId}
+					onCancel={onCancel}
+					onRetry={onRetry}
+				/>
 			</TableCell>
 		</TableRow>
 	);
@@ -395,9 +408,10 @@ export function AdminTaskTableRow({
 export function AdminTaskDetailDialog({
 	detailTask,
 	formatTaskSource,
+	onCancel,
 	onOpenDetailChange,
 	onRetry,
-	retryingTaskId,
+	pendingTaskId,
 }: AdminTaskDetailDialogProps) {
 	const { t } = useTranslation();
 	const { retainedValue: retainedTask, handleOpenChangeComplete } =
@@ -473,13 +487,13 @@ export function AdminTaskDetailDialog({
 						</section>
 
 						<TaskSteps steps={retainedTask.steps} task={retainedTask} />
-						<RuntimeHealthSummary task={retainedTask} />
 					</div>
-					{retainedTask.can_retry ? (
+					{retainedTask.can_retry || taskIsCancelable(retainedTask) ? (
 						<DialogFooter className="shrink-0 border-t border-border/70 px-6 py-3 dark:border-white/10 max-lg:px-4">
-							<TaskRetryButton
+							<TaskActionButton
 								task={retainedTask}
-								retrying={retryingTaskId === retainedTask.id}
+								pendingTaskId={pendingTaskId}
+								onCancel={onCancel}
 								onRetry={onRetry}
 							/>
 						</DialogFooter>

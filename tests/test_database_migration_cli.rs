@@ -36,7 +36,6 @@ const TABLES: &[&str] = &[
     "minecraft_texture_tag_bindings",
     "minecraft_texture_reports",
     "yggdrasil_session_forward_servers",
-    "background_tasks",
 ];
 
 /// The newest product migration; deleting its ledger row models a target
@@ -625,12 +624,12 @@ async fn preflight_rejects_same_endpoint_missing_tables_and_unknown_history() {
     let same = run_migration(&source, &source.replace("mode=rwc", "mode=ro"), &[]).await;
     assert!(!same.status.success());
     assert!(String::from_utf8_lossy(&same.stderr).contains("different database endpoints"));
-    db.execute_unprepared("DROP TABLE background_tasks")
+    db.execute_unprepared("DROP TABLE yggdrasil_session_forward_servers")
         .await
         .unwrap();
     let missing = run_migration(&source, &target, &[]).await;
     assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("background_tasks"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("yggdrasil_session_forward_servers"));
     let (_history_guard, history_source) = temp_sqlite_url("migration-unknown-history");
     let history_db = seed_database(&history_source, 1).await;
     history_db.execute_unprepared("UPDATE seaql_migrations SET version='unknown' WHERE version=(SELECT MIN(version) FROM seaql_migrations)").await.unwrap();
@@ -1230,13 +1229,15 @@ async fn sqlite_encoded_paths_empty_query_and_missing_primary_key_preflight() {
         false
     );
     let db = Database::connect(&source).await.unwrap();
-    db.execute_unprepared("ALTER TABLE background_tasks RENAME TO old_background_tasks")
+    db.execute_unprepared(
+        "ALTER TABLE yggdrasil_session_forward_servers RENAME TO old_session_forward_servers",
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared("CREATE TABLE yggdrasil_session_forward_servers AS SELECT * FROM old_session_forward_servers")
         .await
         .unwrap();
-    db.execute_unprepared("CREATE TABLE background_tasks AS SELECT * FROM old_background_tasks")
-        .await
-        .unwrap();
-    db.execute_unprepared("DROP TABLE old_background_tasks")
+    db.execute_unprepared("DROP TABLE old_session_forward_servers")
         .await
         .unwrap();
     db.close().await.unwrap();
