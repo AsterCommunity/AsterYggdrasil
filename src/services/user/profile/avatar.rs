@@ -1,7 +1,7 @@
 //! User avatar service.
 
 use actix_multipart::Multipart;
-use chrono::Utc;
+use aster_forge_db::clock::WaitBound;
 use sea_orm::Set;
 use tokio::io::AsyncReadExt;
 
@@ -94,7 +94,9 @@ where
     active.avatar_source = Set(AvatarSource::Upload);
     active.avatar_key = Set(Some(prefix_key.clone()));
     active.avatar_version = Set(version);
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("an account profile update"))?);
     let saved = match account_profile_repo::update(state.writer_db(), active).await {
         Ok(model) => model,
         Err(error) => {
@@ -146,7 +148,9 @@ where
     active.avatar_source = Set(source);
     active.avatar_key = Set(None);
     active.avatar_version = Set(existing.avatar_version.saturating_add(1));
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("an account profile update"))?);
     let saved = account_profile_repo::update(state.writer_db(), active).await?;
     delete_upload_objects(state, &existing).await;
 

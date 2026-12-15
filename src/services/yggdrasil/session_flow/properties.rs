@@ -1,10 +1,12 @@
 use super::YggdrasilError;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::minecraft_profile_texture_repo;
+use crate::errors::AsterError;
 use crate::runtime::{
     AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
 };
 use crate::services::{texture, yggdrasil::signature};
+use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_protocol::{
     TexturesPropertyValue, TexturesPropertyValueItem, TexturesPropertyValueMetadata,
@@ -49,7 +51,11 @@ where
         "building yggdrasil profile properties"
     );
     let policy = state.runtime_config().yggdrasil();
-    let value = texture_property_value(&policy, profile, &textures)?;
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::NoLock)
+        .map_err(AsterError::from)?;
+    let value = texture_property_value(&policy, profile, &textures, now)?;
     let signature = if signed {
         signature::sign_texture_property(&policy, &state.config().secrets.keys(), &value)
             .map_err(YggdrasilError::from)?
@@ -110,6 +116,7 @@ fn texture_property_value(
     policy: &RuntimeYggdrasilPolicy,
     profile: &minecraft_profile::Model,
     textures: &[minecraft_profile_texture_repo::ProfileTexture],
+    now: chrono::DateTime<chrono::Utc>,
 ) -> std::result::Result<String, YggdrasilError> {
     let mut entries = BTreeMap::new();
     for texture in textures {
@@ -166,7 +173,7 @@ fn texture_property_value(
     );
 
     encode_textures_property_value(&TexturesPropertyValue {
-        timestamp: Utc::now().timestamp_millis(),
+        timestamp: now.timestamp_millis(),
         profile_id: &profile.uuid,
         profile_name: &profile.name,
         textures: entries,

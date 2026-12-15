@@ -4,6 +4,7 @@ pub use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter
 /// Filter shape accepted by the wardrobe and public-library listings;
 /// re-exported as part of this module's API so callers do not import the
 /// repository directly.
+use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::deletion;
 
 use crate::db::repository::{
@@ -90,6 +91,7 @@ where
     // visibility switch to `Private` also removes the library entry inside
     // `update_wardrobe_metadata_for_user`, so a partial failure must not
     // leave a public texture without its moderation history.
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let updated = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -103,6 +105,7 @@ where
                     texture_model,
                     visibility,
                 },
+                now,
             )
             .await?;
             // `display_name` is `Option<NullablePatch<String>>`: a present
@@ -207,10 +210,12 @@ where
             "one or more texture library tags were not found",
         ));
     }
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     minecraft_texture_tag_repo::replace_texture_tags(
         state.writer_db(),
         texture.id,
         &unique_tag_ids,
+        now,
     )
     .await?;
     // Post-write response: derived rows come from the writer.

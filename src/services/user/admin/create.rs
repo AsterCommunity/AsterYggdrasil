@@ -135,8 +135,13 @@ where
                     )
                     .await?;
                     if role == UserRole::Operator {
-                        user_operator_scope_repo::replace_for_user(&txn, id, &operator_scopes)
-                            .await?;
+                        user_operator_scope_repo::replace_for_user(
+                            &txn,
+                            id,
+                            &operator_scopes,
+                            created.locked_at(),
+                        )
+                        .await?;
                     }
                     Ok(Some(id))
                 }

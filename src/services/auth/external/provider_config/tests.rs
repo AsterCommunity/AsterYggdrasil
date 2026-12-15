@@ -6,13 +6,14 @@ use aster_yggdrasil_model::types::external_auth::{
     ExternalAuthAccountCreation, ExternalAuthProtocol, ExternalAuthProviderKind,
     StoredExternalAuthProviderOptions,
 };
-use chrono::Utc;
 
 use super::{config_with_secret, stored_options};
 use crate::api::error_code::AsterErrorCode;
 
 fn provider_with_options(options: &str) -> external_auth_provider::Model {
-    let now = Utc::now();
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     external_auth_provider::Model {
         id: 7,
         key: "corp".to_string(),

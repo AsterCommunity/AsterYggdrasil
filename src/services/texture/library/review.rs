@@ -9,6 +9,7 @@ use crate::runtime::{
     AccountRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
     TextureStorageRuntimeState,
 };
+use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::deletion;
 use crate::services::texture::validation::{
     admin_wardrobe_texture, ensure_texture_library_enabled, normalize_review_note_optional,
@@ -67,7 +68,7 @@ where
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
 
-    let now = chrono::Utc::now();
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let policy = state.runtime_config().texture_library();
     let entry_status = if policy.review_required {
         MinecraftTextureLibraryRoundStatus::PendingReview
@@ -234,7 +235,7 @@ where
                 MinecraftTextureLibraryRoundStatus::Withdrawn,
                 active.status,
                 active.submitted_at,
-                chrono::Utc::now(),
+                state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
                 None,
                 None,
             )
@@ -317,7 +318,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let reviewed_at = chrono::Utc::now();
+    let reviewed_at = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let note = normalize_review_note_optional(review_note)?;
     // The review decision, the tag replacement, and the listing-order touch
     // commit together: a failed tag write rolls the publication back instead
@@ -372,7 +373,7 @@ where
                 )
             })?;
             if let Some(tag_ids) = tag_ids {
-                replace_library_texture_tags_on(txn, texture.id, tag_ids).await?;
+                replace_library_texture_tags_on(txn, texture.id, tag_ids, reviewed_at).await?;
             }
             let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
             let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
@@ -416,7 +417,7 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_required(review_note)?;
-    let reviewed_at = chrono::Utc::now();
+    let reviewed_at = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     // Same shape as the approve path: texture row locked first, round
     // re-read and verified under the lock, decision conditional on the
     // exact round, all response rows carried out.
@@ -498,7 +499,7 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_optional(review_note)?;
-    let now = chrono::Utc::now();
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     // The takedown and the auto-acceptance of the texture's pending reports
     // commit together — and the report disposition only runs after the
     // conditional review update is confirmed to have landed, so a miss

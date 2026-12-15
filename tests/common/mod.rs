@@ -223,9 +223,14 @@ async fn migrated_database(
     aster_yggdrasil::services::ops::config::ensure_defaults(&system_config)
         .await
         .expect("system config defaults should seed");
-    aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(writer)
-        .await
-        .expect("yggdrasil session forward defaults should seed");
+    aster_yggdrasil::services::yggdrasil::session_forward::ensure_builtin_servers(
+        writer,
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    )
+    .await
+    .expect("yggdrasil session forward defaults should seed");
     aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
         &system_config,
         writer,
@@ -628,7 +633,9 @@ fn system_config_model(key: &str, value: &str) -> aster_forge_config::system::Sy
         namespace: String::new(),
         category: String::new(),
         description: String::new(),
-        updated_at: chrono::Utc::now(),
+        updated_at: aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
         updated_by: None,
     })
 }

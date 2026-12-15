@@ -5,6 +5,7 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::validation::admin_texture_report;
 use crate::services::texture::validation::{
     ensure_texture_library_enabled, normalize_admin_report_note, normalize_report_message,
@@ -12,6 +13,7 @@ use crate::services::texture::validation::{
 };
 use crate::services::user;
 use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureReportReason,
@@ -42,6 +44,7 @@ where
     )
     .await?;
     let message = normalize_report_message(message)?;
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let report = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| -> Result<_> {
         let texture = minecraft_texture_repo::lock_by_id(txn, texture_id).await?
             .filter(|texture| texture.visibility == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Public)
@@ -57,7 +60,7 @@ where
         }
         minecraft_texture_report_repo::create(txn, minecraft_texture_report_repo::CreateTextureReport {
             texture_id, round_id: round.id, reporter_user_id, reason, message,
-        }).await
+        }, now).await
     }).await?;
     texture_report_info(state, &report).await
 }
@@ -110,7 +113,7 @@ where
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
-    let now = chrono::Utc::now();
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     // The takedown and the report disposition commit together. The asset
     // row is locked first (shared lock order with the submission path), then
     // the report's own round is read under lock. When that round is still
@@ -198,7 +201,9 @@ where
             status: MinecraftTextureReportStatus::Rejected,
             admin_note: normalize_admin_report_note(admin_note)?,
             handled_by_user_id: handler_user_id,
-            handled_at: chrono::Utc::now(),
+            handled_at: state
+                .clock()
+                .now_unlocked(WaitBound::RowLocksOf("a texture report transaction"))?,
         },
     )
     .await?

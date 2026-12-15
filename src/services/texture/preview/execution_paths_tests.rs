@@ -122,6 +122,9 @@ async fn storage_upload_failure_is_retryable_internal_error() {
 
 #[tokio::test]
 async fn corrupt_source_png_maps_to_never_retry_validation_error() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let state = isolated_state().await;
     let corrupt_key = "textures/corrupt-source.png";
     let temp_png =
@@ -152,6 +155,7 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
             mime_type: "image/png",
             file_size: 28,
         },
+        now,
     )
     .await
     .expect("fixture blob should insert");
@@ -168,6 +172,7 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
                 visibility:
                     aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })

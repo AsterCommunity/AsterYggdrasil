@@ -81,6 +81,7 @@ fn hooks_of(state: &crate::runtime::AppState) -> super::YggdrasilAccountHooks {
         crate::services::commit_effects::EffectHandles::new(
             Arc::clone(CacheRuntimeState::cache(state)),
             DatabaseRuntimeState::writer_db(state).clone(),
+            DatabaseRuntimeState::clock(state).clone(),
             Arc::clone(TextureStorageRuntimeState::texture_storage(state)),
         ),
     )

@@ -1,6 +1,5 @@
 use sea_orm_migration::SchemaManager;
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
 use super::{AUDIT_RETENTION_KEY, INTERVAL_KEY, MAIL_RETENTION_KEY, Migration, TABLE};
@@ -27,7 +26,12 @@ async fn store(db: &DatabaseConnection, key: &str, value: &str) {
             value.into(),
             "".into(),
             "".into(),
-            ChronoUtc::now().into(),
+            aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+                aster_forge_utils::time::SystemClock,
+            ))
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read")
+            .into(),
         ])
         .to_owned();
     db.execute(&insert).await.unwrap();

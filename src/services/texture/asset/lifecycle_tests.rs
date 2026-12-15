@@ -123,6 +123,9 @@ async fn shared_blob_survives_until_last_asset_is_deleted() {
 
 #[tokio::test]
 async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, owner, root) = state_and_owner().await;
     let first = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     // Last-reference release followed by a paused worker after claim.
@@ -137,17 +140,17 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
         .await
         .unwrap();
     assert!(
-        texture_blob_repo::decrement_ref_count(state.writer_db(), first.texture.blob_id)
+        texture_blob_repo::decrement_ref_count(state.writer_db(), first.texture.blob_id, now)
             .await
             .unwrap()
     );
     assert!(
-        texture_blob_repo::claim_cleanup(state.writer_db(), first.texture.blob_id)
+        texture_blob_repo::claim_cleanup(state.writer_db(), first.texture.blob_id, now)
             .await
             .unwrap()
     );
     assert!(
-        !texture_blob_repo::increment_ref_count(state.writer_db(), first.texture.blob_id)
+        !texture_blob_repo::increment_ref_count(state.writer_db(), first.texture.blob_id, now)
             .await
             .unwrap()
     );
@@ -179,6 +182,9 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
 
 #[tokio::test]
 async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_revival() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, _, root) = state_and_owner().await;
     let blob = texture_blob_repo::create(
         state.writer_db(),
@@ -188,16 +194,17 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .unwrap();
     assert!(
-        !texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id)
+        !texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
     assert!(
-        texture_blob_repo::increment_ref_count(state.writer_db(), blob.id)
+        texture_blob_repo::increment_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
@@ -207,7 +214,7 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
         .unwrap();
     assert!(active.cleanup_pending_since.is_none());
     assert!(
-        texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id)
+        texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
@@ -223,12 +230,12 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
     active.ref_count = Set(i32::MAX);
     active.update(state.writer_db()).await.unwrap();
     assert!(
-        !texture_blob_repo::increment_ref_count(state.writer_db(), blob.id)
+        !texture_blob_repo::increment_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
     assert!(
-        !texture_blob_repo::claim_cleanup(state.writer_db(), blob.id)
+        !texture_blob_repo::claim_cleanup(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
@@ -237,6 +244,9 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
 
 #[tokio::test]
 async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, _, root) = state_and_owner().await;
     let hash = "a".repeat(64);
     let key = crate::services::texture::shared::object_storage_key(&hash);
@@ -248,6 +258,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .unwrap();
@@ -260,7 +271,12 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
     texture_blob::Entity::update_many()
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(chrono::Utc::now() - chrono::Duration::hours(2)),
+            sea_orm::sea_query::Expr::value(
+                crate::runtime::clock::system_clock()
+                    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                    .expect("the system clock should read")
+                    - chrono::Duration::hours(2),
+            ),
         )
         .filter(texture_blob::Column::Id.eq(blob.id))
         .exec(state.writer_db())
@@ -275,7 +291,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
             .is_none()
     );
     assert!(
-        !texture_blob_repo::activate_upload(state.writer_db(), blob.id, &hash)
+        !texture_blob_repo::activate_upload(state.writer_db(), blob.id, &hash, now)
             .await
             .unwrap()
     );
@@ -617,6 +633,9 @@ async fn public_catalog_renders_the_published_round_it_selected() {
 
 #[tokio::test]
 async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     use crate::db::repository::{minecraft_profile_repo, wardrobe_item_repo};
     let (state, owner, root) = state_and_owner().await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
@@ -627,6 +646,7 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
         "Binder",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -660,6 +680,9 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
 
 #[tokio::test]
 async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     use crate::db::repository::{
         minecraft_profile_repo, minecraft_profile_texture_repo, texture_library_round_repo,
     };
@@ -676,6 +699,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         "Rollback",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -694,8 +718,14 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         stored.texture.id,
         MinecraftTextureLibraryRoundOrigin::UserSubmission,
         MinecraftTextureLibraryRoundStatus::Published,
-        chrono::Utc::now(),
-        Some(chrono::Utc::now()),
+        crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+        Some(
+            crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read"),
+        ),
     )
     .await
     .unwrap();
@@ -753,6 +783,9 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
 
 #[tokio::test]
 async fn failed_asset_insert_rolls_back_blob_reference_acquisition() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, owner, root) = state_and_owner().await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let outcome = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
@@ -767,6 +800,7 @@ async fn failed_asset_insert_rolls_back_blob_reference_acquisition() {
                 height: 64,
                 visibility: MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })

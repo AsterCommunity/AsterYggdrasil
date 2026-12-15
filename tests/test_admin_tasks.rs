@@ -5,7 +5,7 @@ mod common;
 
 use actix_web::test;
 use aster_yggdrasil::types::yggdrasil::MinecraftTextureModel;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use serde_json::Value;
 
 fn ids(items: &Value) -> Vec<i64> {
@@ -142,7 +142,9 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
         .uri("/api/v1/admin/tasks/cleanup")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
-            "finished_before": Utc::now() + Duration::minutes(1),
+            "finished_before": aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read") + Duration::minutes(1),
             "status": "canceled"
         }))
         .to_request();

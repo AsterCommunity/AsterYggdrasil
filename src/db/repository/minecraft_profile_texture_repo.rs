@@ -45,11 +45,11 @@ pub struct UpsertMinecraftProfileTexture {
 pub async fn upsert_for_profile<C: ConnectionTrait>(
     db: &C,
     input: UpsertMinecraftProfileTexture,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<ProfileTexture> {
     let texture = minecraft_texture_repo::find_by_id(db, input.texture_id)
         .await?
         .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", input.texture_id)))?;
-    let now = chrono::Utc::now();
     MinecraftProfileTexture::insert(minecraft_profile_texture::ActiveModel {
         profile_id: Set(input.profile_id),
         texture_id: Set(input.texture_id),
@@ -106,6 +106,7 @@ pub async fn rebind_if_current<C: ConnectionTrait>(
     texture_type: MinecraftTextureType,
     from_texture_id: i64,
     to_texture_id: i64,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
     let result = MinecraftProfileTexture::update_many()
         .col_expr(
@@ -114,7 +115,7 @@ pub async fn rebind_if_current<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_profile_texture::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(chrono::Utc::now()),
+            sea_orm::sea_query::Expr::value(now),
         )
         .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
         .filter(minecraft_profile_texture::Column::TextureType.eq(texture_type))
@@ -334,6 +335,9 @@ mod tests {
         }
 
         async fn profile(&self, uuid_digit: char, name: &str) -> i64 {
+            let now = crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read");
             minecraft_profile_repo::create(
                 &self.db,
                 self.user_id,
@@ -341,6 +345,7 @@ mod tests {
                 name,
                 MinecraftTextureModel::Default,
                 "skin,cape",
+                now,
             )
             .await
             .unwrap()
@@ -348,6 +353,9 @@ mod tests {
         }
 
         async fn texture(&self, hash: &str, texture_type: MinecraftTextureType) -> i64 {
+            let now = crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read");
             let blob = texture_blob_repo::create(
                 &self.db,
                 texture_blob_repo::CreateTextureBlob {
@@ -356,6 +364,7 @@ mod tests {
                     mime_type: "image/png",
                     file_size: 4,
                 },
+                now,
             )
             .await
             .unwrap();
@@ -371,6 +380,7 @@ mod tests {
                         texture_model: MinecraftTextureModel::Default,
                         visibility: MinecraftTextureVisibility::Private,
                     },
+                    now,
                 )
                 .await
             })
@@ -385,6 +395,9 @@ mod tests {
             texture_id: i64,
             texture_type: MinecraftTextureType,
         ) -> crate::errors::Result<super::ProfileTexture> {
+            let now = crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read");
             upsert_for_profile(
                 &self.db,
                 UpsertMinecraftProfileTexture {
@@ -392,6 +405,7 @@ mod tests {
                     texture_id,
                     texture_type,
                 },
+                now,
             )
             .await
         }
@@ -453,6 +467,9 @@ mod tests {
 
     #[tokio::test]
     async fn rebind_if_current_only_moves_slots_still_on_the_snapshot_texture() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let fx = Fixture::new().await;
         let profile = fx.profile('b', "Rebinder").await;
         let duplicate = fx.texture("cc03", MinecraftTextureType::Skin).await;
@@ -472,7 +489,8 @@ mod tests {
                 profile,
                 MinecraftTextureType::Skin,
                 duplicate,
-                canonical
+                canonical,
+                now
             )
             .await
             .unwrap()
@@ -489,7 +507,8 @@ mod tests {
                 profile,
                 MinecraftTextureType::Cape,
                 duplicate,
-                canonical
+                canonical,
+                now
             )
             .await
             .unwrap()
@@ -507,7 +526,8 @@ mod tests {
                 profile,
                 MinecraftTextureType::Skin,
                 player_choice,
-                canonical
+                canonical,
+                now
             )
             .await
             .unwrap()

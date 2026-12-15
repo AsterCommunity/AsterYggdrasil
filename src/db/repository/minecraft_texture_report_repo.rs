@@ -57,8 +57,8 @@ pub struct HandleTextureReport {
 pub async fn create<C: ConnectionTrait>(
     db: &C,
     input: CreateTextureReport,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<minecraft_texture_report::Model> {
-    let now = Utc::now();
     minecraft_texture_report::ActiveModel {
         texture_id: Set(input.texture_id),
         round_id: Set(Some(input.round_id)),
@@ -183,7 +183,7 @@ pub async fn handle<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_texture_report::Column::UpdatedAt,
-            Expr::value(Some(Utc::now())),
+            Expr::value(Some(input.handled_at)),
         )
         .filter(minecraft_texture_report::Column::Id.eq(report.id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
@@ -216,7 +216,6 @@ pub async fn handle_pending_for_round<C: ConnectionTrait>(
     input: HandleTextureReport,
 ) -> Result<u64> {
     use sea_orm::sea_query::Expr;
-    let now = Utc::now();
     let outcome = MinecraftTextureReport::update_many()
         .col_expr(
             minecraft_texture_report::Column::Status,
@@ -236,7 +235,7 @@ pub async fn handle_pending_for_round<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_texture_report::Column::UpdatedAt,
-            Expr::value(Some(now)),
+            Expr::value(Some(input.handled_at)),
         )
         .filter(minecraft_texture_report::Column::RoundId.eq(round_id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))

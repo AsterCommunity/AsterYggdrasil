@@ -462,7 +462,9 @@ mod tests {
 
     #[test]
     fn details_serializes_task_cleanup_and_retry_shapes() {
-        let finished_before = Utc::now();
+        let finished_before = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         assert_eq!(
             details(AdminTaskCleanupAuditDetails {
                 removed: 3,

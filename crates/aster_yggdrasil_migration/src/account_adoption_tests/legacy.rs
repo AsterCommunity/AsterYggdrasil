@@ -1,7 +1,6 @@
 //! Legacy rows, written in the shape the last release left them, before the adoption migrations.
 
 use sea_orm_migration::prelude::{Alias, Expr, Query};
-use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
 /// One legacy account to write.
@@ -52,7 +51,11 @@ async fn insert(db: &DatabaseConnection, table: &str, values: Vec<(&str, Expr)>)
 
 /// Writes the legacy account.
 pub(super) async fn user(db: &DatabaseConnection, user: &NewUser) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     insert(
         db,
         "users",
@@ -90,7 +93,11 @@ pub(super) async fn user(db: &DatabaseConnection, user: &NewUser) {
 
 /// The legacy profile row of `user`.
 pub(super) async fn profile(db: &DatabaseConnection, user: i64, display_name: &str) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     insert(
         db,
         "user_profiles",
@@ -109,7 +116,11 @@ pub(super) async fn profile(db: &DatabaseConnection, user: i64, display_name: &s
 /// The legacy state around the accounts: an operator scope, a panel session, an activation
 /// token and two invitations (one accepted, one pending).
 pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i64, admin: i64) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     insert(
         db,
         "user_operator_scopes",
@@ -183,7 +194,11 @@ pub(super) struct NewProvider {
 
 /// Writes the legacy provider: client id `client-<id>`, the rest at the admin form's defaults.
 pub(super) async fn provider(db: &DatabaseConnection, provider: &NewProvider) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     insert(
         db,
         "external_auth_providers",
@@ -221,7 +236,11 @@ pub(super) async fn provider(db: &DatabaseConnection, provider: &NewProvider) {
 
 /// Writes a legacy identity `id` linking `user` to `provider`, subject `subject-<id>`.
 pub(super) async fn identity(db: &DatabaseConnection, id: i64, user: i64, provider: i64) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     insert(
         db,
         "external_auth_identities",

@@ -263,9 +263,11 @@ pub struct UpdateWardrobeTextureMetadata {
 pub async fn create(
     db: &DatabaseTransaction,
     input: CreateMinecraftTexture,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<TextureAsset> {
-    let now = chrono::Utc::now();
-    if !crate::db::repository::texture_blob_repo::increment_ref_count(db, input.blob_id).await? {
+    if !crate::db::repository::texture_blob_repo::increment_ref_count(db, input.blob_id, now)
+        .await?
+    {
         return Err(blob_reference_refused(db, input.blob_id).await?);
     }
     insert_texture_for_blob(db, input, now).await
@@ -327,8 +329,11 @@ async fn insert_texture_for_blob<C: ConnectionTrait>(
 
 /// Stamps `updated_at` on a texture row (used by review flows so library
 /// listings ordered by `updated_at` reflect the change).
-pub async fn touch_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> {
-    let now = chrono::Utc::now();
+pub async fn touch_by_id<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
     let mut active: minecraft_texture::ActiveModel = minecraft_texture::Entity::find_by_id(id)
         .one(db)
         .await
@@ -963,11 +968,11 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     texture: TextureAsset,
     user_id: i64,
     input: UpdateWardrobeTextureMetadata,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<TextureAsset>> {
     if texture.user_id != user_id {
         return Ok(None);
     }
-    let now = chrono::Utc::now();
     // Lock the asset row before touching referencing rows: under PostgreSQL
     // READ COMMITTED a concurrent submission that inserted an uncommitted
     // published round is invisible to the DELETE below until this lock
@@ -1049,6 +1054,7 @@ pub async fn lock_by_id<C: InTransaction>(db: &C, id: i64) -> Result<Option<Text
 pub(crate) async fn delete_by_id_admin(
     db: &impl aster_forge_db::transaction::InTransaction,
     id: i64,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<TextureAsset>> {
     let Some(texture) = find_by_id(db, id).await? else {
         return Ok(None);
@@ -1059,7 +1065,7 @@ pub(crate) async fn delete_by_id_admin(
         .delete(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if !super::texture_blob_repo::decrement_ref_count(db, texture.blob_id).await? {
+    if !super::texture_blob_repo::decrement_ref_count(db, texture.blob_id, now).await? {
         return Err(AsterError::internal_error(
             "texture blob reference underflow",
         ));
@@ -1138,6 +1144,9 @@ mod tests {
     }
 
     async fn blob(db: &sea_orm::DatabaseConnection, hash: &str) -> i64 {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         texture_blob_repo::create(
             db,
             texture_blob_repo::CreateTextureBlob {
@@ -1146,6 +1155,7 @@ mod tests {
                 mime_type: "image/png",
                 file_size: 4,
             },
+            now,
         )
         .await
         .unwrap()
@@ -1166,6 +1176,9 @@ mod tests {
 
     #[tokio::test]
     async fn ranked_reload_keeps_the_listing_filters_and_rank_order() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let (state, user_id) = state_and_owner().await;
         let db = state.writer_db().clone();
         let shared = blob(&db, "ee55").await;
@@ -1182,6 +1195,7 @@ mod tests {
                         visibility,
                         ..texture_input(user_id, shared)
                     },
+                    now,
                 )
                 .await
             })
@@ -1215,6 +1229,9 @@ mod tests {
 
     #[tokio::test]
     async fn listings_join_each_asset_with_its_blob() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let (state, user_id) = state_and_owner().await;
         let db = state.writer_db().clone();
         let shared = blob(&db, "aa11").await;
@@ -1222,7 +1239,7 @@ mod tests {
         let mut expected = Vec::new();
         for blob_id in [shared, other, shared, shared] {
             let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-                create(txn, texture_input(user_id, blob_id)).await
+                create(txn, texture_input(user_id, blob_id), now).await
             })
             .await
             .unwrap();
@@ -1248,17 +1265,20 @@ mod tests {
 
     #[tokio::test]
     async fn create_on_retired_blob_is_a_retryable_conflict() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let (state, user_id) = state_and_owner().await;
         let db = state.writer_db().clone();
 
         let claimed = blob(&db, "cc33").await;
         assert!(
-            texture_blob_repo::claim_cleanup(&db, claimed)
+            texture_blob_repo::claim_cleanup(&db, claimed, now)
                 .await
                 .unwrap()
         );
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, texture_input(user_id, claimed)).await
+            create(txn, texture_input(user_id, claimed), now).await
         })
         .await
         .unwrap_err();
@@ -1273,7 +1293,7 @@ mod tests {
                 .unwrap()
         );
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, texture_input(user_id, claimed)).await
+            create(txn, texture_input(user_id, claimed), now).await
         })
         .await
         .unwrap_err();
@@ -1291,11 +1311,12 @@ mod tests {
                 mime_type: "image/png",
                 file_size: 4,
             },
+            now,
         )
         .await
         .unwrap();
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, texture_input(user_id, reserved.id)).await
+            create(txn, texture_input(user_id, reserved.id), now).await
         })
         .await
         .unwrap_err();

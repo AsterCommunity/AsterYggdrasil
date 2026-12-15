@@ -73,7 +73,6 @@ pub(crate) async fn delete_upload_objects<S: TextureStorageRuntimeState>(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
 
     use super::*;
 
@@ -85,8 +84,12 @@ mod tests {
             avatar_source: AvatarSource::Upload,
             avatar_key: Some(avatar_key.to_string()),
             avatar_version: version,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read"),
+            updated_at: crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read"),
         }
     }
 

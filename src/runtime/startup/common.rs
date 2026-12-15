@@ -101,8 +101,11 @@ async fn prepare_state(
         .mail_settings()
         .open(&config.secrets.keys())
         .map_err(|error| AsterError::config_error(error.to_string()))?;
-    crate::services::yggdrasil::session_forward::ensure_builtin_servers(db_handles.writer())
-        .await?;
+    crate::services::yggdrasil::session_forward::ensure_builtin_servers(
+        db_handles.writer(),
+        clock.now_unlocked(aster_forge_db::clock::WaitBound::NoLock)?,
+    )
+    .await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
@@ -143,6 +146,7 @@ async fn prepare_state(
             purge_effects: crate::services::commit_effects::EffectHandles::new(
                 Arc::clone(&cache),
                 db_handles.writer().clone(),
+                clock.clone(),
                 Arc::clone(&texture_storage),
             ),
             time_source,

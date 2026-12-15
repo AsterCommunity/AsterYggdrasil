@@ -21,7 +21,6 @@
 
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::ConnectionTrait;
-use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 
 const TABLE: &str = "aster_forge_system_config";
 const AUDIT_RETENTION_KEY: &str = "audit_log_retention_days";
@@ -55,10 +54,16 @@ impl MigrationTrait for Migration {
             if new == old {
                 continue;
             }
+            // A migration step has no process clock: it reads the system clock through Forge's Clock.
+            let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+                aster_forge_utils::time::SystemClock,
+            ))
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .map_err(|problem| DbErr::Custom(problem.to_string()))?;
             let update = Query::update()
                 .table(Alias::new(TABLE))
                 .value(Alias::new("value"), new.clone())
-                .value(Alias::new("updated_at"), ChronoUtc::now())
+                .value(Alias::new("updated_at"), now)
                 .and_where(Expr::col(Alias::new("key")).eq(key))
                 .to_owned();
             db.execute(&update).await?;
@@ -102,6 +107,11 @@ async fn keep_outbox_rows_of_existing_installations(
     if settings == 0 || present > 0 {
         return Ok(());
     }
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .map_err(|problem| DbErr::Custom(problem.to_string()))?;
     let insert = Query::insert()
         .into_table(Alias::new(TABLE))
         .columns([
@@ -119,7 +129,7 @@ async fn keep_outbox_rows_of_existing_installations(
             // Startup's `ensure_defaults` writes the registry's category and description.
             "".into(),
             "".into(),
-            ChronoUtc::now().into(),
+            now.into(),
         ])
         .to_owned();
     db.execute(&insert).await?;

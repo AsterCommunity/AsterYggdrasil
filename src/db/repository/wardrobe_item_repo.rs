@@ -25,13 +25,17 @@ pub(crate) fn wardrobe_fingerprint(texture: &TextureAsset) -> String {
     )
 }
 
-fn new_entry(texture: &TextureAsset, display_name: Option<&str>) -> wardrobe_item::ActiveModel {
+fn new_entry(
+    texture: &TextureAsset,
+    display_name: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> wardrobe_item::ActiveModel {
     wardrobe_item::ActiveModel {
         user_id: Set(texture.user_id),
         texture_id: Set(texture.id),
         display_name: Set(display_name.map(str::to_string)),
         fingerprint: Set(Some(wardrobe_fingerprint(texture))),
-        created_at: Set(chrono::Utc::now()),
+        created_at: Set(now),
         ..Default::default()
     }
 }
@@ -45,8 +49,9 @@ pub async fn create<C: ConnectionTrait>(
     db: &C,
     texture: &TextureAsset,
     display_name: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<wardrobe_item::Model> {
-    new_entry(texture, display_name)
+    new_entry(texture, display_name, now)
         .insert(db)
         .await
         .map_err(AsterError::from)
@@ -86,6 +91,7 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
     texture: &TextureAsset,
     display_name: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<CollectOutcome> {
     if let Some(entry) = find_by_texture(db, texture.id).await? {
         return Ok(CollectOutcome::Collected {
@@ -93,7 +99,7 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
             inserted: false,
         });
     }
-    wardrobe_item::Entity::insert(new_entry(texture, display_name))
+    wardrobe_item::Entity::insert(new_entry(texture, display_name, now))
         .on_conflict(
             OnConflict::new()
                 .do_nothing_on([wardrobe_item::Column::Id])

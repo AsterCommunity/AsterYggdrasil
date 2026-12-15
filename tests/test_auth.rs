@@ -12,7 +12,7 @@ use aster_yggdrasil::entities::passkey;
 use aster_yggdrasil::runtime::{AccountRuntimeState as _, AppState};
 use aster_yggdrasil::types::passkey::StoredPasskeyCredential;
 use base64::Engine as _;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use sea_orm::{ActiveModelTrait, Set};
 use serde_json::Value;
 use std::io::Cursor;
@@ -1404,7 +1404,9 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     let _ = setup_admin!(app);
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
     let user_id = admin_user_id(&state).await;
-    let now = Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     for index in 0..3 {
         passkey::ActiveModel {
             user_id: Set(user_id),

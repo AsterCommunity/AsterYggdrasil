@@ -7,14 +7,17 @@ use aster_forge_auth::sessions::{SessionTokens, Sessions};
 use aster_forge_auth::tokens::{JwtDomain, JwtKey, JwtLeeway, JwtVerifier};
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::ConnectionTrait;
-use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 
 use super::database::{has_table, migrate, scalar};
 use super::upgrade::legacy_database;
 
 /// A legacy launcher token of `user`, issued and expiring now (its state does not matter: every token goes).
 async fn launcher_token(db: &impl ConnectionTrait, user: i64) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     let mut insert = Query::insert();
     insert
         .into_table(Alias::new("yggdrasil_tokens"))

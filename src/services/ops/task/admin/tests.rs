@@ -176,7 +176,10 @@ async fn cleanup_deletes_finished_tasks_before_the_cutoff() {
     queue(&state, MinecraftTextureModel::Default, "b.png").await;
     assert_eq!(run_due(&state).await, 2);
     queue(&state, MinecraftTextureModel::Default, "c.png").await;
-    let cutoff = Utc::now() + chrono::Duration::minutes(1);
+    let cutoff = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read")
+        + chrono::Duration::minutes(1);
 
     let refused = cleanup_tasks_for_admin(
         &state,
@@ -191,7 +194,10 @@ async fn cleanup_deletes_finished_tasks_before_the_cutoff() {
     let past = cleanup_tasks_for_admin(
         &state,
         AdminTaskCleanupFilters {
-            finished_before: Utc::now() - chrono::Duration::hours(1),
+            finished_before: crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read")
+                - chrono::Duration::hours(1),
             kind: None,
             status: None,
         },

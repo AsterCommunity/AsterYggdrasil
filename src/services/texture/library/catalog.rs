@@ -6,6 +6,7 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::query::{
     public_texture_library_metadata_for_published, wardrobe_texture_metadata_with_tags_on,
 };
@@ -164,6 +165,7 @@ where
     // the source (which may drop the blob when it was the last reference)
     // then serializes after this copy commits, and the reference count
     // still sees the copy — the blob survives for both.
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     let (copied, source_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             // The locked row is the source of truth: the owner may have
@@ -197,13 +199,13 @@ where
                 user_id, blob_id: source.blob_id, texture_type: source.texture_type,
                 texture_model: source.texture_model, width: source.width, height: source.height,
                 visibility: MinecraftTextureVisibility::Private,
-            })
+            }, now)
             .await?;
-            wardrobe_item_repo::create(txn, &copied, display_name.as_deref()).await?;
+            wardrobe_item_repo::create(txn, &copied, display_name.as_deref(), now).await?;
             let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
             let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
             if !tag_ids.is_empty() {
-                minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids).await?;
+                minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids, now).await?;
             }
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).

@@ -3,9 +3,10 @@
 use crate::api::error_code::AsterErrorCode;
 use crate::config::auth_runtime::RuntimeCaptchaPolicy;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_cache::CacheExt;
 use aster_forge_crypto::TokenHash;
+use aster_forge_db::clock::WaitBound;
 use aster_forge_utils::numbers::{i64_to_u64, u32_to_usize, u64_to_usize};
 use captcha_rs::CaptchaBuilder;
 use chrono::{DateTime, Duration, Utc};
@@ -89,7 +90,7 @@ pub async fn preview_image(policy: &RuntimeCaptchaPolicy) -> Result<String> {
 /// and caches the answer hash with the policy TTL and attempt limit.
 pub async fn issue_challenge<S>(state: &S) -> Result<CaptchaChallengeResponse>
 where
-    S: CacheRuntimeState + RuntimeConfigRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let policy = policy(state);
     let captcha = render_challenge_blocking(policy).await?;
@@ -98,7 +99,7 @@ where
         answer_hash: TokenHash::of(&normalize_answer(&captcha.answer)).into(),
         attempts: 0,
         max_attempts: policy.max_attempts,
-        expires_at: Utc::now()
+        expires_at: state.clock().now_unlocked(WaitBound::NoLock)?
             + Duration::seconds(
                 i64::try_from(policy.ttl_secs)
                     .map_aster_err_ctx("captcha ttl is too large", AsterError::internal_error)?,
@@ -167,7 +168,7 @@ pub async fn verify_if_required<S>(
     answer: Option<&str>,
 ) -> Result<()>
 where
-    S: CacheRuntimeState + RuntimeConfigRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     if !requirement.is_required(&policy(state)) {
         return Ok(());
@@ -185,12 +186,13 @@ where
 
 async fn verify_answer<S>(state: &S, challenge_id: &str, answer: &str) -> Result<()>
 where
-    S: CacheRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState,
 {
     let Some(mut challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
-    if challenge.expires_at <= Utc::now() {
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+    if challenge.expires_at <= now {
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
@@ -209,7 +211,7 @@ where
             state,
             challenge_id,
             &challenge,
-            remaining_ttl_secs(&challenge)?,
+            remaining_ttl_secs(&challenge, now)?,
         )
         .await;
     }
@@ -220,9 +222,9 @@ where
     ))
 }
 
-fn remaining_ttl_secs(challenge: &CaptchaChallengeState) -> Result<u64> {
+fn remaining_ttl_secs(challenge: &CaptchaChallengeState, now: DateTime<Utc>) -> Result<u64> {
     Ok(i64_to_u64(
-        (challenge.expires_at - Utc::now()).num_seconds().max(1),
+        (challenge.expires_at - now).num_seconds().max(1),
         "captcha remaining ttl seconds",
     )?)
 }

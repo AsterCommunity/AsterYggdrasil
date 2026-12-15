@@ -1,6 +1,6 @@
 use actix_web::{HttpMessage, HttpRequest};
+use aster_forge_db::clock::WaitBound;
 use base64::Engine;
-use chrono::Utc;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -269,7 +269,7 @@ where
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     for upstream in weighted_forward_order(servers) {
-        let checked_at = Utc::now();
+        let checked_at = state.clock().now_unlocked(WaitBound::NoLock)?;
         tracing::debug!(
             upstream_id = upstream.id,
             upstream_name = %upstream.display_name,

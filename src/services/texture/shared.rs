@@ -2,6 +2,7 @@
 
 use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
+use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -42,7 +43,14 @@ where
 {
     crate::services::yggdrasil::session_flow::invalidate_profile_properties(state, profile_id)
         .await;
-    if let Err(error) = minecraft_profile_repo::touch_by_id(state.writer_db(), profile_id).await {
+    let touched: crate::errors::Result<()> = async {
+        let now = state
+            .clock()
+            .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
+        minecraft_profile_repo::touch_by_id(state.writer_db(), profile_id, now).await
+    }
+    .await;
+    if let Err(error) = touched {
         tracing::warn!(
             error = %error,
             profile_id,

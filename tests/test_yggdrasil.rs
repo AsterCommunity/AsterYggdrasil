@@ -3178,6 +3178,9 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
 
 #[actix_web::test]
 async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
@@ -3191,6 +3194,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         "DefaultSteve",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .expect("fixed Steve profile should create");
@@ -3201,6 +3205,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         "DefaultAlex",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .expect("fixed Alex profile should create");
@@ -6377,7 +6382,9 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
         ]
     }));
 
-    let now = chrono::Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let miss = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("miss upstream".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -6593,7 +6600,9 @@ async fn yggdrasil_has_joined_allows_remote_priority_before_local_ay() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let now = chrono::Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let remote = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("remote before AY".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -6662,7 +6671,9 @@ async fn yggdrasil_has_joined_uses_mojang_session_endpoint_path() {
     )
     .await;
 
-    let now = chrono::Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("mojang endpoint mock".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -6860,7 +6871,9 @@ async fn yggdrasil_has_joined_falls_back_to_local_ay_after_remote_no_match() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
-    let now = chrono::Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let remote = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set("remote miss before AY".to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),

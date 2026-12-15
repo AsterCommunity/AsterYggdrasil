@@ -1,5 +1,6 @@
 //! Passkey / WebAuthn service logic.
 
+use aster_forge_db::clock::WaitBound;
 use base64::Engine as _;
 use chrono::Utc;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection, DbErr};
@@ -662,7 +663,7 @@ pub async fn finish_registration(
     };
     let (credential, transports, backup_eligible, backed_up, sign_count) =
         passkey_metadata(&passkey)?;
-    let now = Utc::now();
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let model = passkey::ActiveModel {
         user_id: Set(user_id),
         credential_id: Set(credential_id.clone()),
@@ -747,7 +748,10 @@ pub async fn rename_passkey(
 ) -> Result<PasskeyInfo> {
     tracing::debug!(user_id, passkey_id = id, "renaming passkey");
     let name = normalize_passkey_name(Some(name))?;
-    if !passkey_repo::update_name_for_user(state.writer_db(), id, user_id, &name).await? {
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a passkey transaction"))?;
+    if !passkey_repo::update_name_for_user(state.writer_db(), id, user_id, &name, now).await? {
         tracing::debug!(
             user_id,
             passkey_id = id,
@@ -884,7 +888,9 @@ pub async fn finish_login(
         ));
     }
 
-    let now = Utc::now();
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a passkey transaction"))?;
     let changed = stored.update_credential(&result).ok_or_else(|| {
         AsterError::auth_invalid_credentials("passkey credential update mismatch")
     })?;

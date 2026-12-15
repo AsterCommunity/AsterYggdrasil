@@ -1,6 +1,7 @@
 //! The admin task API over Forge's queue: listing, an operator's retry, and the cleanup of
 //! finished tasks.
 
+use aster_forge_db::clock::WaitBound;
 use std::collections::{HashMap, HashSet};
 
 use aster_forge_api::{CursorPage, IdCursor, PageLimit};
@@ -93,7 +94,7 @@ pub(crate) async fn list_tasks_paginated_for_admin(
 /// Deletes the finished tasks matching `filters` that finished before its cutoff, returning how
 /// many it deleted.
 pub(crate) async fn cleanup_tasks_for_admin(
-    state: &impl TaskQueueRuntimeState,
+    state: &(impl TaskQueueRuntimeState + DatabaseRuntimeState),
     filters: AdminTaskCleanupFilters,
 ) -> Result<u64> {
     if filters.status.is_some_and(|status| !status.is_terminal()) {
@@ -102,7 +103,7 @@ pub(crate) async fn cleanup_tasks_for_admin(
         ));
     }
     // Forge purges by age; a cutoff in the future keeps nothing finished, as before.
-    let retention = (Utc::now() - filters.finished_before)
+    let retention = (state.clock().now_unlocked(WaitBound::NoLock)? - filters.finished_before)
         .to_std()
         .unwrap_or_default();
     let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();

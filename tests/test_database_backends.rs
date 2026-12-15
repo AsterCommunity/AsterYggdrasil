@@ -6,7 +6,6 @@ mod common;
 use actix_web::test;
 use aster_yggdrasil::config::branding::BRANDING_TITLE;
 use aster_yggdrasil::runtime::AccountRuntimeState as _;
-use chrono::Utc;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -324,7 +323,9 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
 /// Inserts legacy short-name scope rows with raw SQL; the typed application
 /// layer now rejects these values by design, so the test must bypass it.
 async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend) {
-    let now = Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
 
     let users_sql = match backend {
         DbBackend::Postgres => {

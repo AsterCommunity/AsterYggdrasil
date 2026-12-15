@@ -155,6 +155,7 @@ mod tests {
 
     struct HealthState {
         db: DatabaseConnection,
+        clock: aster_forge_db::clock::Clock,
         config: Arc<Config>,
         cache: Arc<dyn CacheBackend>,
         metrics: aster_forge_metrics::SharedMetricsRecorder,
@@ -167,6 +168,10 @@ mod tests {
 
         fn reader_db(&self) -> &DatabaseConnection {
             &self.db
+        }
+
+        fn clock(&self) -> &aster_forge_db::clock::Clock {
+            &self.clock
         }
     }
 
@@ -221,6 +226,7 @@ mod tests {
         ));
         let state = HealthState {
             db,
+            clock: crate::runtime::clock::system_clock(),
             config,
             cache,
             metrics: aster_forge_metrics::NoopMetrics::arc(),
@@ -253,6 +259,7 @@ mod tests {
         .unwrap();
         let state = HealthState {
             db,
+            clock: crate::runtime::clock::system_clock(),
             config: Arc::new(Config::default()),
             cache: redis_on_local_fallback().await,
             metrics: aster_forge_metrics::NoopMetrics::arc(),
@@ -276,6 +283,7 @@ mod tests {
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
         let state = HealthState {
             db,
+            clock: crate::runtime::clock::system_clock(),
             config: Arc::new(config),
             cache: redis_on_local_fallback().await,
             metrics: aster_forge_metrics::NoopMetrics::arc(),

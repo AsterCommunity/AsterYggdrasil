@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn debug_redacts_sensitive_options() {
-        let now = chrono::Utc::now();
+        let now = chrono::DateTime::from_timestamp(1_765_000_000, 0).expect("a valid instant");
         let model = Model {
             id: 1,
             key: "microsoft".to_string(),

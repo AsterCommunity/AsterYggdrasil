@@ -5,6 +5,7 @@ use crate::runtime::{
 };
 use crate::services::commit_effects::CommitEffects;
 use crate::services::{texture, user};
+use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
@@ -135,6 +136,9 @@ where
     // unique index is the hard backstop for a concurrent collision, and it
     // surfaces as the friendly "name taken" error instead of a raw DB
     // error.
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
     let profile = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
         if minecraft_profile_repo::find_by_name(txn, name)
             .await?
@@ -154,6 +158,7 @@ where
             name,
             aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
             &policy.uploadable_textures_value(),
+            now,
         )
         .await
     })
@@ -219,6 +224,7 @@ async fn delete_profile<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
+    let now = state.clock().now_unlocked(texture::TEXTURE_TRANSACTIONS)?;
     let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -228,7 +234,9 @@ where
             else {
                 return Ok(None);
             };
-            delete_profile_on(txn, effects, &profile).await.map(Some)
+            delete_profile_on(txn, effects, &profile, now)
+                .await
+                .map(Some)
         },
     )
     .await?;
@@ -258,9 +266,10 @@ pub(crate) async fn delete_profile_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile: &minecraft_profile::Model,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<DeleteMinecraftProfileResult> {
     let deleted_textures =
-        texture::delete_all_textures_for_profile_on(txn, effects, profile.id).await?;
+        texture::delete_all_textures_for_profile_on(txn, effects, profile.id, now).await?;
     let revoked_token_count = yggdrasil_session_repo::delete_for_profile(txn, profile.id).await?;
     effects.invalidate_profile_textures(profile.id);
     effects.invalidate_profile_name(&profile.name);
@@ -342,6 +351,9 @@ where
     if name_taken {
         return Err(profile_name_taken_error());
     }
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
     let result = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -376,18 +388,14 @@ where
                 );
                 return Err(profile_name_taken_error());
             }
-            let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name)
+            let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name, now)
                 .await?
                 .ok_or_else(|| {
                     AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
                 })?;
             let temporarily_invalidated_token_count =
-                yggdrasil_session_repo::temporarily_invalidate_for_profile(
-                    txn,
-                    profile.id,
-                    chrono::Utc::now(),
-                )
-                .await?;
+                yggdrasil_session_repo::temporarily_invalidate_for_profile(txn, profile.id, now)
+                    .await?;
             Ok(RenameMinecraftProfileResult {
                 profile: updated,
                 old_name: locked.name,
@@ -424,6 +432,9 @@ mod tests {
 
     #[tokio::test]
     async fn rename_reports_the_name_it_actually_replaced() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let state = crate::runtime::test_support::setup_state().await;
         let user = crate::runtime::test_support::create_account(
             &state,
@@ -439,6 +450,7 @@ mod tests {
             "NameA",
             MinecraftTextureModel::Default,
             "skin,cape",
+            now,
         )
         .await
         .unwrap();

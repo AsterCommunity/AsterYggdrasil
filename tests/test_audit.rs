@@ -10,7 +10,7 @@ use aster_forge_mail::{
     MailSupersede,
 };
 use aster_forge_utils::idempotency_key::IdempotencyKey;
-use aster_forge_utils::time::{ManualClock, TimeSource as _};
+use aster_forge_utils::time::ManualClock;
 use aster_yggdrasil::config::branding::BRANDING_TITLE;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::mail::template::MailTemplatePayload;
@@ -107,7 +107,9 @@ async fn insert_account_audit_entry(
     entity_name: &str,
     created_at: chrono::DateTime<Utc>,
 ) -> i64 {
-    let now = clock.now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(clock.clone()))
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the manual clock should read");
     clock.set(created_at);
     let request = AuditLogCreate {
         idempotency_key: IdempotencyKey::parse(&format!(
@@ -273,7 +275,11 @@ async fn account_audit_logs_are_limited_to_current_user() {
 
 #[actix_web::test]
 async fn account_audit_logs_clamp_limit_and_apply_offset() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let state = common::setup_with_clock(
         &clock,
         aster_forge_mail::testing::MemoryMailSender::default().sender(),
@@ -348,7 +354,11 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
 
 #[actix_web::test]
 async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let state = common::setup_with_clock(
         &clock,
         aster_forge_mail::testing::MemoryMailSender::default().sender(),
@@ -456,7 +466,11 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
 
 #[actix_web::test]
 async fn account_audit_logs_accept_admin_shape_sort_query() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let state = common::setup_with_clock(
         &clock,
         aster_forge_mail::testing::MemoryMailSender::default().sender(),
@@ -604,7 +618,11 @@ async fn account_overview_returns_recent_current_user_activity() {
 
 #[actix_web::test]
 async fn account_overview_returns_latest_five_current_user_activities() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let state = common::setup_with_clock(
         &clock,
         aster_forge_mail::testing::MemoryMailSender::default().sender(),
@@ -795,7 +813,9 @@ async fn admin_task_cleanup_records_audit_log() {
     let state = common::setup().await;
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let finished_before = chrono::Utc::now();
+    let finished_before = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
 
     let req = crate::common::request::post()
         .uri("/api/v1/admin/tasks/cleanup")
@@ -897,7 +917,11 @@ async fn mail_outbox_dispatch_records_delivery_audit_logs() {
 
     // A mail whose every delivery fails is retried until its sixth attempt fails it for good;
     // the store's clock moves past each retry delay.
-    let clock = ManualClock::new(Utc::now());
+    let clock = ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let state = common::setup_with_clock(&clock, Arc::new(FailingMailSender)).await;
     let failed_id = queue_activation_mail(&state, "audit-mail-failed", "token-456").await;
     let mut failed = 0;

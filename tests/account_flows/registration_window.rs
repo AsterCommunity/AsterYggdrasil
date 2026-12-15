@@ -3,7 +3,7 @@
 //! Forge's own default window is a day, so a window shorter than that shows only if the product
 //! hands its setting to the flows.
 
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use serde_json::json;
 
 use super::{mailed_link, post, register, set_config};
@@ -44,7 +44,11 @@ async fn links_to(
 /// the same resend would mail a fresh link that activates the account.
 #[actix_web::test]
 async fn a_registration_past_its_window_gets_no_new_link_and_stays_inactive() {
-    let clock = aster_forge_utils::time::ManualClock::new(Utc::now());
+    let clock = aster_forge_utils::time::ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let (state, mailbox) = super::setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
@@ -104,7 +108,11 @@ async fn a_registration_past_its_window_gets_no_new_link_and_stays_inactive() {
 /// is the window's, not the resend's.
 #[actix_web::test]
 async fn a_registration_inside_its_window_gets_a_new_link_and_activates() {
-    let clock = aster_forge_utils::time::ManualClock::new(Utc::now());
+    let clock = aster_forge_utils::time::ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let (state, mailbox) = super::setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);

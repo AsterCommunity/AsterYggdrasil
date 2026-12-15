@@ -1,7 +1,7 @@
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::external::store::ProviderId;
+use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::with_transaction;
-use chrono::Utc;
 use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, IntoActiveModel, TryIntoModel as _};
 
 use crate::db::repository::external_auth_provider_repo;
@@ -573,7 +573,7 @@ pub async fn create_provider(
         descriptor.protocol.into(),
     )?;
     let allowed_domains = normalize_allowed_domains(input.allowed_domains)?;
-    let now = Utc::now();
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let model = external_auth_provider::ActiveModel {
         key: Set(key),
         display_name: Set(display_name),
@@ -793,7 +793,9 @@ pub async fn update_provider(
     if let Some(tenant) = changed.trusted_tenant.as_deref() {
         active.trusted_tenant = Set(Some(trusted_tenant(&changed, tenant)?.as_str().to_owned()));
     }
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?);
 
     let provider = external_auth_provider_repo::update(state.writer_db(), active).await?;
     provider_to_admin(provider)
@@ -843,7 +845,14 @@ pub async fn test_provider(
         .test_provider(&driver_config(state.config(), &provider)?)
         .await
         .map_err(AsterError::from)?;
-    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, Utc::now()).await?;
+    external_auth_provider_repo::touch_updated_at(
+        state.writer_db(),
+        id,
+        state
+            .clock()
+            .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?,
+    )
+    .await?;
     Ok(map_driver_test_result(result))
 }
 

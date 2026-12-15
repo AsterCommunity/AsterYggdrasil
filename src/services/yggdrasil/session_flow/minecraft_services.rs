@@ -1,4 +1,5 @@
-use chrono::{SecondsFormat, Utc};
+use aster_forge_db::clock::WaitBound;
+use chrono::SecondsFormat;
 use rsa::RsaPrivateKey;
 use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey, LineEnding};
 
@@ -47,7 +48,10 @@ where
     );
 
     let key_pair = generate_profile_key_pair().map_err(YggdrasilError::from)?;
-    let now = Utc::now();
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::NoLock)
+        .map_err(AsterError::from)?;
     Ok(MinecraftServicesCertificateResp {
         key_pair,
         public_key_signature: DUMMY_PUBLIC_KEY_SIGNATURE.to_string(),

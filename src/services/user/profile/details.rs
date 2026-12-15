@@ -1,6 +1,6 @@
 //! User profile metadata service.
 
-use chrono::Utc;
+use aster_forge_db::clock::WaitBound;
 use sea_orm::Set;
 
 use crate::db::repository::account_profile_repo;
@@ -75,7 +75,9 @@ where
     } else {
         let mut active: account_profile::ActiveModel = current.into();
         active.display_name = Set(normalized);
-        active.updated_at = Set(Utc::now());
+        active.updated_at = Set(state
+            .clock()
+            .now_unlocked(WaitBound::RowLocksOf("an account profile update"))?);
         let saved = account_profile_repo::update(state.writer_db(), active).await?;
         tracing::debug!(user_id, "updated user profile");
         saved

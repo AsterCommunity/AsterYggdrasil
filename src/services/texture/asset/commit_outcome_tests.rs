@@ -100,6 +100,9 @@ async fn postgres_state_and_owner() -> (
 
 #[tokio::test]
 async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, owner, root, fixture) = postgres_state_and_owner().await;
     let asset = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let orphan = texture_blob_repo::create(
@@ -110,6 +113,7 @@ async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .unwrap();

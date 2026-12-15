@@ -34,8 +34,8 @@ pub async fn create<C: ConnectionTrait>(
     name: &str,
     texture_model: MinecraftTextureModel,
     uploadable_textures: &str,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<minecraft_profile::Model> {
-    let now = chrono::Utc::now();
     minecraft_profile::ActiveModel {
         user_id: Set(user_id),
         uuid: Set(uuid.to_string()),
@@ -174,6 +174,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
     name: &str,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<minecraft_profile::Model>> {
     let Some(existing) = MinecraftProfile::find_by_id(id)
         .one(db)
@@ -184,7 +185,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
@@ -196,6 +197,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
 pub async fn touch_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<minecraft_profile::Model>> {
     let Some(existing) = MinecraftProfile::find_by_id(id)
         .one(db)
@@ -205,7 +207,7 @@ pub async fn touch_by_id<C: ConnectionTrait>(
         return Ok(None);
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))

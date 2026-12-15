@@ -98,6 +98,7 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
     db: &C,
     texture_id: i64,
     tag_ids: &[i64],
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
     let unique_tag_ids = normalize_texture_tag_ids(tag_ids)?;
     let tags = minecraft_texture_tag_repo::find_by_ids(db, &unique_tag_ids).await?;
@@ -107,7 +108,7 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
             "one or more texture library tags were not found",
         ));
     }
-    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids).await
+    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids, now).await
 }
 
 pub(in crate::services::texture) async fn texture_report_info<S>(

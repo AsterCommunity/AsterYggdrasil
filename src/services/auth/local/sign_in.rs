@@ -23,6 +23,7 @@ use aster_forge_auth::credentials::{
 };
 use aster_forge_auth::sessions::IssuedSession;
 use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
+use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::with_transaction;
 use aster_forge_utils::net::ClientAddress;
 use aster_forge_validation::identity::login::LoginIdentifier;
@@ -351,7 +352,7 @@ pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Res
             user_agent: client.user_agent(),
             ip_address: Some(&address),
         },
-        chrono::Utc::now(),
+        state.clock().now_unlocked(WaitBound::NoLock)?,
     )
     .await?;
     let session = PanelSession::of(

@@ -84,7 +84,11 @@ async fn an_invitation_is_mailed_accepted_once_and_proves_the_address() {
 
 #[actix_web::test]
 async fn a_superseded_or_revoked_invitation_link_is_not_valid() {
-    let clock = aster_forge_utils::time::ManualClock::new(chrono::Utc::now());
+    let clock = aster_forge_utils::time::ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let (state, mailbox) = super::setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);

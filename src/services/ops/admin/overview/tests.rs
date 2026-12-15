@@ -39,7 +39,11 @@ async fn test_state() -> AppState {
 /// A state whose audit store dates rows from a manual clock, so tests store
 /// entries at chosen times.
 async fn audit_test_state() -> (AppState, ManualClock) {
-    let audit_clock = ManualClock::new(Utc::now());
+    let audit_clock = ManualClock::new(
+        crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    );
     let database =
         test_support::connect_in_memory_with_clock(Clock::new(Arc::new(audit_clock.clone()))).await;
     (test_state_on(database).await, audit_clock)
@@ -76,6 +80,9 @@ async fn insert_profile(
     user_id: i64,
     name: &str,
 ) -> aster_yggdrasil_model::entities::minecraft_profile::Model {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     minecraft_profile_repo::create(
         state.writer_db(),
         user_id,
@@ -83,6 +90,7 @@ async fn insert_profile(
         name,
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .expect("admin overview test profile should insert")
@@ -110,6 +118,9 @@ async fn insert_profile_at(
 }
 
 async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let blob = crate::db::repository::texture_blob_repo::create(
         state.writer_db(),
         crate::db::repository::texture_blob_repo::CreateTextureBlob {
@@ -118,6 +129,7 @@ async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .expect("fixture blob should insert");
@@ -133,12 +145,13 @@ async fn insert_texture(state: &AppState, user_id: i64, hash: &str) {
                 texture_model: MinecraftTextureModel::Default,
                 visibility: MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })
     .await
     .expect("admin overview test texture should insert");
-    crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
+    crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None, now)
         .await
         .expect("admin overview test wardrobe entry should insert");
 }
@@ -149,6 +162,9 @@ async fn insert_texture_at(
     hash: &str,
     created_at: chrono::DateTime<Utc>,
 ) {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let blob = crate::db::repository::texture_blob_repo::create(
         state.writer_db(),
         crate::db::repository::texture_blob_repo::CreateTextureBlob {
@@ -157,6 +173,7 @@ async fn insert_texture_at(
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .expect("fixture blob should insert");
@@ -172,6 +189,7 @@ async fn insert_texture_at(
                 texture_model: MinecraftTextureModel::Default,
                 visibility: MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })
@@ -462,7 +480,10 @@ async fn overview_returns_zero_counts_for_empty_instance() {
 #[tokio::test]
 async fn overview_returns_seven_day_activity_trend_by_utc_day() {
     let (state, audit_clock) = audit_test_state().await;
-    let today = Utc::now().date_naive();
+    let today = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read")
+        .date_naive();
     let today_start = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
     let two_days_ago = today_start - Duration::days(2);
     let outside_window = today_start - Duration::days(8);
@@ -709,7 +730,10 @@ async fn overview_reports_task_counts_and_warning_only_for_pending_or_retry_task
 #[tokio::test]
 async fn overview_limits_recent_activity_to_latest_entries() {
     let (state, audit_clock) = audit_test_state().await;
-    let base = Utc::now() - Duration::minutes(30);
+    let base = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read")
+        - Duration::minutes(30);
     for index in 0..(RECENT_ACTIVITY_LIMIT + 3) {
         let index = i64::try_from(index).unwrap();
         insert_audit_log(&state, &audit_clock, index, base + Duration::seconds(index)).await;

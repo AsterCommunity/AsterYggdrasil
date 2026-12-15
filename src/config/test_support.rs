@@ -20,7 +20,9 @@ pub(crate) fn entry(key: &str, value: &str) -> SystemConfigEntry {
         category: String::new(),
         description: String::new(),
         namespace: String::new(),
-        updated_at: chrono::Utc::now(),
+        updated_at: crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
         updated_by: None,
     })
 }

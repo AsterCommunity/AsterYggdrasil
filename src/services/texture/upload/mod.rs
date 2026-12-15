@@ -6,8 +6,10 @@ pub(super) mod processing;
 mod tests;
 
 use crate::db::repository::wardrobe_item_repo;
+use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::deletion;
 use crate::services::texture::shared::{object_storage_key, temporary_processed_path};
+use aster_forge_db::clock::WaitBound;
 
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
@@ -446,6 +448,10 @@ where
     let texture_type = binding.binding.texture_type;
     let scanned_texture_id = binding.texture.id;
     let owner_id = binding.texture.user_id;
+    let now = state
+        .clock()
+        .now_unlocked(TEXTURE_TRANSACTIONS)
+        .map_err(AsterError::from)?;
     let decision = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -463,7 +469,7 @@ where
             if minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await? == 0 {
                 return Ok(None);
             }
-            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None).await? {
+            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None, now).await? {
                 wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
                     effects.invalidate_profile_textures(profile_id);
                     Ok(Some(BoundTextureCollection::Converted))
@@ -566,6 +572,10 @@ where
             .map_err(AsterError::from)
             .map_err(TextureError::from)?;
         let storage_key = object_storage_key(&processing.hash);
+        let now = state
+            .clock()
+            .now_unlocked(WaitBound::NoLock)
+            .map_err(AsterError::from)?;
         let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
             state.writer_db(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
@@ -574,6 +584,7 @@ where
                 mime_type: PNG_CONTENT_TYPE,
                 file_size,
             },
+            now,
         )
         .await
         .map_err(TextureError::from)?;
@@ -601,6 +612,9 @@ where
             state.writer_db(),
             async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
                 crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
+                // Read after the owner's lock; the asset statements below may still wait for
+                // other texture transactions.
+                let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
                     user_id,
@@ -635,6 +649,7 @@ where
                             txn,
                             reserved.id,
                             &processing.hash,
+                            now,
                         )
                         .await?
                         {
@@ -654,9 +669,10 @@ where
                         texture_model,
                         visibility,
                     },
+                    now,
                 )
                 .await?;
-                wardrobe_item_repo::create(txn, &texture, input.display_name).await?;
+                wardrobe_item_repo::create(txn, &texture, input.display_name, now).await?;
                 Ok(texture)
             },
         )

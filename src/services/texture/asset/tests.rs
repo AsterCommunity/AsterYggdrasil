@@ -45,6 +45,9 @@ async fn create_profile_texture_asset(
     storage_key: &str,
     enters_wardrobe: bool,
 ) {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let blob = match crate::db::repository::texture_blob_repo::find_active_by_hash(
         state.writer_db(),
         hash,
@@ -61,6 +64,7 @@ async fn create_profile_texture_asset(
                 mime_type: "image/png",
                 file_size: 1,
             },
+            now,
         )
         .await
         .unwrap(),
@@ -77,13 +81,14 @@ async fn create_profile_texture_asset(
                 texture_model: MinecraftTextureModel::Default,
                 visibility: MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })
     .await
     .unwrap();
     if enters_wardrobe {
-        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None)
+        crate::db::repository::wardrobe_item_repo::create(state.writer_db(), &texture, None, now)
             .await
             .unwrap();
     }
@@ -101,6 +106,9 @@ async fn create_profile_texture_asset(
 
 #[tokio::test]
 async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-orphan-textures-{}",
         uuid::Uuid::new_v4()
@@ -143,6 +151,7 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
         "CleanupSkin",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -178,6 +187,9 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
 
 #[tokio::test]
 async fn check_texture_storage_consistency_reports_missing_and_storage_key_mismatch() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-texture-consistency-{}",
         uuid::Uuid::new_v4()
@@ -213,6 +225,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
         "ConsistencySkin",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -246,6 +259,7 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
         "MissingTexture",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -277,6 +291,9 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
 
 #[tokio::test]
 async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_bindings() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-wardrobe-register-{}",
         uuid::Uuid::new_v4()
@@ -296,6 +313,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
         "RegisterOne",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -306,6 +324,7 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
         "RegisterTwo",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -375,6 +394,9 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
 
 #[tokio::test]
 async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-wardrobe-register-names-{}",
         uuid::Uuid::new_v4()
@@ -401,6 +423,7 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
                 name,
                 MinecraftTextureModel::Default,
                 "skin,cape",
+                now,
             )
             .await
             .unwrap(),
@@ -507,6 +530,9 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
 
 #[tokio::test]
 async fn registration_skips_an_asset_unbound_after_the_scan() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let root = std::env::temp_dir().join(format!(
         "asteryggdrasil-wardrobe-register-unbound-{}",
         uuid::Uuid::new_v4()
@@ -526,6 +552,7 @@ async fn registration_skips_an_asset_unbound_after_the_scan() {
         "UnboundOne",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();

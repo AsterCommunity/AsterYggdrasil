@@ -58,7 +58,10 @@ impl Fixture {
         Self {
             state: common::setup().await,
             next_hash: 0,
-            base_time: Utc::now() - Duration::days(1),
+            base_time: aster_yggdrasil::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read")
+                - Duration::days(1),
         }
     }
 
@@ -84,7 +87,9 @@ impl Fixture {
             .expect("every test account has its profile row");
         let mut active: account_profile::ActiveModel = profile.into();
         active.display_name = Set(Some(display_name.to_string()));
-        active.updated_at = Set(Utc::now());
+        active.updated_at = Set(aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"));
         account_profile_repo::update(self.state.writer_db(), active)
             .await
             .unwrap();
@@ -110,6 +115,9 @@ impl Fixture {
     }
 
     async fn tag(&self, name: &str) -> i64 {
+        let now = aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         minecraft_texture_tag_repo::create(
             self.state.writer_db(),
             minecraft_texture_tag_repo::CreateMinecraftTextureTag {
@@ -118,6 +126,7 @@ impl Fixture {
                 color: "#336699",
                 sort_order: 0,
             },
+            now,
         )
         .await
         .unwrap()
@@ -135,6 +144,9 @@ impl Fixture {
         tag_ids: &[i64],
         age_minutes: i64,
     ) -> i64 {
+        let now = aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         self.next_hash += 1;
         let hash = format!("{:064x}", self.next_hash);
         let visibility = match listing {
@@ -159,6 +171,7 @@ impl Fixture {
                 mime_type: "image/png",
                 file_size: 1,
             },
+            now,
         )
         .await
         .unwrap();
@@ -173,14 +186,15 @@ impl Fixture {
                 texture_model: MinecraftTextureModel::Default,
                 visibility,
             },
+            now,
         )
         .await
         .unwrap();
-        wardrobe_item_repo::create(&txn, &asset, display_name)
+        wardrobe_item_repo::create(&txn, &asset, display_name, now)
             .await
             .unwrap();
         if !tag_ids.is_empty() {
-            minecraft_texture_tag_repo::replace_texture_tags(&txn, asset.id, tag_ids)
+            minecraft_texture_tag_repo::replace_texture_tags(&txn, asset.id, tag_ids, now)
                 .await
                 .unwrap();
         }
@@ -190,7 +204,9 @@ impl Fixture {
                 asset.id,
                 MinecraftTextureLibraryRoundOrigin::UserSubmission,
                 status,
-                Utc::now(),
+                aster_yggdrasil::runtime::clock::system_clock()
+                    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                    .expect("the system clock should read"),
                 None,
             )
             .await
@@ -559,7 +575,9 @@ async fn search_cursor_without_rank_is_rejected_below_the_api() {
         &fx.state,
         PageLimit::new(10, 100),
         Some(TextureListPosition {
-            updated_at: Utc::now(),
+            updated_at: aster_yggdrasil::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read"),
             id,
             rank: None,
         }),
@@ -663,6 +681,9 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
 
 #[actix_web::test]
 async fn indexes_follow_inserts_updates_and_deletes() {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let mut fx = Fixture::new().await;
     let owner = fx.user("phoenixowner").await;
     let tag = fx.tag("Emberglow").await;
@@ -696,6 +717,7 @@ async fn indexes_follow_inserts_updates_and_deletes() {
             normalized_name: Some("frostbite".to_string()),
             ..Default::default()
         },
+        now,
     )
     .await
     .unwrap();

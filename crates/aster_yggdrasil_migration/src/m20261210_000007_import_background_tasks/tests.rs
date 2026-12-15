@@ -1,7 +1,7 @@
 use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
 use sea_orm_migration::SchemaManager;
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::prelude::{ChronoDateTimeUtc, ChronoUtc};
+use sea_orm_migration::sea_orm::prelude::ChronoDateTimeUtc;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
 use super::{CONFIG_TABLE, DAYS_KEY, HOURS_KEY, Migration};
@@ -44,7 +44,11 @@ async fn through_import(db: &DatabaseConnection) {
 }
 
 async fn insert_user(db: &DatabaseConnection, id: i64) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     let insert = Query::insert()
         .into_table(Alias::new("users"))
         .columns(
@@ -86,7 +90,11 @@ struct Legacy {
 }
 
 async fn insert_task(db: &DatabaseConnection, task: &Legacy) {
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     let payload = if task.kind == "system_runtime" {
         r#"{"kind":"system_runtime","task_name":"system-health-check"}"#.to_owned()
     } else {
@@ -209,7 +217,11 @@ struct Imported {
 async fn tasks_of_every_status_are_imported_and_the_legacy_table_dropped() {
     let (database, db) = before_import("ygg_task_import").await;
     insert_user(&db, 7).await;
-    let now = ChronoUtc::now();
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .expect("the system clock should read");
     let lease = now;
     let preview = "texture_preview_generate";
     let rows = [

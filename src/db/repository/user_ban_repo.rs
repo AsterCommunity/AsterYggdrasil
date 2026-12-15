@@ -93,8 +93,11 @@ pub struct UserBanListFilter {
 }
 
 /// Inserts a new ban in `Active` status.
-pub async fn create<C: ConnectionTrait>(db: &C, input: CreateUserBan) -> Result<user_ban::Model> {
-    let now = Utc::now();
+pub async fn create<C: ConnectionTrait>(
+    db: &C,
+    input: CreateUserBan,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<user_ban::Model> {
     user_ban::ActiveModel {
         user_id: Set(input.user_id),
         scopes: Set(input.scopes),
@@ -184,8 +187,9 @@ pub async fn list_cursor<C: ConnectionTrait>(
     limit: PageLimit,
     filter: UserBanListFilter,
     after: Option<(DateTime<Utc>, i64)>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<CursorPage<user_ban::Model, DateTimeIdCursor>> {
-    let mut query = filtered_query(filter);
+    let mut query = filtered_query(filter, now);
     let total = query
         .clone()
         .count(db)
@@ -229,6 +233,7 @@ pub async fn update<C: ConnectionTrait>(
     db: &C,
     ban: user_ban::Model,
     input: UpdateUserBan,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<user_ban::Model>> {
     use sea_orm::sea_query::Expr;
     let ban_id = ban.id;
@@ -251,7 +256,7 @@ pub async fn update<C: ConnectionTrait>(
     if let Some(expires_at) = input.expires_at {
         active.expires_at = Set(expires_at);
     }
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(now);
     let outcome = UserBan::update_many()
         .col_expr(
             user_ban::Column::Scopes,
@@ -306,6 +311,7 @@ pub async fn revoke<C: ConnectionTrait>(
     revoked_by_user_id: Option<i64>,
     revoke_note: Option<String>,
     revoked_at: DateTime<Utc>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<user_ban::Model>> {
     use sea_orm::sea_query::Expr;
     let outcome = UserBan::update_many()
@@ -323,7 +329,7 @@ pub async fn revoke<C: ConnectionTrait>(
         // `revoked_at` (captured before the locks): stamping it with the
         // older value would make the admin view show a regressed
         // last-modified time when a concurrent note edit lands in between.
-        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(Utc::now())))
+        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(now)))
         .filter(user_ban::Column::Id.eq(ban.id))
         .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
         .filter(user_ban::Column::RevokedAt.is_null())
@@ -343,6 +349,7 @@ pub async fn revoke<C: ConnectionTrait>(
 pub async fn create_event<C: ConnectionTrait>(
     db: &C,
     input: CreateUserBanEvent,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<user_ban_event::Model> {
     user_ban_event::ActiveModel {
         ban_id: Set(input.ban_id),
@@ -355,7 +362,7 @@ pub async fn create_event<C: ConnectionTrait>(
         previous_expires_at: Set(input.previous_expires_at),
         next_expires_at: Set(input.next_expires_at),
         note: Set(input.note),
-        created_at: Set(Utc::now()),
+        created_at: Set(now),
         ..Default::default()
     }
     .insert(db)
@@ -377,7 +384,10 @@ pub async fn list_events<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-fn filtered_query(filter: UserBanListFilter) -> sea_orm::Select<UserBan> {
+fn filtered_query(
+    filter: UserBanListFilter,
+    now: chrono::DateTime<chrono::Utc>,
+) -> sea_orm::Select<UserBan> {
     let mut query = UserBan::find();
     if let Some(user_id) = filter.user_id {
         query = query.filter(user_ban::Column::UserId.eq(user_id));
@@ -386,7 +396,7 @@ fn filtered_query(filter: UserBanListFilter) -> sea_orm::Select<UserBan> {
         query = query.filter(user_ban::Column::Status.eq(status));
     }
     if filter.effective_only {
-        query = query.filter(effective_condition(Utc::now()));
+        query = query.filter(effective_condition(now));
     }
     query
 }

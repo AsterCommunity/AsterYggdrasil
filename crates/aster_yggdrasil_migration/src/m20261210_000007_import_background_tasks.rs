@@ -24,7 +24,6 @@ use aster_forge_tasks::legacy::{LegacyTaskTable, SubjectColumn, import_tasks};
 use aster_forge_utils::reverse_dns::ReverseDns;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::ConnectionTrait;
-use sea_orm_migration::sea_orm::prelude::ChronoUtc;
 
 const LEGACY_TASKS: LegacyTaskTable = LegacyTaskTable {
     table: "background_tasks",
@@ -92,11 +91,18 @@ async fn convert_retention(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     let days = retention_days(&old).to_string();
     // The row keeps its id and type; startup's `ensure_defaults` writes the new key's category
     // and description.
+    // A migration step has no process clock (MigrationTrait::up gets only the schema manager):
+    // it reads the system clock through Forge's Clock.
+    let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+        aster_forge_utils::time::SystemClock,
+    ))
+    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+    .map_err(|problem| DbErr::Custom(problem.to_string()))?;
     let rename = Query::update()
         .table(Alias::new(CONFIG_TABLE))
         .value(Alias::new("key"), DAYS_KEY)
         .value(Alias::new("value"), days.clone())
-        .value(Alias::new("updated_at"), ChronoUtc::now())
+        .value(Alias::new("updated_at"), now)
         .and_where(Expr::col(Alias::new("key")).eq(HOURS_KEY))
         .to_owned();
     db.execute(&rename).await?;

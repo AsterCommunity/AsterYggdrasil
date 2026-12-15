@@ -25,6 +25,7 @@
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
+use aster_forge_db::clock::Clock;
 use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
 use aster_yggdrasil_model::entities::account_profile;
 use sea_orm::DatabaseConnection;
@@ -55,6 +56,7 @@ pub struct CommitEffects {
 pub struct EffectHandles {
     cache: Arc<dyn CacheBackend>,
     writer: DatabaseConnection,
+    clock: Clock,
     texture_storage: Arc<dyn TextureStore>,
 }
 
@@ -72,6 +74,10 @@ impl DatabaseRuntimeState for EffectHandles {
     fn reader_db(&self) -> &DatabaseConnection {
         &self.writer
     }
+
+    fn clock(&self) -> &Clock {
+        &self.clock
+    }
 }
 
 impl TextureStorageRuntimeState for EffectHandles {
@@ -86,11 +92,13 @@ impl EffectHandles {
     pub fn new(
         cache: Arc<dyn CacheBackend>,
         writer: DatabaseConnection,
+        clock: Clock,
         texture_storage: Arc<dyn TextureStore>,
     ) -> Self {
         Self {
             cache,
             writer,
+            clock,
             texture_storage,
         }
     }
@@ -107,6 +115,7 @@ impl CommitEffects {
             handles: EffectHandles::new(
                 Arc::clone(state.cache()),
                 state.writer_db().clone(),
+                state.clock().clone(),
                 Arc::clone(state.texture_storage()),
             ),
             profile_texture_ids: BTreeSet::new(),

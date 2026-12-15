@@ -258,7 +258,7 @@ where
                 active.role = Set(role);
                 active.updated_at = Set(now);
                 active.update(&txn).await?;
-                user_operator_scope_repo::replace_for_user(&txn, id, &scopes).await?;
+                user_operator_scope_repo::replace_for_user(&txn, id, &scopes, now).await?;
             }
             Ok(Answer::Written { mailed })
         },

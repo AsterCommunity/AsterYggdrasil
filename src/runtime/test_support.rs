@@ -170,6 +170,7 @@ async fn state_and_flow_worker(
             purge_effects: crate::services::commit_effects::EffectHandles::new(
                 Arc::clone(&cache),
                 db_handles.writer().clone(),
+                clock.clone(),
                 Arc::clone(&texture_storage),
             ),
             time_source: Arc::new(aster_forge_utils::time::SystemClock),

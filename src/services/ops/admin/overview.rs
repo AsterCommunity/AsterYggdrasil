@@ -1,5 +1,6 @@
 //! Administrator overview aggregation.
 
+use aster_forge_db::clock::WaitBound;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -298,7 +299,7 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
 /// Builds the last [`ACTIVITY_TREND_DAYS`] days of per-day activity counts
 /// from audit log aggregates.
 async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendPoint>> {
-    let today = chrono::Utc::now().date_naive();
+    let today = state.clock().now_unlocked(WaitBound::NoLock)?.date_naive();
     let audit_store = state.audit_store();
     let user_actions = action_wire_values(USER_ACTIVITY_ACTIONS);
     let yggdrasil_actions = action_wire_values(YGGDRASIL_ACTIVITY_ACTIONS);

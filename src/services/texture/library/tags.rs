@@ -7,6 +7,7 @@ use crate::services::texture::validation::{
     normalize_texture_tag_color, normalize_texture_tag_name,
 };
 use aster_forge_api::{CursorPage, PageLimit, SortOrderNameIdCursor};
+use aster_forge_db::clock::WaitBound;
 
 use crate::services::texture::*;
 
@@ -60,6 +61,7 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
             "texture library tag name already exists",
         ));
     }
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let tag = minecraft_texture_tag_repo::create(
         state.writer_db(),
         minecraft_texture_tag_repo::CreateMinecraftTextureTag {
@@ -68,6 +70,7 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
             color: &color,
             sort_order: sort_order.unwrap_or(0),
         },
+        now,
     )
     .await?;
     Ok(texture_tag_info(tag))
@@ -110,6 +113,9 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
         None => (None, None),
     };
     let color = color.map(normalize_texture_tag_color).transpose()?;
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a texture library tag transaction"))?;
     let tag = minecraft_texture_tag_repo::update(
         state.writer_db(),
         tag,
@@ -119,6 +125,7 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
             color,
             sort_order,
         },
+        now,
     )
     .await?;
     Ok(texture_tag_info(tag))

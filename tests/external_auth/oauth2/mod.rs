@@ -5,7 +5,6 @@ pub use mock::{GitHubEmailEntry, TokenAuthObservation, start_mock_oauth2_provide
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
 use aster_yggdrasil::entities::external_auth_provider;
 use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
-use chrono::Utc;
 use sea_orm::ActiveValue::Set;
 use serde_json::Value;
 use std::time::Duration as StdDuration;
@@ -140,7 +139,9 @@ pub fn external_auth_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),
@@ -182,7 +183,9 @@ pub fn generic_oauth2_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),
@@ -224,7 +227,9 @@ pub fn github_external_auth_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),
@@ -264,7 +269,9 @@ pub fn qq_external_auth_provider_model(
     base_url: &str,
     enabled: bool,
 ) -> external_auth_provider::ActiveModel {
-    let now = Utc::now();
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     external_auth_provider::ActiveModel {
         key: Set(key.to_string()),
         display_name: Set(format!("{key} provider")),

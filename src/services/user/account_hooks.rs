@@ -7,6 +7,7 @@
 //! after it (the profile row, then the administrators' rows, then passkeys); none waits on
 //! anything else. The compose hooks read the configuration snapshot of the moment.
 
+use aster_forge_db::clock::WaitBound;
 use std::sync::Arc;
 
 use aster_forge_audit::AuditLogCreate;
@@ -34,6 +35,7 @@ use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
+use crate::runtime::DatabaseRuntimeState as _;
 use crate::services::commit_effects::{CommitEffects, EffectHandles};
 use crate::services::mail::template::{MailTemplatePayload, format_mail_duration};
 use crate::services::ops::audit::AuditRequestInfo;
@@ -343,9 +345,11 @@ impl AccountHooks for YggdrasilAccountHooks {
             // The external sign-in's mail step: no account yet, so the mail names none. Forge
             // builds the link's URL (the secret and the pending sign-in in its fragment).
             FlowMail::ExternalMailStep(step) => {
-                let expires_in =
-                    u64::try_from((step.expires_at() - chrono::Utc::now()).num_seconds())
-                        .unwrap_or(0);
+                let expires_in = u64::try_from(
+                    (step.expires_at() - self.effects.clock().now_unlocked(WaitBound::NoLock)?)
+                        .num_seconds(),
+                )
+                .unwrap_or(0);
                 let payload = MailTemplatePayload::external_auth_email_verification(
                     step.to(),
                     &step.url(EXTERNAL_MAIL_STEP_PAGE),
@@ -442,14 +446,20 @@ impl AccountHooks for YggdrasilAccountHooks {
     ) -> Result<PurgeStep> {
         let id = account.id().get();
         let profile = account_profile_repo::lock_by_id(&txn, id).await?;
+        // Read after the account's lock; the asset statements below may still wait for other
+        // texture transactions.
+        let now = self
+            .effects
+            .clock()
+            .now_unlocked(texture::TEXTURE_TRANSACTIONS)?;
         let mut profiles = 0_usize;
         let mut profile_textures = 0_usize;
         for minecraft in minecraft_profile_repo::list_by_user(&txn, id).await? {
-            let deleted = session_flow::delete_profile_on(&txn, effects, &minecraft).await?;
+            let deleted = session_flow::delete_profile_on(&txn, effects, &minecraft, now).await?;
             profiles = profiles.saturating_add(1);
             profile_textures = profile_textures.saturating_add(deleted.deleted_texture_count);
         }
-        let wardrobe = texture::delete_all_assets_for_user_on(&txn, effects, id)
+        let wardrobe = texture::delete_all_assets_for_user_on(&txn, effects, id, now)
             .await?
             .wardrobe;
         if let Some(profile) = profile {

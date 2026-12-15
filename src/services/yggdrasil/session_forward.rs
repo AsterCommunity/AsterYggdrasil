@@ -1,5 +1,6 @@
 //! Admin service for Yggdrasil session forwarding servers.
 
+use aster_forge_db::clock::WaitBound;
 use chrono::{DateTime, Utc};
 use sea_orm::{ActiveValue::Set, IntoActiveModel};
 use serde::{Deserialize, Serialize};
@@ -120,7 +121,10 @@ pub struct UpdateYggdrasilSessionForwardServerInput {
 /// Seeds the built-in forward servers (local AsterYggdrasil plus the disabled
 /// Mojang session server) if missing; idempotent, returns how many rows were
 /// inserted.
-pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<usize> {
+pub async fn ensure_builtin_servers(
+    db: &sea_orm::DatabaseConnection,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<usize> {
     // Both find-then-create pairs run inside one transaction so the reads
     // and inserts are serialized per instance. The Mojang row is backed by
     // the base_url unique index, so a concurrent first boot collides there
@@ -134,7 +138,7 @@ pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<
             .await?
             .is_none()
         {
-            yggdrasil_session_forward_server_repo::create(txn, local_builtin_server()).await?;
+            yggdrasil_session_forward_server_repo::create(txn, local_builtin_server(now)).await?;
             inserted += 1;
         }
 
@@ -145,7 +149,7 @@ pub async fn ensure_builtin_servers(db: &sea_orm::DatabaseConnection) -> Result<
         .await?
         .is_none()
         {
-            yggdrasil_session_forward_server_repo::create(txn, mojang_builtin_server()).await?;
+            yggdrasil_session_forward_server_repo::create(txn, mojang_builtin_server(now)).await?;
             inserted += 1;
         }
 
@@ -248,7 +252,7 @@ where
     let priority = normalize_priority(input.priority.unwrap_or(100))?;
     let weight = normalize_weight(input.weight.unwrap_or(1))?;
     let timeout_ms = normalize_timeout_ms(input.timeout_ms.unwrap_or(1500))?;
-    let now = Utc::now();
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
 
     let server = yggdrasil_session_forward_server::ActiveModel {
         display_name: Set(display_name),
@@ -332,7 +336,9 @@ where
         }
         active.texture_forward_enabled = Set(texture_forward_enabled);
     }
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a session forward server update"))?);
 
     let server = yggdrasil_session_forward_server_repo::update(state.writer_db(), active).await?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;
@@ -405,8 +411,9 @@ fn server_to_admin(
     }
 }
 
-fn local_builtin_server() -> yggdrasil_session_forward_server::ActiveModel {
-    let now = Utc::now();
+fn local_builtin_server(
+    now: chrono::DateTime<chrono::Utc>,
+) -> yggdrasil_session_forward_server::ActiveModel {
     yggdrasil_session_forward_server::ActiveModel {
         display_name: Set(LOCAL_DISPLAY_NAME.to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Local),
@@ -428,8 +435,9 @@ fn local_builtin_server() -> yggdrasil_session_forward_server::ActiveModel {
     }
 }
 
-fn mojang_builtin_server() -> yggdrasil_session_forward_server::ActiveModel {
-    let now = Utc::now();
+fn mojang_builtin_server(
+    now: chrono::DateTime<chrono::Utc>,
+) -> yggdrasil_session_forward_server::ActiveModel {
     yggdrasil_session_forward_server::ActiveModel {
         display_name: Set(MOJANG_DISPLAY_NAME.to_string()),
         provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
@@ -551,6 +559,9 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_builtin_servers_seeds_empty_migrated_database_once() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let db_cfg = aster_forge_db::DatabaseConfig {
             url: "sqlite::memory:".into(),
             pool_size: 1,
@@ -573,12 +584,12 @@ mod tests {
             .expect("forward servers should count");
         assert_eq!(before, 0);
 
-        let inserted = ensure_builtin_servers(&db)
+        let inserted = ensure_builtin_servers(&db, now)
             .await
             .expect("builtin forward servers should seed");
         assert_eq!(inserted, 2);
 
-        let inserted_again = ensure_builtin_servers(&db)
+        let inserted_again = ensure_builtin_servers(&db, now)
             .await
             .expect("builtin forward servers should be idempotent");
         assert_eq!(inserted_again, 0);

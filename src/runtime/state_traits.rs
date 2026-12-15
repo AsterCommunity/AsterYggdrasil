@@ -6,6 +6,7 @@ use crate::config::{Config, RuntimeConfig};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
+use aster_forge_db::clock::Clock;
 use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
@@ -24,6 +25,10 @@ pub trait DatabaseRuntimeState {
     /// replica: every committed write is visible to the next read. Reads that
     /// decide a write belong inside that write's transaction instead.
     fn reader_db(&self) -> &DatabaseConnection;
+    /// The process clock: read after a transaction's locks (`clock.now(&locked)`), or with the
+    /// [`WaitBound`](aster_forge_db::clock::WaitBound) of what the statements after the reading
+    /// may wait for.
+    fn clock(&self) -> &Clock;
 }
 
 /// Exposes the static, file/CLI-loaded configuration.
@@ -149,6 +154,10 @@ impl DatabaseRuntimeState for AppState {
 
     fn reader_db(&self) -> &DatabaseConnection {
         self.reader_db()
+    }
+
+    fn clock(&self) -> &Clock {
+        self.clock()
     }
 }
 
