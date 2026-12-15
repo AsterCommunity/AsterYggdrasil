@@ -36,15 +36,6 @@ async fn seeded_database_adopts_every_manifest_fact() {
     let db = seeded_database().await;
     let before = Before::read(&db).await;
     assert_eq!(before.users.len(), ACCOUNTS.len(), "MANIFEST §1: 16 users");
-    assert_eq!(
-        ids(
-            &db,
-            "SELECT id FROM user_invitations WHERE status = 'pending' ORDER BY id"
-        )
-        .await,
-        vec![3, 4, 5],
-        "MANIFEST §10: three invitations await acceptance"
-    );
     for (user, (id, lowercase, role, status, must_change, verified, version)) in
         before.users.iter().zip(ACCOUNTS)
     {
@@ -70,8 +61,8 @@ async fn seeded_database_adopts_every_manifest_fact() {
 
     assert!(recorded(&db, RESHAPE).await);
     // §1: ids, lowercased names, hashes, public ids, addresses, roles, status, flags, standing,
-    // versions moved on by one, profiles; every key to an account (textures, bans, scopes,
-    // tokens, passkey, identity) names the same account.
+    // versions moved on by one, profiles; every key to an account (textures, bans, invitations,
+    // scopes, tokens, passkey, identity) names the same account.
     before.assert_adopted(&db).await;
     let bob_display_name = scalar(
         &db,
@@ -93,11 +84,19 @@ async fn seeded_database_adopts_every_manifest_fact() {
         ids(&db, "SELECT user_id FROM user_operator_scopes ORDER BY id").await,
         vec![14, 14, 14]
     );
-    // §10: the legacy invitations are dropped (`assert_adopted`), and none of the pending ones
-    // (#3, #4, #5) became a Forge invitation: they are void, and administrators send them again.
+    // §10: the accepted and revoked invitations stay (#1 still names account 16); the pending ones
+    // (#3, #4, #5) are cleared by the adoption.
     assert_eq!(
-        scalar(&db, "SELECT COUNT(*) FROM aster_forge_auth_invitations").await,
-        0
+        ids(&db, "SELECT id FROM user_invitations ORDER BY id").await,
+        vec![1, 2]
+    );
+    assert_eq!(
+        scalar(
+            &db,
+            "SELECT accepted_user_id FROM user_invitations WHERE id = 1"
+        )
+        .await,
+        16
     );
     // §3, §4: panel sessions and contact tokens are discarded: every one of them is unusable.
     for table in ["auth_sessions", "contact_verification_tokens"] {

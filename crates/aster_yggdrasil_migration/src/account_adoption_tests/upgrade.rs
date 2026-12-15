@@ -61,11 +61,18 @@ async fn an_upgrade_keeps_every_account_and_every_key_to_it() {
 
     before.assert_adopted(db).await;
     assert!(recorded(db, RESHAPE).await);
-    // The legacy invitations are dropped (`assert_adopted`); the pending one became no Forge
-    // invitation.
+    // The accepted invitation stays and still names its account; the pending one is gone.
     assert_eq!(
-        scalar(db, "SELECT COUNT(*) FROM aster_forge_auth_invitations").await,
-        0
+        ids(db, "SELECT id FROM user_invitations ORDER BY id").await,
+        vec![1]
+    );
+    assert_eq!(
+        scalar(
+            db,
+            "SELECT accepted_user_id FROM user_invitations WHERE id = 1"
+        )
+        .await,
+        6
     );
     assert_eq!(
         ids(db, "SELECT user_id FROM user_operator_scopes").await,
