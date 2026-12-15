@@ -11,8 +11,9 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConne
 use super::database::{has_table, scalar};
 
 /// The legacy tables the adoption drops.
-pub(super) const DROPPED: [&str; 6] = [
+pub(super) const DROPPED: [&str; 7] = [
     crate::m20261211_000005_session_extras::LEGACY_YGGDRASIL_TOKENS,
+    crate::m20261211_000003_discard_short_lived_auth_state::INVITATIONS,
     "auth_sessions",
     "contact_verification_tokens",
     "external_auth_login_flows",
@@ -81,7 +82,7 @@ impl Before {
             .collect();
         let mut keys = BTreeMap::new();
         for (table, column) in referencing(db, "users").await {
-            if DROPPED.contains(&table.as_str()) || table == INVITATIONS {
+            if DROPPED.contains(&table.as_str()) {
                 continue;
             }
             let values = key_values(db, &table, &column).await;
