@@ -35,7 +35,7 @@ use std::sync::Arc;
 ///
 /// Every recorded effect is idempotent, so recording the same key twice or
 /// applying an invalidation for a row that did not change is harmless.
-pub(crate) struct CommitEffects {
+pub struct CommitEffects {
     handles: EffectHandles,
     profile_texture_ids: BTreeSet<i64>,
     profile_names: BTreeSet<String>,
