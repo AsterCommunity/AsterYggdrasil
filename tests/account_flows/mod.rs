@@ -3,6 +3,7 @@
 
 pub mod activation;
 pub mod email_change;
+pub mod registration_window;
 pub mod reset;
 pub mod setup;
 pub mod source;
@@ -20,9 +21,23 @@ use aster_yggdrasil::runtime::AppState;
 /// refuses without it. The account flows take it at once, as a configuration reload would. The
 /// mailbox is the one the state sends through.
 pub async fn setup_site() -> (AppState, MemoryMailSender) {
+    let (state, mailbox) = crate::common::setup_with_mailbox().await;
+    (with_site(state), mailbox)
+}
+
+/// [`setup_site`] on `clock`: Forge's stores (accounts, links, allowances) date their rows by it,
+/// for a test that lets a window or a lifetime pass.
+pub async fn setup_site_on(
+    clock: &aster_forge_utils::time::ManualClock,
+) -> (AppState, MemoryMailSender) {
+    let mailbox = MemoryMailSender::default();
+    let state = crate::common::setup_with_clock(clock, mailbox.sender()).await;
+    (with_site(state), mailbox)
+}
+
+fn with_site(state: AppState) -> AppState {
     use aster_yggdrasil::runtime::AccountRuntimeState as _;
 
-    let (state, mailbox) = crate::common::setup_with_mailbox().await;
     state
         .runtime_config
         .values()
@@ -31,7 +46,7 @@ pub async fn setup_site() -> (AppState, MemoryMailSender) {
             &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
         ));
     state.accounts().refresh_flow_policy(&state.runtime_config);
-    (state, mailbox)
+    state
 }
 
 /// The password every account in these tests registers with.
