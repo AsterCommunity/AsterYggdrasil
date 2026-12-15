@@ -2365,10 +2365,10 @@ export interface paths {
         /**
          * Authenticates a player by name and password (`authserver/authenticate`),
          *     returning a Yggdrasil access token and the account's available profiles.
-         * @description Order: per-IP limit (route middleware) -> per-username token bucket ->
-         *     request validation -> per-account failure backoff -> credentials. A
-         *     request the IP limit rejects never reaches the backoff, so it neither
-         *     counts as a failure nor extends a running block.
+         * @description Order: per-IP limit (route middleware) -> request validation -> Forge's
+         *     verifier (the identifier-and-source failure backoff, then the identifier's
+         *     attempt bucket) -> credentials. A request the IP limit rejects never reaches
+         *     the backoff, so it neither counts as a failure nor extends a running block.
          */
         post: operations["yggdrasil_authenticate"];
         delete?: never;
