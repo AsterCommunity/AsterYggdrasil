@@ -315,7 +315,8 @@ pub async fn start_passkey_login(
         conditional = body.conditional.unwrap_or(false),
         "auth passkey login start request received"
     );
-    ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    // Starting the ceremony sets no cookie: the check only refuses a forged start.
+    let _source = ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let resp = passkey::start_login(
         state.get_ref(),
         body.identifier.as_deref(),
@@ -346,7 +347,7 @@ pub async fn finish_passkey_login(
     body: web::Json<PasskeyLoginFinishReq>,
 ) -> Result<HttpResponse> {
     tracing::debug!(flow_id = %body.flow_id, "auth passkey login finish request received");
-    ensure_trusted_source(
+    let checked = ensure_trusted_source(
         state.get_ref(),
         &req,
         RequestSourceMode::OptionalWhenPresent,
@@ -355,6 +356,7 @@ pub async fn finish_passkey_login(
         state.get_ref(),
         &body.flow_id,
         body.credential.clone(),
+        checked,
         &req,
     )
     .await?;
