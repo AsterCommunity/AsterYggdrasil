@@ -322,6 +322,15 @@ async fn build_state(
             audit_store: audit_store.clone(),
         }),
     );
+    let rate_limiter = rate_limiter_for(&cache, &config.rate_limit).await;
+    let task_queue = aster_forge_tasks::TaskQueue::new(
+        aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
+            .expect("the test task store should connect"),
+        PRODUCT_NAMESPACE,
+    );
+    let texture_storage =
+        aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
+            .expect("test object storage should initialize");
     let (accounts, flow_worker) = AccountKernel::connect(
         &ready,
         AccountKernelInputs {
@@ -331,23 +340,27 @@ async fn build_state(
             runtime_id: RuntimeId::generate(),
             audit_store: &audit_store,
             mail_wakeup: mail_outbox.wakeup().clone(),
-            rate_limit_enabled: config.rate_limit.enabled,
+            rate_limit: &config.rate_limit,
             cache: Arc::clone(&cache),
+            rate_limiter: rate_limiter.clone(),
+            tasks: task_queue.clone(),
+            purge_effects: aster_yggdrasil::services::commit_effects::EffectHandles::new(
+                Arc::clone(&cache),
+                handles.writer().clone(),
+                Arc::clone(&texture_storage),
+            ),
             time_source: Arc::new(aster_forge_utils::time::SystemClock),
         },
     )
     .await
     .expect("the test account kernel should connect");
     let state = AppState::from_parts(AppStateParts {
-        rate_limiter: rate_limiter(&cache).await,
+        rate_limiter,
         db_handles: handles,
         config: Arc::clone(&config),
         runtime_config,
         cache,
-        texture_storage: aster_yggdrasil::texture_storage::create_texture_store(
-            &config.texture_storage,
-        )
-        .expect("test object storage should initialize"),
+        texture_storage,
         mail_sender,
         config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
@@ -362,11 +375,7 @@ async fn build_state(
             .expect("the test scheduled task store should connect"),
         mail_outbox,
         accounts,
-        task_queue: aster_forge_tasks::TaskQueue::new(
-            aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
-                .expect("the test task store should connect"),
-            PRODUCT_NAMESPACE,
-        ),
+        task_queue,
     })
     .expect("integration test AppState should build");
 
@@ -901,13 +910,21 @@ pub async fn test_cache(
     .expect("the test cache should build")
 }
 
-/// The process's GCRA limiter on `cache`, as startup builds it.
+/// The process's GCRA limiter on `cache`, as startup builds it, with the default tiers.
 pub async fn rate_limiter(
     cache: &std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
 ) -> aster_forge_cache::GcraLimiter {
+    rate_limiter_for(cache, &aster_yggdrasil::config::RateLimitConfig::default()).await
+}
+
+/// The process's GCRA limiter on `cache` for `config`, as startup builds it.
+pub async fn rate_limiter_for(
+    cache: &std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
+    config: &aster_yggdrasil::config::RateLimitConfig,
+) -> aster_forge_cache::GcraLimiter {
     aster_yggdrasil::api::middleware::rate_limit::start_rate_limiter(
         std::sync::Arc::clone(cache),
-        &aster_yggdrasil::config::RateLimitConfig::default(),
+        config,
         std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .await
