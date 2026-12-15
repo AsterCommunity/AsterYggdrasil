@@ -134,6 +134,15 @@ export const authApiPaths = {
 	externalAuthProviders: "/auth/external-auth/providers",
 } as const;
 
-/** Auth API endpoints that must not trigger the token-refresh retry. */
-export const skipTokenRefreshApiPaths: readonly string[] =
-	Object.values(authApiPaths);
+/** The anonymous frontend config: it names the CSRF cookie. */
+export const frontendConfigApiPath = "/public/frontend-config";
+
+/**
+ * API endpoints that must not trigger the token-refresh retry: the auth
+ * endpoints, and the frontend config, which a refresh waits for (it names the
+ * CSRF cookie the refresh sends).
+ */
+export const skipTokenRefreshApiPaths: readonly string[] = [
+	...Object.values(authApiPaths),
+	frontendConfigApiPath,
+];

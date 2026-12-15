@@ -186,15 +186,29 @@ pub(super) fn with_cookies(
     mut builder: HttpResponseBuilder,
     cookies: &[CookieIntent],
 ) -> Result<HttpResponseBuilder> {
-    let headers = BrowserHeaders::of(req)?;
-    let transport = state
-        .accounts()
-        .browser(state.runtime_config())
-        .transport(&headers.request());
-    for header in transport.response_headers(cookies) {
+    for header in cookie_headers(state, req, cookies)? {
         builder.append_header(header);
     }
     Ok(builder)
+}
+
+/// The headers that set or clear `cookies` on this request's transport, with
+/// `Cache-Control: no-store`.
+///
+/// # Errors
+///
+/// An internal error without the request's origin (the client-address middleware is missing).
+pub(super) fn cookie_headers(
+    state: &AppState,
+    req: &HttpRequest,
+    cookies: &[CookieIntent],
+) -> Result<Vec<(&'static str, String)>> {
+    let headers = BrowserHeaders::of(req)?;
+    Ok(state
+        .accounts()
+        .browser(state.runtime_config())
+        .transport(&headers.request())
+        .response_headers(cookies))
 }
 
 /// A new session's `200` answer with `body`, its cookies set.

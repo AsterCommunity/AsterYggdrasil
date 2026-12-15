@@ -1,7 +1,7 @@
 //! Login session routes: password login, refresh, logout, current user,
 //! password change, and the signed-in user's session list.
 
-use super::{authenticated_response, ensure_trusted_source, with_cookies};
+use super::{authenticated_response, cookie_headers, ensure_trusted_source, with_cookies};
 use crate::api::dto::{
     ChangePasswordReq, LoginReq, LogoutResp, RemovedCountResponse, validate_request,
 };
@@ -9,6 +9,7 @@ use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::{auth::captcha, auth::local};
+use actix_web::http::header::{HeaderName, HeaderValue};
 use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeStringCursor};
@@ -162,13 +163,17 @@ pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
             authenticated_response(state.get_ref(), &req, &session)
         }
         local::PanelRefresh::Refused(cleared) => {
-            let refused =
+            // The error's own answer (status, Content-Type, body), with the clearing cookies.
+            let mut resp =
                 AsterError::auth_token_invalid("refresh token is no longer valid").error_response();
-            let mut builder = HttpResponse::build(refused.status());
-            Ok(
-                with_cookies(state.get_ref(), &req, builder.take(), &cleared)?
-                    .body(refused.into_body()),
-            )
+            for (name, value) in cookie_headers(state.get_ref(), &req, &cleared)? {
+                let header = HeaderName::try_from(name)
+                    .ok()
+                    .zip(HeaderValue::try_from(value).ok())
+                    .ok_or_else(|| AsterError::internal_error("a cookie header is not valid"))?;
+                resp.headers_mut().append(header.0, header.1);
+            }
+            Ok(resp)
         }
     }
 }
