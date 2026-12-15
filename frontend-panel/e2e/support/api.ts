@@ -30,7 +30,8 @@ export async function csrfHeaders(
 	request: APIRequestContext,
 ): Promise<Record<string, string>> {
 	const config = await request.get("/api/v1/public/frontend-config");
-	const { data } = (await config.json()) as E2eApiResponse<PublicFrontendConfig>;
+	const { data } =
+		(await config.json()) as E2eApiResponse<PublicFrontendConfig>;
 	const state = await request.storageState();
 	const headers: Record<string, string> = {};
 	const token = state.cookies.find(

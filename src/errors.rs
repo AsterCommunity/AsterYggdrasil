@@ -607,6 +607,7 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
         match value {
             FlowError::Hook(error) => error,
             FlowError::Accounts(error) => Self::from(error),
+            FlowError::Tasks(error) => Self::from(error),
             FlowError::Tokens(VerificationStoreError::Database(error))
             | FlowError::Cooldowns(CooldownStoreError::Database(error))
             | FlowError::Outbox(
@@ -625,6 +626,10 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
                 crate::api::error_code::AsterErrorCode::AuthEmailExists,
                 "email already in use",
             ),
+            FlowError::NoPublicOrigin => Self::validation_error_code(
+                crate::api::error_code::AsterErrorCode::ConfigPublicSiteUrlRequired,
+                "public_site_url must be configured before sending account mail",
+            ),
             FlowError::Tokens(_)
             | FlowError::Cooldowns(_)
             | FlowError::Outbox(_)
@@ -634,8 +639,7 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
             | FlowError::PasswordWork(_)
             | FlowError::ConflictingChanges
             | FlowError::LifecycleMismatch
-            | FlowError::Disabled
-            | FlowError::NotAwaitingActivation => Self::internal_error(value.to_string()),
+            | FlowError::Disabled => Self::internal_error(value.to_string()),
         }
     }
 }

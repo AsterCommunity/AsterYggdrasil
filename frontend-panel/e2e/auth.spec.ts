@@ -135,14 +135,14 @@ test.describe("auth flows", () => {
 			await context.clearCookies({ name: ACCESS_COOKIE });
 			await expect
 				.poll(async () =>
-					(await context.cookies()).some(
-						(cookie) => ACCESS_COOKIE.test(cookie.name),
+					(await context.cookies()).some((cookie) =>
+						ACCESS_COOKIE.test(cookie.name),
 					),
 				)
 				.toBe(false);
 			expect(
-				(await context.cookies()).some(
-					(cookie) => REFRESH_COOKIE.test(cookie.name),
+				(await context.cookies()).some((cookie) =>
+					REFRESH_COOKIE.test(cookie.name),
 				),
 			).toBe(true);
 
