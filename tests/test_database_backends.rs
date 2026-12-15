@@ -143,6 +143,13 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
             .expect("account count should query"),
         0
     );
+    common::queue_preview_task(
+        &state,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Default,
+        "smoke.png",
+        "Smoke task",
+    )
+    .await;
 
     let app = create_test_app!(state);
 

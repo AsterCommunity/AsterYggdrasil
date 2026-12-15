@@ -133,7 +133,10 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
         .uri(&format!("/api/v1/admin/tasks/{queued}/cancel"))
         .insert_header(common::bearer_header(&token))
         .to_request();
-    assert_service_status!(app, req, 400);
+    // Asking again changes nothing: the answer is the canceled task.
+    let (status, body) = common::request::answer(&app, req).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["status"], "canceled");
 
     let req = crate::common::request::post()
         .uri("/api/v1/admin/tasks/cleanup")

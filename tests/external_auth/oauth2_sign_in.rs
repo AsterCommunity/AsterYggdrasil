@@ -154,10 +154,7 @@ async fn the_local_address_policy_does_not_apply_to_external_accounts() {
             r#"["example.com"]"#,
         ),
     ] {
-        state
-            .runtime_config
-            .values()
-            .apply(common::system_config_model(key, value));
+        crate::common::apply_setting(&state, key, value);
     }
     let key = created_provider_key(
         &create_oauth2_provider_with(&app, &admin, vouching(&mock.base_url)).await,

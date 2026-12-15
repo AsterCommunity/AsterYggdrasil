@@ -47,7 +47,7 @@ fn header_contains<B>(
 fn expected_allow_headers() -> String {
     format!(
         "authorization, accept, content-type, range, timeout, {}, x-request-id",
-        aster_forge_auth::browser::CSRF_HEADER.to_ascii_lowercase()
+        aster_forge_auth::browser::CSRF_HEADER
     )
 }
 

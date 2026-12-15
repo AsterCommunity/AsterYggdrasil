@@ -194,10 +194,7 @@ async fn gravatar_config_runtime_blank_value_falls_back_to_default() {
     let _token = setup_admin!(app);
 
     // A blank stored value, as legacy data may hold, applied without the write path's checks.
-    state_for_assert
-        .runtime_config()
-        .values()
-        .apply(common::system_config_model(GRAVATAR_BASE_URL.key(), "   "));
+    crate::common::apply_setting(&state_for_assert, GRAVATAR_BASE_URL.key(), "   ");
 
     let url = set_gravatar_and_load_url(&state_for_assert).await;
     assert!(

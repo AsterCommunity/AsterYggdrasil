@@ -144,13 +144,11 @@ fn access_and_csrf_cookie_header(access_token: &str, csrf_token: &str) -> String
 }
 
 fn configure_passkey_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
-            r#"["http://localhost:8080"]"#,
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+        r#"["http://localhost:8080"]"#,
+    );
 }
 
 async fn admin_user_id(state: &AppState) -> i64 {
@@ -230,6 +228,7 @@ where
             "Cookie",
             access_and_csrf_cookie_header(access_token, csrf_token),
         ))
+        .insert_header(common::csrf_header(csrf_token))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({ "name": name }))
         .to_request();
@@ -512,13 +511,11 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
 #[actix_web::test]
 async fn register_skips_activation_when_activation_is_disabled() {
     let (state, mailbox) = common::setup_with_mailbox().await;
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
-            "false",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        "false",
+    );
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
@@ -553,13 +550,11 @@ async fn register_skips_activation_when_activation_is_disabled() {
 #[actix_web::test]
 async fn auth_captcha_policy_and_challenge_are_public() {
     let state = common::setup().await;
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
-            "true",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
     let app = create_test_app!(state);
 
     let req = crate::common::request::get()
@@ -597,13 +592,11 @@ async fn auth_captcha_policy_and_challenge_are_public() {
 #[actix_web::test]
 async fn auth_captcha_blocks_password_flows_when_required() {
     let state = common::setup().await;
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
-            "true",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -664,13 +657,11 @@ async fn auth_captcha_blocks_password_flows_when_required() {
 #[actix_web::test]
 async fn auth_captcha_disabled_keeps_password_flows_compatible() {
     let state = common::setup().await;
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
-            "false",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+        "false",
+    );
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
@@ -718,11 +709,13 @@ async fn auth_captcha_respects_password_flow_switches() {
             aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
             "true",
         ),
+        // An activation link is mailed to a page of the public site.
+        (
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
+        ),
     ] {
-        state
-            .runtime_config
-            .values()
-            .apply(common::system_config_model(key, value));
+        crate::common::apply_setting(&state, key, value);
     }
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
@@ -858,7 +851,7 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
         .cookies_0_18()
         .find(|cookie| cookie.name() == "ygg-refresh")
         .expect("refresh cookie missing");
-    assert_eq!(refresh_cookie.path(), Some("/api/v1/auth"));
+    assert_eq!(refresh_cookie.path(), Some("/"));
     assert_eq!(refresh_cookie.same_site(), Some(SameSite::Lax));
     assert_eq!(refresh_cookie.http_only(), Some(true));
 
@@ -1018,19 +1011,18 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
 #[actix_web::test]
 async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_error() {
     let state = common::setup_with_memory_cache().await;
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
-            r#"["http://example.com"]"#,
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+        r#"["http://example.com"]"#,
+    );
     let app = create_test_app!(state);
 
+    // From a page of the configured site, so only its insecure URL is refused.
     let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
-        .insert_header(("Host", "localhost:8080"))
-        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .insert_header(("Host", "example.com"))
+        .insert_header(("Origin", "http://example.com"))
         .set_json(serde_json::json!({ "identifier": "admin" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1163,13 +1155,11 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
     credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
     let credential = serde_json::to_value(credential).expect("credential should serialize");
 
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_PASSKEY_LOGIN_ENABLED.key(),
-            "false",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_PASSKEY_LOGIN_ENABLED.key(),
+        "false",
+    );
 
     let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
@@ -1656,7 +1646,10 @@ async fn auth_register_requires_password_at_least_eight_characters() {
     assert_eq!(resp.status(), 400);
 
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::AuthPasswordPolicyFailed.as_str()
+    );
 
     let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
@@ -1695,7 +1688,10 @@ async fn auth_register_enforces_password_policy_boundaries() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400, "{username} should be rejected");
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+        assert_eq!(
+            body["code"],
+            AsterErrorCode::AuthPasswordPolicyFailed.as_str()
+        );
     }
 
     let req = crate::common::request::post()

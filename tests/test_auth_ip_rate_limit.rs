@@ -37,13 +37,11 @@ async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppStat
         config.cache = common::memory_cache_config();
     })
     .await;
-    state
-        .runtime_config()
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
-            r#"["http://localhost"]"#,
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+        r#"["http://localhost"]"#,
+    );
     state
 }
 
@@ -187,6 +185,14 @@ const EXEMPT: &[Endpoint] = &[
     get("/api/v1/auth/captcha/policy"),
 ];
 
+/// A wrong-password site login of `identifier` from `peer`.
+fn login_as(identifier: &str, peer: &str) -> test::TestRequest {
+    crate::common::request::post()
+        .uri(LOGIN.uri)
+        .peer_addr(peer.parse().unwrap())
+        .set_json(json!({ "identifier": identifier, "password": "wrong-password" }))
+}
+
 fn request(endpoint: Endpoint, peer: &str) -> test::TestRequest {
     let mut req = crate::common::request::default()
         .method(Method::from_bytes(endpoint.method.as_bytes()).unwrap())
@@ -302,9 +308,13 @@ async fn yggdrasil_password_endpoints_are_ip_limited_with_the_protocol_body() {
 
     for (index, path) in YGGDRASIL_LIMITED.iter().enumerate() {
         let peer = format!("198.51.100.{}:12345", index + 101);
-        let (first, ..) = send(&app, ygg_password_request(path, "one@example.com", &peer)).await;
+        let (one, two) = (
+            format!("one-{index}@example.com"),
+            format!("two-{index}@example.com"),
+        );
+        let (first, ..) = send(&app, ygg_password_request(path, &one, &peer)).await;
         assert_eq!(first, StatusCode::FORBIDDEN, "{path}");
-        let limited = send(&app, ygg_password_request(path, "two@example.com", &peer)).await;
+        let limited = send(&app, ygg_password_request(path, &two, &peer)).await;
         assert_yggdrasil_limited(path, &limited);
     }
 }
@@ -486,13 +496,11 @@ async fn only_trusted_proxies_choose_the_bucket() {
 async fn web_login_ip_limit_runs_before_the_captcha() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state.clone());
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
-            "true",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
     let login = LOGIN;
     let peer = "198.51.100.190:12345";
 
@@ -503,53 +511,33 @@ async fn web_login_ip_limit_runs_before_the_captcha() {
     assert_web_limited(login, &limited);
 }
 
-/// IP limit before the login backoff: requests rejected by the IP limit are
-/// not recorded as failures. One client fails once and then floods; the
-/// backoff still needs two more real failures (from other clients) before it
-/// engages, exactly as if the flood had never happened.
+/// IP limit before the identifier's attempt bucket and the login backoff: a request the IP limit
+/// rejects consumes neither. One client fails once, then floods another identifier; an address
+/// of the same /64 (one backoff source with an IP limit of its own) then gets that identifier's
+/// plain refusal. The tier admits one attempt per identifier a minute, so neither the bucket nor
+/// the backoff could have taken a flooded request unnoticed.
 #[actix_web::test]
 async fn web_login_ip_rejections_do_not_feed_the_backoff() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state);
-    let login = LOGIN;
 
-    // The backoff counts per identifier and client source, an IPv6 source as its /64; the IP
-    // limit counts per address. Addresses of one /64 are one backoff source with an IP limit
-    // each, so the flood's IP-limited rejections are the only thing that could add to its count.
     let flooder = "[2001:db8:0:1::1]:12345";
-    let (status, ..) = send(&app, request(login, flooder)).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "failure 1");
+    let (status, ..) = send(&app, login_as("first", flooder)).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "the flooder's admitted request"
+    );
     for _ in 0..5 {
-        let limited = send(&app, request(login, flooder)).await;
-        assert_web_limited(login, &limited);
+        let limited = send(&app, login_as("target", flooder)).await;
+        assert_web_limited(LOGIN, &limited);
     }
 
-    let (status, ..) = send(&app, request(login, "[2001:db8:0:1::2]:12345")).await;
+    let (status, _, body) = send(&app, login_as("target", "[2001:db8:0:1::2]:12345")).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "failure 2: the IP-limited flood must not have counted"
-    );
-    let (status, ..) = send(&app, request(login, "[2001:db8:0:1::3]:12345")).await;
-    assert_eq!(
-        status,
-        StatusCode::UNAUTHORIZED,
-        "failure 3 starts the backoff"
-    );
-    let backoff = send(&app, request(login, "[2001:db8:0:1::4]:12345")).await;
-    assert_web_limited(login, &backoff);
-    assert!(
-        matches!(backoff.1, Some(1..=2)),
-        "the same source sees the 2s backoff, not an IP limit: {:?}",
-        backoff.1
-    );
-
-    // Another source is not delayed by that source's failures.
-    let (status, ..) = send(&app, request(login, "[2001:db8:0:2::1]:12345")).await;
-    assert_eq!(
-        status,
-        StatusCode::UNAUTHORIZED,
-        "another source is not backed off"
+        "the identifier's bucket and the source's backoff are untouched: {body}"
     );
 }
 

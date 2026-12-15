@@ -802,7 +802,7 @@ async fn admin_task_cleanup_records_audit_log() {
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "finished_before": finished_before,
-            "kind": "system_runtime",
+            "kind": "texture_preview_generate",
             "status": "failed",
         }))
         .to_request();
@@ -866,7 +866,7 @@ async fn admin_task_retry_records_audit_log() {
         "task_retry_scheduled"
     );
     let details: Value = serde_json::from_str(retry_entry["details"].as_str().unwrap()).unwrap();
-    assert_eq!(details["kind"], "system_runtime");
+    assert_eq!(details["kind"], "texture_preview_generate");
     assert_eq!(details["previous_attempt_count"], 2);
 }
 

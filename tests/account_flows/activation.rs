@@ -235,13 +235,7 @@ async fn link_flows_without_a_public_site_url_answer_500_and_write_nothing() {
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     // Stored as before the settings page refused it (no public site URL).
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            "auth_register_activation_enabled",
-            "true",
-        ));
+    crate::common::apply_setting(&state, "auth_register_activation_enabled", "true");
 
     let refused = register(&app, "pending_user", "pending@example.org").await;
     assert_eq!(refused.status, 500, "{}", refused.body);

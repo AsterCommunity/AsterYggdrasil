@@ -38,7 +38,8 @@ async fn reset_request_answers_alike_for_every_address() {
 
 /// An address nobody proved (activation off): the preview warns that the reset also removes the
 /// account's other ways in; the confirmation sets the password and signs in restricted to the
-/// access review; the old password stops working; the link is spent.
+/// access review, which no other sign-in can take over; the old password stops working; the link
+/// is spent.
 #[actix_web::test]
 async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_link() {
     let (state, mailbox) = super::setup_site().await;
@@ -60,8 +61,8 @@ async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_lin
     )
     .await;
     assert_eq!(short.status, 400, "{}", short.body);
-    // The request's own validation refuses it before the reset is looked at.
-    assert_eq!(short.code(), "bad_request");
+    // The password policy refuses it, and the link stays usable.
+    assert_eq!(short.code(), "auth.password_policy_failed");
 
     let done = post(
         &app,
@@ -82,8 +83,10 @@ async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_lin
         login(&app, "reset_user", PASSWORD).await.code(),
         "auth.credentials_failed"
     );
-    let signed_in = login(&app, "reset_user", NEW_PASSWORD).await;
-    assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+    // The new password works, but only the reset's session finishes the review.
+    let elsewhere = login(&app, "reset_user", NEW_PASSWORD).await;
+    assert_eq!(elsewhere.status, 409, "{}", elsewhere.body);
+    assert_eq!(elsewhere.code(), "auth.access_review_pending");
 
     let again = post(
         &app,

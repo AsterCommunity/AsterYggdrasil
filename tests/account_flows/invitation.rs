@@ -84,7 +84,8 @@ async fn an_invitation_is_mailed_accepted_once_and_proves_the_address() {
 
 #[actix_web::test]
 async fn a_superseded_or_revoked_invitation_link_is_not_valid() {
-    let (state, mailbox) = super::setup_site().await;
+    let clock = aster_forge_utils::time::ManualClock::new(chrono::Utc::now());
+    let (state, mailbox) = super::setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
 
@@ -96,6 +97,8 @@ async fn a_superseded_or_revoked_invitation_link_is_not_valid() {
     )
     .await;
     let first = mailed_link(&state, &mailbox, "twice@example.org", LINK).await;
+    // An address gets one invitation mail a minute.
+    clock.advance(chrono::TimeDelta::seconds(61));
     let reissued = post(
         &app,
         INVITE,
@@ -179,13 +182,11 @@ async fn inviting_needs_a_public_site_url_and_mail_delivery() {
     assert_eq!(no_site.code(), "config.public_site_url_required");
 
     super::serve_site(&state);
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            aster_yggdrasil::config::mail::MAIL_SMTP_HOST.key(),
-            "",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::mail::MAIL_SMTP_HOST.key(),
+        "",
+    );
     let no_mail = post(
         &app,
         INVITE,
@@ -227,13 +228,11 @@ async fn accepting_answers_the_captcha_first() {
     let (state, mailbox) = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
-            "true",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
     post(
         &app,
         INVITE,
@@ -253,13 +252,11 @@ async fn accepting_answers_the_captcha_first() {
     assert_eq!(refused.status, 400, "{}", refused.body);
     assert_eq!(refused.code(), "auth.captcha_required");
 
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
-            "false",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.key(),
+        "false",
+    );
     let accepted = post(
         &app,
         &accept(&token),
@@ -276,13 +273,11 @@ async fn the_local_address_policy_refuses_an_invitation() {
     let (state, _mailbox) = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
-            r#"["allowed.test"]"#,
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_LOCAL_EMAIL_ALLOWLIST.key(),
+        r#"["allowed.test"]"#,
+    );
 
     let refused = post(
         &app,

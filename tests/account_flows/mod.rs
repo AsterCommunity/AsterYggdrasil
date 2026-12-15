@@ -41,16 +41,11 @@ pub async fn setup_site_on(
 
 /// Sets `state`'s public site URL to the test app's own origin, as [`setup_site`] does.
 pub fn serve_site(state: &AppState) {
-    use aster_yggdrasil::runtime::AccountRuntimeState as _;
-
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
-            &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
-        ));
-    state.accounts().refresh_flow_policy(&state.runtime_config);
+    crate::common::apply_setting(
+        state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+        &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
+    );
 }
 
 /// The password every account in these tests registers with.
@@ -70,7 +65,7 @@ impl Answer {
     }
 }
 
-/// Sends `req` and collects its [`Answer`].
+/// Sends `req` and collects its [`Answer`], whether a route answered or a middleware refused it.
 pub async fn call<S, B>(app: &S, req: actix_http::Request) -> Answer
 where
     S: actix_web::dev::Service<
@@ -80,7 +75,20 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let resp = test::call_service(app, req).await;
+    let resp = match test::try_call_service(app, req).await {
+        Ok(resp) => resp,
+        Err(refused) => {
+            let response = refused.error_response();
+            let bytes = actix_web::body::to_bytes(response.into_body())
+                .await
+                .unwrap_or_default();
+            return Answer {
+                status: refused.as_response_error().status_code().as_u16(),
+                body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+                access: None,
+            };
+        }
+    };
     let status = resp.status().as_u16();
     let access = crate::common::extract_cookie(&resp, "ygg-access");
     let bytes = test::read_body(resp).await;

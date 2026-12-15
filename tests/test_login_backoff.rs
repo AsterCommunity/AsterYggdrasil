@@ -34,13 +34,11 @@ async fn setup_with_backoff() -> AppState {
         config.cache = common::memory_cache_config();
     })
     .await;
-    state
-        .runtime_config()
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
-            r#"["http://localhost"]"#,
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+        r#"["http://localhost"]"#,
+    );
     state
 }
 
@@ -199,25 +197,21 @@ async fn web_login_captcha_failures_do_not_feed_the_backoff() {
     let state = setup_with_backoff().await;
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
-            "true",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
     for _ in 0..5 {
         let (status, code, _) = web_login(&app, "admin", "wrong-password").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(code, AsterErrorCode::AuthCaptchaRequired.as_str());
     }
-    state
-        .runtime_config
-        .values()
-        .apply(common::system_config_model(
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
-            "false",
-        ));
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "false",
+    );
     let (status, ..) = web_login(&app, "admin", "password1234").await;
     assert_eq!(status, StatusCode::OK);
 }

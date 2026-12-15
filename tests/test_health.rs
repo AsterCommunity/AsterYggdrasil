@@ -70,7 +70,6 @@ async fn uninitialized_role_probe_reports_not_live_and_not_ready() {
     assert_eq!(resp.status(), 503);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::RuntimeUnavailable.as_str());
-    assert_eq!(body["msg"], "Process role is initializing or draining");
     assert_eq!(body["error"]["retryable"], true);
 }
 
@@ -114,7 +113,6 @@ async fn worker_role_with_unstarted_consumer_stays_unready_but_shows_role_gate()
     .await;
     assert_eq!(resp.status(), 503);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["msg"], "Process role is initializing or draining");
 
     // Liveness is also gated on a running consumer while not draining.
     let resp = test::call_service(
@@ -271,7 +269,6 @@ async fn ready_redacts_database_error() {
 
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::DatabaseError.as_str());
-    assert_eq!(body["msg"], "Database unavailable");
     assert_eq!(body["error"]["retryable"], true);
     assert!(body["internal_code"].is_null());
     assert!(

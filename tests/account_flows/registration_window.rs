@@ -12,19 +12,31 @@ const ACTIVATE: &str = "/api/v1/auth/register/activate";
 const RESEND: &str = "/api/v1/auth/register/resend";
 const LINK: &str = "/app/activate#token=";
 
-/// The links mailed to `address` so far, after the outbox has been sent.
+/// The links mailed to `address` once `expected` of them arrived, or after two seconds: the
+/// worker delivers a resend after the answer, so a count right after it could miss one.
 async fn links_to(
     state: &aster_yggdrasil::runtime::AppState,
     mailbox: &aster_forge_mail::testing::MemoryMailSender,
     address: &str,
+    expected: usize,
 ) -> usize {
-    crate::common::flush_mail_outbox(state).await;
-    mailbox
-        .messages()
-        .iter()
-        .filter(|message| message.to.address == address)
-        .filter(|message| crate::common::extract_token_from_mail_message(message, LINK).is_some())
-        .count()
+    let mut mailed = 0;
+    for _ in 0..100 {
+        crate::common::flush_mail_outbox(state).await;
+        mailed = mailbox
+            .messages()
+            .iter()
+            .filter(|message| message.to.address == address)
+            .filter(|message| {
+                crate::common::extract_token_from_mail_message(message, LINK).is_some()
+            })
+            .count();
+        if mailed >= expected {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    mailed
 }
 
 /// With the shortest window (10 minutes), a registration 11 minutes old has expired: asking for
@@ -55,7 +67,7 @@ async fn a_registration_past_its_window_gets_no_new_link_and_stays_inactive() {
     assert_eq!(registered.status, 200, "{}", registered.body);
     assert_eq!(registered.body["data"]["requires_activation"], true);
     let first = mailed_link(&state, &mailbox, "late@example.org", LINK).await;
-    assert_eq!(links_to(&state, &mailbox, "late@example.org").await, 1);
+    assert_eq!(links_to(&state, &mailbox, "late@example.org", 1).await, 1);
 
     clock.advance(TimeDelta::seconds(660));
     let resent = post(
@@ -71,7 +83,7 @@ async fn a_registration_past_its_window_gets_no_new_link_and_stays_inactive() {
         resent.body
     );
     assert_eq!(
-        links_to(&state, &mailbox, "late@example.org").await,
+        links_to(&state, &mailbox, "late@example.org", 2).await,
         1,
         "an expired registration gets no new link"
     );
@@ -123,7 +135,7 @@ async fn a_registration_inside_its_window_gets_a_new_link_and_activates() {
     )
     .await;
     assert_eq!(resent.status, 200, "{}", resent.body);
-    assert_eq!(links_to(&state, &mailbox, "early@example.org").await, 2);
+    assert_eq!(links_to(&state, &mailbox, "early@example.org", 2).await, 2);
     let second = mailed_link(&state, &mailbox, "early@example.org", LINK).await;
 
     let activated = post(

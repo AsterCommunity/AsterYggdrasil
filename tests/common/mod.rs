@@ -591,15 +591,31 @@ pub async fn store_setting(
         .await
         .expect("the test setting should store");
     values.apply(saved.clone());
+    refresh_flow_policy(state);
     saved
 }
 
+/// Applies `key` with the text `value` to `state`'s settings without storing it, as a reload
+/// does: the settings, then the account flows' policy (activation, registration, the public site
+/// URL its mailed links point at).
+pub fn apply_setting(state: &AppState, key: &str, value: &str) {
+    state
+        .runtime_config
+        .values()
+        .apply(system_config_model(key, value));
+    refresh_flow_policy(state);
+}
+
+/// Hands the account flows the policy `state`'s settings give now, as a reload does.
+fn refresh_flow_policy(state: &AppState) {
+    use aster_yggdrasil::runtime::AccountRuntimeState as _;
+
+    state.accounts().refresh_flow_policy(&state.runtime_config);
+}
+
 /// A stored setting row of `key` with the text `value` and the registry's metadata, for
-/// `state.runtime_config.values().apply(..)`.
-pub fn system_config_model(
-    key: &str,
-    value: &str,
-) -> aster_forge_config::system::SystemConfigEntry {
+/// [`apply_setting`].
+fn system_config_model(key: &str, value: &str) -> aster_forge_config::system::SystemConfigEntry {
     CONFIG_REGISTRY.apply_definition(aster_forge_config::system::SystemConfigEntry {
         id: 0,
         key: key.to_string(),
@@ -688,7 +704,6 @@ macro_rules! setup_admin {
 
         let req = $crate::common::request::post()
             .uri("/api/v1/auth/setup")
-            .insert_header(("Origin", $crate::common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "admin",
@@ -715,7 +730,6 @@ macro_rules! register_user {
 
         let req = $crate::common::request::post()
             .uri("/api/v1/auth/register")
-            .insert_header(("Origin", $crate::common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": $username,
@@ -766,7 +780,6 @@ macro_rules! register_and_login {
 
         let req = $crate::common::request::post()
             .uri("/api/v1/auth/register")
-            .insert_header(("Origin", $crate::common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "testuser",

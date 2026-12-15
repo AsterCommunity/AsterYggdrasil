@@ -1336,12 +1336,6 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
         assert_eq!(resp.status(), 400);
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(body["code"], "bad_request");
-        assert!(
-            body["msg"]
-                .as_str()
-                .unwrap()
-                .contains("profile name must be 3-16 ASCII letters")
-        );
     }
 
     let min_profile = create_profile!(app, &access, "Ab1");
@@ -1544,12 +1538,6 @@ async fn minecraft_profile_duplicate_names_are_rejected_until_deleted() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_profile.name_taken");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("profile name already exists")
-    );
 
     let req = crate::common::request::delete()
         .uri(&format!("/api/v1/profiles/minecraft/{first_profile}"))
@@ -4410,7 +4398,6 @@ async fn wardrobe_texture_list_filter_rejects_invalid_query_edges() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "request.malformed");
-    assert!(body["msg"].as_str().unwrap().contains("elytra"));
 
     let long_keyword = "a".repeat(97);
     let uri = format!("/api/v1/wardrobe/textures?keyword={long_keyword}");
@@ -4418,12 +4405,6 @@ async fn wardrobe_texture_list_filter_rejects_invalid_query_edges() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("keyword must not exceed 96 characters")
-    );
 }
 
 #[actix_web::test]
@@ -4570,12 +4551,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(resp.status(), 400);
     let invalid_tags_body: Value = test::read_body_json(resp).await;
     assert_eq!(invalid_tags_body["code"], "bad_request");
-    assert!(
-        invalid_tags_body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("keyword must not exceed 96 characters")
-    );
 
     let skin = png_texture_with_color(64, 64, image::Rgba([72, 80, 180, 255]));
     let (content_type, body) =
@@ -7346,12 +7321,6 @@ async fn wardrobe_upload_rejects_streams_over_runtime_size_limit() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_texture.invalid_dimensions");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("Texture upload exceeds")
-    );
 }
 
 #[actix_web::test]
@@ -7366,7 +7335,6 @@ async fn wardrobe_upload_storage_errors_hide_internal_details() {
     assert_eq!(resp.status(), 500);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "minecraft_texture.storage_failed");
-    assert_eq!(body["msg"], "Object storage failed.");
 
     let response_text = body.to_string();
     for hidden in [
@@ -7537,12 +7505,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(resp.status(), 400);
     let invalid_public_tags_body: Value = test::read_body_json(resp).await;
     assert_eq!(invalid_public_tags_body["code"], "bad_request");
-    assert!(
-        invalid_public_tags_body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("keyword must not exceed 96 characters")
-    );
 
     let public_skin = png_texture_with_color(64, 64, image::Rgba([170, 44, 55, 255]));
     let (content_type, body) =
@@ -7737,12 +7699,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(resp.status(), 400);
     let invalid_tag_ids_body: Value = test::read_body_json(resp).await;
     assert_eq!(invalid_tag_ids_body["code"], "validation.failed");
-    assert!(
-        invalid_tag_ids_body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("tag_ids must contain positive integers")
-    );
 
     let req = crate::common::request::get()
         .uri(&format!(

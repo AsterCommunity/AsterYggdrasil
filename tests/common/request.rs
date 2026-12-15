@@ -1,5 +1,5 @@
 //! Test requests as a client sends them: every request carries a connection peer, as a TCP
-//! listener gives it. Forge's client-address middleware answers a request without a peer with
+//! listener gives it, and the test site's `Host`. Forge's client-address middleware answers a request without a peer with
 //! a 500 by design (a listener without peers, such as a Unix socket, is a wiring mistake), so a
 //! bare `TestRequest` never reaches a route.
 
@@ -9,8 +9,14 @@ use actix_web::test::TestRequest;
 /// these replaces it).
 pub const TEST_PEER: &str = "198.51.100.20:40000";
 
+/// The host every test request names: the test site's own (`common::BROWSER_ORIGIN`), as a
+/// browser sends it. The client-address middleware resolves the request's origin from it.
+pub const TEST_HOST: &str = "localhost:8080";
+
 fn from_peer(request: TestRequest) -> TestRequest {
-    request.peer_addr(TEST_PEER.parse().expect("the test peer address parses"))
+    request
+        .peer_addr(TEST_PEER.parse().expect("the test peer address parses"))
+        .insert_header(("Host", TEST_HOST))
 }
 
 /// `GET`, from [`TEST_PEER`].

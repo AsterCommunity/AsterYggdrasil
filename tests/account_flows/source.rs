@@ -154,13 +154,7 @@ async fn the_first_registration_is_checked_even_with_activation_on() {
     let app = create_test_app!(state.clone());
     // The instance's first account becomes its administrator and signs in at once, activation
     // or not: it is setup by another door.
-    state
-        .runtime_config
-        .values()
-        .apply(crate::common::system_config_model(
-            "auth_register_activation_enabled",
-            "true",
-        ));
+    crate::common::apply_setting(&state, "auth_register_activation_enabled", "true");
 
     let body = account("first_user", "first@example.org");
     for refused in from_other_sites(&app, REGISTER, &body).await {
@@ -266,5 +260,9 @@ async fn a_reset_from_another_site_is_refused_and_keeps_the_password_and_its_lin
     assert_eq!(reset.status, 200, "{}", reset.body);
     assert!(reset.access.is_some(), "the review session's cookies");
     let new = login(&app, "reset_user", NEW_PASSWORD).await;
-    assert_eq!(new.status, 200, "{}", new.body);
+    assert_eq!(new.code(), "auth.access_review_pending", "{}", new.body);
+    assert_eq!(
+        login(&app, "reset_user", PASSWORD).await.code(),
+        "auth.credentials_failed"
+    );
 }
