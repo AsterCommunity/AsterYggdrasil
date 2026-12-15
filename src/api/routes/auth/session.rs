@@ -293,7 +293,11 @@ pub async fn sessions(
         cursor_query.after_id.clone(),
         "auth session",
     )?;
-    tracing::debug!(user_id, limit, "auth sessions list request received");
+    tracing::debug!(
+        user_id,
+        limit = limit.get(),
+        "auth sessions list request received"
+    );
     let sessions = local::list_sessions_cursor(state.get_ref(), &signed_in, limit, cursor).await?;
     tracing::debug!(
         user_id,
