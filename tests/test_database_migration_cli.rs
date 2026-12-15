@@ -7,6 +7,7 @@ mod common;
 
 use std::process::{Command, Output, Stdio};
 
+use aster_forge_db::ExecuteSql as _;
 use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, FromQueryResult, Statement};
 use serde_json::Value;
@@ -236,7 +237,7 @@ async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
     let db = migrated_database(url).await;
     let now = "2026-11-28T09:02:03.123456+08:00";
     for id in 1..=user_count {
-        db.execute_unprepared(&account_sql(id, &format!("migration-user-{id}"), now))
+        db.execute_unprepared_sql(&account_sql(id, &format!("migration-user-{id}"), now), None)
             .await
             .expect("fixture account should insert");
         let display_name = if id == 1 {
@@ -244,42 +245,42 @@ async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
         } else {
             "NULL"
         };
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO account_profiles (id, role, display_name, avatar_source, avatar_version, created_at, updated_at) VALUES ({id}, 'user', {display_name}, 'none', 0, '{now}', '{now}')"
-        ))
+        ), None)
         .await
         .expect("fixture account profile should insert");
     }
 
     if user_count > 0 {
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_profiles (id, user_id, uuid, name, texture_model, uploadable_textures, created_at, updated_at) VALUES (7, 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'MigratedPlayer', 'default', 'skin,cape', '{now}', '{now}')"
-        ))
+        ), None)
         .await
         .expect("Minecraft profile fixture should insert");
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_texture_blobs (id, hash, active_hash, storage_key, mime_type, file_size, ref_count, state, created_at, updated_at) VALUES (1, '0123456789abcdef', '0123456789abcdef', 'textures/0123456789abcdef.png', 'image/png', 4096, 1, 'active', '{now}', '{now}')"
-        ))
+        ), None)
         .await
         .expect("texture blob fixture should insert");
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_textures (id, user_id, blob_id, texture_type, width, height, texture_model, visibility, created_at, updated_at) VALUES (11, 1, 1, 'skin', 64, 64, 'default', 'private', '{now}', '{now}')"
-        ))
+        ), None)
         .await
         .expect("texture metadata fixture should insert");
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_profile_textures (id, profile_id, texture_id, texture_type, created_at, updated_at) VALUES (13, 7, 11, 'skin', '{now}', '{now}')"
-        ))
+        ), None)
         .await
         .expect("profile texture binding fixture should insert");
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_texture_tags (id, name, normalized_name, color, sort_order, created_at, updated_at) VALUES (17, '像素风', '像素风', '#64748b', 1, '{now}', '{now}')"
-        ))
+        ), None)
         .await
         .expect("texture tag fixture should insert");
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_texture_tag_bindings (id, texture_id, tag_id, created_at) VALUES (19, 11, 17, '{now}')"
-        ))
+        ), None)
         .await
         .expect("texture tag binding fixture should insert");
         for statement in include_str!("fixtures/database_migration.sql")
@@ -287,7 +288,7 @@ async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
             .split(';')
         {
             if !statement.trim().is_empty() {
-                db.execute_unprepared(statement)
+                db.execute_unprepared_sql(statement, None)
                     .await
                     .expect("full-table fixture should insert");
             }
@@ -373,7 +374,7 @@ async fn assert_migrated_product_rows(url: &str, expected_users: usize) {
             .expect("relation count should decode");
         assert_eq!(relation_count, 1);
     }
-    db.execute_unprepared("INSERT INTO aster_forge_auth_accounts (public_id, username, email, email_standing, email_proven_at, password_hash, status, session_version, must_change_password, access_review_due, created_at, updated_at) SELECT 'ffffffffffff4fff8fffffffffffffff', 'sequence-probe', 'probe@example.test', email_standing, email_proven_at, password_hash, status, session_version, must_change_password, access_review_due, created_at, updated_at FROM aster_forge_auth_accounts WHERE id=1")
+    db.execute_unprepared_sql("INSERT INTO aster_forge_auth_accounts (public_id, username, email, email_standing, email_proven_at, password_hash, status, session_version, must_change_password, access_review_due, created_at, updated_at) SELECT 'ffffffffffff4fff8fffffffffffffff', 'sequence-probe', 'probe@example.test', email_standing, email_proven_at, password_hash, status, session_version, must_change_password, access_review_due, created_at, updated_at FROM aster_forge_auth_accounts WHERE id=1", None)
         .await.expect("auto-increment should work after explicit-ID copy");
     let probe = db
         .query_one_raw(Statement::from_string(
@@ -389,9 +390,12 @@ async fn assert_migrated_product_rows(url: &str, expected_users: usize) {
         probe > i64::try_from(expected_users).unwrap(),
         "sequence must advance beyond copied IDs"
     );
-    db.execute_unprepared("DELETE FROM aster_forge_auth_accounts WHERE username='sequence-probe'")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "DELETE FROM aster_forge_auth_accounts WHERE username='sequence-probe'",
+        None,
+    )
+    .await
+    .unwrap();
     db.close()
         .await
         .expect("verification connection should close");
@@ -550,7 +554,7 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
         "UPDATE minecraft_profile_textures SET texture_id=99999",
         "DELETE FROM aster_forge_audit_logs",
     ] {
-        db.execute_unprepared(sql).await.unwrap();
+        db.execute_unprepared_sql(sql, None).await.unwrap();
     }
     db.close().await.unwrap();
     let output = run_cli(&args, &[]);
@@ -579,7 +583,7 @@ async fn verify_only_is_read_only_and_detects_count_unique_and_foreign_key_confl
     assert!(text.contains("1 foreign-key violation(s)"), "{text}");
     assert!(!text.contains("not checked"), "{text}");
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
+    db.execute_unprepared_sql("DROP INDEX idx_aster_forge_auth_accounts_username", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -610,7 +614,7 @@ async fn failed_batch_rolls_back_rows_and_checkpoint_then_retries_from_durable_o
     let (_guard2, target) = temp_sqlite_url("migration-rollback-target");
     seed_database(&source, 2).await.close().await.unwrap();
     let db = migrated_database(&target).await;
-    db.execute_unprepared("CREATE TRIGGER fail_second_user BEFORE INSERT ON aster_forge_auth_accounts WHEN NEW.id=2 BEGIN SELECT RAISE(ABORT, 'fixture rejected'); END").await.unwrap();
+    db.execute_unprepared_sql("CREATE TRIGGER fail_second_user BEFORE INSERT ON aster_forge_auth_accounts WHEN NEW.id=2 BEGIN SELECT RAISE(ABORT, 'fixture rejected'); END", None).await.unwrap();
     let failed = run_migration(&source, &target, &[("ASTER_CLI_COPY_BATCH_SIZE", "2")]).await;
     assert!(!failed.status.success());
     let row = db.query_one_raw(Statement::from_string(db.get_database_backend(),
@@ -622,7 +626,7 @@ async fn failed_batch_rolls_back_rows_and_checkpoint_then_retries_from_durable_o
     assert_eq!(row.try_get_by_index::<i64>(1).unwrap(), 0);
     assert!(row.try_get_by_index::<i64>(2).unwrap() > 0);
     assert_eq!(row.try_get_by_index::<String>(3).unwrap(), "failed");
-    db.execute_unprepared("DROP TRIGGER fail_second_user")
+    db.execute_unprepared_sql("DROP TRIGGER fail_second_user", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -653,7 +657,7 @@ async fn resume_rejects_changed_source_plan_and_different_source_binding() {
     assert!(!other.status.success());
     assert!(String::from_utf8_lossy(&other.stderr).contains("must be empty"));
     source_db
-        .execute_unprepared("DELETE FROM account_profiles WHERE id=2")
+        .execute_unprepared_sql("DELETE FROM account_profiles WHERE id=2", None)
         .await
         .unwrap();
     source_db.close().await.unwrap();
@@ -670,7 +674,7 @@ async fn preflight_rejects_same_endpoint_missing_tables_and_unknown_history() {
     let same = run_migration(&source, &source.replace("mode=rwc", "mode=ro"), &[]).await;
     assert!(!same.status.success());
     assert!(String::from_utf8_lossy(&same.stderr).contains("different database endpoints"));
-    db.execute_unprepared("DROP TABLE yggdrasil_session_forward_servers")
+    db.execute_unprepared_sql("DROP TABLE yggdrasil_session_forward_servers", None)
         .await
         .unwrap();
     let missing = run_migration(&source, &target, &[]).await;
@@ -678,7 +682,7 @@ async fn preflight_rejects_same_endpoint_missing_tables_and_unknown_history() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("yggdrasil_session_forward_servers"));
     let (_history_guard, history_source) = temp_sqlite_url("migration-unknown-history");
     let history_db = seed_database(&history_source, 1).await;
-    history_db.execute_unprepared("UPDATE seaql_migrations SET version='unknown' WHERE version=(SELECT MIN(version) FROM seaql_migrations)").await.unwrap();
+    history_db.execute_unprepared_sql("UPDATE seaql_migrations SET version='unknown' WHERE version=(SELECT MIN(version) FROM seaql_migrations)", None).await.unwrap();
     let unknown = run_migration(&history_source, &target, &[]).await;
     assert!(!unknown.status.success());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("history"));
@@ -844,23 +848,31 @@ async fn failed_resume_checkpoint_and_error_output_never_store_database_credenti
     let role = format!("migration_redaction_{}", uuid::Uuid::new_v4().simple());
     let password = format!("migration-test-{}", uuid::Uuid::new_v4().simple());
     admin
-        .execute_unprepared(&format!("CREATE ROLE {role} LOGIN PASSWORD '{password}'"))
+        .execute_unprepared_sql(
+            &format!("CREATE ROLE {role} LOGIN PASSWORD '{password}'"),
+            None,
+        )
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!("GRANT USAGE,CREATE ON SCHEMA public TO {role}"))
+        .execute_unprepared_sql(
+            &format!("GRANT USAGE,CREATE ON SCHEMA public TO {role}"),
+            None,
+        )
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!(
-            "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {role}"
-        ))
+        .execute_unprepared_sql(
+            &format!("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {role}"),
+            None,
+        )
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!(
-            "GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}"
-        ))
+        .execute_unprepared_sql(
+            &format!("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}"),
+            None,
+        )
         .await
         .unwrap();
     let mut target_url = url::Url::parse(&admin_url).unwrap();
@@ -909,11 +921,11 @@ async fn failed_resume_checkpoint_and_error_output_never_store_database_credenti
         .await
         .expect("checkpoint audit connection should close");
     admin
-        .execute_unprepared(&format!("DROP OWNED BY {role} CASCADE"))
+        .execute_unprepared_sql(&format!("DROP OWNED BY {role} CASCADE"), None)
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!("DROP ROLE {role}"))
+        .execute_unprepared_sql(&format!("DROP ROLE {role}"), None)
         .await
         .unwrap();
     admin.close().await.unwrap();
@@ -1008,7 +1020,7 @@ async fn source_unknown_tables_and_nonempty_targets_are_rejected_before_copy() {
     std::fs::write(&target_path, []).expect("empty read-only preview target should exist");
     let source_db = seed_database(&source, 1).await;
     source_db
-        .execute_unprepared("CREATE TABLE operator_notes (id INTEGER PRIMARY KEY)")
+        .execute_unprepared_sql("CREATE TABLE operator_notes (id INTEGER PRIMARY KEY)", None)
         .await
         .expect("unknown table should create");
     source_db.close().await.expect("source should close");
@@ -1045,7 +1057,7 @@ async fn source_unknown_tables_and_nonempty_targets_are_rejected_before_copy() {
     source_db.close().await.expect("source should close");
     let target_db = migrated_database(&target).await;
     target_db
-        .execute_unprepared(&account_sql(1, "existing", "2026-11-28T00:00:00Z"))
+        .execute_unprepared_sql(&account_sql(1, "existing", "2026-11-28T00:00:00Z"), None)
         .await
         .expect("existing target row should insert");
     target_db.close().await.expect("target should close");
@@ -1103,8 +1115,9 @@ async fn cross_backend_chain(source_backend: &str, target_backend: &str) {
     );
     if source_backend == "postgres" {
         let db = Database::connect(&source).await.unwrap();
-        db.execute_unprepared(
+        db.execute_unprepared_sql(
             "ALTER TABLE account_profiles ALTER COLUMN avatar_version TYPE SMALLINT",
+            None,
         )
         .await
         .unwrap();
@@ -1277,15 +1290,16 @@ async fn sqlite_encoded_paths_empty_query_and_missing_primary_key_preflight() {
         false
     );
     let db = Database::connect(&source).await.unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE yggdrasil_session_forward_servers RENAME TO old_session_forward_servers",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared("CREATE TABLE yggdrasil_session_forward_servers AS SELECT * FROM old_session_forward_servers")
+    db.execute_unprepared_sql("CREATE TABLE yggdrasil_session_forward_servers AS SELECT * FROM old_session_forward_servers", None)
         .await
         .unwrap();
-    db.execute_unprepared("DROP TABLE old_session_forward_servers")
+    db.execute_unprepared_sql("DROP TABLE old_session_forward_servers", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -1301,7 +1315,7 @@ async fn completed_checkpoint_cannot_skip_a_new_copy_after_source_changes() {
     let source_db = seed_database(&source, 1).await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     source_db
-        .execute_unprepared("UPDATE account_profiles SET display_name='changed'")
+        .execute_unprepared_sql("UPDATE account_profiles SET display_name='changed'", None)
         .await
         .unwrap();
     let output = run_migration(&source, &target, &[]).await;
@@ -1328,7 +1342,7 @@ async fn completed_checkpoint_cannot_skip_a_new_copy_after_source_changes() {
 async fn sqlite_to_postgres_supports_nonpositive_ids_and_resets_sequence_to_first_positive() {
     let (_source_guard, source) = temp_sqlite_url("migration-zero-id");
     let db = seed_database(&source, 0).await;
-    db.execute_unprepared(&account_sql(0, "zero", "2026-11-28T00:00:00Z"))
+    db.execute_unprepared_sql(&account_sql(0, "zero", "2026-11-28T00:00:00Z"), None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -1521,7 +1535,7 @@ async fn mysql_preserves_zero_ids_and_rejects_nontransactional_checkpoints() {
     let (_guard, source) = temp_sqlite_url("migration-mysql-zero");
     let source_db = seed_database(&source, 0).await;
     source_db
-        .execute_unprepared(&account_sql(0, "zero", "2026-11-28T00:00:00Z"))
+        .execute_unprepared_sql(&account_sql(0, "zero", "2026-11-28T00:00:00Z"), None)
         .await
         .unwrap();
     source_db.close().await.unwrap();
@@ -1538,15 +1552,21 @@ async fn mysql_preserves_zero_ids_and_rejects_nontransactional_checkpoints() {
         .unwrap()
         .unwrap();
     assert_eq!(zero.try_get_by_index::<i64>(0).unwrap(), 0);
-    db.execute_unprepared("ALTER TABLE aster_cli_database_migrations ENGINE=MyISAM")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "ALTER TABLE aster_cli_database_migrations ENGINE=MyISAM",
+        None,
+    )
+    .await
+    .unwrap();
     let rejected = run_migration(&source, &target, &[]).await;
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("InnoDB"));
-    db.execute_unprepared("ALTER TABLE aster_cli_database_migrations ENGINE=InnoDB")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "ALTER TABLE aster_cli_database_migrations ENGINE=InnoDB",
+        None,
+    )
+    .await
+    .unwrap();
     let output = run_migration(&source, &target, &[]).await;
     assert!(
         output.status.success(),
@@ -1593,10 +1613,13 @@ async fn nonempty_target_with_pending_schema_is_rejected_before_schema_mutation(
     seed_database(&source, 1).await.close().await.unwrap();
     let db = seed_database(&target, 1).await;
     // Model pending history without invoking an irreversible schema rollback.
-    db.execute_unprepared(&format!(
-        "DELETE FROM seaql_migrations WHERE version='{}'",
-        latest_migration_version()
-    ))
+    db.execute_unprepared_sql(
+        &format!(
+            "DELETE FROM seaql_migrations WHERE version='{}'",
+            latest_migration_version()
+        ),
+        None,
+    )
     .await
     .unwrap();
     async fn history(db: &DatabaseConnection) -> Vec<String> {
@@ -1634,7 +1657,7 @@ async fn sqlite_encoded_open_mode_and_sqlite_like_user_table_are_not_ignored() {
     let failed = run_migration(&source, &explicit, &[]).await;
     assert!(!failed.status.success());
     assert!(!target_guard.path().join("database.db").exists());
-    db.execute_unprepared("CREATE TABLE sqliteNotes (id INTEGER PRIMARY KEY)")
+    db.execute_unprepared_sql("CREATE TABLE sqliteNotes (id INTEGER PRIMARY KEY)", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -1689,10 +1712,13 @@ async fn mysql_rejects_overlength_values_without_advancing_the_batch() {
     let (_guard, source) = temp_sqlite_url("migration-mysql-truncation");
     let source_db = seed_database(&source, 1).await;
     source_db
-        .execute_unprepared(&format!(
-            "UPDATE auth_session_extras SET user_agent='{}'",
-            "x".repeat(513)
-        ))
+        .execute_unprepared_sql(
+            &format!(
+                "UPDATE auth_session_extras SET user_agent='{}'",
+                "x".repeat(513)
+            ),
+            None,
+        )
         .await
         .unwrap();
     let target = common::database::mysql_test_database_url().await;
@@ -1721,20 +1747,26 @@ async fn mysql_rejects_overlength_values_without_advancing_the_batch() {
     // MySQL only warns when truncating excess trailing spaces even in strict
     // mode. The diagnostic guard must roll this case back as well.
     source_db
-        .execute_unprepared(&format!(
-            "UPDATE auth_session_extras SET user_agent='{}  '",
-            "x".repeat(511)
-        ))
+        .execute_unprepared_sql(
+            &format!(
+                "UPDATE auth_session_extras SET user_agent='{}  '",
+                "x".repeat(511)
+            ),
+            None,
+        )
         .await
         .unwrap();
     let warning = run_migration(&source, &target, &[]).await;
     assert!(!warning.status.success());
     assert!(String::from_utf8_lossy(&warning.stderr).contains("MySQL reported warnings"));
     source_db
-        .execute_unprepared(&format!(
-            "UPDATE auth_session_extras SET user_agent='{}'",
-            "x".repeat(512)
-        ))
+        .execute_unprepared_sql(
+            &format!(
+                "UPDATE auth_session_extras SET user_agent='{}'",
+                "x".repeat(512)
+            ),
+            None,
+        )
         .await
         .unwrap();
     source_db.close().await.unwrap();
@@ -1759,17 +1791,19 @@ async fn postgres_nonowner_verification_checks_every_foreign_key() {
     let initial = assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
     let role = format!("migration_reader_{}", uuid::Uuid::new_v4().simple());
-    db.execute_unprepared(&format!(
-        "CREATE ROLE {role} LOGIN PASSWORD 'migration-reader-test-only'"
-    ))
+    db.execute_unprepared_sql(
+        &format!("CREATE ROLE {role} LOGIN PASSWORD 'migration-reader-test-only'"),
+        None,
+    )
     .await
     .unwrap();
-    db.execute_unprepared(&format!("GRANT USAGE ON SCHEMA public TO {role}"))
+    db.execute_unprepared_sql(&format!("GRANT USAGE ON SCHEMA public TO {role}"), None)
         .await
         .unwrap();
-    db.execute_unprepared(&format!(
-        "GRANT SELECT ON ALL TABLES IN SCHEMA public TO {role}"
-    ))
+    db.execute_unprepared_sql(
+        &format!("GRANT SELECT ON ALL TABLES IN SCHEMA public TO {role}"),
+        None,
+    )
     .await
     .unwrap();
     let mut reader = url::Url::parse(&target).unwrap();
@@ -1798,10 +1832,10 @@ async fn postgres_nonowner_verification_checks_every_foreign_key() {
     let (_copy_guard, copy_target) = temp_sqlite_url("migration-pg-select-only-source");
     assert_ready_report(&run_migration(reader.as_str(), &copy_target, &[]).await);
     assert_migrated_product_rows(&copy_target, 1).await;
-    db.execute_unprepared(&format!("DROP OWNED BY {role}"))
+    db.execute_unprepared_sql(&format!("DROP OWNED BY {role}"), None)
         .await
         .unwrap();
-    db.execute_unprepared(&format!("DROP ROLE {role}"))
+    db.execute_unprepared_sql(&format!("DROP ROLE {role}"), None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -1814,17 +1848,21 @@ async fn mysql_timestamp_precision_zero_rejects_fractional_values() {
     let target = common::database::mysql_test_database_url().await;
     let target_db = migrated_database(&target).await;
     target_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "ALTER TABLE aster_forge_auth_accounts MODIFY created_at DATETIME(0) NOT NULL",
+            None,
         )
         .await
         .unwrap();
     let failed = run_migration(&source, &target, &[]).await;
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("timestamp precision"));
-    db.execute_unprepared("UPDATE aster_forge_auth_accounts SET created_at='2026-11-28T01:02:03Z'")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "UPDATE aster_forge_auth_accounts SET created_at='2026-11-28T01:02:03Z'",
+        None,
+    )
+    .await
+    .unwrap();
     db.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     target_db.close().await.unwrap();
@@ -1837,7 +1875,7 @@ async fn verification_rejects_replaced_foreign_key_with_unchanged_count() {
     seed_database(&source, 1).await.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+    db.execute_unprepared_sql("PRAGMA foreign_keys=OFF", None)
         .await
         .unwrap();
     let definition: String = db.query_one_raw(Statement::from_string(db.get_database_backend(), "SELECT sql FROM sqlite_master WHERE type='table' AND name='minecraft_profile_textures'")).await.unwrap().unwrap().try_get_by_index(0).unwrap();
@@ -1846,7 +1884,7 @@ async fn verification_rejects_replaced_foreign_key_with_unchanged_count() {
         "REFERENCES \"aster_forge_auth_accounts\"",
     );
     assert_ne!(definition, changed);
-    db.execute_unprepared("PRAGMA writable_schema=ON")
+    db.execute_unprepared_sql("PRAGMA writable_schema=ON", None)
         .await
         .unwrap();
     db.execute_raw(Statement::from_sql_and_values(
@@ -1856,7 +1894,7 @@ async fn verification_rejects_replaced_foreign_key_with_unchanged_count() {
     ))
     .await
     .unwrap();
-    db.execute_unprepared("PRAGMA writable_schema=OFF")
+    db.execute_unprepared_sql("PRAGMA writable_schema=OFF", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -1900,7 +1938,7 @@ async fn verification_reports_a_dropped_username_index_as_a_missing_unique_const
     seed_database(&source, 1).await.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
+    db.execute_unprepared_sql("DROP INDEX idx_aster_forge_auth_accounts_username", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -1937,10 +1975,13 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
     assert!(!failed.status.success());
     let target_db = Database::connect(&target).await.unwrap();
     target_db
-        .execute_unprepared(&format!(
-            "DELETE FROM seaql_migrations WHERE version='{}'",
-            latest_migration_version()
-        ))
+        .execute_unprepared_sql(
+            &format!(
+                "DELETE FROM seaql_migrations WHERE version='{}'",
+                latest_migration_version()
+            ),
+            None,
+        )
         .await
         .unwrap();
     let before: i64 = target_db
@@ -1955,8 +1996,9 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
         .unwrap();
     let schema = sqlite_schema_snapshot(&target_db).await;
     source_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "ALTER TABLE aster_forge_auth_accounts ADD COLUMN new_source_column TEXT",
+            None,
         )
         .await
         .unwrap();
@@ -1997,26 +2039,34 @@ async fn changed_resume_plan_fails_before_target_schema_updates() {
 async fn json_numbers_larger_than_u64_survive_sqlite_to_postgres() {
     let (_guard, source) = temp_sqlite_url("migration-json-precision-source");
     let db = seed_database(&source, 1).await;
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE external_auth_providers RENAME COLUMN options TO old_options",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared("ALTER TABLE external_auth_providers ADD COLUMN options JSON")
-        .await
-        .unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
+        "ALTER TABLE external_auth_providers ADD COLUMN options JSON",
+        None,
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared_sql(
         "UPDATE external_auth_providers SET options='{\"n\":18446744073709551617}'",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared("ALTER TABLE external_auth_providers DROP COLUMN old_options")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "ALTER TABLE external_auth_providers DROP COLUMN old_options",
+        None,
+    )
+    .await
+    .unwrap();
     db.close().await.unwrap();
     let target = common::database::postgres_test_database_url().await;
     let target_db = migrated_database(&target).await;
-    target_db.execute_unprepared("ALTER TABLE external_auth_providers ALTER COLUMN options TYPE jsonb USING options::jsonb").await.unwrap();
+    target_db.execute_unprepared_sql("ALTER TABLE external_auth_providers ALTER COLUMN options TYPE jsonb USING options::jsonb", None).await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let value: String = target_db
         .query_one_raw(Statement::from_string(
@@ -2029,7 +2079,7 @@ async fn json_numbers_larger_than_u64_survive_sqlite_to_postgres() {
         .try_get_by_index(0)
         .unwrap();
     assert_eq!(value, "18446744073709551617");
-    target_db.execute_unprepared("UPDATE external_auth_providers SET options='{\"$serde_json::private::Number\":\"1.0\"}'::jsonb").await.unwrap();
+    target_db.execute_unprepared_sql("UPDATE external_auth_providers SET options='{\"$serde_json::private::Number\":\"1.0\"}'::jsonb", None).await.unwrap();
     let (_marker_guard, marker_target) = temp_sqlite_url("migration-json-marker-target");
     assert_ready_report(&run_migration(&target, &marker_target, &[]).await);
     let marker_db = Database::connect(&marker_target).await.unwrap();
@@ -2056,7 +2106,7 @@ async fn verification_rejects_missing_ordinary_unique_constraint() {
     seed_database(&source, 1).await.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
+    db.execute_unprepared_sql("DROP INDEX idx_aster_forge_auth_accounts_username", None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -2107,20 +2157,20 @@ async fn altered_expression_index_and_partial_unique_index_are_rejected() {
         "json",
     ];
     for suffix in [", id)", ") WHERE deleted_at IS NOT NULL"] {
-        db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
+        db.execute_unprepared_sql("DROP INDEX idx_aster_forge_auth_accounts_username", None)
             .await
             .unwrap();
-        db.execute_unprepared(&format!("CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts (username,(CASE WHEN deleted_at IS NULL THEN 1 ELSE NULL END){suffix}")).await.unwrap();
+        db.execute_unprepared_sql(&format!("CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts (username,(CASE WHEN deleted_at IS NULL THEN 1 ELSE NULL END){suffix}"), None).await.unwrap();
         let output = run_cli(&args, &[]);
         assert!(!output.status.success());
         // A required index altered into an expression or partial index no longer matches.
         assert!(String::from_utf8_lossy(&output.stderr).contains("unique index"));
     }
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
+    db.execute_unprepared_sql("DROP INDEX idx_aster_forge_auth_accounts_username", None)
         .await
         .unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts (username)").await.unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON aster_forge_auth_accounts(username) WHERE deleted_at IS NULL").await.unwrap();
+    db.execute_unprepared_sql("CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts (username)", None).await.unwrap();
+    db.execute_unprepared_sql("CREATE UNIQUE INDEX fixture_partial_unique ON aster_forge_auth_accounts(username) WHERE deleted_at IS NULL", None).await.unwrap();
     let output = run_cli(&args, &[]);
     assert!(!output.status.success());
     assert!(
@@ -2136,7 +2186,7 @@ async fn postgres_partial_unique_index_is_rejected_without_counting_consumed_row
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("CREATE UNIQUE INDEX fixture_partial_unique ON aster_forge_auth_accounts(username) WHERE deleted_at IS NULL").await.unwrap();
+    db.execute_unprepared_sql("CREATE UNIQUE INDEX fixture_partial_unique ON aster_forge_auth_accounts(username) WHERE deleted_at IS NULL", None).await.unwrap();
     let output = run_cli(
         &[
             "database-migrate",
@@ -2164,11 +2214,11 @@ async fn postgres_unique_include_columns_do_not_change_key_but_invalid_indexes_d
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("DROP INDEX idx_aster_forge_auth_accounts_username")
+    db.execute_unprepared_sql("DROP INDEX idx_aster_forge_auth_accounts_username", None)
         .await
         .unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts(username) INCLUDE(email)",
+    db.execute_unprepared_sql(
+        "CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts(username) INCLUDE(email)", None
     )
     .await
     .unwrap();
@@ -2183,7 +2233,7 @@ async fn postgres_unique_include_columns_do_not_change_key_but_invalid_indexes_d
         "json",
     ];
     assert_ready_report(&run_cli(&args, &[]));
-    db.execute_unprepared("UPDATE pg_index SET indisvalid=false WHERE indexrelid='idx_aster_forge_auth_accounts_username'::regclass").await.unwrap();
+    db.execute_unprepared_sql("UPDATE pg_index SET indisvalid=false WHERE indexrelid='idx_aster_forge_auth_accounts_username'::regclass", None).await.unwrap();
     let output = run_cli(&args, &[]);
     assert!(
         output.status.success(),
@@ -2206,8 +2256,9 @@ async fn postgres_target_refuses_submicrosecond_loss_and_exact_decimal_sources()
     let (_guard, source) = temp_sqlite_url("migration-pg-nanoseconds-source");
     let source_db = seed_database(&source, 1).await;
     source_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "UPDATE aster_forge_auth_accounts SET created_at='2026-11-28T01:02:03.123456789Z'",
+            None,
         )
         .await
         .unwrap();
@@ -2216,8 +2267,9 @@ async fn postgres_target_refuses_submicrosecond_loss_and_exact_decimal_sources()
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("timestamp precision"));
     source_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "UPDATE aster_forge_auth_accounts SET created_at='2026-11-28T01:02:03.123456Z'",
+            None,
         )
         .await
         .unwrap();
@@ -2225,8 +2277,9 @@ async fn postgres_target_refuses_submicrosecond_loss_and_exact_decimal_sources()
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let target_db = Database::connect(&target).await.unwrap();
     target_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "ALTER TABLE account_profiles ALTER COLUMN avatar_version TYPE NUMERIC(20,0)",
+            None,
         )
         .await
         .unwrap();
@@ -2295,10 +2348,10 @@ async fn superseded_zero_progress_checkpoint_does_not_block_current_verification
     // The old attempt remains blocked even with nonconflicting user IDs.
     let source_db = Database::connect(&source).await.unwrap();
     source_db
-        .execute_unprepared("PRAGMA foreign_keys=OFF")
+        .execute_unprepared_sql("PRAGMA foreign_keys=OFF", None)
         .await
         .unwrap();
-    source_db.execute_unprepared("UPDATE aster_forge_auth_accounts SET id=99, public_id='00000000009940008000000000000099', username='stale-user', email='stale@example.test'").await.unwrap();
+    source_db.execute_unprepared_sql("UPDATE aster_forge_auth_accounts SET id=99, public_id='00000000009940008000000000000099', username='stale-user', email='stale@example.test'", None).await.unwrap();
     source_db.close().await.unwrap();
     let target_db = Database::connect(&target).await.unwrap();
     let before = table_snapshot(&target_db, "aster_forge_auth_accounts").await;
@@ -2341,14 +2394,15 @@ async fn mysql_prefix_and_mixed_function_unique_indexes_are_rejected() {
             "custom expression unique indexes are unsupported",
         ),
     ] {
-        db.execute_unprepared(
+        db.execute_unprepared_sql(
             "DROP INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts",
+            None,
         )
         .await
         .unwrap();
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "CREATE UNIQUE INDEX idx_aster_forge_auth_accounts_username ON aster_forge_auth_accounts ({definition})"
-        ))
+        ), None)
         .await
         .unwrap();
         let output = run_cli(
@@ -2381,8 +2435,8 @@ async fn postgres_custom_expression_unique_index_is_explicitly_rejected() {
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX fixture_expression_unique ON aster_forge_auth_accounts (LOWER(username))",
+    db.execute_unprepared_sql(
+        "CREATE UNIQUE INDEX fixture_expression_unique ON aster_forge_auth_accounts (LOWER(username))", None
     )
     .await
     .unwrap();
@@ -2440,8 +2494,8 @@ async fn sqlite_custom_expression_unique_index_is_explicitly_rejected() {
     let report: Value = serde_json::from_slice(&control.stdout).unwrap();
     assert_eq!(report["data"]["ready_to_cutover"], true, "{report}");
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX fixture_expression_unique ON aster_forge_auth_accounts (LOWER(username))",
+    db.execute_unprepared_sql(
+        "CREATE UNIQUE INDEX fixture_expression_unique ON aster_forge_auth_accounts (LOWER(username))", None
     )
     .await
     .unwrap();
@@ -2465,12 +2519,13 @@ async fn verification_rejects_changed_foreign_key_actions() {
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_account",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE SET NULL ON UPDATE SET NULL").await.unwrap();
+    db.execute_unprepared_sql("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE SET NULL ON UPDATE SET NULL", None).await.unwrap();
     let output = run_cli(
         &[
             "database-migrate",
@@ -2514,12 +2569,13 @@ async fn mysql_cross_database_foreign_keys_are_explicitly_rejected() {
         .trim_start_matches('/')
         .to_owned();
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE account_profiles DROP FOREIGN KEY fk_account_profiles_account",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id) REFERENCES `{legacy_name}`.aster_forge_auth_accounts(id) ON DELETE CASCADE ON UPDATE CASCADE")).await.unwrap();
+    db.execute_unprepared_sql(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id) REFERENCES `{legacy_name}`.aster_forge_auth_accounts(id) ON DELETE CASCADE ON UPDATE CASCADE"), None).await.unwrap();
     let output = run_cli(
         &[
             "database-migrate",
@@ -2538,8 +2594,9 @@ async fn mysql_cross_database_foreign_keys_are_explicitly_rejected() {
         String::from_utf8_lossy(&output.stderr)
             .contains("cross-database foreign keys are unsupported")
     );
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE account_profiles DROP FOREIGN KEY fk_account_profiles_account",
+        None,
     )
     .await
     .unwrap();
@@ -2553,14 +2610,16 @@ async fn mysql_json_refuses_numeric_rewrite_and_preserves_exact_integers() {
     let target = common::database::mysql_test_database_url().await;
     let target_db = migrated_database(&target).await;
     target_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "ALTER TABLE external_auth_providers MODIFY COLUMN options JSON NOT NULL",
+            None,
         )
         .await
         .unwrap();
     source_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "UPDATE external_auth_providers SET options='{\"n\":18446744073709551617}'",
+            None,
         )
         .await
         .unwrap();
@@ -2582,13 +2641,16 @@ async fn mysql_json_refuses_numeric_rewrite_and_preserves_exact_integers() {
         .unwrap();
     assert_eq!(row.try_get_by_index::<i64>(0).unwrap(), 0);
     source_db
-        .execute_unprepared("UPDATE external_auth_providers SET options='{\"n\":1,\"n\":2}'")
+        .execute_unprepared_sql(
+            "UPDATE external_auth_providers SET options='{\"n\":1,\"n\":2}'",
+            None,
+        )
         .await
         .unwrap();
     let duplicate = run_migration(&source, &target, &[]).await;
     assert!(!duplicate.status.success());
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("duplicate object members"));
-    source_db.execute_unprepared("UPDATE external_auth_providers SET options='{\"n\":18446744073709551615,\"ordinary\":42}'").await.unwrap();
+    source_db.execute_unprepared_sql("UPDATE external_auth_providers SET options='{\"n\":18446744073709551615,\"ordinary\":42}'", None).await.unwrap();
     source_db.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let row = target_db.query_one_raw(Statement::from_string(target_db.get_database_backend(),
@@ -2611,23 +2673,31 @@ async fn postgres_password_rotation_keeps_durable_resume_identity() {
     let first = format!("first-{}", uuid::Uuid::new_v4().simple());
     let second = format!("second-{}", uuid::Uuid::new_v4().simple());
     admin
-        .execute_unprepared(&format!("CREATE ROLE {role} LOGIN PASSWORD '{first}'"))
+        .execute_unprepared_sql(
+            &format!("CREATE ROLE {role} LOGIN PASSWORD '{first}'"),
+            None,
+        )
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!("GRANT USAGE,CREATE ON SCHEMA public TO {role}"))
+        .execute_unprepared_sql(
+            &format!("GRANT USAGE,CREATE ON SCHEMA public TO {role}"),
+            None,
+        )
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!(
-            "GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}"
-        ))
+        .execute_unprepared_sql(
+            &format!("GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}"),
+            None,
+        )
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!(
-            "GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}"
-        ))
+        .execute_unprepared_sql(
+            &format!("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}"),
+            None,
+        )
         .await
         .unwrap();
     let mut url = url::Url::parse(&target).unwrap();
@@ -2644,7 +2714,7 @@ async fn postgres_password_rotation_keeps_durable_resume_identity() {
     .await;
     assert!(!failure.status.success());
     admin
-        .execute_unprepared(&format!("ALTER ROLE {role} PASSWORD '{second}'"))
+        .execute_unprepared_sql(&format!("ALTER ROLE {role} PASSWORD '{second}'"), None)
         .await
         .unwrap();
     url.set_password(Some(&second)).unwrap();
@@ -2653,11 +2723,11 @@ async fn postgres_password_rotation_keeps_durable_resume_identity() {
     assert_eq!(report["data"]["resume"]["resumed"], true);
     assert_migrated_product_rows(&target, 2).await;
     admin
-        .execute_unprepared(&format!("DROP OWNED BY {role} CASCADE"))
+        .execute_unprepared_sql(&format!("DROP OWNED BY {role} CASCADE"), None)
         .await
         .unwrap();
     admin
-        .execute_unprepared(&format!("DROP ROLE {role}"))
+        .execute_unprepared_sql(&format!("DROP ROLE {role}"), None)
         .await
         .unwrap();
     admin.close().await.unwrap();
@@ -2670,8 +2740,8 @@ async fn postgres_unsupported_null_uniqueness_and_match_full_are_rejected() {
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX fixture_null_unique ON aster_forge_auth_accounts(pending_email) NULLS NOT DISTINCT",
+    db.execute_unprepared_sql(
+        "CREATE UNIQUE INDEX fixture_null_unique ON aster_forge_auth_accounts(pending_email) NULLS NOT DISTINCT", None
     )
     .await
     .unwrap();
@@ -2693,15 +2763,16 @@ async fn postgres_unsupported_null_uniqueness_and_match_full_are_rejected() {
     let output = verify();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("NULLS NOT DISTINCT"));
-    db.execute_unprepared("DROP INDEX fixture_null_unique")
+    db.execute_unprepared_sql("DROP INDEX fixture_null_unique", None)
         .await
         .unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "CREATE UNIQUE INDEX fixture_parent_pair ON aster_forge_auth_accounts(id,username)",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared("ALTER TABLE aster_forge_auth_accounts ADD CONSTRAINT fixture_match_full FOREIGN KEY(id,username) REFERENCES aster_forge_auth_accounts(id,username) MATCH FULL").await.unwrap();
+    db.execute_unprepared_sql("ALTER TABLE aster_forge_auth_accounts ADD CONSTRAINT fixture_match_full FOREIGN KEY(id,username) REFERENCES aster_forge_auth_accounts(id,username) MATCH FULL", None).await.unwrap();
     let output = verify();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("non-SIMPLE"));
@@ -2718,7 +2789,7 @@ async fn postgres_generated_columns_are_computed_by_the_target() {
     let source_db = Database::connect(&source).await.unwrap();
     let target_db = migrated_database(&target).await;
     for db in [&source_db, &target_db] {
-        db.execute_unprepared("ALTER TABLE aster_forge_auth_accounts ADD COLUMN fixture_generated BIGINT GENERATED ALWAYS AS (id*2) STORED").await.unwrap();
+        db.execute_unprepared_sql("ALTER TABLE aster_forge_auth_accounts ADD COLUMN fixture_generated BIGINT GENERATED ALWAYS AS (id*2) STORED", None).await.unwrap();
     }
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let value = target_db
@@ -2741,8 +2812,8 @@ async fn mysql_same_named_unique_index_on_another_table_is_not_skipped() {
     let target = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
-        "CREATE UNIQUE INDEX idx_minecraft_profiles_name_unique ON aster_forge_auth_accounts(password_hash)",
+    db.execute_unprepared_sql(
+        "CREATE UNIQUE INDEX idx_minecraft_profiles_name_unique ON aster_forge_auth_accounts(password_hash)", None
     )
     .await
     .unwrap();
@@ -2781,18 +2852,24 @@ async fn sqlite_nullable_declared_primary_key_is_rejected_before_target_writes()
     let (_guard, source) = temp_sqlite_url("migration-null-primary-key");
     let (_target_guard, target) = temp_sqlite_url("migration-null-primary-target");
     let db = seed_database(&source, 1).await;
-    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+    db.execute_unprepared_sql("PRAGMA foreign_keys=OFF", None)
         .await
         .unwrap();
-    db.execute_unprepared("DROP TABLE user_operator_scopes")
+    db.execute_unprepared_sql("DROP TABLE user_operator_scopes", None)
         .await
         .unwrap();
-    db.execute_unprepared("CREATE TABLE user_operator_scopes (id TEXT PRIMARY KEY, value TEXT)")
-        .await
-        .unwrap();
-    db.execute_unprepared("INSERT INTO user_operator_scopes VALUES (NULL,'a'),(NULL,'b')")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "CREATE TABLE user_operator_scopes (id TEXT PRIMARY KEY, value TEXT)",
+        None,
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared_sql(
+        "INSERT INTO user_operator_scopes VALUES (NULL,'a'),(NULL,'b')",
+        None,
+    )
+    .await
+    .unwrap();
     db.close().await.unwrap();
     let output = run_migration(&source, &target, &[]).await;
     assert!(!output.status.success());
@@ -2825,9 +2902,10 @@ async fn invalid_boolean_values_roll_back_the_batch_on_sqlite_and_mysql_sources(
             vec!["-1", "2", "127"]
         };
         for invalid in invalid_values {
-            db.execute_unprepared(&format!(
-                "UPDATE aster_forge_auth_accounts SET must_change_password={invalid}"
-            ))
+            db.execute_unprepared_sql(
+                &format!("UPDATE aster_forge_auth_accounts SET must_change_password={invalid}"),
+                None,
+            )
             .await
             .unwrap();
             let output = run_migration(url, &target, &[]).await;
@@ -2851,9 +2929,12 @@ async fn invalid_boolean_values_roll_back_the_batch_on_sqlite_and_mysql_sources(
             assert_eq!(count, 0);
             target_db.close().await.unwrap();
         }
-        db.execute_unprepared("UPDATE aster_forge_auth_accounts SET must_change_password=1")
-            .await
-            .unwrap();
+        db.execute_unprepared_sql(
+            "UPDATE aster_forge_auth_accounts SET must_change_password=1",
+            None,
+        )
+        .await
+        .unwrap();
         assert_ready_report(&run_migration(url, &target, &[]).await);
         let target_db = Database::connect(&target).await.unwrap();
         let value: i64 = target_db
@@ -2934,12 +3015,13 @@ async fn postgres_resume_binds_role_selected_schema_and_allows_password_rotation
     ];
     let mut urls = Vec::new();
     for role in &roles {
-        db.execute_unprepared(&format!(
-            "CREATE ROLE {role} LOGIN PASSWORD 'schema-test-only'"
-        ))
+        db.execute_unprepared_sql(
+            &format!("CREATE ROLE {role} LOGIN PASSWORD 'schema-test-only'"),
+            None,
+        )
         .await
         .unwrap();
-        db.execute_unprepared(&format!("CREATE SCHEMA {role} AUTHORIZATION {role}"))
+        db.execute_unprepared_sql(&format!("CREATE SCHEMA {role} AUTHORIZATION {role}"), None)
             .await
             .unwrap();
         let mut url = url::Url::parse(&source).unwrap();
@@ -2962,10 +3044,13 @@ async fn postgres_resume_binds_role_selected_schema_and_allows_password_rotation
     let output = run_migration(urls[1].as_str(), &target, &[]).await;
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("must be empty"));
-    db.execute_unprepared(&format!(
-        "ALTER ROLE {} PASSWORD 'schema-rotated-test-only'",
-        roles[0]
-    ))
+    db.execute_unprepared_sql(
+        &format!(
+            "ALTER ROLE {} PASSWORD 'schema-rotated-test-only'",
+            roles[0]
+        ),
+        None,
+    )
     .await
     .unwrap();
     urls[0]
@@ -2975,13 +3060,13 @@ async fn postgres_resume_binds_role_selected_schema_and_allows_password_rotation
     assert_eq!(report["data"]["resume"]["resumed"], true);
     assert_migrated_product_rows(&target, 2).await;
     for role in roles {
-        db.execute_unprepared(&format!("DROP SCHEMA {role} CASCADE"))
+        db.execute_unprepared_sql(&format!("DROP SCHEMA {role} CASCADE"), None)
             .await
             .unwrap();
-        db.execute_unprepared(&format!("DROP OWNED BY {role}"))
+        db.execute_unprepared_sql(&format!("DROP OWNED BY {role}"), None)
             .await
             .unwrap();
-        db.execute_unprepared(&format!("DROP ROLE {role}"))
+        db.execute_unprepared_sql(&format!("DROP ROLE {role}"), None)
             .await
             .unwrap();
     }
@@ -2995,7 +3080,7 @@ async fn postgres_row_security_cannot_hide_target_rows_from_verification() {
     let target = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     source_db
-        .execute_unprepared("DELETE FROM account_profiles WHERE id=2")
+        .execute_unprepared_sql("DELETE FROM account_profiles WHERE id=2", None)
         .await
         .unwrap();
     source_db.close().await.unwrap();
@@ -3010,7 +3095,7 @@ async fn postgres_row_security_cannot_hide_target_rows_from_verification() {
             "CREATE POLICY migration_visible_user ON aster_forge_auth_accounts TO {role} USING (id=1)"
         ),
     ] {
-        db.execute_unprepared(&sql).await.unwrap();
+        db.execute_unprepared_sql(&sql, None).await.unwrap();
     }
     let mut reader = url::Url::parse(&target).unwrap();
     reader.set_username(&role).unwrap();
@@ -3038,13 +3123,16 @@ async fn postgres_row_security_cannot_hide_target_rows_from_verification() {
             .status
             .success()
     );
-    db.execute_unprepared("DROP POLICY migration_visible_user ON aster_forge_auth_accounts")
+    db.execute_unprepared_sql(
+        "DROP POLICY migration_visible_user ON aster_forge_auth_accounts",
+        None,
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared_sql(&format!("DROP OWNED BY {role}"), None)
         .await
         .unwrap();
-    db.execute_unprepared(&format!("DROP OWNED BY {role}"))
-        .await
-        .unwrap();
-    db.execute_unprepared(&format!("DROP ROLE {role}"))
+    db.execute_unprepared_sql(&format!("DROP ROLE {role}"), None)
         .await
         .unwrap();
     db.close().await.unwrap();
@@ -3062,14 +3150,14 @@ async fn postgres_verification_cannot_reuse_one_foreign_key_for_two_source_keys(
     let source_db = Database::connect(&source).await.unwrap();
     let target_db = Database::connect(&target).await.unwrap();
     source_db
-        .execute_unprepared(
-            "ALTER TABLE account_profiles ADD CONSTRAINT fixture_duplicate_fk FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE CASCADE",
+        .execute_unprepared_sql(
+            "ALTER TABLE account_profiles ADD CONSTRAINT fixture_duplicate_fk FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE CASCADE", None
         )
         .await
         .unwrap();
     target_db
-        .execute_unprepared(
-            "ALTER TABLE account_profiles ADD CONSTRAINT fixture_other_fk FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE RESTRICT",
+        .execute_unprepared_sql(
+            "ALTER TABLE account_profiles ADD CONSTRAINT fixture_other_fk FOREIGN KEY(id) REFERENCES aster_forge_auth_accounts(id) ON DELETE RESTRICT", None
         )
         .await
         .unwrap();
@@ -3186,16 +3274,25 @@ async fn postgres_nan_cannot_silently_become_sqlite_null() {
     let source = common::database::postgres_test_database_url().await;
     assert_ready_report(&run_migration(&fixture, &source, &[]).await);
     let db = Database::connect(&source).await.unwrap();
-    db.execute_unprepared("ALTER TABLE account_profiles ADD COLUMN fixture_value DOUBLE PRECISION")
-        .await
-        .unwrap();
-    db.execute_unprepared("UPDATE account_profiles SET fixture_value='NaN'::float8")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "ALTER TABLE account_profiles ADD COLUMN fixture_value DOUBLE PRECISION",
+        None,
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared_sql(
+        "UPDATE account_profiles SET fixture_value='NaN'::float8",
+        None,
+    )
+    .await
+    .unwrap();
     let (_target_guard, target) = temp_sqlite_url("migration-nan-target");
     let target_db = migrated_database(&target).await;
     target_db
-        .execute_unprepared("ALTER TABLE account_profiles ADD COLUMN fixture_value REAL")
+        .execute_unprepared_sql(
+            "ALTER TABLE account_profiles ADD COLUMN fixture_value REAL",
+            None,
+        )
         .await
         .unwrap();
     let output = run_migration(&source, &target, &[]).await;
@@ -3223,9 +3320,12 @@ async fn postgres_nan_cannot_silently_become_sqlite_null() {
         .try_get_by_index(0)
         .unwrap();
     assert_eq!(offset, 0);
-    db.execute_unprepared("UPDATE account_profiles SET fixture_value='Infinity'::float8")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "UPDATE account_profiles SET fixture_value='Infinity'::float8",
+        None,
+    )
+    .await
+    .unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let value: f64 = target_db
         .query_one_raw(Statement::from_string(
@@ -3294,9 +3394,12 @@ async fn verify_only_blocks_missing_required_columns_in_json_and_human_reports()
     seed_database(&source, 1).await.close().await.unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("ALTER TABLE aster_forge_auth_accounts DROP COLUMN password_hash")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "ALTER TABLE aster_forge_auth_accounts DROP COLUMN password_hash",
+        None,
+    )
+    .await
+    .unwrap();
     db.close().await.unwrap();
     for format in ["json", "human"] {
         let output = run_cli(
@@ -3357,15 +3460,17 @@ async fn postgres_jsonb_refuses_nested_duplicate_members_but_json_preserves_them
     let (_guard, source) = temp_sqlite_url("migration-jsonb-duplicates");
     let source_db = seed_database(&source, 1).await;
     source_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "UPDATE external_auth_providers SET options='{\"nested\":[{\"n\":1,\"n\":2}]}'",
+            None,
         )
         .await
         .unwrap();
     let target = common::database::postgres_test_database_url().await;
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE external_auth_providers ALTER COLUMN options TYPE jsonb USING options::jsonb",
+        None,
     )
     .await
     .unwrap();
@@ -3381,8 +3486,9 @@ async fn postgres_jsonb_refuses_nested_duplicate_members_but_json_preserves_them
         .unwrap()
         .unwrap();
     assert_eq!(count.try_get_by_index::<i64>(0).unwrap(), 0);
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "ALTER TABLE external_auth_providers ALTER COLUMN options TYPE json USING options::json",
+        None,
     )
     .await
     .unwrap();
@@ -3410,42 +3516,48 @@ async fn mysql_unsigned_boolean_rejects_non_boolean_values_and_preserves_null_ze
     let source = common::database::mysql_test_database_url().await;
     assert_ready_report(&run_migration(&seed, &source, &[]).await);
     let db = Database::connect(&source).await.unwrap();
-    db.execute_unprepared(
-        "ALTER TABLE aster_forge_auth_accounts MODIFY COLUMN must_change_password TINYINT(1) UNSIGNED NULL",
+    db.execute_unprepared_sql(
+        "ALTER TABLE aster_forge_auth_accounts MODIFY COLUMN must_change_password TINYINT(1) UNSIGNED NULL", None
     )
     .await
     .unwrap();
     let (_target_guard, target) = temp_sqlite_url("migration-unsigned-bool-target");
     for invalid in ["2", "255"] {
-        db.execute_unprepared(&format!(
-            "UPDATE aster_forge_auth_accounts SET must_change_password={invalid}"
-        ))
+        db.execute_unprepared_sql(
+            &format!("UPDATE aster_forge_auth_accounts SET must_change_password={invalid}"),
+            None,
+        )
         .await
         .unwrap();
         let failed = run_migration(&source, &target, &[]).await;
         assert!(!failed.status.success());
         assert!(String::from_utf8_lossy(&failed.stderr).contains("boolean must be 0, 1, or NULL"));
     }
-    db.execute_unprepared(
-        "UPDATE aster_forge_auth_accounts SET must_change_password=CASE id WHEN 1 THEN NULL WHEN 2 THEN 0 ELSE 1 END",
+    db.execute_unprepared_sql(
+        "UPDATE aster_forge_auth_accounts SET must_change_password=CASE id WHEN 1 THEN NULL WHEN 2 THEN 0 ELSE 1 END", None
     )
     .await
     .unwrap();
     let target_db = Database::connect(&target).await.unwrap();
     target_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "ALTER TABLE aster_forge_auth_accounts RENAME COLUMN must_change_password TO old_bool",
+            None,
         )
         .await
         .unwrap();
     target_db
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "ALTER TABLE aster_forge_auth_accounts ADD COLUMN must_change_password BOOLEAN NULL",
+            None,
         )
         .await
         .unwrap();
     target_db
-        .execute_unprepared("ALTER TABLE aster_forge_auth_accounts DROP COLUMN old_bool")
+        .execute_unprepared_sql(
+            "ALTER TABLE aster_forge_auth_accounts DROP COLUMN old_bool",
+            None,
+        )
         .await
         .unwrap();
     assert_ready_report(&run_migration(&source, &target, &[]).await);
@@ -3482,7 +3594,7 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
             "ALTER TABLE account_profiles ADD COLUMN fixture_child_version BIGINT DEFAULT 1",
             "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_account",
         ] {
-            db.execute_unprepared(sql).await.unwrap();
+            db.execute_unprepared_sql(sql, None).await.unwrap();
         }
     }
     for (source_action, target_action, ready) in [
@@ -3492,7 +3604,7 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
         ("SET NULL(id)", "SET NULL(id)", true),
     ] {
         for (db, action) in [(&source_db, source_action), (&target_db, target_action)] {
-            db.execute_unprepared(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id,fixture_child_version) REFERENCES aster_forge_auth_accounts(id,session_version) ON DELETE {action}")).await.unwrap();
+            db.execute_unprepared_sql(&format!("ALTER TABLE account_profiles ADD CONSTRAINT fk_account_profiles_account FOREIGN KEY(id,fixture_child_version) REFERENCES aster_forge_auth_accounts(id,session_version) ON DELETE {action}"), None).await.unwrap();
         }
         let output = run_cli(
             &[
@@ -3526,8 +3638,9 @@ async fn postgres_foreign_key_delete_column_sets_must_match() {
             "{report}"
         );
         for db in [&source_db, &target_db] {
-            db.execute_unprepared(
+            db.execute_unprepared_sql(
                 "ALTER TABLE account_profiles DROP CONSTRAINT fk_account_profiles_account",
+                None,
             )
             .await
             .unwrap();
@@ -3563,7 +3676,7 @@ async fn mysql_same_backend_verification_detects_changed_unique_key_collation() 
     };
     assert_ready_report(&verify());
     let db = Database::connect(&target).await.unwrap();
-    db.execute_unprepared("ALTER TABLE aster_forge_auth_accounts MODIFY COLUMN username VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs NOT NULL").await.unwrap();
+    db.execute_unprepared_sql("ALTER TABLE aster_forge_auth_accounts MODIFY COLUMN username VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs NOT NULL", None).await.unwrap();
     let output = verify();
     assert!(
         output.status.success(),

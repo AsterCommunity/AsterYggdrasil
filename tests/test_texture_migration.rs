@@ -3,6 +3,7 @@
 #[macro_use]
 mod common;
 
+use aster_forge_db::ExecuteSql as _;
 use aster_yggdrasil_migration::{Migrator, MigratorTrait, SchemaManager};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 
@@ -73,9 +74,12 @@ async fn assert_wardrobe_fingerprints(db: &DatabaseConnection) {
     );
     // The index enforces the invariant for new rows on every backend.
     assert!(
-        db.execute_unprepared(&format!(
-            "UPDATE wardrobe_items SET fingerprint = 'skin:default:{hash}' WHERE texture_id = 2"
-        ))
+        db.execute_unprepared_sql(
+            &format!(
+                "UPDATE wardrobe_items SET fingerprint = 'skin:default:{hash}' WHERE texture_id = 2"
+            ),
+            None
+        )
         .await
         .is_err()
     );
@@ -88,32 +92,32 @@ async fn exercise_upgrade(url: &str) {
         .min_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
     migrate_before(&db, TEXTURE_MIGRATION).await;
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "INSERT INTO users (id,public_uuid,username,email,password_hash,role,status,must_change_password,session_version,created_at,updated_at) VALUES
          (1,'00000000000040008000000000000001','owner','owner@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00'),
-         (2,'00000000000040008000000000000002','reporter','reporter@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00')",
+         (2,'00000000000040008000000000000002','reporter','reporter@example.test','hash','user','active',FALSE,1,'2026-11-01 00:00:00','2026-11-01 00:00:00')", None
     ).await.unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "INSERT INTO minecraft_profiles (id,user_id,uuid,name,texture_model,uploadable_textures,created_at,updated_at)
-         VALUES (1,1,'11111111111111111111111111111111','Migrated','default','skin,cape','2026-11-01 00:00:00','2026-11-01 00:00:00')",
+         VALUES (1,1,'11111111111111111111111111111111','Migrated','default','skin,cape','2026-11-01 00:00:00','2026-11-01 00:00:00')", None
     ).await.unwrap();
     for (id, status, wardrobe) in [
         (1, "published", "TRUE"),
         (2, "rejected", "TRUE"),
         (3, "private", "FALSE"),
     ] {
-        db.execute_unprepared(&format!(
+        db.execute_unprepared_sql(&format!(
             "INSERT INTO minecraft_textures (id,user_id,texture_type,hash,storage_key,mime_type,file_size,width,height,texture_model,visibility,is_wardrobe_item,library_status,library_submitted_at,library_reviewed_at,created_at,updated_at)
              VALUES ({id},1,'skin','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','aa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png','image/png',10,64,64,'default','public',{wardrobe},'{status}','2026-11-01 00:00:00','2026-11-02 00:00:00','2026-11-01 00:00:00','2026-11-02 00:00:00')"
-        )).await.unwrap();
+        ), None).await.unwrap();
     }
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "INSERT INTO minecraft_profile_textures (profile_id,texture_id,texture_type,created_at,updated_at)
-         VALUES (1,2,'skin','2026-11-01 00:00:00','2026-11-01 00:00:00')",
+         VALUES (1,2,'skin','2026-11-01 00:00:00','2026-11-01 00:00:00')", None
     ).await.unwrap();
-    db.execute_unprepared(
+    db.execute_unprepared_sql(
         "INSERT INTO minecraft_texture_reports (texture_id,reporter_user_id,reason,status,created_at,updated_at)
-         VALUES (1,2,'other','pending','2026-11-03 00:00:00','2026-11-03 00:00:00')",
+         VALUES (1,2,'other','pending','2026-11-03 00:00:00','2026-11-03 00:00:00')", None
     ).await.unwrap();
 
     aster_yggdrasil_migration::Migrator::run(
@@ -156,7 +160,7 @@ async fn exercise_upgrade(url: &str) {
     // NO ACTION must preserve the live-asset protection on every backend,
     // including the schema used by offline cross-database copies.
     assert!(
-        db.execute_unprepared("DELETE FROM minecraft_texture_blobs")
+        db.execute_unprepared_sql("DELETE FROM minecraft_texture_blobs", None)
             .await
             .is_err()
     );
@@ -334,8 +338,9 @@ async fn exercise_migration_lock_contention(url: &str) {
     .await
     .unwrap();
     database
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "INSERT INTO seaql_migrations (version, applied_at) VALUES ('unknown', 1)",
+            None,
         )
         .await
         .unwrap();
@@ -352,7 +357,7 @@ async fn exercise_migration_lock_contention(url: &str) {
     .unwrap_err();
     assert!(error.to_string().contains("unknown"));
     database
-        .execute_unprepared("DELETE FROM seaql_migrations WHERE version='unknown'")
+        .execute_unprepared_sql("DELETE FROM seaql_migrations WHERE version='unknown'", None)
         .await
         .unwrap();
     timeout(
@@ -453,16 +458,19 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
     options.max_connections(1);
     let db = sea_orm::Database::connect(options).await.unwrap();
     migrate_before(&db, TEXTURE_MIGRATION).await;
-    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+    db.execute_unprepared_sql("PRAGMA foreign_keys=OFF", None)
         .await
         .unwrap();
-    db.execute_unprepared("CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))")
+    db.execute_unprepared_sql(
+        "CREATE TABLE broken_child (parent_id BIGINT REFERENCES users(id))",
+        None,
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared_sql("INSERT INTO broken_child VALUES (999)", None)
         .await
         .unwrap();
-    db.execute_unprepared("INSERT INTO broken_child VALUES (999)")
-        .await
-        .unwrap();
-    db.execute_unprepared("PRAGMA foreign_keys=ON")
+    db.execute_unprepared_sql("PRAGMA foreign_keys=ON", None)
         .await
         .unwrap();
     assert!(
@@ -487,10 +495,10 @@ async fn sqlite_migrator_restores_original_fk_mode_on_success_and_failure() {
             .await
             .unwrap()
     );
-    db.execute_unprepared("DELETE FROM broken_child")
+    db.execute_unprepared_sql("DELETE FROM broken_child", None)
         .await
         .unwrap();
-    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+    db.execute_unprepared_sql("PRAGMA foreign_keys=OFF", None)
         .await
         .unwrap();
     aster_yggdrasil_migration::Migrator::run(

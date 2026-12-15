@@ -9,6 +9,7 @@ pub async fn set_foreign_key_checks(
     db: &sea_orm::DatabaseConnection,
     enabled: bool,
 ) -> Result<(), sea_orm::DbErr> {
+    use aster_forge_db::ExecuteSql as _;
     use sea_orm::ConnectionTrait;
 
     let sql = match (db.get_database_backend(), enabled) {
@@ -21,7 +22,7 @@ pub async fn set_foreign_key_checks(
         _ => return Ok(()),
     };
 
-    db.execute_unprepared(sql).await.map(|_| ())
+    db.execute_unprepared_sql(sql, None).await.map(|_| ())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,28 +102,30 @@ async fn open_connection(url: &str) -> sea_orm::DatabaseConnection {
 }
 
 async fn ensure_mysql_test_user_access(admin_database_url: &str, username: &str) {
-    use sea_orm::ConnectionTrait;
+    use aster_forge_db::ExecuteSql as _;
 
     let admin_db = open_connection(admin_database_url).await;
 
     let username = quote_mysql_string(username);
     let password = quote_mysql_string("asterpass");
     admin_db
-        .execute_unprepared(&format!(
-            "CREATE USER IF NOT EXISTS {username}@'%' IDENTIFIED BY {password}"
-        ))
+        .execute_unprepared_sql(
+            &format!("CREATE USER IF NOT EXISTS {username}@'%' IDENTIFIED BY {password}"),
+            None,
+        )
         .await
         .expect("mysql test user should exist");
     admin_db
-        .execute_unprepared(&format!(
-            "ALTER USER {username}@'%' IDENTIFIED BY {password}"
-        ))
+        .execute_unprepared_sql(
+            &format!("ALTER USER {username}@'%' IDENTIFIED BY {password}"),
+            None,
+        )
         .await
         .expect("mysql test user password should be current");
 
     let grant_sql = format!("GRANT ALL PRIVILEGES ON *.* TO {username}@'%'");
     admin_db
-        .execute_unprepared(&grant_sql)
+        .execute_unprepared_sql(&grant_sql, None)
         .await
         .expect("mysql test user grant should succeed");
     admin_db
@@ -314,7 +317,7 @@ async fn provision_isolated_test_database_url_with_template(
             postgres_test_session_url(database.url())
         }
         sea_orm::DbBackend::MySql => {
-            use sea_orm::ConnectionTrait;
+            use aster_forge_db::ExecuteSql as _;
 
             let container = MYSQL_TEST_CONTAINER
                 .get_or_init(start_mysql_test_container)
@@ -325,10 +328,13 @@ async fn provision_isolated_test_database_url_with_template(
 
             let admin_db = open_connection(admin_database_url).await;
             admin_db
-                .execute_unprepared(&format!(
-                    "CREATE DATABASE {}",
-                    quote_database_identifier(backend, &isolated_name)
-                ))
+                .execute_unprepared_sql(
+                    &format!(
+                        "CREATE DATABASE {}",
+                        quote_database_identifier(backend, &isolated_name)
+                    ),
+                    None,
+                )
                 .await
                 .expect("isolated MySQL test database should be created");
             admin_db
@@ -504,7 +510,7 @@ async fn build_mysql_schema_template() -> MySqlSchemaTemplate {
 }
 
 pub(super) async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConnection) {
-    use sea_orm::ConnectionTrait;
+    use aster_forge_db::ExecuteSql as _;
 
     let template = MYSQL_SCHEMA_TEMPLATE
         .get_or_init(build_mysql_schema_template)
@@ -516,25 +522,28 @@ pub(super) async fn clone_mysql_schema_from_template(db: &sea_orm::DatabaseConne
 
     // FULLTEXT indexes take the session's stopword setting when created;
     // match the search migration, which creates them with stopwords off.
-    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = OFF")
+    db.execute_unprepared_sql("SET SESSION innodb_ft_enable_stopword = OFF", None)
         .await
         .expect("mysql schema clone should disable full-text stopwords");
     for ddl in &template.create_table_sql {
-        db.execute_unprepared(ddl)
+        db.execute_unprepared_sql(ddl, None)
             .await
             .expect("mysql schema clone should create table");
     }
-    db.execute_unprepared("SET SESSION innodb_ft_enable_stopword = ON")
+    db.execute_unprepared_sql("SET SESSION innodb_ft_enable_stopword = ON", None)
         .await
         .expect("mysql schema clone should restore full-text stopwords");
 
     // The schema is copied without data; the migration histories (Forge's, then the
     // product's) are copied too, so the clone reads as fully migrated.
     for history in ["aster_forge_migrations", "seaql_migrations"] {
-        db.execute_unprepared(&format!(
-            "INSERT INTO {history} SELECT * FROM {}.{history}",
-            quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name)
-        ))
+        db.execute_unprepared_sql(
+            &format!(
+                "INSERT INTO {history} SELECT * FROM {}.{history}",
+                quote_database_identifier(sea_orm::DbBackend::MySql, &template.database_name)
+            ),
+            None,
+        )
         .await
         .expect("mysql schema clone should copy the migration history rows");
     }

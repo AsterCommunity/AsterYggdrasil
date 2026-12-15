@@ -13,6 +13,7 @@ use actix_web::http::StatusCode;
 use actix_web::test;
 use aster_forge_api::PageLimit;
 use aster_forge_auth::sessions::Actor;
+use aster_forge_db::ExecuteSql as _;
 use aster_yggdrasil::db::repository::{
     account_profile_repo, minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
     texture_library_round_repo, wardrobe_item_repo,
@@ -661,16 +662,20 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
     // "Volcano" and add an entry for a wardrobe row that does not exist.
     fx.state
         .writer_db()
-        .execute_unprepared(&format!(
-            "UPDATE wardrobe_items_search_fts SET display_name = 'Volcano' WHERE rowid = {}",
-            wardrobe.id
-        ))
+        .execute_unprepared_sql(
+            &format!(
+                "UPDATE wardrobe_items_search_fts SET display_name = 'Volcano' WHERE rowid = {}",
+                wardrobe.id
+            ),
+            None,
+        )
         .await
         .unwrap();
     fx.state
         .writer_db()
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "INSERT INTO wardrobe_items_search_fts(rowid, display_name) VALUES (999999, 'Volcano')",
+            None,
         )
         .await
         .unwrap();

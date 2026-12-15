@@ -1,4 +1,5 @@
 use super::*;
+use aster_forge_db::ExecuteSql as _;
 
 #[tokio::test]
 async fn sqlite_primary_key_uses_its_index_collation_once() {
@@ -8,7 +9,7 @@ async fn sqlite_primary_key_uses_its_index_collation_once() {
         "INSERT INTO users VALUES ('A'),('a')",
         "CREATE TABLE user_profiles (id INTEGER PRIMARY KEY)",
     ] {
-        db.execute_unprepared(sql).await.unwrap();
+        db.execute_unprepared_sql(sql, None).await.unwrap();
     }
     let plans = ["users", "user_profiles"].map(|name| TablePlan {
         name: name.into(),
@@ -73,7 +74,7 @@ async fn sqlite_implicit_composite_references_and_parent_collation_are_checked()
         "INSERT INTO users VALUES ('A',1)",
         "INSERT INTO user_profiles VALUES ('A',1),('a',1),('B',NULL)",
     ] {
-        db.execute_unprepared(sql).await.unwrap();
+        db.execute_unprepared_sql(sql, None).await.unwrap();
     }
     let plans = [TablePlan {
         name: "user_profiles".into(),
@@ -93,12 +94,15 @@ async fn sqlite_implicit_composite_references_and_parent_collation_are_checked()
             .unwrap(),
         1
     );
-    db.execute_unprepared("DROP TABLE user_profiles")
+    db.execute_unprepared_sql("DROP TABLE user_profiles", None)
         .await
         .unwrap();
-    db.execute_unprepared("CREATE TABLE user_profiles (a TEXT, FOREIGN KEY(a) REFERENCES users)")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "CREATE TABLE user_profiles (a TEXT, FOREIGN KEY(a) REFERENCES users)",
+        None,
+    )
+    .await
+    .unwrap();
     assert!(
         load_foreign_keys(&db, DbBackend::Sqlite, &plans)
             .await
@@ -128,23 +132,30 @@ fn table_report_reuses_the_verified_count_observation() {
 #[tokio::test]
 async fn composite_foreign_keys_match_one_parent_and_skip_any_null_component() {
     let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-    db.execute_unprepared("PRAGMA foreign_keys=OFF")
+    db.execute_unprepared_sql("PRAGMA foreign_keys=OFF", None)
         .await
         .unwrap();
-    db.execute_unprepared("CREATE TABLE users (a BIGINT, b BIGINT, PRIMARY KEY(a,b))")
-        .await
-        .unwrap();
-    db.execute_unprepared(
-        "CREATE TABLE user_profiles (a BIGINT,b BIGINT, FOREIGN KEY(a,b) REFERENCES users(a,b))",
+    db.execute_unprepared_sql(
+        "CREATE TABLE users (a BIGINT, b BIGINT, PRIMARY KEY(a,b))",
+        None,
     )
     .await
     .unwrap();
-    db.execute_unprepared("INSERT INTO users VALUES (1,10),(2,20)")
+    db.execute_unprepared_sql(
+        "CREATE TABLE user_profiles (a BIGINT,b BIGINT, FOREIGN KEY(a,b) REFERENCES users(a,b))",
+        None,
+    )
+    .await
+    .unwrap();
+    db.execute_unprepared_sql("INSERT INTO users VALUES (1,10),(2,20)", None)
         .await
         .unwrap();
-    db.execute_unprepared("INSERT INTO user_profiles VALUES (1,20),(1,10),(NULL,20),(1,NULL)")
-        .await
-        .unwrap();
+    db.execute_unprepared_sql(
+        "INSERT INTO user_profiles VALUES (1,20),(1,10),(NULL,20),(1,NULL)",
+        None,
+    )
+    .await
+    .unwrap();
     let plans = vec![TablePlan {
         name: "user_profiles".into(),
         columns: vec![],
@@ -223,7 +234,7 @@ async fn a_sqlite_restrict_key_matches_the_same_key_read_from_mysql() {
         "CREATE TABLE users (id INTEGER PRIMARY KEY)",
         "CREATE TABLE user_profiles (id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT)",
     ] {
-        db.execute_unprepared(sql).await.unwrap();
+        db.execute_unprepared_sql(sql, None).await.unwrap();
     }
     let plans = [TablePlan {
         name: "user_profiles".into(),
