@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import {
-	ACCESS_COOKIE_NAME,
+	ACCESS_COOKIE,
 	adminApiSession,
 	apiSession,
 	createUserViaApi,
 	findUserByUsername,
 	loginViaApi,
-	REFRESH_COOKIE_NAME,
+	REFRESH_COOKIE,
 	revokeUserSessionsViaApi,
 } from "./support/api";
 import {
@@ -132,17 +132,17 @@ test.describe("auth flows", () => {
 			// Simulate a short-lived access token expiring mid-session: drop the
 			// access cookie while the long-lived refresh cookie stays. The HTTP
 			// layer must refresh transparently instead of showing "login required".
-			await context.clearCookies({ name: ACCESS_COOKIE_NAME });
+			await context.clearCookies({ name: ACCESS_COOKIE });
 			await expect
 				.poll(async () =>
 					(await context.cookies()).some(
-						(cookie) => cookie.name === ACCESS_COOKIE_NAME,
+						(cookie) => ACCESS_COOKIE.test(cookie.name),
 					),
 				)
 				.toBe(false);
 			expect(
 				(await context.cookies()).some(
-					(cookie) => cookie.name === REFRESH_COOKIE_NAME,
+					(cookie) => REFRESH_COOKIE.test(cookie.name),
 				),
 			).toBe(true);
 

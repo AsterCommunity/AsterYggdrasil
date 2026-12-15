@@ -15,8 +15,8 @@ mod categories;
 
 pub use categories::*;
 
-/// A legacy key that once named the per-instance avatar directory; startup warns operators
-/// who still have it instead of ignoring it silently.
+/// A legacy key that once named the per-instance avatar directory; a stored row is deleted by
+/// the startup's default seeding.
 pub const DEPRECATED_AVATAR_DIR_KEY: &str = "avatar_dir";
 
 /// The switch that once chose `Secure` session cookies. Forge's cookie transport decides each

@@ -47,7 +47,7 @@ Yggdrasil tokens have TTL and active-token limits:
 - `yggdrasil_token_ttl_days`
 - `yggdrasil_max_active_tokens`
 
-The server prunes old tokens when issuing new ones, and the `yggdrasil-token-cleanup` runtime task removes expired or revoked tokens.
+The server prunes old tokens when issuing new ones, and AsterForge's `com.astercosm.forge.auth.upkeep` maintenance task removes expired or revoked tokens.
 
 `invalidate` revokes one token. `signout` uses account credentials to revoke all Yggdrasil tokens for that user.
 

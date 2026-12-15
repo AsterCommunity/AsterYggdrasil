@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **Panel sessions are AsterForge's browser sessions** — Clients and operators must adapt:
+  - `POST /api/v1/auth/refresh` reads only the refresh cookie; a `refresh_token` in the request body is no longer accepted.
+  - The session cookies are named `ygg-access`, `ygg-refresh` and `ygg-csrf`, with the `__Host-` prefix over HTTPS; `GET /api/v1/public/frontend-config` gains `csrf_cookie_name`, the CSRF cookie the panel reads. Everyone signs in again after the upgrade.
+  - The `auth_cookie_secure` setting and `[auth].bootstrap_insecure_cookies` are removed: each request's scheme decides the cookie attributes.
+  - A new password is 8 to 128 printable ASCII characters; existing passwords keep signing in.
+  - During a due access review, sign-in answers `409 auth.access_review_pending`, and the launcher's `authenticate` answers `ForbiddenOperationException` with the same reason.
+  - The `auth-session-cleanup`, `yggdrasil-token-cleanup` and `contact-verification-token-cleanup` tasks are gone: AsterForge's `com.astercosm.forge.auth.upkeep` removes ended sessions, launcher tokens and expired links on the maintenance interval.
+  - `auth_register_activation_ttl_secs` applies to the next registration without a restart.
+
 - **Maintenance settings follow AsterForge's upkeep** — Audit log and mail outbox cleanup run as AsterForge's upkeep tasks on the maintenance interval; the product's own audit cleanup task is gone. The irreversible migration `m20261210_000006_legacy_maintenance_settings` keeps what earlier releases ran for stored values and logs each value it changes or adds at INFO.
   - `audit_log_retention_days`: `0` now keeps audit records forever, and negative or non-integer values are refused when written. Earlier releases ran 90 days for a stored `0`, negative, non-integer or unreadable value, so the upgrade stores `90` for those; positive values are kept (at most 36,500).
   - `maintenance_cleanup_interval_secs` accepts 60 to 86,400 seconds. The upgrade clamps a stored value into that range (below 60 becomes 60, above 86,400 becomes 86,400) and stores `3600`, the interval earlier releases ran, for a zero, negative, non-integer or unreadable value. Values outside the range are refused when written.

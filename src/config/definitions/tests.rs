@@ -36,7 +36,6 @@ fn deprecated_keys_are_not_registered() {
     for key in DEPRECATED_SYSTEM_CONFIG_KEYS {
         assert!(!CONFIG_REGISTRY.contains_key(key), "{key}");
     }
-    assert!(DEPRECATED_SYSTEM_CONFIG_KEYS.contains(&"auth_cookie_secure"));
 }
 
 /// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106

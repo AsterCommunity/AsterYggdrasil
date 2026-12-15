@@ -16,7 +16,10 @@ fn every_admin_action_has_an_audit_action_and_refusals_share_one() {
         (AdminAction::Rename, AuditAction::AdminUpdateUser),
         (AdminAction::ReleaseName, AuditAction::AdminUpdateUser),
         (AdminAction::Create, AuditAction::AdminCreateUser),
-        (AdminAction::WaivePasswordChange, AuditAction::AdminUpdateUser),
+        (
+            AdminAction::WaivePasswordChange,
+            AuditAction::AdminUpdateUser,
+        ),
     ];
     for (action, expected) in cases {
         assert_eq!(administered_action(action), expected, "{action:?}");
@@ -113,7 +116,9 @@ async fn the_last_administrator_is_neither_deleted_nor_disabled() {
                 panic!("the administrator exists");
             };
             let target = held.account();
-            let ask = |request| hooks.may_administer_in(held.auth().transaction(), AdminActor::Offline, request);
+            let ask = |request| {
+                hooks.may_administer_in(held.auth().transaction(), AdminActor::Offline, request)
+            };
             Ok([
                 ask(AdminRequest::Delete { target }).await?,
                 ask(AdminRequest::Change {

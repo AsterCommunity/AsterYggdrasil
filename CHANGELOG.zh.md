@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **面板会话改用 AsterForge 的浏览器会话** — 客户端和运维需要相应调整:
+  - `POST /api/v1/auth/refresh` 只读取 refresh cookie,不再接受请求体里的 `refresh_token`。
+  - 会话 cookie 改名为 `ygg-access`、`ygg-refresh` 和 `ygg-csrf`,HTTPS 下带 `__Host-` 前缀;`GET /api/v1/public/frontend-config` 新增 `csrf_cookie_name`,面板从这里读取 CSRF cookie 名。升级后所有人需要重新登录。
+  - 删除了 `auth_cookie_secure` 设置和 `[auth].bootstrap_insecure_cookies`:cookie 属性由每个请求自己的协议决定。
+  - 新密码限定为 8 到 128 个可打印 ASCII 字符;已有密码仍然可以登录。
+  - 账号处于待完成的访问复核时，登录返回 `409 auth.access_review_pending`,启动器的 `authenticate` 返回同样原因的 `ForbiddenOperationException`。
+  - `auth-session-cleanup`、`yggdrasil-token-cleanup` 和 `contact-verification-token-cleanup` 三个任务已删除，改由 AsterForge 的 `com.astercosm.forge.auth.upkeep` 按维护间隔清理已结束的会话、启动器 token 和过期链接。
+  - `auth_register_activation_ttl_secs` 修改后不需要重启，下一次注册就生效。
+
 - **维护类设置改由 AsterForge 的 upkeep 执行** — 审计日志和邮件 outbox 的清理改为 AsterForge 的 upkeep 任务，按维护间隔运行;产品自己的审计清理任务已删除。不可逆迁移 `m20261210_000006_legacy_maintenance_settings` 会让已存的值保持旧版本实际执行的效果，并在 INFO 日志里记下每个被修改或新增的值。
   - `audit_log_retention_days`:`0` 现在表示永久保留审计记录;负数和非整数在写入时会被拒绝。旧版本对已存的 `0`、负数、非整数或读不出来的值实际按 90 天执行，所以升级时把这些值改为 `90`;正整数保持原值(最大 36500)。
   - `maintenance_cleanup_interval_secs` 只接受 60 到 86400 秒。升级时把已存的值钳到这个范围内(小于 60 改为 60,大于 86400 改为 86400);0、负数、非整数或读不出来的值改为旧版本实际执行的 `3600`。超出范围的新值在写入时会被拒绝。
