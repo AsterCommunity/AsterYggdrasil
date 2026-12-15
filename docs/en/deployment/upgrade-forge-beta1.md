@@ -15,7 +15,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 ## What changes for users
 
 - **Everyone signs in again**, in the panel and in every launcher. Earlier panel sessions and launcher tokens no longer work.
-- **Pending links are void.** Activation, password reset and email change links mailed before the upgrade stop working, and such mails not sent yet are dropped; request new ones. A pending email change is dropped: change the address again. An account still awaiting activation asks for a new activation mail.
+- **Pending links are void.** Activation, password reset and email change links mailed before the upgrade stop working, and the activation, reset and email change mails not sent yet when you upgrade are dropped at the upgrade; users request them again. A pending email change is dropped: change the address again. An account still awaiting activation asks for a new activation mail.
 - **Unaccepted invitations are voided on upgrade.** Their unsent mails are dropped too. Administrators re-send them.
 - **Invitations are mailed only.** The invitation link goes to the invited address and nowhere else; the admin panel no longer shows a link to copy. Without mail delivery (`mail.not_configured`) or `public_site_url` (`config.public_site_url_required`), inviting is refused: configure both before inviting.
 - **Invited accounts start with a proven address.** Only the mail to the address carried the link, so accepting it proves the address.
@@ -78,5 +78,6 @@ Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot
 
 - Sign in again as an administrator and check the settings page.
 - Back up `config.toml` (it now holds `[secrets] master_key`) together with the database.
+- **Set the public site URL** (`public_site_url`) if it is empty. Until then, registration activation, password reset and the like return a config error (`config.public_site_url_required`), and the server log shows an ERROR at startup naming the setting that needs it. The settings page refuses to turn on activation, or to clear the URL while activation is on.
 - Re-send the invitations that were not accepted yet (they were voided).
 - Tell users to sign in again in their launchers.

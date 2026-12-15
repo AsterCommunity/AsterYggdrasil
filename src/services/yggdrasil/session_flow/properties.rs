@@ -90,12 +90,12 @@ where
         );
     }
 
-    let stored = super::cache::fill_profile_properties(state, cached.fill, &properties).await;
+    let outcome = super::cache::fill_profile_properties(state, cached.fill, &properties).await;
     tracing::debug!(
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         signed,
-        stored,
+        ?outcome,
         "filled yggdrasil profile properties cache"
     );
 

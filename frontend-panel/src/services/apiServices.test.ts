@@ -740,6 +740,15 @@ describe("admin services", () => {
 		expect(apiMock.post).toHaveBeenCalledWith("/admin/tasks/42/retry");
 	});
 
+	it("requests a task cancellation through its own operation", async () => {
+		apiMock.post.mockResolvedValue({ id: 42, status: "canceling" });
+		const { adminTaskService } = await import("./adminService");
+
+		await adminTaskService.cancel(42);
+
+		expect(apiMock.post).toHaveBeenCalledWith("/admin/tasks/42/cancel");
+	});
+
 	it("manages texture library tags through administrator APIs", async () => {
 		apiMock.get.mockResolvedValue({
 			items: [],

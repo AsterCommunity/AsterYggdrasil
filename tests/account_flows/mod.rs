@@ -22,7 +22,8 @@ use aster_yggdrasil::runtime::AppState;
 /// mailbox is the one the state sends through.
 pub async fn setup_site() -> (AppState, MemoryMailSender) {
     let (state, mailbox) = crate::common::setup_with_mailbox().await;
-    (with_site(state), mailbox)
+    serve_site(&state);
+    (state, mailbox)
 }
 
 /// [`setup_site`] on `clock`: Forge's stores (accounts, links, allowances) date their rows by it,
@@ -32,10 +33,12 @@ pub async fn setup_site_on(
 ) -> (AppState, MemoryMailSender) {
     let mailbox = MemoryMailSender::default();
     let state = crate::common::setup_with_clock(clock, mailbox.sender()).await;
-    (with_site(state), mailbox)
+    serve_site(&state);
+    (state, mailbox)
 }
 
-fn with_site(state: AppState) -> AppState {
+/// Sets `state`'s public site URL to the test app's own origin, as [`setup_site`] does.
+pub fn serve_site(state: &AppState) {
     use aster_yggdrasil::runtime::AccountRuntimeState as _;
 
     state
@@ -46,7 +49,6 @@ fn with_site(state: AppState) -> AppState {
             &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
         ));
     state.accounts().refresh_flow_policy(&state.runtime_config);
-    state
 }
 
 /// The password every account in these tests registers with.

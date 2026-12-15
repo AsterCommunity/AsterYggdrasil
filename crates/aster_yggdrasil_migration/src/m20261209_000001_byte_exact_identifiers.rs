@@ -16,10 +16,13 @@
 //!   import.
 //! - Tables Forge takes over (sessions, passkeys, contact tokens, external
 //!   auth identities and flows, system config, runtime leases, scheduled tasks,
-//!   background tasks, mail outbox, audit) are imported into Forge's byte-exact
-//!   tables and dropped.
+//!   mail outbox, audit) are imported into Forge's byte-exact tables and
+//!   dropped; background tasks are imported by
+//!   `m20261210_000007_import_background_tasks`.
 //! - `yggdrasil_tokens` is dropped without an import: launcher tokens are
 //!   Forge bearer sessions (`m20261211_000005_session_extras`).
+//! - `user_invitations` is dropped without an import: invitations are Forge's
+//!   (`m20261211_000003_discard_short_lived_auth_state`).
 //! - The external sign-in providers' keys are made byte-exact with the
 //!   providers' reshape (`m20261211_000007`).
 //!
@@ -41,7 +44,6 @@ pub(crate) fn byte_exact_columns() -> ByteExactColumns {
             &["hash", "active_hash", "storage_key"],
         )
         .table("minecraft_texture_tags", &["normalized_name"])
-        .table("user_invitations", &["token_hash"])
         .table("user_operator_scopes", &["scope"])
         .table("wardrobe_items", &["fingerprint"])
         .table("yggdrasil_session_forward_servers", &["base_url"])

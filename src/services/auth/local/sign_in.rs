@@ -39,10 +39,6 @@ use crate::services::ops::audit;
 
 /// What a password sign-in ended with.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one outcome per request, moved straight into the response"
-)]
 pub enum PasswordSignIn {
     /// Signed in: a new session.
     SignedIn(PanelSession),
@@ -109,6 +105,12 @@ fn access_review_pending() -> AsterError {
 }
 
 /// What Forge's admission answered for a password that verified.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "`Admitted` holds the login account and its identifier (the enum is at least 208 \
+              bytes); it is Forge's only way to a password first factor, so it is moved on whole. \
+              The refusals carry nothing, and there is one value per sign-in"
+)]
 pub(crate) enum PasswordAdmission {
     /// The login may go on; an outdated hash was replaced.
     Admitted(Admitted<LoginAccount, LoginIdentifier>),

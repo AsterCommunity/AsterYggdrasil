@@ -68,7 +68,8 @@ pub fn task_consumers_component(state: web::Data<AppState>) -> Result<Background
 }
 
 /// The queue's consumers: every lane with its handlers (the texture previews on the fallback
-/// lane, Forge's account purge on the maintenance lane). Tests run them with `run_due`.
+/// lane, Forge's account purge on the maintenance lane). Tests run them with `run_due`; the
+/// integration tests reach it through the `test-support` feature.
 pub fn task_consumers(state: &AppState) -> TaskConsumers {
     let run = TaskRunConfig {
         lease_ttl: TASK_LEASE_TTL,
@@ -89,7 +90,8 @@ pub fn task_consumers(state: &AppState) -> TaskConsumers {
 
 /// The lanes' live limits and poll intervals, read from the runtime configuration before each
 /// claim: every lane runs at most `background_task_max_concurrency` tasks in this process and
-/// as many in the cluster.
+/// as many in the cluster, the quota earlier releases' claim checked under the setting's row
+/// lock.
 struct LaneSettings(Arc<RuntimeConfig>);
 
 impl TaskLaneSettings for LaneSettings {

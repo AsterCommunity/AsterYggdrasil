@@ -26,13 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 管理员 `PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会取消已要求的改密(同一请求里设置的临时密码登录后也不再要求改密)。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
   - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
-  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `400 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
+  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `503 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
   - 接受邀请创建的账号，邮箱状态为“已证明”：只有发到该地址的邮件带有这条链接。
   - 邀请的错误码 `auth.invitation_invalid`、`auth.invitation_expired`、`auth.invitation_accepted` 和 `auth.invitation_revoked` 合并为 `auth.link_not_valid`，所有已失效链接都用这个回答。
   - 邮件中的链接把密钥放在 URL 片段里（`/app/activate#token=…`、`/app/reset-password#token=…`、`/app/confirm-email#token=…`、`/app/invite#token=…`），并指向请求所用的公开站点地址。
   - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
   - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
-  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。
+  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。设置页在 `public_site_url` 为空时拒绝开启 `auth_register_activation_enabled`，在它开启时拒绝清空 `public_site_url`。已存有这种组合的站点仍能启动，服务器日志会输出一条写明该设置的 ERROR：升级后请设置公开站点地址；在此之前，注册激活、重置密码等会返回配置错误。
   - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
   - SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败，不再重试到次数用尽。
   - 管理概览中的活跃启动器令牌数，包含因档案改名而暂时失效的令牌：它们仍是有效会话。

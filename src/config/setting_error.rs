@@ -93,4 +93,19 @@ pub enum SettingValueProblem {
         /// The switch that is on.
         switch: &'static str,
     },
+    /// A switch whose flow mails a link, turned on while no public site URL is configured.
+    #[error(
+        "cannot be turned on while public_site_url is not configured: a mailed link points at \
+         it; set public_site_url first"
+    )]
+    NeedsPublicSiteUrl,
+    /// The public site URL cleared while a switch whose flow mails a link is on.
+    #[error(
+        "cannot be cleared while {switch} is on: its mailed link points at it; turn {switch} \
+         off first"
+    )]
+    LinkSwitchOn {
+        /// The switch that is on.
+        switch: &'static str,
+    },
 }

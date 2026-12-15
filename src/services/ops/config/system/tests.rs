@@ -411,3 +411,67 @@ async fn the_signing_key_pair_is_not_written_directly() {
         );
     }
 }
+
+/// The link switch rule runs on the administrator's save: a refused write stores nothing and
+/// leaves the runtime values as they were, in both directions.
+#[tokio::test]
+async fn a_refused_link_setting_writes_nothing() {
+    use crate::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED;
+    use crate::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
+
+    let state = build_test_state().await;
+    set(&state, MAIL_SMTP_HOST.key(), "smtp.example.com", 1)
+        .await
+        .unwrap();
+    set(&state, MAIL_FROM_ADDRESS.key(), "noreply@example.com", 1)
+        .await
+        .unwrap();
+    let activation = || async {
+        get_by_key(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key())
+            .await
+            .unwrap()
+            .value
+    };
+    let before = activation().await;
+
+    set(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true", 1)
+        .await
+        .expect_err("no public site URL for the activation link");
+    assert_eq!(activation().await, before, "nothing stored");
+    assert!(
+        !AUTH_REGISTER_ACTIVATION_ENABLED
+            .read(&**state.runtime_config().values())
+            .unwrap()
+            .get(),
+        "the runtime value is unchanged"
+    );
+
+    let site = ConfigValue::StringArray(vec!["https://skins.example.org".to_owned()]);
+    set(&state, PUBLIC_SITE_URL.key(), site.clone(), 1)
+        .await
+        .unwrap();
+    set(&state, AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true", 1)
+        .await
+        .expect("allowed with a public site URL");
+    set(
+        &state,
+        PUBLIC_SITE_URL.key(),
+        ConfigValue::StringArray(Vec::new()),
+        1,
+    )
+    .await
+    .expect_err("the activation link needs it");
+    assert_eq!(
+        get_by_key(&state, PUBLIC_SITE_URL.key())
+            .await
+            .unwrap()
+            .value,
+        site,
+        "nothing stored"
+    );
+    assert_eq!(
+        public_site_urls(state.runtime_config()),
+        vec!["https://skins.example.org".to_owned()],
+        "the runtime value is unchanged"
+    );
+}

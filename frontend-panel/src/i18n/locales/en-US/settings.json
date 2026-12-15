@@ -383,7 +383,7 @@
 	"settings_item_background_task_dispatch_idle_max_interval_secs_label": "Task idle backoff limit",
 	"settings_item_background_task_dispatch_idle_max_interval_secs_desc": "Maximum idle backoff interval for background task dispatch loops.",
 	"settings_item_background_task_max_concurrency_label": "Task concurrency",
-	"settings_item_background_task_max_concurrency_desc": "Maximum number of background tasks processed concurrently.",
+	"settings_item_background_task_max_concurrency_desc": "Maximum number of background tasks run at once, in each process and across the cluster.",
 	"settings_item_task_retention_days_label": "Task retention (days)",
 	"settings_item_task_retention_days_desc": "Days a finished background task is kept; 0 keeps them forever.",
 	"settings_item_task_list_max_limit_label": "Task list page limit",

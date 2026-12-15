@@ -336,6 +336,14 @@ async fn save_config(
                     value,
                 )?
             };
+        // Checked here, not as a registry write check (`validated_with`): startup re-checks every
+        // stored value with those, which would refuse to start a site that stored the
+        // combination before the rule, with no command line to repair it (`link_switches`).
+        crate::config::link_switches::check_admin_write(
+            state.runtime_config().values().as_ref(),
+            key,
+            storage_value.as_str(),
+        )?;
 
         let saved = state
             .system_config()

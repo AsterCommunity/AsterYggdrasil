@@ -772,9 +772,9 @@ fn default_login_email_code_expires_in() -> String {
 /// otherwise rounded up to minutes ("7 days", "36 hours", "90 minutes").
 pub(crate) fn format_mail_duration(total_secs: u64) -> String {
     let total_secs = total_secs.max(1);
-    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
+    let (value, unit) = if total_secs >= 86_400 && total_secs.is_multiple_of(86_400) {
         (total_secs / 86_400, "day")
-    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
+    } else if total_secs >= 3_600 && total_secs.is_multiple_of(3_600) {
         (total_secs / 3_600, "hour")
     } else if total_secs >= 60 {
         (total_secs.div_ceil(60), "minute")
