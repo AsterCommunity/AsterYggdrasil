@@ -51,7 +51,7 @@ pub async fn list_minecraft_profiles(
     let after_id = parse_id_cursor(query.after_id, "minecraft profile")?;
     let limit = page.limit_or(50, 100);
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         user_id = query.user_id,
         has_name = query.name.is_some(),
@@ -80,7 +80,7 @@ pub async fn list_minecraft_profiles(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         items,
         slice.total,
-        limit,
+        slice.limit,
         slice.next_cursor,
     ))))
 }
@@ -113,7 +113,7 @@ pub async fn list_user_minecraft_profiles(
     let limit = page.limit_or(50, 100);
     tracing::debug!(
         user_id,
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         "admin listing user minecraft profiles"
     );
@@ -135,7 +135,7 @@ pub async fn list_user_minecraft_profiles(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         profiles,
         slice.total,
-        limit,
+        slice.limit,
         slice.next_cursor,
     ))))
 }

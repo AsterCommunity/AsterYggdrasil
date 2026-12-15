@@ -7,7 +7,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{account_profile_repo, user_ban_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, PermissionRegistryRuntimeState};
-use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch, PageLimit};
 use aster_yggdrasil_model::entities::{user_ban, user_ban_event};
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
 use aster_yggdrasil_model::types::{
@@ -54,11 +54,11 @@ pub struct UpdateUserBanInput {
     pub expires_at: Option<NullablePatch<DateTime<Utc>>>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 /// Filter and pagination parameters for the cursor-paged ban listing.
 pub struct ListUserBansInput {
-    /// Page size; clamped to at most 100 items.
-    pub limit: u64,
+    /// Page size.
+    pub limit: PageLimit,
     /// `(created_at, id)` continuation cursor from the previous page.
     pub cursor: Option<(DateTime<Utc>, i64)>,
     /// Restrict the page to bans against this user.

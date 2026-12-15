@@ -1,7 +1,7 @@
 //! Repository helpers for public texture library reports.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_yggdrasil_model::entities::minecraft_texture_report::{
     self, Entity as MinecraftTextureReport,
 };
@@ -13,7 +13,6 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, Set,
 };
-use std::num::NonZeroU64;
 
 /// Input for submitting a report against a public texture library entry.
 #[derive(Debug, Clone)]
@@ -110,15 +109,14 @@ pub async fn find_pending_for_reporter_and_texture<C: ConnectionTrait>(
 /// Paginates reports using a keyset cursor over `(created_at, id)`, newest first, with the
 /// given filters.
 ///
-/// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
+/// `limit` is the page size; `after` is the cursor of the last item of the previous page.
 /// The page carries the filtered total and a next cursor, which is absent on the last page.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     filter: AdminTextureReportListFilter,
     after: Option<(DateTime<Utc>, i64)>,
 ) -> Result<CursorPage<minecraft_texture_report::Model, DateTimeIdCursor>> {
-    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let mut query = filtered_query(filter);
     let total = query
         .clone()
@@ -141,7 +139,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
     let items = query
         .order_by_desc(minecraft_texture_report::Column::CreatedAt)
         .order_by_desc(minecraft_texture_report::Column::Id)
-        .limit(limit.get().saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

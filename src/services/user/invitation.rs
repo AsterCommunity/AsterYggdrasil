@@ -19,7 +19,7 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{DatabaseRuntimeState, MailRuntimeState, SharedRuntimeState};
 use crate::services::{auth::local, mail::template::MailTemplatePayload};
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
 use aster_forge_crypto as hash;
@@ -172,7 +172,7 @@ where
 /// carries invitation URLs.
 pub async fn list_invitations<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<AdminUserInvitationInfo, DateTimeIdCursor>>
 where

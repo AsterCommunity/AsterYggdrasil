@@ -63,7 +63,7 @@ pub async fn list_passkeys(
     )?;
     tracing::debug!(
         user_id = user.id(),
-        limit,
+        limit = limit.get(),
         "auth passkey list request received"
     );
     let items = passkey::list_passkeys_cursor(state.get_ref(), user.id(), limit, cursor).await?;
@@ -358,7 +358,7 @@ pub async fn finish_passkey_login(
         &req,
     )
     .await?;
-    let user_id = result.session.account().id().get();
+    let user_id = result.session.account().get();
     let audit_ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
