@@ -1,5 +1,6 @@
 //! Yggdrasil's part of Forge's external sign-in ([`ExternalHooks`]), on the same hooks as its
-//! account flows: the provider row, locked and read again under the sign-in's transaction.
+//! account flows: the provider row, locked and read again under the sign-in's transaction, and
+//! deleted before Forge deletes the provider's identities.
 
 use aster_forge_auth::external::sign_in::{ExternalHooks, ProviderPolicy};
 use aster_forge_auth::external::store::ProviderId;
@@ -21,5 +22,13 @@ impl ExternalHooks for YggdrasilAccountHooks {
             .await?
             .map(|row| provider_policy(&row, self.registration_open()))
             .transpose()
+    }
+
+    async fn delete_provider_row_in(
+        &self,
+        txn: TransactionRef<'_>,
+        provider: ProviderId,
+    ) -> Result<bool> {
+        external_auth_provider_repo::delete(&txn, provider.get()).await
     }
 }

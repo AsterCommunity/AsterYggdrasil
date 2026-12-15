@@ -622,7 +622,7 @@ impl From<aster_forge_auth::external::store::ExternalAuthStoreError> for AsterEr
         match value {
             ExternalAuthStoreError::Database(error) => Self::from(error),
             ExternalAuthStoreError::InvalidEntry { .. }
-            | ExternalAuthStoreError::Clock
+            | ExternalAuthStoreError::Clock(_)
             | ExternalAuthStoreError::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
@@ -926,6 +926,7 @@ impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
             E::Provider(_) => Self::external_auth_error(message),
             E::DriverNotRegistered { .. }
             | E::DriverDescriptorMismatch { .. }
+            | E::DriverRequiresUnsupportedEndpoint { .. }
             | E::ProtocolMismatch { .. }
             | E::HttpClient(_)
             | E::Tls(_) => Self::config_error(message),

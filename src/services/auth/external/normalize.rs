@@ -1,15 +1,12 @@
-use crate::api::api_error_code::ApiErrorCode;
-use crate::config::site_url;
-use crate::errors::{Result, validation_error_with_code};
+use crate::api::error_code::AsterErrorCode;
+use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use aster_forge_api::NullablePatch;
 use aster_forge_external_auth::provider::normalize as forge_normalize;
+use aster_forge_utils::url::RequestOrigin;
 use aster_yggdrasil_model::types::external_auth::{ExternalAuthProtocol, ExternalAuthProviderKind};
 
-use super::{
-    DEFAULT_SCOPES, EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN,
-    REDACTED_SECRET,
-};
+use super::{DEFAULT_SCOPES, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
 
 pub(super) fn parse_allowed_domains(raw: Option<&str>) -> Result<Vec<String>> {
     forge_normalize::parse_allowed_domains(raw).map_err(crate::errors::AsterError::from)
@@ -84,34 +81,6 @@ pub(super) fn normalize_icon_url_input(value: Option<String>) -> Result<Option<S
         .map_err(crate::errors::AsterError::from)
 }
 
-pub(super) fn normalize_issuer_url_input(
-    value: Option<String>,
-    required: bool,
-) -> Result<Option<String>> {
-    forge_normalize::normalize_issuer_url_input(
-        value,
-        required,
-        EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN,
-    )
-    .map_err(crate::errors::AsterError::from)
-}
-
-pub(super) fn normalize_manual_endpoint_input(
-    value: Option<String>,
-    field: &'static str,
-    required: bool,
-    supported: bool,
-) -> Result<Option<String>> {
-    forge_normalize::normalize_manual_endpoint_input(
-        value,
-        field,
-        required,
-        supported,
-        EXTERNAL_AUTH_URL_MAX_LEN,
-    )
-    .map_err(crate::errors::AsterError::from)
-}
-
 pub(super) fn normalize_allowed_domains(value: Option<Vec<String>>) -> Result<Option<String>> {
     forge_normalize::normalize_allowed_domains(value).map_err(crate::errors::AsterError::from)
 }
@@ -139,33 +108,34 @@ fn callback_path(provider_kind: ExternalAuthProviderKind, provider_key: &str) ->
     )
 }
 
-/// Builds the absolute OAuth2 redirect URI for a provider callback from the
-/// request's scheme and host, falling back to the configured public site URL.
-/// Fails when the resulting URI would be relative.
+/// The absolute OAuth2 redirect URI of a provider's callback: the configured public origin the
+/// request came in on (the first one for any other host), joined with the callback path. Never
+/// built from the request's `Host` or forwarded headers.
+///
+/// # Errors
+///
+/// [`AsterErrorCode::ExternalAuthCallbackRedirectUriRequired`] while no public origin is
+/// configured.
 pub fn callback_redirect_uri(
     state: &impl SharedRuntimeState,
-    req: &actix_web::HttpRequest,
+    origin: &RequestOrigin,
     provider_kind: ExternalAuthProviderKind,
     provider_key: &str,
 ) -> Result<String> {
-    let conn = req.connection_info();
-    let scheme = conn.scheme();
-    let host = conn.host();
-    let path = callback_path(provider_kind, provider_key);
-    let uri = site_url::public_app_url_for_request(state.runtime_config(), &path, scheme, host)
+    let public = state
+        .runtime_config()
+        .public_site_origins()
+        .for_request(origin)
         .ok_or_else(|| {
-            validation_error_with_code(
-                ApiErrorCode::ExternalAuthCallbackRedirectUriRequired,
+            AsterError::validation_error_code(
+                AsterErrorCode::ExternalAuthCallbackRedirectUriRequired,
                 "cannot build external auth callback redirect URI; configure public_site_url",
             )
         })?;
-    if uri.starts_with('/') {
-        return Err(validation_error_with_code(
-            ApiErrorCode::ExternalAuthCallbackRedirectUriRequired,
-            "external auth callback redirect URI must be absolute; configure public_site_url",
-        ));
-    }
-    Ok(uri)
+    Ok(aster_forge_utils::url::join_origin_and_path(
+        public.as_str(),
+        &callback_path(provider_kind, provider_key),
+    ))
 }
 
 #[cfg(test)]
