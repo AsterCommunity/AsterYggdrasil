@@ -40,7 +40,7 @@ background-task-dispatch
 mail-outbox-dispatch
 system-health-check
 com.astercosm.forge.auth.upkeep
-external-auth-flow-cleanup
+com.astercosm.forge.auth.external.upkeep
 yggdrasil-token-cleanup
 task-cleanup
 yggdrasil-storage-consistency-check
