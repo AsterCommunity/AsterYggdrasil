@@ -3,8 +3,8 @@
 //! signs the account in). The periodic removal of accounts whose registration window ended runs
 //! in `runtime::tasks` straight on Forge's flows.
 
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::flows::{Activation, RequestRefused};
-use aster_forge_auth::sign_in::FirstFactor;
 use aster_forge_utils::url::RequestOrigin;
 
 use super::session::PanelSession;
@@ -46,10 +46,12 @@ where
         .map_err(request_refused)
 }
 
-/// Activates an account with its mailed link and its password, then signs it in. A wrong
-/// password counts toward the sign-in backoff and is audited by Forge.
+/// Activates an account with its mailed link and its password, then signs it in, on a request
+/// whose source was `checked`. A wrong password counts toward the sign-in backoff and is audited
+/// by Forge.
 pub async fn confirm_activation<S>(
     state: &S,
+    checked: SourceChecked,
     token: &str,
     password: &str,
     req: &HttpRequest,
@@ -67,7 +69,16 @@ where
         .await?
     {
         Activation::Activated(first_factor) => {
-            Ok(match sign_in_after(state, &first_factor, &client).await? {
+            // Forge's lock checks the account version the link was confirmed at.
+            let session = super::sign_in::issue_panel_session(
+                state,
+                checked,
+                &first_factor,
+                super::sign_in::FactorRecheck::Nothing,
+                &client,
+            )
+            .await?;
+            Ok(match session {
                 Some(session) => ActivationOutcome::SignedIn(session),
                 // The account's sessions ended between the activation and the sign-in.
                 None => ActivationOutcome::LinkNotValid,
@@ -86,26 +97,6 @@ where
             "activation answered without password sign-in, which Yggdrasil keeps on",
         )),
     }
-}
-
-/// Signs the account of a first factor the flows gave (an activation, a reset) in: `None` when
-/// it may no longer sign in (its sessions ended, it was disabled, in between).
-pub(super) async fn sign_in_after<S>(
-    state: &S,
-    first_factor: &FirstFactor,
-    client: &super::sign_in::RequestClient,
-) -> Result<Option<PanelSession>>
-where
-    S: SharedRuntimeState,
-{
-    super::sign_in::issue_panel_session(
-        state,
-        first_factor,
-        // Forge's lock checks the account version the link was confirmed at.
-        super::sign_in::FactorRecheck::Nothing,
-        client,
-    )
-    .await
 }
 
 /// A request the flows refused before queueing it.

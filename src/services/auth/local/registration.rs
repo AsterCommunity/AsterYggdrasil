@@ -12,6 +12,7 @@
 use std::time::Duration;
 
 use aster_forge_auth::AuthConnection;
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::credentials::NewPasswordHash;
 use aster_forge_auth::flows::{
     AfterRegistration, DEFAULT_DELIVERY_DEADLINE, NewRegistration, NewStanding,
@@ -231,6 +232,7 @@ where
 /// not complete and a retry writes the URL again (overwriting it) before creating the account.
 pub async fn setup_first_admin<S>(
     state: &S,
+    checked: SourceChecked,
     username: &str,
     email: &str,
     password: &str,
@@ -268,7 +270,7 @@ where
         return Err(setup_already_completed());
     };
     let (account_id, factor) = setup_account(registered)?;
-    let session = sign_in_registered(state, &factor, &client).await?;
+    let session = sign_in_registered(state, checked, &factor, &client).await?;
     audit::log(
         state,
         &audit::AuditContext::from_request(req, account_id),
@@ -320,12 +322,14 @@ where
 }
 
 /// Self-service registration under `policy`, the reading the route checked the request's source
-/// with. The instance's first account becomes the administrator and signs in; later ones are
-/// users. With activation on they await the mailed link, and the answer does
-/// not tell a taken address from a free one.
+/// with: `checked` is its proof when the registration may sign in (activation off, or the
+/// instance's first account), `None` when it awaits activation. The instance's first account
+/// becomes the administrator and signs in; later ones are users. With activation on they await
+/// the mailed link, and the answer does not tell a taken address from a free one.
 pub async fn register<S>(
     state: &S,
     policy: RuntimeAuthPolicy,
+    checked: Option<SourceChecked>,
     username: &str,
     email: &str,
     password: &str,
@@ -374,7 +378,13 @@ where
             then: AfterRegistration::SignIn(factor),
         } => {
             audit_registration(state, &info, account_id, registrant.username.as_str()).await;
-            let session = sign_in_registered(state, &factor, &client).await?;
+            // The route checks the source of every registration that may sign in: one that
+            // created an account ever before this one awaits activation (`has_any_user` never
+            // goes back), so a sign-in here always has its proof.
+            let checked = checked.ok_or_else(|| {
+                AsterError::internal_error("a registration signed in without a source check")
+            })?;
+            let session = sign_in_registered(state, checked, &factor, &client).await?;
             Ok(RegisterOutcome::SignedIn(session))
         }
         Registered::AddressTakenHidden(mail) => {
@@ -396,6 +406,7 @@ where
 /// registration committed: its password is not verified a second time.
 async fn sign_in_registered<S>(
     state: &S,
+    checked: SourceChecked,
     factor: &FirstFactor,
     client: &RequestClient,
 ) -> Result<PanelSession>
@@ -403,7 +414,7 @@ where
     S: SharedRuntimeState,
 {
     // Forge's lock checks the account version the registration created it at.
-    super::sign_in::issue_panel_session(state, factor, FactorRecheck::Nothing, client)
+    super::sign_in::issue_panel_session(state, checked, factor, FactorRecheck::Nothing, client)
         .await?
         .ok_or_else(|| {
             // Disabled or deleted between the registration's commit and its sign-in.
