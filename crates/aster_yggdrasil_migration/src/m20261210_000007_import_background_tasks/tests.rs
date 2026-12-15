@@ -8,6 +8,9 @@ use super::{CONFIG_TABLE, DAYS_KEY, HOURS_KEY, Migration};
 use crate::test_support::{system_clock, test_database};
 use crate::{Migrator, database_migration_lock_options, forge_migrations};
 
+/// This migration, by name.
+const IMPORT: &str = "m20261210_000007_import_background_tasks";
+
 /// A database migrated up to, not through, this migration: the legacy task table still exists.
 async fn before_import(
     prefix: &str,
@@ -18,12 +21,26 @@ async fn before_import(
         &db,
         forge_migrations(),
         &database_migration_lock_options(),
-        ProductMigrationStop::Before("m20261210_000007_import_background_tasks"),
+        ProductMigrationStop::Before(IMPORT),
         system_clock(),
     )
     .await
     .unwrap();
     (database, db)
+}
+
+/// Runs the pending migrations up to and including this one, so the assertions see exactly what
+/// this migration did, whatever the migrations after it expect of the fixtures.
+async fn through_import(db: &DatabaseConnection) {
+    run_product_migrations_until::<Migrator>(
+        db,
+        forge_migrations(),
+        &database_migration_lock_options(),
+        ProductMigrationStop::Through(IMPORT),
+        system_clock(),
+    )
+    .await
+    .unwrap();
 }
 
 async fn insert_user(db: &DatabaseConnection, id: i64) {
@@ -289,7 +306,7 @@ async fn tasks_of_every_status_are_imported_and_the_legacy_table_dropped() {
         insert_task(&db, row).await;
     }
 
-    Migrator::run(&db, system_clock()).await.unwrap();
+    through_import(&db).await;
 
     let manager = SchemaManager::new(&db);
     assert!(!manager.has_table("background_tasks").await.unwrap());
@@ -362,7 +379,7 @@ async fn tasks_of_every_status_are_imported_and_the_legacy_table_dropped() {
 async fn a_fresh_installation_imports_nothing() {
     let database = test_database("ygg_task_import_fresh").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    through_import(&db).await;
     let manager = SchemaManager::new(&db);
     assert!(!manager.has_table("background_tasks").await.unwrap());
     assert!(manager.has_table("aster_forge_tasks").await.unwrap());
@@ -399,7 +416,7 @@ async fn stored(db: &DatabaseConnection, key: &str) -> Option<String> {
 async fn retention_hours_become_days() {
     let database = test_database("ygg_task_retention").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    through_import(&db).await;
     let manager = SchemaManager::new(&db);
 
     for (hours, days) in [
@@ -433,7 +450,7 @@ async fn retention_hours_become_days() {
 async fn an_absent_retention_stays_absent() {
     let database = test_database("ygg_task_retention_absent").await;
     let db = database.connect().await;
-    Migrator::run(&db, system_clock()).await.unwrap();
+    through_import(&db).await;
     assert_eq!(stored(&db, HOURS_KEY).await, None);
 
     Migration.up(&SchemaManager::new(&db)).await.unwrap();
