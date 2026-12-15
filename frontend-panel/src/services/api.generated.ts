@@ -1466,8 +1466,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Signs out the session of the presented access token, whatever its
-         *     restriction, and clears the auth cookies regardless of the outcome.
+         * Signs out the session the session cookies name (by the refresh cookie once
+         *     the access token expired), whatever its restriction, and clears the cookies.
          */
         post: operations["logout"];
         delete?: never;
@@ -1781,8 +1781,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchanges a valid refresh token (from cookie or body) for a fresh session
-         *     and re-issues the auth cookies.
+         * Exchanges the refresh cookie for a fresh session and re-issues the session
+         *     cookies; a refused refresh clears them.
          */
         post: operations["refresh_token"];
         delete?: never;
@@ -2084,7 +2084,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library)
+         * Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library, and the
+         *     name of the CSRF cookie the page sends back, which Forge names for the request's origin)
          *     that the web panel fetches before login; responses are cacheable for 60s and vary on credentials.
          */
         get: operations["get_public_frontend_config"];
@@ -2486,7 +2487,7 @@ export interface paths {
         /**
          * Revokes every launcher session of an account using name and password instead
          *     of a token (`authserver/signout`); per-IP limited (route middleware), then
-         *     per-username rate limited.
+         *     limited by Forge's verifier like `authenticate`.
          */
         post: operations["yggdrasil_signout"];
         delete?: never;
@@ -3596,7 +3597,7 @@ export interface components {
             /** @description Client user agent captured at sign-in or the last refresh. */
             user_agent?: string | null;
         };
-        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
         AuthTokenResponse: {
             /**
              * Format: int64
@@ -14325,7 +14326,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -14575,7 +14576,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -14941,7 +14942,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -15339,7 +15340,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -15732,7 +15733,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -16484,6 +16485,11 @@ export interface operations {
                             branding: components["schemas"]["PublicBranding"];
                             /** @description Captcha requirements per flow. */
                             captcha: components["schemas"]["PublicCaptchaConfig"];
+                            /**
+                             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+                             *     names it for the request's origin (`__Host-` over HTTPS).
+                             */
+                            csrf_cookie_name: string;
                             /** @description Texture library visibility policy. */
                             texture_library: components["schemas"]["PublicTextureLibraryConfig"];
                             /**
@@ -18093,7 +18099,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP rate limit, per-username rate limit or login failure backoff */
+            /** @description Per-IP rate limit, the identifier's attempt bucket or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -18224,7 +18230,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP rate limit, per-username rate limit or login failure backoff */
+            /** @description Per-IP rate limit, the identifier's attempt bucket or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
