@@ -91,12 +91,7 @@ pub enum AsterError {
     /// A task handler was told to stop (lease lost, shutdown, cancellation); internal code E040,
     /// mapped to a 500 response with `InternalServerError`. Forge's consumer decides what the
     /// stop means from its own lease guard, whatever the handler returns.
-    TaskInterrupted {
-        /// Why the handler stopped.
-        stop: aster_forge_tasks::TaskStop,
-        /// Human-readable failure description.
-        message: String,
-    },
+    TaskInterrupted(aster_forge_tasks::TaskStop),
     /// Unclassified internal failure; internal code E004, mapped to a 500
     /// response with `InternalServerError`.
     InternalError(String),
@@ -398,7 +393,7 @@ impl AsterError {
             Self::ExternalAuthError(_) => "E020",
             Self::MailNotConfigured(_) => "E030",
             Self::MailDeliveryFailed(_) => "E031",
-            Self::TaskInterrupted { .. } => "E040",
+            Self::TaskInterrupted(_) => "E040",
         }
     }
 
@@ -421,7 +416,7 @@ impl AsterError {
             Self::ExternalAuthError(_) => AsterErrorCode::ExternalAuthError,
             Self::MailNotConfigured(_) => AsterErrorCode::MailNotConfigured,
             Self::MailDeliveryFailed(_) => AsterErrorCode::MailDeliveryFailed,
-            Self::TaskInterrupted { .. } | Self::InternalError(_) => {
+            Self::TaskInterrupted(_) | Self::InternalError(_) => {
                 AsterErrorCode::InternalServerError
             }
         }
@@ -470,8 +465,8 @@ impl AsterError {
             | Self::MailDeliveryFailed(message)
             | Self::InternalError(message) => message,
             Self::DatabaseOperationClassified { message, .. }
-            | Self::DatabaseCommitOutcomeUnknown { message, .. }
-            | Self::TaskInterrupted { message, .. } => message,
+            | Self::DatabaseCommitOutcomeUnknown { message, .. } => message,
+            Self::TaskInterrupted(_) => "the background task was told to stop",
         }
     }
 
@@ -508,7 +503,7 @@ impl AsterError {
             | Self::DatabaseOperationClassified { .. }
             | Self::DatabaseCommitOutcomeUnknown { .. }
             | Self::ConfigError(_)
-            | Self::TaskInterrupted { .. }
+            | Self::TaskInterrupted(_)
             | Self::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -618,7 +613,6 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
         match value {
             FlowError::Hook(error) => error,
             FlowError::Accounts(error) => Self::from(error),
-            FlowError::Tasks(error) => Self::from(error),
             FlowError::Tokens(VerificationStoreError::Database(error))
             | FlowError::Cooldowns(CooldownStoreError::Database(error))
             | FlowError::Outbox(
@@ -841,10 +835,7 @@ impl From<aster_forge_tasks::TaskCoreError> for AsterError {
 /// A handler's stop, so `ctx.ensure_active()?` stops a task handler.
 impl From<aster_forge_tasks::TaskStop> for AsterError {
     fn from(stop: aster_forge_tasks::TaskStop) -> Self {
-        Self::TaskInterrupted {
-            stop,
-            message: stop.to_string(),
-        }
+        Self::TaskInterrupted(stop)
     }
 }
 
