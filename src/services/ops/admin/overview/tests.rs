@@ -645,11 +645,14 @@ async fn overview_merges_the_storage_consistency_check() {
 #[tokio::test]
 async fn overview_counts_only_live_sessions() {
     let (state, clock) = audit_test_state().await;
+    // Two accounts: every password sign-in takes one attempt of its identifier's bucket (the
+    // `auth` tier, a burst of 5), and the six sign-ins below would empty one account's.
+    let expired = insert_user(&state, "auth-expired").await;
     let user = insert_user(&state, "auth-boundary").await;
 
     // Sessions issued now expire once the clock passes the longest lifetime a setting allows.
-    sign_in_panel(&state, &user).await;
-    sign_in_launcher(&state, &user).await;
+    sign_in_panel(&state, &expired).await;
+    sign_in_launcher(&state, &expired).await;
     clock.advance(Duration::days(400));
 
     sign_in_panel(&state, &user).await;
