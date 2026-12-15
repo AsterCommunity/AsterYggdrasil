@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 已保存的选项损坏的外部登录提供方会拒绝登录（`external_auth.provider_misconfigured`），直到管理员修复；管理后台的提供方列表会标记它（`options_unreadable`），重新保存其选项即可修复。
   - SMTP 密码和 Yggdrasil 签名密钥同样用 `[secrets] master_key` 加密保存，首次启动会加密已有的值。管理 API 从不返回它们，只报告是否已设置（`sealed`）；SMTP 密码在设置页替换或清除，签名密钥只能通过轮换 action 更换，签名公钥不再能直接写入。主密钥丢失后需要重新填写 SMTP 密码并轮换签名密钥。
   - 外部登录页面：登录页上的密码绑定已移除。本站已有账户使用该邮箱时，账户本人登录后在新的绑定页（`/app/external-auth/link`）绑定外部账户；提供方无法担保的邮箱在 `/app/external-auth/confirm-email` 通过邮件确认，且须在发起登录的浏览器中完成。API：移除 `POST /api/v1/auth/external-auth/password-link`；`email-verification/start` 接收 `{pending, email}`，`email-verification/confirm` 改为携带 `{pending, token}` 的 `POST`；新增 `GET`/`POST /api/v1/auth/external-auth/link`（其描述以 `address: {kind, email}` 给出提供方报告的邮箱，`kind` 为 `none`、`no_other_account` 或 `another_account`）与 `POST /api/v1/auth/external-auth/link/decline`。邮件确认链接的密钥放在 URL 片段中（`#token=…&pending=…`）。外部登录的 cookie 由 AsterForge 设置和清除（HTTPS 下带 `__Host-` 前缀）。
+  - 由页面发起的外部登录步骤（`POST /api/v1/auth/external-auth/{kind}/{provider}/start`、`email-verification/start`、`email-verification/confirm` 和 `link/decline`）要求请求来自本站页面：`Origin`、`Referer` 或 `Sec-Fetch-Site` 指向不受信任的来源，或者完全没有这些头时，返回 `403 forbidden`。浏览器会自动带上这些头；直接调用这些步骤的非浏览器客户端会收到 `403`。
 - **面板会话改用 AsterForge 的浏览器会话** — 客户端和运维需要相应调整:
   - `POST /api/v1/auth/refresh` 只读取 refresh cookie,不再接受请求体里的 `refresh_token`。
   - 会话 cookie 改名为 `ygg-access`、`ygg-refresh` 和 `ygg-csrf`,HTTPS 下带 `__Host-` 前缀;`GET /api/v1/public/frontend-config` 新增 `csrf_cookie_name`,面板从这里读取 CSRF cookie 名。升级后所有人需要重新登录。
