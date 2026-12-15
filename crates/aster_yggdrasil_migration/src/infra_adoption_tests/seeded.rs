@@ -199,10 +199,11 @@ async fn seeded_database_imports_the_infrastructure_tables() {
 
     // §14: the preview tasks (3 and 4 succeeded, 17 pending) move to the product's namespace
     // with their status and token; the 14 scheduled-run history rows are not copied.
+    // The order names the table: on PostgreSQL the cast's output column is also called `id`.
     let tasks = rows(
         &db,
         &format!(
-            "SELECT {}, namespace, kind, status, {} FROM aster_forge_tasks ORDER BY id",
+            "SELECT {}, namespace, kind, status, {} FROM aster_forge_tasks ORDER BY aster_forge_tasks.id",
             text(backend, "id"),
             text(backend, "processing_token")
         ),
