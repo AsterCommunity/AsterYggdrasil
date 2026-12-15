@@ -148,9 +148,6 @@ pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState + AccountRuntimeS
     Ok(CursorPage::new(items, page.total, page.limit, next_cursor))
 }
 
-/// The largest audit page Forge answers (`AuditLogQuery::limit`'s ceiling).
-const AUDIT_LOG_PAGE_MAX: u64 = 200;
-
 /// Returns the most recent audit entries matching the filters, without
 /// pagination; backs the admin overview activity feed.
 ///
@@ -165,7 +162,7 @@ pub async fn recent<S: SharedRuntimeState>(
     Ok(query(
         state,
         filters,
-        PageLimit::new(limit, AUDIT_LOG_PAGE_MAX),
+        PageLimit::new(limit, aster_forge_audit::PAGE_LIMIT_MAX),
         None,
     )
     .await?
@@ -177,7 +174,7 @@ mod tests {
     use super::super::context::AuditContext;
     use super::super::filters::{AuditLogFilterQuery, AuditLogFilters};
     use super::super::manager::log;
-    use super::{AUDIT_LOG_PAGE_MAX, flush_audit_writer, query};
+    use super::{flush_audit_writer, query};
     use crate::runtime::{AppState, test_support};
     use aster_forge_api::PageLimit;
     use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
@@ -228,7 +225,7 @@ mod tests {
             let page = query(
                 &state,
                 filters,
-                PageLimit::new(50, AUDIT_LOG_PAGE_MAX),
+                PageLimit::new(50, aster_forge_audit::PAGE_LIMIT_MAX),
                 None,
             )
             .await
@@ -251,7 +248,7 @@ mod tests {
         let all = query(
             &state,
             AuditLogFilters::default(),
-            PageLimit::new(50, AUDIT_LOG_PAGE_MAX),
+            PageLimit::new(50, aster_forge_audit::PAGE_LIMIT_MAX),
             None,
         )
         .await
@@ -303,7 +300,7 @@ mod tests {
         let result = query(
             &state,
             AuditLogFilters::default(),
-            PageLimit::new(50, AUDIT_LOG_PAGE_MAX),
+            PageLimit::new(50, aster_forge_audit::PAGE_LIMIT_MAX),
             None,
         )
         .await;

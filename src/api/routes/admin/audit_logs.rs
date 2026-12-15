@@ -34,6 +34,12 @@ pub async fn list_audit_logs(
     // Admin views must see just-admitted records; the shared query skips the
     // flush so self-service views do not pay it.
     audit::flush_audit_writer(state.audit_writer()).await;
-    let page = audit::query(state.get_ref(), filters, page.limit_or(50, 200), cursor).await?;
+    let page = audit::query(
+        state.get_ref(),
+        filters,
+        page.limit_or(50, aster_forge_audit::PAGE_LIMIT_MAX),
+        cursor,
+    )
+    .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(page)))
 }
