@@ -84,7 +84,6 @@ function authSession(
 		is_current: true,
 		last_seen_at: "2026-06-15T00:00:00Z",
 		refresh_expires_at: "2026-06-16T00:00:00Z",
-		revoked: false,
 		user_agent: "Chrome",
 		...overrides,
 	} satisfies import("@/types/api").AuthSessionInfo;

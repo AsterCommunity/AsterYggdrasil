@@ -16,7 +16,7 @@ use actix_web::{HttpMessage, HttpRequest};
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::accounts::lifecycle::Reason;
 use aster_forge_auth::accounts::{AccountStoreError, LoginAccount};
-use aster_forge_auth::browser::{BrowserRefresh, SignOut};
+use aster_forge_auth::browser::{BrowserRefresh, SignOut, SourceChecked};
 use aster_forge_auth::cookies::{Answered, CookieIntent};
 use aster_forge_auth::credentials::{
     Admission, Admitted, CredentialAttempt, CredentialError, CredentialOutcome, VerifiedCredential,
@@ -174,7 +174,8 @@ impl FactorRecheck {
     }
 }
 
-/// Signs in with a username (or address) and password, and issues a panel session.
+/// Signs in with a username (or address) and password, and issues a panel session on the request
+/// whose source was `checked`.
 ///
 /// # Errors
 ///
@@ -184,6 +185,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     state: &S,
     identifier: &str,
     password: &str,
+    checked: SourceChecked,
     req: &HttpRequest,
 ) -> Result<PasswordSignIn> {
     let kernel = state.accounts();
@@ -230,6 +232,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     };
     let Some(session) = issue_panel_session(
         state,
+        checked,
         &FirstFactor::password(&admitted),
         FactorRecheck::Nothing,
         &client,
@@ -256,7 +259,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
 /// with the session's extras: `None` when the account may not sign in (gone, disabled, awaiting
 /// activation, its sessions ended after the factor passed). The password and passkey sign-ins
 /// both end here; `recheck` names what the factor relied on that must still be there under the
-/// account's lock.
+/// account's lock. `checked` is the request's source check, which issuing the cookies takes.
 ///
 /// # Errors
 ///
@@ -264,6 +267,7 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
 /// factor is not the reset's; the store's or the repository's database error.
 pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
     state: &S,
+    checked: SourceChecked,
     factor: &FirstFactor,
     recheck: FactorRecheck,
     client: &RequestClient,
@@ -305,7 +309,7 @@ pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
     )
     .await?;
     issued
-        .map(|issued| PanelSession::issue(state, issued, lifetimes))
+        .map(|issued| PanelSession::issue(state, checked, issued, lifetimes))
         .transpose()
 }
 

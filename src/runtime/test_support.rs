@@ -215,17 +215,47 @@ async fn state_and_flow_worker(
     (state, flow_worker)
 }
 
-/// A request as Forge's client-address middleware leaves it (its `ClientAddress`, resolved from
-/// a peer without trusted proxies), for tests that call a service with an `HttpRequest`.
+/// A request as Forge's client-address middleware leaves it (its `ClientAddress` and
+/// `RequestOrigin`, resolved from a peer without trusted proxies), for tests that call a service
+/// with an `HttpRequest`.
 pub fn client_request() -> actix_web::HttpRequest {
     use actix_web::HttpMessage as _;
+    use aster_forge_utils::net::{OriginFields, Scheme, TrustedProxies};
 
     let request = actix_web::test::TestRequest::default().to_http_request();
     let peer = std::net::IpAddr::from([198, 51, 100, 7]);
+    let trusted = TrustedProxies::default();
+    let client = trusted.client_address(peer, []);
+    let origin = trusted.request_origin(
+        peer,
+        OriginFields {
+            scheme: Scheme::Http,
+            host: Some("panel.test"),
+            forwarded_proto: None,
+            forwarded_host: None,
+        },
+    );
+    request.extensions_mut().insert(client);
+    request.extensions_mut().insert(origin);
     request
-        .extensions_mut()
-        .insert(aster_forge_utils::net::TrustedProxies::default().client_address(peer, []));
-    request
+}
+
+/// Forge's source check of `request` for a sign-in step ([`client_request`]'s passes it): the
+/// proof a test hands to a service that issues session cookies.
+pub fn source_checked(
+    state: &AppState,
+    request: &actix_web::HttpRequest,
+) -> aster_forge_auth::browser::SourceChecked {
+    let headers = aster_forge_middleware::browser::BrowserHeaders::from_actix(request)
+        .expect("the test request carries its origin");
+    state
+        .accounts()
+        .browser(state.runtime_config())
+        .check_source(
+            &headers.request(),
+            aster_forge_auth::browser::RequestSourceMode::OptionalWhenPresent,
+        )
+        .expect("the test request's source passes")
 }
 
 /// The password of every account [`create_account`] makes.

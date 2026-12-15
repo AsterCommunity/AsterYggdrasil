@@ -189,6 +189,7 @@ async fn sign_in_panel(state: &AppState, user: &AccountUser) {
         state,
         user.username(),
         test_support::TEST_ACCOUNT_PASSWORD,
+        test_support::source_checked(state, &request),
         &request,
     )
     .await
