@@ -3,6 +3,7 @@ use serde::Deserialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::{IntoParams, ToSchema};
 
+use aster_forge_audit::AuditLogFilter;
 use aster_yggdrasil_model::types::audit::AuditEntityType;
 
 #[derive(Debug, Deserialize)]
@@ -67,6 +68,18 @@ impl AuditLogFilters {
                 .as_deref()
                 .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
                 .map(|datetime| datetime.with_timezone(&Utc)),
+        }
+    }
+
+    /// The filters as Forge's audit store reads them.
+    pub(super) fn store_filter(&self) -> AuditLogFilter<'_> {
+        AuditLogFilter {
+            user_id: self.user_id,
+            action: self.action.as_deref(),
+            entity_type: self.entity_type.map(AuditEntityType::as_str),
+            entity_id: self.entity_id,
+            after: self.after,
+            before: self.before,
         }
     }
 }

@@ -9,9 +9,7 @@ use crate::runtime::{
 };
 use crate::services::user::account::AccountUser;
 use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit, SortOrder};
-use aster_forge_audit::{
-    AuditLogCursor, AuditLogFilter, AuditLogOrder, AuditLogQuery, AuditLogSortValue,
-};
+use aster_forge_audit::{AuditLogCursor, AuditLogOrder, AuditLogQuery, AuditLogSortValue};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 /// Best-effort drain so queries observe just-admitted records.
@@ -117,14 +115,7 @@ pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState + AccountRuntimeS
     let page = state
         .audit_store()
         .find_with_filters_cursor(AuditLogQuery {
-            filter: AuditLogFilter {
-                user_id: filters.user_id,
-                action: filters.action.as_deref(),
-                entity_type: filters.entity_type.map(AuditEntityType::as_str),
-                entity_id: filters.entity_id,
-                after: filters.after,
-                before: filters.before,
-            },
+            filter: filters.store_filter(),
             order: AuditLogOrder::default(),
             limit,
             cursor: cursor.as_ref(),

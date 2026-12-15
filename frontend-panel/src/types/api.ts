@@ -89,6 +89,7 @@ export type PublicFrontendConfig =
 	components["schemas"]["PublicFrontendConfig"];
 
 export type AdminAuditLogQuery = OperationQuery<"list_audit_logs">;
+export type AdminAuditLogExportQuery = OperationQuery<"export_audit_logs">;
 export type AccountAuditLogQuery = OperationQuery<"list_account_audit_logs">;
 export type AccountAuditLogPage = OperationData<"list_account_audit_logs">;
 export type AccountOverview = OperationData<"get_account_overview">;

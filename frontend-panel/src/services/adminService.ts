@@ -1,5 +1,6 @@
 import { withQuery } from "@/lib/query";
 import type {
+	AdminAuditLogExportQuery,
 	AdminAuditLogQuery,
 	AdminExternalAuthProviderInfo,
 	AdminExternalAuthProviderListQuery,
@@ -62,7 +63,7 @@ import type {
 	UpdateYggdrasilSessionForwardServerRequest,
 	YggdrasilProfilePage,
 } from "@/types/api";
-import { api } from "./http";
+import { api, downloadFile } from "./http";
 
 type AdminConfigPath = OperationPath<"get_config">;
 type AdminExternalAuthProviderPath =
@@ -97,6 +98,18 @@ export const adminAuditService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+		),
+	export: (params: AdminAuditLogExportQuery = {}) =>
+		downloadFile(
+			withQuery("/admin/audit-logs/export", {
+				user_id: params.user_id,
+				action: params.action,
+				entity_type: params.entity_type,
+				entity_id: params.entity_id,
+				after: params.after,
+				before: params.before,
+			}),
+			"asteryggdrasil-audit.csv",
 		),
 };
 

@@ -24,11 +24,14 @@ AsterYggdrasil 的管理员操作和协议关键行为会写入 audit log。周�
 
 ```text
 GET /api/v1/admin/audit-logs
+GET /api/v1/admin/audit-logs/export
 GET /api/v1/admin/tasks
 POST /api/v1/admin/tasks/cleanup
 POST /api/v1/admin/tasks/{id}/retry
 POST /api/v1/admin/tasks/{id}/cancel
 ```
+
+`/audit-logs/export` 接受和列表相同的过滤参数(不分页),以 CSV 流式下载全部匹配记录，新的在前;权限与列表相同。文本单元格由 AsterForge 统一转义，以 `=`、`+`、`-`、`@` 等开头的值前面会加 `'`,在表格软件里不会被当成公式执行。管理面板的审计页有「导出 CSV」按钮，按当前筛选导出。
 
 任务和审计都有 presentation 字段，前端应使用 presentation 中的稳定 code、title 和 detail，不要解析内部 payload 来判断展示文案。
 

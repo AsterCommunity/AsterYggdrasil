@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Streams every audit log entry matching the filters as a CSV file, newest first. The cursor
+         *     anchors of the filter query do not apply: the export has no pages.
+         */
+        get: operations["export_audit_logs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/avatars/users/{id}/{size}": {
         parameters: {
             query?: never;
@@ -7799,6 +7819,60 @@ export interface operations {
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_audit_logs: {
+        parameters: {
+            query?: {
+                /** @description Only records authored by this user ID. */
+                user_id?: number | null;
+                /** @description Only records of this audit action (wire string). */
+                action?: string | null;
+                /** @description Only records targeting this entity class. */
+                entity_type?: components["schemas"]["AuditEntityType"] | null;
+                /** @description Only records targeting this entity row ID. */
+                entity_id?: number | null;
+                /** @description Inclusive lower time bound, RFC 3339. */
+                after?: string | null;
+                /** @description Inclusive upper time bound, RFC 3339. */
+                before?: string | null;
+                /** @description Cursor pagination anchor: creation timestamp of the last seen record. */
+                after_created_at?: string | null;
+                /**
+                 * @description Cursor pagination anchor: ID of the last seen record, breaking
+                 *     creation-timestamp ties.
+                 */
+                after_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV stream of every matching entry, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Unauthorized */

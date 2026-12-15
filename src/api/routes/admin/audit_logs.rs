@@ -4,10 +4,12 @@ use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::ops::audit;
+use actix_web::http::header::ContentDisposition;
 use actix_web::{HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
+use futures::TryStreamExt as _;
 
 #[aster_forge_api_docs_macros::path(
     get,
@@ -42,4 +44,31 @@ pub async fn list_audit_logs(
     )
     .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(page)))
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
+    path = "/api/v1/admin/audit-logs/export",
+    tag = "admin",
+    operation_id = "export_audit_logs",
+    params(audit::AuditLogFilterQuery),
+    responses(
+        (status = 200, description = "UTF-8 CSV stream of every matching entry, newest first", content_type = "text/csv"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Streams every audit log entry matching the filters as a CSV file, newest first. The cursor
+/// anchors of the filter query do not apply: the export has no pages.
+pub async fn export_audit_logs(
+    state: web::Data<AppState>,
+    query: web::Query<audit::AuditLogFilterQuery>,
+) -> Result<HttpResponse> {
+    let filters = audit::AuditLogFilters::from_query(&query);
+    let export = audit::export_csv(state.get_ref(), &filters).await?;
+    Ok(HttpResponse::Ok()
+        .content_type("text/csv; charset=utf-8")
+        .insert_header(ContentDisposition::attachment(audit::AUDIT_CSV_FILE_NAME))
+        .streaming(audit::csv_chunks(export).map_ok(web::Bytes::from)))
 }

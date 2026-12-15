@@ -24,11 +24,14 @@ Audit details are generated from structured types, and sensitive values are not 
 
 ```text
 GET /api/v1/admin/audit-logs
+GET /api/v1/admin/audit-logs/export
 GET /api/v1/admin/tasks
 POST /api/v1/admin/tasks/cleanup
 POST /api/v1/admin/tasks/{id}/retry
 POST /api/v1/admin/tasks/{id}/cancel
 ```
+
+`/audit-logs/export` takes the listing's filters (no pages) and streams every matching entry as CSV, newest first; it needs the same permission as the listing. AsterForge encodes every text cell: a value starting with `=`, `+`, `-`, `@` and the like gets a leading `'`, so a spreadsheet never evaluates it as a formula. The panel's audit page has an Export CSV button that exports with the current filters.
 
 Tasks and audit logs include presentation fields. Frontends should use stable presentation codes, titles, and details instead of parsing internal payloads to build display text.
 

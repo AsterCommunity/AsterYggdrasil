@@ -402,6 +402,53 @@ client.interceptors.response.use(
 
 const versionedApi = createApi(client);
 
+/** The file name a `Content-Disposition` header gives, if it gives one. */
+function filenameFromContentDisposition(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const encoded = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+	if (encoded) {
+		try {
+			return decodeURIComponent(encoded.replace(/^"|"$/g, ""));
+		} catch {
+			return undefined;
+		}
+	}
+	return (
+		value.match(/filename="([^"]+)"/i)?.[1] ??
+		value.match(/filename=([^;]+)/i)?.[1]?.trim()
+	);
+}
+
+/**
+ * Downloads `url` (under the API base) and saves it as a file, named as the
+ * response's `Content-Disposition` names it, else `fallbackFilename`. No
+ * timeout: a streamed export takes as long as it takes.
+ */
+export async function downloadFile(
+	url: string,
+	fallbackFilename: string,
+): Promise<void> {
+	const response = await client.get<Blob>(url, {
+		responseType: "blob",
+		timeout: 0,
+	});
+	const filename =
+		filenameFromContentDisposition(response.headers["content-disposition"]) ??
+		fallbackFilename;
+	const objectUrl = URL.createObjectURL(response.data);
+	try {
+		const link = document.createElement("a");
+		link.href = objectUrl;
+		link.download = filename;
+		link.rel = "noopener";
+		document.body.appendChild(link);
+		link.click();
+		link.remove();
+	} finally {
+		URL.revokeObjectURL(objectUrl);
+	}
+}
+
 export const api = {
 	...versionedApi,
 	root: createApi(rootClient),

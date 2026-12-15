@@ -1,7 +1,7 @@
 import { AxiosError, CanceledError } from "axios";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setCsrfCookieName } from "@/services/csrf";
-import { ApiError, api } from "@/services/http";
+import { ApiError, api, downloadFile } from "@/services/http";
 
 const originalAdapter = api.client.defaults.adapter;
 
@@ -152,5 +152,49 @@ describe("token refresh failures", () => {
 			code: "auth.token_invalid",
 		});
 		expect(store.getState().isAuthenticated).toBe(false);
+	});
+});
+
+describe("file downloads", () => {
+	afterEach(() => {
+		api.client.defaults.adapter = originalAdapter;
+		vi.restoreAllMocks();
+	});
+
+	async function downloadedName(contentDisposition: string | undefined) {
+		api.client.defaults.adapter = (config) =>
+			Promise.resolve({
+				config,
+				data: new Blob(["id\r\n"]),
+				headers:
+					contentDisposition === undefined
+						? {}
+						: { "content-disposition": contentDisposition },
+				status: 200,
+				statusText: "OK",
+			});
+		URL.createObjectURL = vi.fn(() => "blob:export");
+		URL.revokeObjectURL = vi.fn();
+		const names: string[] = [];
+		vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+			this: HTMLAnchorElement,
+		) {
+			names.push(this.download);
+		});
+
+		await downloadFile("/admin/audit-logs/export", "fallback.csv");
+
+		expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:export");
+		return names;
+	}
+
+	it("saves the file under the name the response gives", async () => {
+		expect(
+			await downloadedName('attachment; filename="asteryggdrasil-audit.csv"'),
+		).toEqual(["asteryggdrasil-audit.csv"]);
+	});
+
+	it("falls back to the given name without one", async () => {
+		expect(await downloadedName(undefined)).toEqual(["fallback.csv"]);
 	});
 });
