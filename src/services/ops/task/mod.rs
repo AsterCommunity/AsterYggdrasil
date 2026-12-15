@@ -5,6 +5,8 @@
 
 mod admin;
 mod presentation;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub(crate) mod texture_preview;
 pub mod types;
 

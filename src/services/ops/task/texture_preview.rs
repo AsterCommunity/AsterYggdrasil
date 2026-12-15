@@ -15,7 +15,7 @@ use crate::runtime::{AppState, TaskQueueRuntimeState};
 
 /// A render failure that is not transient (a corrupt source, an invalid PNG) fails again, so
 /// three attempts cover a storage or database outage without burning work on the rest.
-const MAX_ATTEMPTS: NonZeroU32 = match NonZeroU32::new(3) {
+pub(super) const MAX_ATTEMPTS: NonZeroU32 = match NonZeroU32::new(3) {
     Some(attempts) => attempts,
     None => NonZeroU32::MIN,
 };

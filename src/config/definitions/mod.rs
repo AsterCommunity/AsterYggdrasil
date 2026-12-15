@@ -19,8 +19,12 @@ pub use categories::*;
 /// who still have it instead of ignoring it silently.
 pub const DEPRECATED_AVATAR_DIR_KEY: &str = "avatar_dir";
 
+/// The attempts of a background task: Forge's task kinds declare their own now.
+pub const DEPRECATED_TASK_MAX_ATTEMPTS_KEY: &str = "background_task_max_attempts";
+
 /// Stored keys that are no longer read; startup surfaces them to operators.
-pub const DEPRECATED_SYSTEM_CONFIG_KEYS: &[&str] = &[DEPRECATED_AVATAR_DIR_KEY];
+pub const DEPRECATED_SYSTEM_CONFIG_KEYS: &[&str] =
+    &[DEPRECATED_AVATAR_DIR_KEY, DEPRECATED_TASK_MAX_ATTEMPTS_KEY];
 
 aster_forge_config::define_config_registry! {
     /// Every runtime system setting of AsterYggdrasil.
