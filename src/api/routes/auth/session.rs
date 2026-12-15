@@ -93,7 +93,7 @@ pub async fn login(
         "auth login request received"
     );
     validate_request(&*body)?;
-    ensure_trusted_source(
+    let checked = ensure_trusted_source(
         state.get_ref(),
         &req,
         RequestSourceMode::OptionalWhenPresent,
@@ -112,25 +112,28 @@ pub async fn login(
     // enabled login captcha keeps unsolved requests from feeding or probing
     // an account's backoff, so holding a real user in backoff costs one
     // solved captcha per attempt.
-    let session =
-        match local::sign_in_with_password(state.get_ref(), &body.identifier, &body.password, &req)
-            .await?
-        {
-            local::PasswordSignIn::SignedIn(session) => session,
-            local::PasswordSignIn::Backoff {
+    let session = match local::sign_in_with_password(
+        state.get_ref(),
+        &body.identifier,
+        &body.password,
+        checked,
+        &req,
+    )
+    .await?
+    {
+        local::PasswordSignIn::SignedIn(session) => session,
+        local::PasswordSignIn::Backoff {
+            retry_after_seconds,
+        } => {
+            tracing::warn!(
                 retry_after_seconds,
-            } => {
-                tracing::warn!(
-                    retry_after_seconds,
-                    "auth login rejected by login failure backoff"
-                );
-                return Ok(
-                    crate::api::middleware::rate_limit::too_many_requests_response(
-                        retry_after_seconds,
-                    ),
-                );
-            }
-        };
+                "auth login rejected by login failure backoff"
+            );
+            return Ok(
+                crate::api::middleware::rate_limit::too_many_requests_response(retry_after_seconds),
+            );
+        }
+    };
     tracing::debug!(
         user_id = session.account().get(),
         "auth login request completed"
