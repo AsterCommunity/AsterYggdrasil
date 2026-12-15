@@ -21,7 +21,7 @@ use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local;
 use crate::services::auth::request::refusal_error;
 use actix_web::{HttpRequest, HttpResponse, HttpResponseBuilder, web};
-use aster_forge_auth::browser::RequestSourceMode;
+use aster_forge_auth::browser::{RequestSourceMode, SourceChecked};
 use aster_forge_auth::cookies::CookieIntent;
 use aster_forge_middleware::browser::BrowserHeaders;
 use serde::Serialize;
@@ -243,7 +243,8 @@ fn authenticated_response(
 
 /// Refuses an unsafe step no session authenticates but that issues one (a sign-in, setup, a
 /// registration that signs in, an activation or reset link, a passkey sign-in, an external
-/// sign-in step) from an untrusted source: Forge's source check.
+/// sign-in step) from an untrusted source: Forge's source check, whose proof is what issuing
+/// the step's session cookies takes (AsterForge#839).
 ///
 /// # Errors
 ///
@@ -252,7 +253,7 @@ pub(super) fn ensure_trusted_source(
     state: &AppState,
     req: &HttpRequest,
     mode: RequestSourceMode,
-) -> Result<()> {
+) -> Result<SourceChecked> {
     let headers = BrowserHeaders::from_actix(req)?;
     state
         .accounts()

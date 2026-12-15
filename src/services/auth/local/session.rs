@@ -9,7 +9,7 @@ use std::cmp::Reverse;
 use actix_web::HttpRequest;
 use aster_forge_api::{CursorPage, DateTimeStringCursor, PageLimit};
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::browser::BrowserSession;
+use aster_forge_auth::browser::{BrowserSession, SourceChecked};
 use aster_forge_auth::cookies::{Answered, CookieIntent};
 use aster_forge_auth::sessions::{
     IssuedSession, Recency, Revocation, SessionCredential, SessionInfo, SessionLock,
@@ -64,20 +64,22 @@ pub struct PanelSession {
 }
 
 impl PanelSession {
-    /// The browser session of `issued`, its access token living `lifetimes.access`.
+    /// The browser session of `issued` on a request whose source was `checked`, its access token
+    /// living `lifetimes.access`.
     ///
     /// # Errors
     ///
     /// The store's clock error.
     pub(crate) fn issue<S: AccountRuntimeState + RuntimeConfigRuntimeState>(
         state: &S,
+        checked: SourceChecked,
         issued: IssuedSession,
         lifetimes: TokenLifetimes,
     ) -> Result<Self> {
         let session = state
             .accounts()
             .browser(state.runtime_config())
-            .issue(issued)?;
+            .issue(checked, issued)?;
         Ok(Self::of(session, lifetimes))
     }
 

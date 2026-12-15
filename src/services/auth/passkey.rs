@@ -20,6 +20,7 @@ use crate::services::auth::local::{self, FactorRecheck, RequestClient, SignedInU
 use crate::services::user::account::AccountUser;
 use actix_web::HttpRequest;
 use aster_forge_auth::accounts::Account;
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::sessions::{Recency, SessionLock};
 use aster_forge_auth::sign_in::{FirstFactor, PasskeyVerification};
 use aster_forge_auth::{AccountId, AuthConnection};
@@ -823,6 +824,7 @@ pub async fn finish_login(
     state: &impl SharedRuntimeState,
     flow_id: &str,
     credential: serde_json::Value,
+    checked: SourceChecked,
     req: &HttpRequest,
 ) -> Result<PasskeyLoginResult> {
     tracing::debug!(flow_id, "finishing passkey login");
@@ -918,6 +920,7 @@ pub async fn finish_login(
 
     let session = local::issue_panel_session(
         state,
+        checked,
         &FirstFactor::passkey(&account, PasskeyVerification::UserVerified),
         FactorRecheck::Passkey {
             passkey_id: passkey.id,
