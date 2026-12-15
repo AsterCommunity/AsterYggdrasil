@@ -20,13 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking Changes
 
 - **账号、会话及其流程迁到 AsterForge beta.1** — 请先阅读新的升级指南（部署 → 升级到 Forge beta.1）。升级前停掉所有实例（不支持滚动升级）并安排维护窗口；备份数据库和对象存储（迁移不可回滚）。
-  - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，待确认的邮箱更换被丢弃，请重新申请。待处理的邀请被清空、未发出的邀请邮件被丢弃，请重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
+  - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，尚未发出的这类邮件和待确认的邮箱更换被丢弃，请重新申请。尚未被接受的邀请在升级时作废，未发出的邀请邮件被丢弃，管理员需要重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
   - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
   - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
   - 管理员 `PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会取消已要求的改密(同一请求里设置的临时密码登录后也不再要求改密)。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
   - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
-  - 接受邀请创建的账号，邮箱状态为“假定”，而不是已确认。
+  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；未配置邮件发送时发邀请会被拒绝（`503 mail.not_configured`）。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
+  - 接受邀请创建的账号，邮箱状态为“已证明”：只有发到该地址的邮件带有这条链接。
+  - 邀请的错误码 `auth.invitation_invalid`、`auth.invitation_expired`、`auth.invitation_accepted` 和 `auth.invitation_revoked` 合并为 `auth.link_not_valid`，所有已失效链接都用这个回答。
+  - 邮件中的链接把密钥放在 URL 片段里（`/app/activate#token=…`、`/app/reset-password#token=…`、`/app/confirm-email#token=…`、`/app/invite#token=…`），并指向请求所用的公开站点地址：发送这类链接需要先配置 `public_site_url`（否则返回 `config.public_site_url_required`）。
   - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
   - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
   - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
