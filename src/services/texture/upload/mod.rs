@@ -610,12 +610,15 @@ where
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
             async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                // Every live account has its profile row; without it there is no owner lock
-                // to serialize the wardrobe or to read the time under.
+                // Every account path creates its account_profiles row in the account's own
+                // transaction: a missing row is an inconsistent database, not a missing user.
                 let owner = crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
                     .await?
                     .ok_or_else(|| {
-                        AsterError::record_not_found(format!("account profile #{user_id}"))
+                        tracing::error!(user_id, "account has no account_profiles row");
+                        AsterError::internal_error(format!(
+                            "account #{user_id} has no account_profiles row"
+                        ))
                     })?;
                 let now = state.clock().now(&owner)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
