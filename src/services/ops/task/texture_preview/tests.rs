@@ -145,7 +145,7 @@ async fn concurrent_first_requests_both_answer_pending() {
 async fn failures_retry_only_for_outages() {
     use aster_forge_tasks::TaskHandler as _;
     let handler = TexturePreview::new(state().await);
-    assert_eq!(handler.max_attempts().get(), 3);
+    assert_eq!(TexturePreview::MAX_ATTEMPTS.get(), 3);
     for (error, class) in [
         (
             AsterError::database_connection("down"),
