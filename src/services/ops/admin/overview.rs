@@ -10,12 +10,10 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
-use crate::runtime::tasks::{
-    SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
-};
+use crate::runtime::tasks::{SYSTEM_HEALTH_CHECK, YGGDRASIL_STORAGE_CONSISTENCY_CHECK};
 use crate::services::ops::audit::{self, AuditLogEntry};
 use crate::services::ops::health::{self, SystemInfoResponse};
-use aster_forge_tasks::{ScheduledHealth, ScheduledTaskStatus};
+use aster_forge_tasks::{ScheduledHealth, ScheduledSeverity, ScheduledTaskStatus};
 use aster_yggdrasil_model::types::audit::AuditAction;
 const RECENT_ACTIVITY_LIMIT: u64 = 6;
 const ACTIVITY_TREND_DAYS: i64 = 7;
@@ -360,18 +358,19 @@ async fn load_system_health_summary(state: &AppState) -> Result<AdminOverviewSys
     Ok(summary)
 }
 
-/// A scheduled check's verdict from its last run: healthy unless failing, and a failing system
-/// health check tells degraded from unhealthy by its code.
+/// A scheduled check's verdict from its last run: healthy unless failing, degraded or unhealthy
+/// by the last failing run's severity.
 fn verdict(status: &ScheduledTaskStatus) -> AdminOverviewSystemHealthStatus {
     match status.state.health {
         ScheduledHealth::Healthy => AdminOverviewSystemHealthStatus::Healthy,
-        ScheduledHealth::Failing { .. } => {
-            if status.last_error_code.as_deref() == Some(SYSTEM_DEGRADED) {
-                AdminOverviewSystemHealthStatus::Degraded
-            } else {
-                AdminOverviewSystemHealthStatus::Unhealthy
-            }
-        }
+        ScheduledHealth::Failing {
+            severity: ScheduledSeverity::Degraded,
+            ..
+        } => AdminOverviewSystemHealthStatus::Degraded,
+        ScheduledHealth::Failing {
+            severity: ScheduledSeverity::Failed,
+            ..
+        } => AdminOverviewSystemHealthStatus::Unhealthy,
     }
 }
 
