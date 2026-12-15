@@ -23,9 +23,6 @@ use aster_forge_utils::reverse_dns::ReverseDns;
 pub(crate) const SYSTEM_HEALTH_CHECK: ScheduledTaskName =
     ScheduledTaskName::new("system-health-check");
 /// See [`SYSTEM_HEALTH_CHECK`].
-pub(crate) const EXTERNAL_AUTH_FLOW_CLEANUP: ScheduledTaskName =
-    ScheduledTaskName::new("external-auth-flow-cleanup");
-/// See [`SYSTEM_HEALTH_CHECK`].
 pub(crate) const TASK_CLEANUP: ScheduledTaskName = ScheduledTaskName::new("task-cleanup");
 /// See [`SYSTEM_HEALTH_CHECK`].
 pub(crate) const YGGDRASIL_STORAGE_CONSISTENCY_CHECK: ScheduledTaskName =
@@ -115,13 +112,6 @@ pub fn scheduled_tasks_component(
                     ));
                     group.register(maintenance(
                         &state,
-                        EXTERNAL_AUTH_FLOW_CLEANUP,
-                        "External auth flow cleanup",
-                        jitter,
-                        run_external_auth_flow_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
                         TASK_CLEANUP,
                         "Task artifact cleanup",
                         jitter,
@@ -160,6 +150,9 @@ pub fn scheduled_tasks_component(
                             .flows()
                             .upkeep(state.accounts().sessions(), &upkeep),
                     );
+                    // Expired external sign-in flows (#786): it replaces the
+                    // external-auth-flow cleanup, whose catalog entry simply stops running.
+                    group.register(state.accounts().external_stores().upkeep(&upkeep));
                 })
                 .await;
         });
@@ -239,22 +232,6 @@ fn system_health_outcome(report: &SystemHealthReport) -> ScheduledRunOutcome {
     ScheduledRunOutcome::Failed {
         code,
         text: report.issue_details(),
-    }
-}
-
-async fn run_external_auth_flow_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
-    match crate::services::auth::external::cleanup_expired_flows(state.get_ref()).await {
-        Ok(count) if count > 0 => {
-            tracing::info!(count, "cleaned up expired external auth flows");
-            ScheduledRunOutcome::Worked {
-                summary: format!("cleaned up {count} expired external auth flows"),
-            }
-        }
-        Ok(_) => ScheduledRunOutcome::Idle,
-        Err(error) => ScheduledRunOutcome::Failed {
-            code: "external_auth_flow_cleanup",
-            text: error.to_string(),
-        },
     }
 }
 
