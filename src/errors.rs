@@ -618,8 +618,9 @@ impl From<aster_forge_auth::accounts::AccountStoreError> for AsterError {
 
 /// Forge's account flows, by variant: a product hook's own error comes back as it was, the
 /// stores' database failures keep Forge's outcome classification, a busy password worker asks the
-/// client to retry, a new address taken meanwhile is the address-exists answer, and everything
-/// else (a corrupt row, a refused key, a flow Yggdrasil never switches off) is internal.
+/// client to retry, a new address taken meanwhile is the address-exists answer, a link to mail
+/// without a public origin is the "public site URL required" answer, and everything else (a
+/// corrupt row, a refused key, a flow Yggdrasil never switches off) is internal.
 impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
     fn from(value: aster_forge_auth::flows::FlowError<AsterError>) -> Self {
         use aster_forge_audit::AuditLogStoreError;
@@ -642,6 +643,12 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
                 | AuditLogStoreError::AfterInsert(StampError::Database(error)),
             )
             | FlowError::Database(error) => Self::from(error),
+            // The account purge queued with a deletion: the task store's own mapping.
+            FlowError::Tasks(error) => Self::from(error),
+            FlowError::NoPublicOrigin => Self::validation_error_code(
+                crate::api::error_code::AsterErrorCode::ConfigPublicSiteUrlRequired,
+                "public_site_url must be configured before a link can be mailed",
+            ),
             FlowError::PasswordWork(PasswordWorkError::Busy) => {
                 Self::runtime_unavailable_retryable(value.to_string())
             }
@@ -658,8 +665,7 @@ impl From<aster_forge_auth::flows::FlowError<AsterError>> for AsterError {
             | FlowError::PasswordWork(_)
             | FlowError::ConflictingChanges
             | FlowError::LifecycleMismatch
-            | FlowError::Disabled
-            | FlowError::NotAwaitingActivation => Self::internal_error(value.to_string()),
+            | FlowError::Disabled => Self::internal_error(value.to_string()),
         }
     }
 }

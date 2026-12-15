@@ -1,15 +1,17 @@
-//! An administrator creates an account: Forge's `AccountStore::create` with an assumed address
-//! (an administrator waives the proof), and Yggdrasil's profile row and operator scopes in the
-//! same transaction.
+//! An administrator creates an account through Forge's flow (`AccountFlows::create_account_in`,
+//! AsterForge#716): the address assumed (an administrator waives the proof), the creation audited
+//! with the administrator as actor, and Yggdrasil's profile row and operator scopes written in
+//! the same transaction.
 
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
-use aster_forge_auth::sessions::Actor;
+use aster_forge_auth::accounts::{Created, NewAccount};
+use aster_forge_auth::sessions::{Actor, Recency};
 use aster_forge_db::transaction::with_transaction;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use rand::RngExt;
 
+use super::update::sign_in_again;
 use super::{
     AdminCreateUserInput, AdminUpdateUserInput, CreateAdminUserOutput, get_user, role_and_scopes,
     update_user,
@@ -94,24 +96,31 @@ where
     })?;
     let email = NormalizedEmail::parse(email.trim())
         .map_err(|_| AsterError::validation_error("email address is invalid"))?;
-    local::validate_password(password)?;
     let (role, operator_scopes) =
         role_and_scopes(state.permission_registry(), role, operator_scopes)?;
     let must_change_password =
         generated_password.is_some() || must_change_password.unwrap_or(false);
-    let password_hash = local::hash_new_account_password(state, password).await?;
-    let accounts = state.accounts().accounts();
+    // The policy check and Argon2 run before the transaction.
+    let password_hash = state
+        .accounts()
+        .credentials()
+        .hash_new_password(password)
+        .await
+        .map_err(local::new_password_error)?;
+    let flows = state.accounts().flows();
     let account_id = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<i64> {
+        async |auth| -> Result<Option<i64>> {
             let new = NewAccount {
                 username: &username,
                 email: &email,
                 password: &password_hash,
-                standing: NewStanding::Assumed,
                 must_change_password,
             };
-            match accounts.create(auth, new).await? {
+            match flows
+                .create_account_in(auth, &actor, new, Recency::Any, info)
+                .await?
+            {
                 Created::Held(created) => {
                     let id = created.account().id().get();
                     let txn = created.auth().transaction();
@@ -129,7 +138,7 @@ where
                         user_operator_scope_repo::replace_for_user(&txn, id, &operator_scopes)
                             .await?;
                     }
-                    Ok(id)
+                    Ok(Some(id))
                 }
                 Created::UsernameTaken => Err(AsterError::validation_error_code(
                     AsterErrorCode::AuthUsernameExists,
@@ -139,10 +148,16 @@ where
                     AsterErrorCode::AuthEmailExists,
                     "email already in use",
                 )),
+                Created::SignInAgain => Err(sign_in_again()),
+                // Forge audited the refusal in this transaction: commit it, then answer.
+                Created::Refused => Ok(None),
             }
         },
     )
-    .await?;
+    .await?
+    // Yggdrasil's hook lets any administrator create (the route's guard decides who is one), so
+    // this answers only a future rule.
+    .ok_or_else(|| AsterError::auth_forbidden("the account creation was refused"))?;
     let user = match status {
         UserStatus::Active => get_user(state, account_id).await?,
         UserStatus::Disabled => {
