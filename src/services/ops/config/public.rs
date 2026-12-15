@@ -98,6 +98,9 @@ pub struct PublicFrontendConfig {
     pub yggdrasil: PublicYggdrasilConfig,
     /// Texture library visibility policy.
     pub texture_library: PublicTextureLibraryConfig,
+    /// The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+    /// names it for the request's origin (`__Host-` over HTTPS).
+    pub csrf_cookie_name: String,
 }
 
 /// Projects the runtime config into the public branding view, applying
@@ -159,13 +162,18 @@ pub fn get_public_texture_library_config(
     }
 }
 
-/// Assembles the complete public config payload served to the frontend.
-pub fn get_public_frontend_config(state: &impl SharedRuntimeState) -> PublicFrontendConfig {
+/// Assembles the complete public config payload served to the frontend, with the CSRF cookie
+/// name the request's origin gets.
+pub fn get_public_frontend_config(
+    state: &impl SharedRuntimeState,
+    csrf_cookie_name: String,
+) -> PublicFrontendConfig {
     PublicFrontendConfig {
         version: 1,
         branding: get_public_branding(state),
         captcha: get_public_captcha_config(state),
         yggdrasil: get_public_yggdrasil_config(state),
         texture_library: get_public_texture_library_config(state),
+        csrf_cookie_name,
     }
 }

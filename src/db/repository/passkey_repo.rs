@@ -1,7 +1,9 @@
 //! Repository helpers for passkey credentials.
 
 use crate::errors::{AsterError, Result};
-use aster_forge_api::CursorSlice;
+use std::num::NonZeroU64;
+
+use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_yggdrasil_model::entities::passkey::{self, Entity as Passkey};
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
 use chrono::Utc;
@@ -24,15 +26,15 @@ pub async fn list_for_user(db: &DatabaseConnection, user_id: i64) -> Result<Vec<
 /// Paginates a user's passkeys using a keyset cursor over `(created_at, id)`, newest first.
 ///
 /// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the user's total passkey count and a next cursor, which
-/// is absent on the last page.
+/// The returned [`CursorPage`] carries the user's total passkey count and the next page's cursor,
+/// which is absent on the last page.
 pub async fn list_for_user_cursor(
     db: &DatabaseConnection,
     user_id: i64,
     limit: u64,
     after: Option<(chrono::DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<passkey::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<passkey::Model, DateTimeIdCursor>> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let mut query = Passkey::find().filter(passkey::Column::UserId.eq(user_id));
     let total = query.clone().count(db).await.map_err(AsterError::from)?;
     if let Some((created_at, id)) = after {
@@ -49,11 +51,16 @@ pub async fn list_for_user_cursor(
     let items = query
         .order_by_desc(passkey::Column::CreatedAt)
         .order_by_desc(passkey::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit))
+    Ok(CursorPage::from_overfetch(items, total, limit, |last| {
+        DateTimeIdCursor {
+            value: last.created_at,
+            id: last.id,
+        }
+    }))
 }
 
 /// Loads a passkey by id; `None` once it was removed.

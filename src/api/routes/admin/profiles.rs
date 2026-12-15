@@ -13,7 +13,9 @@ use crate::services::user::profile::{
 };
 use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
-use aster_forge_api::{CursorPage, IdCursor, LimitQuery, parse_id_cursor};
+#[cfg(all(debug_assertions, feature = "openapi"))]
+use aster_forge_api::IdCursor;
+use aster_forge_api::{CursorPage, LimitQuery, parse_id_cursor};
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilProfile;
@@ -64,14 +66,6 @@ pub async fn list_minecraft_profiles(
         query: query.query.clone(),
     };
     let slice = list_profiles(state.get_ref(), filters, limit, after_id).await?;
-    let next_cursor = if slice.has_more {
-        slice
-            .items
-            .last()
-            .map(|profile| IdCursor { id: profile.id })
-    } else {
-        None
-    };
     let items = slice
         .items
         .iter()
@@ -80,14 +74,14 @@ pub async fn list_minecraft_profiles(
     tracing::debug!(
         returned = items.len(),
         total = slice.total,
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = slice.next_cursor.is_some(),
         "admin listed minecraft profiles cursor page"
     );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         items,
         slice.total,
         limit,
-        next_cursor,
+        slice.next_cursor,
     ))))
 }
 
@@ -125,14 +119,6 @@ pub async fn list_user_minecraft_profiles(
     );
     user_admin::ensure_user_exists(state.get_ref(), user_id).await?;
     let slice = list_profiles_for_user(state.get_ref(), user_id, None, limit, after_id).await?;
-    let next_cursor = if slice.has_more {
-        slice
-            .items
-            .last()
-            .map(|profile| IdCursor { id: profile.id })
-    } else {
-        None
-    };
     let profiles = slice
         .items
         .iter()
@@ -142,7 +128,7 @@ pub async fn list_user_minecraft_profiles(
         user_id,
         returned = profiles.len(),
         total = slice.total,
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = slice.next_cursor.is_some(),
         "admin listed user minecraft profiles"
     );
 
@@ -150,7 +136,7 @@ pub async fn list_user_minecraft_profiles(
         profiles,
         slice.total,
         limit,
-        next_cursor,
+        slice.next_cursor,
     ))))
 }
 
@@ -224,8 +210,7 @@ pub async fn rename_minecraft_profile(
     let profile = find_any_profile(state.get_ref(), &uuid).await?;
     let renamed = session_flow::rename_profile(state.get_ref(), profile, &body.name).await?;
 
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     crate::api::routes::profiles::log_profile_rename_audit(state.get_ref(), &ctx, &renamed).await;
 
     tracing::debug!(
@@ -318,8 +303,7 @@ pub async fn delete_minecraft_profile(
         )));
     };
 
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     crate::api::routes::profiles::log_profile_delete_audit(state.get_ref(), &ctx, &deleted).await;
 
     tracing::debug!(
@@ -390,8 +374,7 @@ pub async fn delete_minecraft_profile_texture(
         return Ok(HttpResponse::NoContent().finish());
     };
 
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -452,8 +435,7 @@ pub async fn delete_minecraft_textures_by_hash(
         .await
         .inspect_err(|error| tracing::warn!(?error, hash, "admin hash texture delete failed"))
         .map_err(|error| AsterError::internal_error(error.protocol_message()))?;
-    let ctx =
-        audit::AuditContext::from_request(state.get_ref(), &req, current_admin_user_id(&req)?);
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     let deleted_count = deleted.len();
     for item in deleted {
         audit::log_with_details(

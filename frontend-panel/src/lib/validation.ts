@@ -17,10 +17,13 @@ export const existingPasswordSchema = z
 	.string()
 	.min(1, "login.validationPasswordRequired");
 
+/**
+ * A new password as the server takes it (AsterForge's floor): 8 to 128
+ * printable ASCII characters, spaces included, checked as typed.
+ */
 export const passwordSchema = z
 	.string()
-	.min(8, "login.validationPasswordLength")
-	.max(128, "login.validationPasswordLength");
+	.regex(/^[\x20-\x7e]{8,128}$/, "login.validationPasswordLength");
 
 export const confirmPasswordRequiredSchema = z
 	.string()

@@ -3,7 +3,6 @@
 use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_request};
 use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
-use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::config::frontend::app_path;
@@ -19,7 +18,7 @@ use aster_forge_api::{
 };
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor, StringIdCursor};
-use aster_forge_middleware::csrf::RequestSourceMode;
+use aster_forge_auth::browser::RequestSourceMode;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::{Deserialize, Serialize};
 
@@ -335,11 +334,7 @@ pub async fn start_email_verification(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthEmailVerificationStartRequest>,
 ) -> Result<HttpResponse> {
-    csrf::ensure_request_source_allowed(
-        &req,
-        state.get_ref().runtime_config(),
-        RequestSourceMode::Required,
-    )?;
+    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let response = external::start_email_verification(state.get_ref(), body.into_inner()).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(response)))
 }
@@ -433,11 +428,7 @@ pub async fn link_with_password(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthPasswordLinkRequest>,
 ) -> Result<HttpResponse> {
-    csrf::ensure_request_source_allowed(
-        &req,
-        state.get_ref().runtime_config(),
-        RequestSourceMode::Required,
-    )?;
+    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let result =
         external::link_with_password(state.get_ref(), body.into_inner(), None, None).await?;
     let session =

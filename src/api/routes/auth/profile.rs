@@ -1,6 +1,5 @@
 //! Signed-in user profile routes: email change, display name, and avatar.
 
-use super::ensure_cookie_write_allowed;
 use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::api::dto::{
     ActionMessageResp, ConfirmEmailChangeReq, RequestEmailChangeReq, UpdateAvatarSourceReq,
@@ -9,7 +8,6 @@ use crate::api::dto::{
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
-use crate::services::auth::request::access_cookie_token;
 use crate::services::{auth::local, ops::audit, user};
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
@@ -160,9 +158,6 @@ pub async fn patch_profile(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
     let profile =
         user::profile::update_profile(state.get_ref(), &user, body.display_name.clone()).await?;
     tracing::debug!(user_id = user.id(), "auth profile patch request completed");
@@ -193,9 +188,6 @@ pub async fn upload_avatar(
         .await?
         .into_user();
     tracing::debug!(user_id = user.id(), "auth avatar upload request received");
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
     let profile = user::profile::upload_avatar(state.get_ref(), &user, &mut payload).await?;
     tracing::debug!(user_id = user.id(), "auth avatar upload request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
@@ -227,9 +219,6 @@ pub async fn put_avatar_source(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
     let profile = user::profile::set_avatar_source(state.get_ref(), &user, body.source).await?;
     tracing::debug!(user_id = user.id(), source = ?body.source, "auth avatar source request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))

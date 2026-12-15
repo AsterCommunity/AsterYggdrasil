@@ -270,7 +270,6 @@ pub struct UpdateAdminUserReq {
     pub email: Option<String>,
     /// Replacement password; changing it invalidates the user's existing
     /// sessions.
-    #[validate(custom(function = "crate::api::dto::validation::validate_optional_auth_password"))]
     pub password: Option<String>,
     /// New role when provided.
     pub role: Option<UserRole>,

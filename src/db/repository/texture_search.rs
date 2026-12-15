@@ -10,15 +10,15 @@
 //!   more characters; shorter queries (and `account_profiles.display_name`,
 //!   which has no FTS table) use `LOWER(column) LIKE`, whose case folding is
 //!   ASCII-only.
-//!
-//! The uploader's username is matched by Forge's account search (a folded
-//! substring `LIKE` over the live accounts, on every backend).
 //! - PostgreSQL: `ILIKE '%q%'`, accelerated by the `pg_trgm` GIN indexes for
 //!   three or more characters.
 //! - MySQL: ngram `MATCH ... AGAINST` in boolean mode on a quoted phrase for
 //!   queries of three or more letters and digits only; anything else uses
 //!   `LOWER(column) LIKE`. Case and accent sensitivity follow the column
 //!   collation.
+//!
+//! The uploader's username is matched by Forge's account search instead (a
+//! folded substring `LIKE` over the live accounts, on every backend).
 //!
 //! Wildcards and quotes in the query are always literal (escaped `LIKE`
 //! patterns, quoted FTS phrases, bound parameters). These conditions only

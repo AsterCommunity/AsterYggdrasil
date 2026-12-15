@@ -8,8 +8,8 @@ use actix_web::{HttpResponse, web};
 
 /// The Basic realm of the Prometheus scrape route.
 #[cfg(feature = "metrics")]
-pub const METRICS_REALM: aster_forge_middleware::metrics_auth::actix::MetricsRealm =
-    aster_forge_middleware::metrics_auth::actix::MetricsRealm::new("AsterYggdrasil metrics");
+pub const METRICS_REALM: aster_forge_middleware::basic_auth::actix::BasicRealm =
+    aster_forge_middleware::basic_auth::actix::BasicRealm::new("AsterYggdrasil metrics");
 
 const READY_DB_UNAVAILABLE_MESSAGE: &str = "Database unavailable";
 const READY_RUNTIME_UNAVAILABLE_MESSAGE: &str = "Runtime unavailable";

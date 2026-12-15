@@ -2,35 +2,40 @@
 //! `CredentialVerifier`, or a passkey) completes through the sign-in step without second factors
 //! and issues a session in Forge's session table, with Yggdrasil's extras (address, user agent)
 //! written in the same transaction. Refresh rotates on the session row; signing out revokes it.
+//! The browser's cookies are Forge's (`BrowserSessions`): the routes copy them onto the response.
 //!
 //! The answers are Forge's: an unknown name, a wrong password, a disabled account and one awaiting
-//! activation all get the one "invalid credentials" answer; only a backoff is distinguishable.
+//! activation all get the one "invalid credentials" answer; only a backoff is distinguishable,
+//! and a sign-in while the account's access review is due, which names the way out.
+//!
+//! A password that verified hands its account out only through Forge's admission
+//! (`CredentialVerifier::admit`), which refuses before any hash and replaces an outdated hash of
+//! an admitted login (AsterForge#806).
 
-use std::net::IpAddr;
-
-use actix_web::HttpRequest;
+use actix_web::{HttpMessage, HttpRequest};
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::accounts::Account;
-use aster_forge_auth::credentials::{CredentialAttempt, CredentialError, CredentialOutcome};
-use aster_forge_auth::sessions::{
-    AccessReviewProof, IssuedSession, PasswordChangeProof, Recency, Refresh, SessionKind,
-    SessionLock, SessionProof, SessionProofError,
+use aster_forge_auth::accounts::lifecycle::Reason;
+use aster_forge_auth::accounts::{AccountStoreError, LoginAccount};
+use aster_forge_auth::browser::{BrowserRefresh, SignOut};
+use aster_forge_auth::cookies::{Answered, CookieIntent};
+use aster_forge_auth::credentials::{
+    Admission, Admitted, CredentialAttempt, CredentialError, CredentialOutcome, VerifiedCredential,
 };
+use aster_forge_auth::sessions::IssuedSession;
 use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
-use aster_forge_auth::stage::{Flow, Mfa};
-use aster_forge_auth::tokens::{AuthTokenPair, Restriction, TokenLifetimes};
 use aster_forge_db::transaction::with_transaction;
+use aster_forge_utils::net::ClientAddress;
 use aster_forge_validation::identity::login::LoginIdentifier;
 
-use super::session::{AuthTokenBundle, AuthTokenStatus};
-use super::shared::auth_user_info;
+use super::session::PanelSession;
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::auth_session_extra_repo::{self, SessionClient};
-use crate::db::repository::{account_profile_repo, passkey_repo};
+use crate::db::repository::passkey_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::runtime::accounts::token_lifetimes;
+use crate::services::auth::request::{BrowserHeaders, refusal_error};
 use crate::services::ops::audit;
-use crate::services::user::account::AccountUser;
 
 /// What a password sign-in ended with.
 #[derive(Debug)]
@@ -40,7 +45,7 @@ use crate::services::user::account::AccountUser;
 )]
 pub enum PasswordSignIn {
     /// Signed in: a new session.
-    SignedIn(AuthTokenBundle),
+    SignedIn(PanelSession),
     /// The name and client address are backing off; nothing was checked. Answer 429.
     Backoff {
         /// Whole seconds until the next attempt is admitted, for `Retry-After`.
@@ -50,47 +55,95 @@ pub enum PasswordSignIn {
 
 /// The client a request comes from, for the session's extras and the backoff's bucket.
 pub(crate) struct RequestClient {
-    address: Option<IpAddr>,
+    address: ClientAddress,
     user_agent: Option<String>,
 }
 
 impl RequestClient {
-    /// The client of `req`: its address through the trusted proxies, and its user agent.
-    pub(crate) fn of<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Self {
-        Self {
-            address: aster_forge_middleware::client_ip::actix::client_ip(
-                req,
-                &state.config().network_trust.trusted_proxies,
-            ),
-            user_agent: super::user_agent(req),
-        }
-    }
-
-    /// The login backoff's source: the client address.
-    ///
-    /// The address is missing only on a connection without a peer address. Yggdrasil listens
-    /// on TCP only, where every connection has one, so only a request built without a peer
-    /// (a test request) gets here without it.
+    /// The client of `req`: the `ClientAddress` Forge's middleware resolved from the trusted
+    /// proxies (never the raw peer, which behind a proxy is the proxy), and its user agent.
     ///
     /// # Errors
     ///
-    /// An internal error without a client address: there is no backoff bucket to count the
-    /// attempt in, so no password is checked.
-    pub(crate) fn backoff_source(&self) -> Result<IpAddr> {
-        self.address.ok_or_else(|| {
-            AsterError::internal_error("the connection has no client address for the login backoff")
+    /// An internal error without a client address: the middleware is missing (a wiring bug), and
+    /// without the address there is no backoff bucket to count the attempt in.
+    pub(crate) fn of(req: &HttpRequest) -> Result<Self> {
+        let address = req
+            .extensions()
+            .get::<ClientAddress>()
+            .copied()
+            .ok_or_else(|| {
+                AsterError::internal_error(
+                    "the request has no client address: ClientAddressMiddleware is missing",
+                )
+            })?;
+        Ok(Self {
+            address,
+            user_agent: super::user_agent(req),
         })
     }
 
-    /// The client address, as the session's extras store it.
-    pub(crate) fn address(&self) -> Option<IpAddr> {
+    /// The client address: the login backoff's source and what the session's extras store.
+    pub(crate) const fn address(&self) -> ClientAddress {
         self.address
+    }
+
+    /// The client address as the session's extras store it.
+    pub(crate) fn ip_text(&self) -> String {
+        self.address.ip().to_string()
     }
 
     /// The user agent, as the session's extras store it.
     pub(crate) fn user_agent(&self) -> Option<&str> {
         self.user_agent.as_deref()
     }
+}
+
+/// The answer to a first factor refused while the account's access review is due: only the
+/// session the password reset signed in may go on.
+fn access_review_pending() -> AsterError {
+    AsterError::conflict_code(
+        AsterErrorCode::AuthAccessReviewPending,
+        "finish the account review in the session you reset the password in, or reset it again",
+    )
+}
+
+/// What Forge's admission answered for a password that verified.
+pub(crate) enum PasswordAdmission {
+    /// The login may go on; an outdated hash was replaced.
+    Admitted(Admitted<LoginAccount, LoginIdentifier>),
+    /// The account's access review is due.
+    AccessReviewInProgress,
+    /// Any other refusal: answered as a wrong password.
+    Refused,
+}
+
+/// Admits a password that verified (AsterForge#806): the store's sign-in rule decides first and
+/// nothing is hashed on a refusal; an admitted login with an outdated hash gets it replaced.
+///
+/// # Errors
+///
+/// The store's error.
+pub(crate) async fn admit_password<S: SharedRuntimeState>(
+    state: &S,
+    accepted: VerifiedCredential<LoginAccount, LoginIdentifier>,
+) -> Result<PasswordAdmission> {
+    let kernel = state.accounts();
+    let admission = kernel
+        .credentials()
+        .admit(accepted, kernel.accounts())
+        .await
+        .map_err(credential_error)?;
+    Ok(match admission {
+        Admission::Admitted(admitted) => PasswordAdmission::Admitted(admitted),
+        Admission::Refused(Reason::AccessReviewInProgress) => {
+            PasswordAdmission::AccessReviewInProgress
+        }
+        Admission::Refused(reason) => {
+            tracing::debug!(reason = ?reason, "password sign-in refused by the admission");
+            PasswordAdmission::Refused
+        }
+    })
 }
 
 /// What a first factor relied on that the account's lock must find again before the session is
@@ -131,14 +184,14 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     req: &HttpRequest,
 ) -> Result<PasswordSignIn> {
     let kernel = state.accounts();
-    let client = RequestClient::of(state, req);
+    let client = RequestClient::of(req)?;
     let outcome = kernel
         .credentials()
         .verify(
             CredentialAttempt {
                 identifier,
                 password,
-                source: client.backoff_source()?,
+                source: client.address(),
             },
             |identifier: &LoginIdentifier| {
                 let identifier = identifier.clone();
@@ -148,8 +201,8 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
         )
         .await
         .map_err(credential_error)?;
-    let verified = match outcome {
-        CredentialOutcome::Accepted(verified) => verified,
+    let accepted = match outcome {
+        CredentialOutcome::Accepted(accepted) => accepted,
         CredentialOutcome::Rejected(rejection) => {
             tracing::debug!(
                 reason = rejection.reason().as_str(),
@@ -165,9 +218,16 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
             });
         }
     };
-    let Some(bundle) = issue_panel_session(
+    let admitted = match admit_password(state, accepted).await? {
+        PasswordAdmission::Admitted(admitted) => admitted,
+        PasswordAdmission::AccessReviewInProgress => return Err(access_review_pending()),
+        PasswordAdmission::Refused => {
+            return Err(AsterError::auth_invalid_credentials("invalid credentials"));
+        }
+    };
+    let Some(session) = issue_panel_session(
         state,
-        &FirstFactor::password(&verified),
+        &FirstFactor::password(&admitted),
         FactorRecheck::Nothing,
         &client,
     )
@@ -175,21 +235,19 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     else {
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
-    if verified.needs_rehash() {
-        rehash_after_sign_in(state, &verified, password).await;
-    }
-    let audit_ctx = audit::AuditContext::from_request(state, req, bundle.user.id);
+    let account = session.account();
+    let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
     audit::log(
         state,
         &audit_ctx,
         audit::AuditAction::UserLogin,
         audit::AuditEntityType::AuthSession,
         None,
-        Some(&bundle.user.username),
+        Some(account.username()),
         audit::details(audit::LoginAuditDetails { identifier }),
     )
     .await;
-    Ok(PasswordSignIn::SignedIn(bundle))
+    Ok(PasswordSignIn::SignedIn(session))
 }
 
 /// Completes a first factor without a second one and issues a panel session in one transaction,
@@ -200,31 +258,31 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
 ///
 /// # Errors
 ///
-/// The store's or the repository's database error.
+/// [`AsterErrorCode::AuthAccessReviewPending`] while the account's access review is due and the
+/// factor is not the reset's; the store's or the repository's database error.
 pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
     state: &S,
     factor: &FirstFactor,
     recheck: FactorRecheck,
     client: &RequestClient,
-) -> Result<Option<AuthTokenBundle>> {
+) -> Result<Option<PanelSession>> {
     let kernel = state.accounts();
     let lifetimes = token_lifetimes(state.runtime_config())?;
-    let address = client.address.map(|address| address.to_string());
+    let address = client.ip_text();
     let issued = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<Option<IssuedSession>> {
-            let SignInLock::Pending(pending) =
-                kernel.accounts().lock_first_factor(auth, factor).await?
-            else {
-                return Ok(None);
+            let pending = match kernel.accounts().lock_first_factor(auth, factor).await? {
+                SignInLock::Pending(pending) => pending,
+                SignInLock::AccessReviewInProgress => return Err(access_review_pending()),
+                SignInLock::Refused => return Ok(None),
             };
-            let pending = pending.advance::<Flow>();
             if !recheck.holds(&pending.auth().transaction()).await? {
                 return Ok(None);
             }
             let Some(signed_in) = kernel
                 .no_second_factors()
-                .sign_in(pending.advance::<Mfa>(), SecondFactorInput::None)
+                .sign_in(pending, SecondFactorInput::None)
                 .await?
             else {
                 return Ok(None);
@@ -234,8 +292,8 @@ pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
                 &held.auth().transaction(),
                 issued.session().as_str(),
                 &SessionClient {
-                    user_agent: client.user_agent.as_deref(),
-                    ip_address: address.as_deref(),
+                    user_agent: client.user_agent(),
+                    ip_address: Some(&address),
                 },
                 held.locked_at(),
             )
@@ -244,202 +302,122 @@ pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
         },
     )
     .await?;
-    let Some(issued) = issued else {
-        return Ok(None);
-    };
-    bundle(state, issued.into_tokens(), lifetimes)
-        .await
-        .map(Some)
+    issued
+        .map(|issued| PanelSession::issue(state, issued, lifetimes))
+        .transpose()
 }
 
-/// Rotates a refresh token into a new pair on the same session, and records the refresh on the
-/// session's extras.
+/// What a browser refresh did.
+#[derive(Debug)]
+pub enum PanelRefresh {
+    /// The session's new pair, in the answer's cookies.
+    Rotated(PanelSession),
+    /// Refused (the refresh token is gone, stale or expired): the session's cookies are cleared
+    /// with these, and the client signs in again.
+    Refused(Vec<CookieIntent>),
+}
+
+/// Rotates the session of the request's refresh cookie into a new pair (Forge reads only the
+/// cookie, after the source and CSRF checks), and records the refresh on the session's extras.
 ///
 /// # Errors
 ///
-/// [`AsterError::auth_token_invalid`] when Forge refused it (the client signs in again), and the
-/// database error.
-pub async fn refresh<S: SharedRuntimeState>(
-    state: &S,
-    refresh_token: &str,
-    req: &HttpRequest,
-) -> Result<AuthTokenBundle> {
-    let kernel = state.accounts();
+/// The CSRF and forbidden answers of a forged request (nothing changed), and the database error.
+pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Result<PanelRefresh> {
     let lifetimes = token_lifetimes(state.runtime_config())?;
-    let issued = match kernel.sessions().refresh(refresh_token, lifetimes).await? {
-        Refresh::Rotated(issued) => issued,
-        Refresh::Refused(refusal) => {
+    let headers = BrowserHeaders::of(req)?;
+    let browser = state.accounts().browser(state.runtime_config());
+    let answered = browser.refresh(&headers.request(), lifetimes).await?;
+    let session = match answered.answer {
+        BrowserRefresh::Rotated(session) => session,
+        BrowserRefresh::Refused(refusal) => {
             tracing::debug!(refusal = ?refusal, "refresh refused");
-            return Err(AsterError::auth_token_invalid(
-                "refresh token is no longer valid",
-            ));
+            return Ok(PanelRefresh::Refused(answered.cookies));
         }
+        BrowserRefresh::Rejected(refusal) => return Err(refusal_error(refusal)),
     };
-    let session = issued.session().clone();
-    let client = RequestClient::of(state, req);
-    let address = client.address.map(|address| address.to_string());
+    let client = RequestClient::of(req)?;
+    let address = client.ip_text();
     auth_session_extra_repo::touch(
         state.writer_db(),
-        session.as_str(),
+        session.session().as_str(),
         &SessionClient {
-            user_agent: client.user_agent.as_deref(),
-            ip_address: address.as_deref(),
+            user_agent: client.user_agent(),
+            ip_address: Some(&address),
         },
         chrono::Utc::now(),
     )
     .await?;
-    let bundle = bundle(state, issued.into_tokens(), lifetimes).await?;
-    let audit_ctx = audit::AuditContext::from_request(state, req, bundle.user.id);
+    let session = PanelSession::of(
+        Answered {
+            answer: session,
+            cookies: answered.cookies,
+        },
+        lifetimes,
+    );
+    let account = session.account();
+    let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
     audit::log(
         state,
         &audit_ctx,
         audit::AuditAction::UserRefreshToken,
         audit::AuditEntityType::AuthSession,
         None,
-        Some(&bundle.user.username),
+        Some(account.username()),
         None,
     )
     .await;
-    Ok(bundle)
+    Ok(PanelRefresh::Rotated(session))
 }
 
-/// Signs the request's session out, whatever its restriction: its row is revoked, and its
-/// tokens stop at their next use. Returns whether a live session was signed out; a request
-/// without one has nothing to end.
+/// What a browser sign-out did: whether a live session was revoked, and the cookies that clear
+/// the browser's session.
+#[derive(Debug)]
+pub struct PanelSignOut {
+    /// Whether the cookies named a live session, now revoked.
+    pub revoked: bool,
+    /// The cookies to clear.
+    pub cookies: Vec<CookieIntent>,
+}
+
+/// Signs the browser out (Forge, AsterForge#732): revokes the session its access cookie names,
+/// or the one its refresh cookie names once the access token expired, whatever the session's
+/// restriction, and clears the cookies.
 ///
 /// # Errors
 ///
-/// The store's database error.
-pub async fn sign_out<S: SharedRuntimeState>(
-    state: &S,
-    access_token: &str,
-    req: &HttpRequest,
-) -> Result<bool> {
-    let Some(live) = state.accounts().sessions().live(access_token).await? else {
-        return Ok(false);
-    };
-    // Each restriction makes the one proof that accepts it.
-    let signed_out = match live.restriction() {
-        Restriction::None => sign_out_with(state, &SessionProof::new(&live)).await?,
-        Restriction::MustChangePassword => {
-            sign_out_with(state, &PasswordChangeProof::new(&live)).await?
+/// The CSRF and forbidden answers of a forged request (nothing revoked, no cookie touched), and
+/// the database error (the cookies stay; the client retries).
+pub async fn sign_out<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Result<PanelSignOut> {
+    let headers = BrowserHeaders::of(req)?;
+    let browser = state.accounts().browser(state.runtime_config());
+    let answered = browser.sign_out(&headers.request()).await?;
+    let revoked = match answered.answer {
+        SignOut::Revoked(account) => {
+            let audit_ctx = audit::AuditContext::from_request(req, account.id().get());
+            audit::log(
+                state,
+                &audit_ctx,
+                audit::AuditAction::UserLogout,
+                audit::AuditEntityType::AuthSession,
+                None,
+                Some(account.username()),
+                None,
+            )
+            .await;
+            true
         }
-        Restriction::ReviewAccess => sign_out_with(state, &AccessReviewProof::new(&live)).await?,
+        SignOut::NothingLive => false,
+        SignOut::Rejected(refusal) => return Err(refusal_error(refusal)),
     };
-    if signed_out {
-        let account = live.account();
-        let audit_ctx = audit::AuditContext::from_request(state, req, account.id().get());
-        audit::log(
-            state,
-            &audit_ctx,
-            audit::AuditAction::UserLogout,
-            audit::AuditEntityType::AuthSession,
-            None,
-            Some(account.username()),
-            None,
-        )
-        .await;
-    }
-    Ok(signed_out)
-}
-
-/// Revokes the session `proof` proves, under the account's lock.
-async fn sign_out_with<S: SharedRuntimeState, P: SessionKind>(
-    state: &S,
-    proof: &std::result::Result<P, SessionProofError>,
-) -> Result<bool> {
-    let Ok(proof) = proof else {
-        return Ok(false);
-    };
-    let kernel = state.accounts();
-    with_transaction(
-        &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<bool> {
-            let SessionLock::Held(held) = kernel
-                .accounts()
-                .lock_session(auth, proof, Recency::Any)
-                .await?
-            else {
-                return Ok(false);
-            };
-            Ok(kernel.sessions().sign_out_in(&held).await?)
-        },
-    )
-    .await
-}
-
-/// The account with its profile row, read after the sign-in committed.
-async fn account_user<S: SharedRuntimeState>(state: &S, account: Account) -> Result<AccountUser> {
-    let profile = account_profile_repo::find_by_id(state.writer_db(), account.id().get())
-        .await?
-        .ok_or_else(|| {
-            AsterError::internal_error(format!(
-                "account #{} has no profile row",
-                account.id().get()
-            ))
-        })?;
-    AccountUser::new(account, profile)
-}
-
-/// The client's bundle of a new or rotated pair: the session as Forge reads it for the new access
-/// token (its account and restriction), with the profile row.
-pub(crate) async fn bundle<S: SharedRuntimeState>(
-    state: &S,
-    tokens: AuthTokenPair,
-    lifetimes: TokenLifetimes,
-) -> Result<AuthTokenBundle> {
-    let live = state
-        .accounts()
-        .sessions()
-        .live(&tokens.access_token)
-        .await?
-        .ok_or_else(|| AsterError::auth_token_invalid("the session ended"))?;
-    let status = match live.restriction() {
-        Restriction::None => AuthTokenStatus::Authenticated,
-        Restriction::MustChangePassword => AuthTokenStatus::PasswordChangeRequired,
-        Restriction::ReviewAccess => AuthTokenStatus::AccessReviewRequired,
-    };
-    let user = account_user(state, live.account().clone()).await?;
-    Ok(AuthTokenBundle {
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        expires_in: lifetimes.access.as_secs(),
-        refresh_expires_in: lifetimes.refresh.as_secs(),
-        status,
-        user: auth_user_info(state, &user).await?,
+    Ok(PanelSignOut {
+        revoked,
+        cookies: answered.cookies,
     })
 }
 
-/// Stores a stronger hash of the password that just signed in. Best effort: a failure keeps the
-/// old hash, which still verifies, and is logged.
-pub(crate) async fn rehash_after_sign_in<S: SharedRuntimeState>(
-    state: &S,
-    verified: &aster_forge_auth::credentials::VerifiedCredential<
-        aster_forge_auth::accounts::LoginAccount,
-        LoginIdentifier,
-    >,
-    password: &str,
-) {
-    let kernel = state.accounts();
-    let result = match kernel.hasher().hash_password(password).await {
-        Ok(hash) => kernel
-            .accounts()
-            .rehash(verified.account(), &hash)
-            .await
-            .map_err(AsterError::from),
-        Err(error) => Err(AsterError::internal_error(format!(
-            "password rehash: {error}"
-        ))),
-    };
-    if let Err(error) = result {
-        tracing::warn!(error = %error, "password rehash after sign-in failed");
-    }
-}
-
 /// The verifier's error: the lookup's database error or the hash workers'.
-fn credential_error(
-    error: CredentialError<aster_forge_auth::accounts::AccountStoreError>,
-) -> AsterError {
+pub(crate) fn credential_error(error: CredentialError<AccountStoreError>) -> AsterError {
     match error {
         CredentialError::Lookup(error) => AsterError::from(error),
         other => AsterError::internal_error(format!("password verification: {other}")),

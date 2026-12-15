@@ -327,7 +327,7 @@
 		"validationEmailInvalid": "Enter a valid email address.",
 		"validationPasswordRequired": "Enter your password.",
 		"validationCaptchaRequired": "Enter the visual verification code.",
-		"validationPasswordLength": "Password must be 8-128 characters.",
+		"validationPasswordLength": "Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
 		"validationConfirmRequired": "Confirm your password.",
 		"validationAcceptTerms": "Confirm that this account is used for Aster authentication management.",
 		"passwordStrength": "Password strength",

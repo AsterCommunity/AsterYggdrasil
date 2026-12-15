@@ -18,16 +18,15 @@ use aster_forge_middleware::cors::actix::{RuntimeCors as ForgeRuntimeCors, Runti
 use futures::future::Ready;
 
 use self::constants::{ALLOWED_HEADERS, ALLOWED_METHODS, EXPOSE_HEADERS};
-use crate::api::middleware::csrf;
 use crate::errors::AsterError;
 use crate::runtime::AppState;
 
 /// Runtime-configured CORS middleware for Yggdrasil's API.
 ///
 /// Wraps the Forge runtime CORS implementation with Yggdrasil policy: origins
-/// come from runtime config at request time, allowed headers include the
-/// configured CSRF header name, static-asset paths are exempt, and CORS
-/// failures map to `AsterError`.
+/// come from runtime config at request time, allowed headers include Forge's
+/// CSRF header, static-asset paths are exempt, and CORS failures map to
+/// `AsterError`.
 pub struct RuntimeCors;
 
 impl<S, B> Transform<S, ServiceRequest> for RuntimeCors
@@ -58,7 +57,7 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
         map_cors_error,
     )
     .allowed_methods(ALLOWED_METHODS.iter().copied())
-    .allowed_headers(allowed_headers_for_response())
+    .allowed_headers(ALLOWED_HEADERS.iter().copied())
     .exposed_headers(EXPOSE_HEADERS.iter().copied())
 }
 
@@ -66,19 +65,6 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
 /// not need CORS enforcement: everything outside the backend route families.
 fn is_cors_exempt_path(path: &str) -> bool {
     !crate::api::routes::frontend::is_reserved_backend_path(path)
-}
-
-fn allowed_headers_for_response() -> Vec<&'static str> {
-    let mut headers = ALLOWED_HEADERS.to_vec();
-    let csrf_header = csrf::token_names().header_name_str();
-    if !headers.contains(&csrf_header) {
-        let insert_index = headers
-            .iter()
-            .position(|header| *header == "x-request-id")
-            .unwrap_or(headers.len());
-        headers.insert(insert_index, csrf_header);
-    }
-    headers
 }
 
 fn map_cors_error(error: CorsMiddlewareError) -> Error {

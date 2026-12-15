@@ -5,8 +5,8 @@ use super::{
 };
 use crate::config::auth_runtime::{
     AUTH_ALLOW_USER_REGISTRATION, AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_LENGTH, AUTH_CAPTCHA_PRESET,
-    AUTH_CAPTCHA_TTL_SECS, AUTH_COOKIE_SECURE, AUTH_EMAIL_CODE_LOGIN_TTL_SECS,
-    AUTH_REGISTER_ACTIVATION_ENABLED,
+    AUTH_CAPTCHA_TTL_SECS, AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
+    AUTH_EMAIL_CODE_LOGIN_TTL_SECS, AUTH_PASSWORD_RESET_TTL_SECS, AUTH_REGISTER_ACTIVATION_ENABLED,
 };
 use crate::config::test_support::snapshot;
 
@@ -16,7 +16,6 @@ fn the_auth_policy_has_the_declared_defaults() {
     assert_eq!(
         policy,
         RuntimeAuthPolicy {
-            cookie_secure: true,
             allow_user_registration: true,
             passkey_login_enabled: true,
             register_activation_enabled: false,
@@ -27,12 +26,10 @@ fn the_auth_policy_has_the_declared_defaults() {
 #[test]
 fn the_auth_policy_reads_the_stored_switches() {
     let policy = RuntimeAuthPolicy::build(&snapshot(&[
-        (AUTH_COOKIE_SECURE.key(), "false"),
         (AUTH_ALLOW_USER_REGISTRATION.key(), "off"),
         (AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true"),
     ]))
     .unwrap();
-    assert!(!policy.cookie_secure);
     assert!(!policy.allow_user_registration);
     assert!(policy.register_activation_enabled);
 }
@@ -40,9 +37,12 @@ fn the_auth_policy_reads_the_stored_switches() {
 /// A stored value that does not parse is refused with its key, never its text.
 #[test]
 fn a_stored_value_that_does_not_parse_is_refused_by_key() {
-    let error = RuntimeAuthPolicy::build(&snapshot(&[(AUTH_COOKIE_SECURE.key(), "maybe-later")]))
-        .unwrap_err();
-    assert_eq!(error.key(), AUTH_COOKIE_SECURE.key());
+    let error = RuntimeAuthPolicy::build(&snapshot(&[(
+        AUTH_ALLOW_USER_REGISTRATION.key(),
+        "maybe-later",
+    )]))
+    .unwrap_err();
+    assert_eq!(error.key(), AUTH_ALLOW_USER_REGISTRATION.key());
     assert!(!format!("{error} {error:?}").contains("maybe-later"));
 }
 

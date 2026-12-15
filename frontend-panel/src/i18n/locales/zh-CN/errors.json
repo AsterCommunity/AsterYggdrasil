@@ -57,6 +57,7 @@
 		"config_not_found": "配置项不存在。",
 		"config_read_only": "系统配置项不能删除或直接修改。",
 		"config_validation_failed": "配置值未通过校验。",
+		"config_value_too_large": "配置值过长(最多 65535 字节)。",
 		"config_action_not_found": "配置操作不存在。",
 		"config_action_invalid": "配置操作不适用于当前目标。",
 		"config_action_failed": "配置操作执行失败。",

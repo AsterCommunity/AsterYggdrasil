@@ -1,23 +1,19 @@
 //! Login session routes: password login, refresh, logout, current user,
 //! password change, and the signed-in user's session list.
 
-use super::cookies::{
-    REFRESH_COOKIE, clear_access_cookie, clear_csrf_cookie, clear_refresh_cookie,
-};
-use super::{authenticated_response, ensure_cookie_write_allowed};
+use super::{authenticated_response, ensure_trusted_source, with_cookies};
 use crate::api::dto::{
-    ChangePasswordReq, LoginReq, LogoutResp, RefreshReq, RemovedCountResponse, validate_request,
+    ChangePasswordReq, LoginReq, LogoutResp, RemovedCountResponse, validate_request,
 };
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
-use crate::services::auth::request::access_cookie_token;
 use crate::services::{auth::captcha, auth::local};
-use actix_web::http::header;
-use actix_web::{HttpRequest, HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeStringCursor};
 use aster_forge_api::{LimitQuery, parse_datetime_string_cursor};
+use aster_forge_auth::browser::RequestSourceMode;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use validator::Validate;
@@ -33,17 +29,6 @@ pub struct AuthSessionCursorQuery {
     pub after_last_seen_at: Option<DateTime<Utc>>,
     /// Tiebreaker session ID for entries sharing the same `last_seen_at`.
     pub after_id: Option<String>,
-}
-
-fn refresh_token_from_request(
-    req: &HttpRequest,
-    body: Option<&web::Json<RefreshReq>>,
-) -> Result<String> {
-    req.cookie_0_18(REFRESH_COOKIE)
-        .map(|cookie| cookie.value().to_string())
-        .or_else(|| body.map(|body| body.refresh_token.clone()))
-        .filter(|token| !token.trim().is_empty())
-        .ok_or_else(|| AsterError::auth_token_invalid("missing refresh token"))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -142,6 +127,11 @@ pub async fn login(
         "auth login request received"
     );
     validate_request(&*body)?;
+    ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
     captcha::verify_if_required(
         state.get_ref(),
         captcha::CaptchaRequirement::Login,
@@ -156,11 +146,11 @@ pub async fn login(
     // enabled login captcha keeps unsolved requests from feeding or probing
     // an account's backoff, so holding a real user in backoff costs one
     // solved captcha per attempt.
-    let data =
+    let session =
         match local::sign_in_with_password(state.get_ref(), &body.identifier, &body.password, &req)
             .await?
         {
-            local::PasswordSignIn::SignedIn(data) => data,
+            local::PasswordSignIn::SignedIn(session) => session,
             local::PasswordSignIn::Backoff {
                 retry_after_seconds,
             } => {
@@ -175,8 +165,11 @@ pub async fn login(
                 );
             }
         };
-    tracing::debug!(user_id = data.user.id, "auth login request completed");
-    authenticated_response(state.get_ref(), data)
+    tracing::debug!(
+        user_id = session.account().id().get(),
+        "auth login request completed"
+    );
+    authenticated_response(state.get_ref(), &req, &session)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -186,32 +179,33 @@ pub async fn login(
     operation_id = "refresh_token",
     responses(
         (status = 200, description = "Fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
-        (status = 401, description = "Refresh token is invalid, expired, or stale"),
+        (status = 401, description = "Refresh token is missing, invalid, expired, or stale; the session cookies are cleared"),
+        (status = 403, description = "CSRF token missing or invalid, or an untrusted request source"),
         (status = 429, description = "Per-IP api rate limit"),
     ),
 )]
-/// Exchanges a valid refresh token (from cookie or body) for a fresh session
-/// and re-issues the auth cookies.
-pub async fn refresh(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    body: Option<web::Json<RefreshReq>>,
-) -> Result<HttpResponse> {
-    tracing::debug!(
-        has_json_body = body.is_some(),
-        has_refresh_cookie = req.cookie_0_18(REFRESH_COOKIE).is_some(),
-        "auth refresh request received"
-    );
-    if let Some(body) = body.as_ref() {
-        validate_request(&**body)?;
+/// Exchanges the refresh cookie for a fresh session and re-issues the session
+/// cookies; a refused refresh clears them.
+pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
+    tracing::debug!("auth refresh request received");
+    match local::refresh(state.get_ref(), &req).await? {
+        local::PanelRefresh::Rotated(session) => {
+            tracing::debug!(
+                user_id = session.account().id().get(),
+                "auth refresh request completed"
+            );
+            authenticated_response(state.get_ref(), &req, &session)
+        }
+        local::PanelRefresh::Refused(cleared) => {
+            let refused =
+                AsterError::auth_token_invalid("refresh token is no longer valid").error_response();
+            let mut builder = HttpResponse::build(refused.status());
+            Ok(
+                with_cookies(state.get_ref(), &req, builder.take(), &cleared)?
+                    .body(refused.into_body()),
+            )
+        }
     }
-    if req.cookie_0_18(REFRESH_COOKIE).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
-    let refresh_token = refresh_token_from_request(&req, body.as_ref())?;
-    let data = local::refresh(state.get_ref(), &refresh_token, &req).await?;
-    tracing::debug!(user_id = data.user.id, "auth refresh request completed");
-    authenticated_response(state.get_ref(), data)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -221,33 +215,28 @@ pub async fn refresh(
     operation_id = "logout",
     responses(
         (status = 200, description = "Session sign-out result and auth cookies cleared", body = inline(ApiResponse<LogoutResp>)),
+        (status = 403, description = "CSRF token missing or invalid, or an untrusted request source"),
         (status = 429, description = "Per-IP api rate limit"),
     ),
 )]
-/// Signs out the session of the presented access token, whatever its
-/// restriction, and clears the auth cookies regardless of the outcome.
+/// Signs out the session the session cookies name (by the refresh cookie once
+/// the access token expired), whatever its restriction, and clears the cookies.
 pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
+    tracing::debug!("auth logout request received");
+    let signed_out = local::sign_out(state.get_ref(), &req).await?;
     tracing::debug!(
-        has_access_cookie = access_cookie_token(&req).is_some(),
-        has_refresh_cookie = req.cookie_0_18(REFRESH_COOKIE).is_some(),
-        "auth logout request received"
+        revoked = signed_out.revoked,
+        "auth logout request completed"
     );
-    if access_cookie_token(&req).is_some() || req.cookie_0_18(REFRESH_COOKIE).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
-
-    let revoked = if let Some(access_token) = crate::services::auth::request::access_token(&req) {
-        local::sign_out(state.get_ref(), &access_token, &req).await?
-    } else {
-        false
-    };
-    let secure = state.get_ref().runtime_config().auth().cookie_secure;
-    tracing::debug!(revoked, "auth logout request completed");
-    Ok(HttpResponse::Ok()
-        .cookie_0_18(clear_access_cookie(secure))
-        .cookie_0_18(clear_refresh_cookie(secure))
-        .cookie_0_18(clear_csrf_cookie(secure))
-        .json(ApiResponse::ok(LogoutResp { revoked })))
+    Ok(with_cookies(
+        state.get_ref(),
+        &req,
+        HttpResponse::Ok(),
+        &signed_out.cookies,
+    )?
+    .json(ApiResponse::ok(LogoutResp {
+        revoked: signed_out.revoked,
+    })))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -266,11 +255,7 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<Http
 /// Returns the authenticated user's account info, resolving the caller from
 /// the access cookie or bearer token; a restricted session gets it too.
 pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
-    tracing::debug!(
-        has_access_cookie = access_cookie_token(&req).is_some(),
-        has_authorization_header = req.headers().get(header::AUTHORIZATION).is_some(),
-        "auth me request received"
-    );
+    tracing::debug!("auth me request received");
     let signed_in = local::current_session(state.get_ref(), &req).await?;
     let info = local::auth_user_info(state.get_ref(), signed_in.user()).await?;
     tracing::debug!(user_id = info.id, "auth me request completed");
@@ -340,7 +325,6 @@ pub async fn delete_other_sessions(
     let signed_in = local::current_user(state.get_ref(), &req).await?;
     let user_id = signed_in.user().id();
     tracing::debug!(user_id, "auth revoke other sessions request received");
-    ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let removed = local::revoke_other_sessions(state.get_ref(), &signed_in, &req).await?;
     tracing::debug!(
         user_id,
@@ -376,18 +360,15 @@ pub async fn delete_session(
     let user_id = signed_in.user().id();
     let session_id = path.into_inner();
     tracing::debug!(user_id, session_id, "auth revoke session request received");
-    ensure_cookie_write_allowed(state.get_ref(), &req)?;
     let revoked_current =
         local::revoke_session(state.get_ref(), &signed_in, session_id.as_str(), &req).await?;
 
-    let secure = state.get_ref().runtime_config().auth().cookie_secure;
-    let mut response = HttpResponse::Ok();
-    if revoked_current {
-        response
-            .cookie_0_18(clear_access_cookie(secure))
-            .cookie_0_18(clear_refresh_cookie(secure))
-            .cookie_0_18(clear_csrf_cookie(secure));
-    }
+    let cleared = if revoked_current {
+        state.accounts().browser(state.runtime_config()).cleared()
+    } else {
+        Vec::new()
+    };
+    let mut response = with_cookies(state.get_ref(), &req, HttpResponse::Ok(), &cleared)?;
     tracing::debug!(
         user_id,
         session_id,

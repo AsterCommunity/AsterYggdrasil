@@ -153,7 +153,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: "different" },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
 		expect(submit).toBeDisabled();
@@ -181,7 +183,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: "a".repeat(129) },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(submit).toBeDisabled();
 
@@ -193,7 +197,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: maxPassword },
 		});
 		expect(
-			screen.queryByText("Password must be 8-128 characters."),
+			screen.queryByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).not.toBeInTheDocument();
 		expect(submit).not.toBeDisabled();
 	});

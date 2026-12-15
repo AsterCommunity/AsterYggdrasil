@@ -102,6 +102,7 @@
 				},
 				"component": {
 					"database": "Database",
+					"system_health_check": "System health check",
 					"admin_overview": "Overview API",
 					"cache": "Cache",
 					"mail": "Mail",

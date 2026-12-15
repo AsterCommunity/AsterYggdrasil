@@ -118,8 +118,15 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     // §12: every audit row, with its action, actor, entity and timestamp.
     assert_eq!(audit(&db, "aster_forge_audit_logs").await, audit_before);
 
-    // §13: every key keeps its value, the changed ones included.
-    let config_after = config(&db, "aster_forge_system_config").await;
+    // §13: every key keeps its value, the changed ones included. The only key added is the
+    // outbox retention: an existing installation keeps its outbox rows forever, as master did
+    // (`m20261210_000006_legacy_maintenance_settings`).
+    let mut config_after = config(&db, "aster_forge_system_config").await;
+    assert_eq!(
+        config_after.remove("mail_outbox_retention_days").as_deref(),
+        Some("0"),
+        "an existing installation keeps its outbox rows"
+    );
     assert_eq!(config_after, config_before);
     for (key, value) in [
         ("branding_title", "Seed Craft Test Site"),

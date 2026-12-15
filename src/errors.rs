@@ -746,6 +746,9 @@ impl From<aster_forge_config::system::SystemConfigStoreError> for AsterError {
             E::RegisteredKeyAsCustom { .. }
             | E::SensitivityOnSystemKey { .. }
             | E::SensitivityRemoval { .. } => Self::validation_error(value.to_string()),
+            E::ValueTooLarge { .. } => {
+                Self::validation_error_code(AsterErrorCode::ConfigValueTooLarge, value.to_string())
+            }
             E::RefusedValue(error) => Self::from(error),
             E::Database(error) => Self::from(error),
             E::UnregisteredSystemKey { .. }
@@ -780,6 +783,20 @@ impl From<aster_forge_config::system::ConfigReadError> for AsterError {
             "{value}: {}",
             std::error::Error::source(&value).map_or_else(String::new, ToString::to_string)
         ))
+    }
+}
+
+/// Scheduled task store errors by variant: a database failure keeps Forge's classification;
+/// an invalid entry, an overflowing time or a clock failure is the product's bug, so internal.
+impl From<aster_forge_tasks::ScheduledTaskStoreError> for AsterError {
+    fn from(value: aster_forge_tasks::ScheduledTaskStoreError) -> Self {
+        use aster_forge_tasks::ScheduledTaskStoreError as E;
+        match value {
+            E::Database(error) => Self::from(error),
+            E::InvalidEntry { .. } | E::ClaimExpiryOverflow | E::NextRunOverflow | E::Clock(_) => {
+                Self::internal_error(value.to_string())
+            }
+        }
     }
 }
 

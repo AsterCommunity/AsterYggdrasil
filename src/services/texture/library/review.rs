@@ -272,7 +272,6 @@ pub async fn list_admin_texture_library_textures_cursor<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
-    let limit = limit.clamp(1, 100);
     let slice = minecraft_texture_repo::list_admin_library_textures_cursor(
         state.reader_db(),
         limit,
@@ -280,9 +279,14 @@ where
         filter,
     )
     .await?;
-    let next_cursor = slice.next.map(TextureListCursor::from);
+    let next_cursor = slice.next_cursor.map(TextureListCursor::from);
     let textures = admin_texture_library_metadata_by_texture_ids(state, &slice.items).await?;
-    Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        textures,
+        slice.total,
+        slice.limit,
+        next_cursor,
+    ))
 }
 
 /// Loads one wardrobe texture by id for admin review, with admin-audience
