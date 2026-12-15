@@ -21,10 +21,9 @@ cli = ["sea-orm-migration/cli"]
 async-trait = { workspace = true }
 aster_forge_audit = { workspace = true, features = ["migrations"] }
 # The account kernel's tables (accounts, verification tokens and cooldowns), the account import
-# and reshape (`accounts`, `migrations`), and the legacy external sign-in flow tables' discard
-# (`external`, #178). No `invitations`: Yggdrasil issues none through Forge, and the invitation
-# table migrates with the accounts domain either way.
-aster_forge_auth = { workspace = true, features = ["accounts", "external", "migrations"] }
+# and reshape (`accounts`, `migrations`), the legacy external sign-in flow tables' discard
+# (`external`, #178), and Forge's invitation table (`invitations`, AF #747).
+aster_forge_auth = { workspace = true, features = ["accounts", "external", "invitations", "migrations"] }
 aster_forge_config = { workspace = true, features = ["migrations"] }
 aster_forge_db = { workspace = true }
 # The database backends are selected here, once (AF #293): its default `sqlite`, `postgres` and

@@ -11,8 +11,9 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConne
 use super::database::{has_table, scalar};
 
 /// The legacy tables the adoption drops.
-pub(super) const DROPPED: [&str; 6] = [
+pub(super) const DROPPED: [&str; 7] = [
     crate::m20261211_000005_session_extras::LEGACY_YGGDRASIL_TOKENS,
+    crate::m20261211_000003_discard_short_lived_auth_state::INVITATIONS,
     "auth_sessions",
     "contact_verification_tokens",
     "external_auth_login_flows",
@@ -41,8 +42,8 @@ pub(super) struct Before {
     pub(super) users: Vec<LegacyUser>,
     /// Accounts with a linked external identity.
     pub(super) linked: BTreeSet<i64>,
-    /// `(table, column)` of every key to `users`, with its values (sorted, `NULL` left out),
-    /// pending invitations left out.
+    /// `(table, column)` of every key to `users`, with its values (sorted, `NULL` left out), the
+    /// tables the adoption drops left out.
     pub(super) keys: BTreeMap<(String, String), Vec<i64>>,
 }
 
@@ -307,8 +308,7 @@ pub(super) async fn referencing(db: &DatabaseConnection, parent: &str) -> Vec<(S
     found
 }
 
-/// The non-`NULL` values of `table.column`, sorted; for invitations, of those not pending (the
-/// adoption deletes pending invitations).
+/// The non-`NULL` values of `table.column`, sorted.
 async fn key_values(db: &DatabaseConnection, table: &str, column: &str) -> Vec<i64> {
     let mut select = Query::select();
     select
@@ -316,9 +316,6 @@ async fn key_values(db: &DatabaseConnection, table: &str, column: &str) -> Vec<i
         .from(Alias::new(table))
         .and_where(Expr::col(Alias::new(column)).is_not_null())
         .order_by(Alias::new(column), Order::Asc);
-    if table == "user_invitations" {
-        select.and_where(Expr::col(Alias::new("status")).ne("pending"));
-    }
     db.query_all(&select)
         .await
         .unwrap()
