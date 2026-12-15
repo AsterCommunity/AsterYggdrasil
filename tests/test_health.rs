@@ -113,6 +113,7 @@ async fn worker_role_with_unstarted_consumer_stays_unready_but_shows_role_gate()
     .await;
     assert_eq!(resp.status(), 503);
     let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::RuntimeUnavailable.as_str());
 
     // Liveness is also gated on a running consumer while not draining.
     let resp = test::call_service(

@@ -145,7 +145,7 @@ fn access_and_csrf_cookie_header(access_token: &str, csrf_token: &str) -> String
 
 fn configure_passkey_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
     crate::common::apply_setting(
-        &state,
+        state,
         aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     );

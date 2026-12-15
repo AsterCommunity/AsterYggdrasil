@@ -106,7 +106,7 @@ pub fn created_provider_key(created: &Value) -> String {
 
 pub fn configure_oauth2_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
     crate::common::apply_setting(
-        &state,
+        state,
         aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
     );

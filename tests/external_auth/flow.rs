@@ -398,7 +398,7 @@ where
 /// Opens or closes registration on this instance's runtime settings.
 pub fn set_registration_open(state: &aster_yggdrasil::runtime::AppState, open: bool) {
     crate::common::apply_setting(
-        &state,
+        state,
         aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION.key(),
         if open { "true" } else { "false" },
     );
