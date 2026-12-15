@@ -114,8 +114,9 @@ pub(crate) async fn drop_username_search(manager: &SchemaManager<'_>) -> Result<
 
 /// Step 2: the profile columns into `users`, filled, and `user_profiles` dropped.
 pub(crate) async fn fold_user_profiles(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
-    // Forge's size classes (#713): none of the text columns is compared in a query, so each is
-    // free text of the length `user_profiles` gave it.
+    // Forge's size classes (#713): these columns are only searched, never compared as keys, so
+    // they keep the default collation: `ddl::short_text` of the length `user_profiles` gave
+    // them, not `ddl::binary_key`.
     for column in [
         ddl::short_text("display_name", 128).null().to_owned(),
         ddl::short_text("avatar_source", 32)

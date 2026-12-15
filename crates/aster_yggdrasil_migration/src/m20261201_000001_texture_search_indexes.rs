@@ -1,5 +1,5 @@
 //! Database-maintained indexes for texture text search (wardrobe display
-//! name, tag name, uploader username and display name).
+//! name, tag name, uploader username and display name), as released.
 //!
 //! The indexes are pure derivatives the database keeps current; no service
 //! writes to them, so no write path can leave them stale:
@@ -22,10 +22,97 @@ use aster_forge_db::ExecuteSql;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
-use crate::texture_search::{
-    MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_EXTENSION, POSTGRES_TRIGRAM_INDEXES,
-    SQLITE_SEARCH_TABLES,
+use crate::texture_search::{POSTGRES_TRIGRAM_EXTENSION, SearchIndex, SqliteSearchTable};
+
+// What this migration created, frozen with it: a released migration's objects never follow the
+// application's current search objects (`crate::texture_search`). The account adoption
+// (`m20261211_000004_reshape_users`) drops the username search and moves the display name
+// search to `account_profiles`.
+
+/// Wardrobe display names.
+const SQLITE_WARDROBE_DISPLAY_NAME: SqliteSearchTable = SqliteSearchTable {
+    virtual_table: "wardrobe_items_search_fts",
+    source_table: "wardrobe_items",
+    columns: &["display_name"],
+    insert_trigger: "trg_wardrobe_items_search_fts_ai",
+    delete_trigger: "trg_wardrobe_items_search_fts_ad",
+    update_trigger: "trg_wardrobe_items_search_fts_au",
 };
+
+/// Texture library tag names.
+const SQLITE_TEXTURE_TAG_NAME: SqliteSearchTable = SqliteSearchTable {
+    virtual_table: "minecraft_texture_tags_search_fts",
+    source_table: "minecraft_texture_tags",
+    columns: &["name"],
+    insert_trigger: "trg_minecraft_texture_tags_search_fts_ai",
+    delete_trigger: "trg_minecraft_texture_tags_search_fts_ad",
+    update_trigger: "trg_minecraft_texture_tags_search_fts_au",
+};
+
+/// Account usernames (the uploader's login name).
+const SQLITE_USER_USERNAME: SqliteSearchTable = SqliteSearchTable {
+    virtual_table: "users_search_fts",
+    source_table: "users",
+    columns: &["username"],
+    insert_trigger: "trg_users_search_fts_ai",
+    delete_trigger: "trg_users_search_fts_ad",
+    update_trigger: "trg_users_search_fts_au",
+};
+
+/// Every SQLite FTS table this migration created.
+const SQLITE_SEARCH_TABLES: [SqliteSearchTable; 3] = [
+    SQLITE_WARDROBE_DISPLAY_NAME,
+    SQLITE_TEXTURE_TAG_NAME,
+    SQLITE_USER_USERNAME,
+];
+
+/// Every PostgreSQL `pg_trgm` GIN index this migration created.
+const POSTGRES_TRIGRAM_INDEXES: [SearchIndex; 4] = [
+    SearchIndex {
+        name: "idx_wardrobe_items_display_name_trgm",
+        table: "wardrobe_items",
+        column: "display_name",
+    },
+    SearchIndex {
+        name: "idx_minecraft_texture_tags_name_trgm",
+        table: "minecraft_texture_tags",
+        column: "name",
+    },
+    SearchIndex {
+        name: "idx_users_username_trgm",
+        table: "users",
+        column: "username",
+    },
+    SearchIndex {
+        name: "idx_user_profiles_display_name_trgm",
+        table: "user_profiles",
+        column: "display_name",
+    },
+];
+
+/// Every MySQL ngram `FULLTEXT` index this migration created.
+const MYSQL_FULLTEXT_INDEXES: [SearchIndex; 4] = [
+    SearchIndex {
+        name: "ftx_wardrobe_items_display_name",
+        table: "wardrobe_items",
+        column: "display_name",
+    },
+    SearchIndex {
+        name: "ftx_minecraft_texture_tags_name",
+        table: "minecraft_texture_tags",
+        column: "name",
+    },
+    SearchIndex {
+        name: "ftx_users_username",
+        table: "users",
+        column: "username",
+    },
+    SearchIndex {
+        name: "ftx_user_profiles_display_name",
+        table: "user_profiles",
+        column: "display_name",
+    },
+];
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -127,3 +214,6 @@ async fn create_mysql_fulltext_indexes(manager: &SchemaManager<'_>) -> Result<()
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,7 @@
 //! After the adoption a database holds exactly the texture search objects the application's
-//! readiness check requires (`CURRENT_*`), so every migrated database starts: a new one and an
-//! upgraded one, on every backend. The username search the reshape dropped is never left behind.
+//! readiness check requires (`crate::texture_search`), so every migrated database starts: a new
+//! one and an upgraded one, on every backend. The catalog's search objects are compared with that
+//! set, so the username search the reshape dropped is never left behind.
 
 use std::collections::BTreeSet;
 
@@ -9,7 +10,6 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConne
 use super::database::{Database, migrate};
 use super::upgrade::legacy_database;
 use crate::texture_search::{
-    CURRENT_MYSQL_FULLTEXT_INDEXES, CURRENT_POSTGRES_TRIGRAM_INDEXES, CURRENT_SQLITE_SEARCH_TABLES,
     MYSQL_FULLTEXT_INDEXES, POSTGRES_TRIGRAM_EXTENSION, POSTGRES_TRIGRAM_INDEXES,
     SQLITE_SEARCH_TABLES,
 };
@@ -24,86 +24,64 @@ async fn names(db: &DatabaseConnection, sql: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The search objects the readiness check requires and the ones `m20261201` created that it no
-/// longer does, with the backend's existing names, read from the catalog as the check reads it.
-async fn search_objects(
-    db: &DatabaseConnection,
-) -> (Vec<&'static str>, Vec<&'static str>, BTreeSet<String>) {
-    let split = |created: Vec<&'static str>, current: Vec<&'static str>| {
-        let dropped = created
-            .into_iter()
-            .filter(|name| !current.contains(name))
-            .collect();
-        (current, dropped)
-    };
+/// Every search object of the backend's kind the catalog holds, and the set texture search
+/// reads.
+async fn search_objects(db: &DatabaseConnection) -> (BTreeSet<String>, BTreeSet<String>) {
+    let owned = |names: Vec<&str>| names.into_iter().map(str::to_owned).collect();
     match db.get_database_backend() {
-        DatabaseBackend::Sqlite => {
-            let (current, dropped) = split(
+        DatabaseBackend::Sqlite => (
+            // FTS virtual tables and their triggers; the shadow tables (`<table>_data`, ...)
+            // do not end with `_search_fts`.
+            names(
+                db,
+                r"SELECT name FROM sqlite_master WHERE (type = 'table' AND name LIKE '%\_search\_fts' ESCAPE '\') OR (type = 'trigger' AND name LIKE '%\_search\_fts\_%' ESCAPE '\')",
+            )
+            .await,
+            owned(
                 SQLITE_SEARCH_TABLES
                     .iter()
                     .flat_map(|table| table.objects())
                     .collect(),
-                CURRENT_SQLITE_SEARCH_TABLES
-                    .iter()
-                    .flat_map(|table| table.objects())
-                    .collect(),
-            );
-            let existing = names(db, "SELECT name FROM sqlite_master").await;
-            (current, dropped, existing)
-        }
+            ),
+        ),
         DatabaseBackend::Postgres => {
-            let (mut current, dropped) = split(
-                POSTGRES_TRIGRAM_INDEXES
-                    .iter()
-                    .map(|index| index.name)
-                    .collect(),
-                CURRENT_POSTGRES_TRIGRAM_INDEXES
-                    .iter()
-                    .map(|index| index.name)
-                    .collect(),
-            );
-            current.push(POSTGRES_TRIGRAM_EXTENSION);
             let mut existing = names(
                 db,
-                "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()",
+                "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() \
+                 AND indexdef LIKE '%gin_trgm_ops%'",
             )
             .await;
-            existing.extend(names(db, "SELECT extname FROM pg_extension").await);
-            (current, dropped, existing)
-        }
-        DatabaseBackend::MySql => {
-            let (current, dropped) = split(
-                MYSQL_FULLTEXT_INDEXES
-                    .iter()
-                    .map(|index| index.name)
-                    .collect(),
-                CURRENT_MYSQL_FULLTEXT_INDEXES
-                    .iter()
-                    .map(|index| index.name)
-                    .collect(),
+            existing.extend(
+                names(
+                    db,
+                    &format!(
+                        "SELECT extname FROM pg_extension WHERE extname = '{POSTGRES_TRIGRAM_EXTENSION}'"
+                    ),
+                )
+                .await,
             );
-            let existing = names(
+            let mut expected: BTreeSet<String> =
+                owned(POSTGRES_TRIGRAM_INDEXES.iter().map(|index| index.name).collect());
+            expected.insert(POSTGRES_TRIGRAM_EXTENSION.to_owned());
+            (existing, expected)
+        }
+        DatabaseBackend::MySql => (
+            names(
                 db,
                 "SELECT DISTINCT index_name FROM information_schema.statistics \
                  WHERE table_schema = DATABASE() AND index_type = 'FULLTEXT'",
             )
-            .await;
-            (current, dropped, existing)
-        }
+            .await,
+            owned(MYSQL_FULLTEXT_INDEXES.iter().map(|index| index.name).collect()),
+        ),
         other => panic!("no test backend {other:?}"),
     }
 }
 
-/// Asserts every required object exists and none of the dropped ones does.
+/// Asserts the catalog holds exactly the search objects texture search reads.
 async fn assert_search_ready(db: &DatabaseConnection, database: &str) {
-    let (current, dropped, existing) = search_objects(db).await;
-    assert!(!dropped.is_empty(), "the reshape drops the username search");
-    for name in current {
-        assert!(existing.contains(name), "{database}: {name} is required");
-    }
-    for name in dropped {
-        assert!(!existing.contains(name), "{database}: {name} was dropped");
-    }
+    let (existing, expected) = search_objects(db).await;
+    assert_eq!(existing, expected, "{database}");
 }
 
 #[tokio::test]
