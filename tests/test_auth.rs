@@ -1527,6 +1527,31 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
     );
 }
 
+/// Starting a passkey sign-in sets no cookie: a request that names no source passes, one from
+/// another site is refused.
+#[actix_web::test]
+async fn auth_passkey_login_start_refuses_only_a_foreign_source() {
+    let state = common::setup_with_memory_cache().await;
+    configure_passkey_public_site_url(&state);
+    let app = create_test_app!(state);
+
+    for (origin, status) in [(None, 200), (Some("https://evil.example"), 403)] {
+        let mut req = test::TestRequest::post()
+            .uri("/api/v1/auth/passkeys/login/start")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .set_json(serde_json::json!({ "conditional": true }));
+        if let Some(origin) = origin {
+            req = req.insert_header(("Origin", origin));
+        }
+        let resp = test::call_service(&app, req.to_request()).await;
+        assert_eq!(resp.status(), status, "{origin:?}");
+        if status == 403 {
+            let body: Value = test::read_body_json(resp).await;
+            assert_eq!(body["code"], AsterErrorCode::Forbidden.as_str());
+        }
+    }
+}
+
 #[actix_web::test]
 async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_error() {
     let state = common::setup_with_memory_cache().await;
