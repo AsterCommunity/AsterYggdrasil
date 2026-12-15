@@ -3,7 +3,7 @@ use sea_orm::{ConnectionTrait, Statement};
 
 use super::*;
 use crate::runtime::AppState;
-use crate::services::ops::task::test_support::{run_due, tasks};
+use crate::services::ops::task::test_support::{STEVE_HASH, run_due, tasks};
 use crate::services::ops::task::texture_preview::ensure_texture_preview_task;
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 
@@ -25,7 +25,7 @@ async fn queue(state: &AppState, model: MinecraftTextureModel, file_name: &str) 
     ensure_texture_preview_task(
         state,
         &TexturePreviewGenerateTaskPayload {
-            texture_hash: crate::services::texture::builtin::STEVE_HASH.to_owned(),
+            texture_hash: STEVE_HASH.to_owned(),
             texture_model: model,
         },
         file_name,

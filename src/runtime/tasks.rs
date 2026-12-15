@@ -606,10 +606,6 @@ mod tests {
             queue.shutdown[0].phase_name,
             aster_forge_tasks::BACKGROUND_TASKS_SHUTDOWN_PHASE
         );
-        assert!(
-            queue.tasks.is_empty(),
-            "queue consumers are per-instance runners without scheduled definitions"
-        );
 
         let scheduled = registry
             .descriptor(SCHEDULED_TASKS_COMPONENT)

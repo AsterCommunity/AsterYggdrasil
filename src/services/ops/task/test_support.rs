@@ -27,3 +27,18 @@ pub(crate) async fn run_due(state: &AppState) -> usize {
         .await
         .expect("the due tasks should run")
 }
+
+/// The builtin Steve skin's hash: a preview of it renders without an upload (default model), and
+/// fails for good under the slim model, whose variant does not exist.
+pub(crate) const STEVE_HASH: &str =
+    "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
+
+#[test]
+fn steve_is_a_builtin_default_skin() {
+    let skin = crate::services::texture::embedded_default_skin_by_hash(STEVE_HASH)
+        .expect("Steve is builtin");
+    assert_eq!(
+        skin.model,
+        aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default
+    );
+}

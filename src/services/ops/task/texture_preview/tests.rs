@@ -2,13 +2,13 @@ use aster_forge_tasks::{EnsuredTask, TaskStatus};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 
 use super::*;
-use crate::services::ops::task::test_support::{run_due, tasks};
+use crate::services::ops::task::test_support::{STEVE_HASH, run_due, tasks};
 
 /// A builtin skin, so a run renders without uploads; `model` decides whether it succeeds
 /// (default) or fails for good (slim: the variant does not exist).
 fn payload(model: MinecraftTextureModel) -> TexturePreviewGenerateTaskPayload {
     TexturePreviewGenerateTaskPayload {
-        texture_hash: crate::services::texture::builtin::STEVE_HASH.to_owned(),
+        texture_hash: STEVE_HASH.to_owned(),
         texture_model: model,
     }
 }
