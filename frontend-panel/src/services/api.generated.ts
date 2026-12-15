@@ -11894,7 +11894,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid or refused address, an address with an account, or no public site URL */
+            /** @description Invalid or refused address, or an address with an account */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11922,7 +11922,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `mail.not_configured`: mail delivery is not configured */
+            /** @description `mail.not_configured` or `config.public_site_url_required`: the server cannot mail the link yet */
             503: {
                 headers: {
                     [name: string]: unknown;

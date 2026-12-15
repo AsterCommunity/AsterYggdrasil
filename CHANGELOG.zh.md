@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 管理员 `PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会取消已要求的改密(同一请求里设置的临时密码登录后也不再要求改密)。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
   - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
-  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `400 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
+  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `503 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
   - 接受邀请创建的账号，邮箱状态为“已证明”：只有发到该地址的邮件带有这条链接。
   - 邀请的错误码 `auth.invitation_invalid`、`auth.invitation_expired`、`auth.invitation_accepted` 和 `auth.invitation_revoked` 合并为 `auth.link_not_valid`，所有已失效链接都用这个回答。
   - 邮件中的链接把密钥放在 URL 片段里（`/app/activate#token=…`、`/app/reset-password#token=…`、`/app/confirm-email#token=…`、`/app/invite#token=…`），并指向请求所用的公开站点地址。

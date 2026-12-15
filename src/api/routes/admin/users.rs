@@ -178,11 +178,11 @@ pub async fn create_user(
     request_body = CreateUserInvitationReq,
     responses(
         (status = 201, description = "Invitation issued; its link is mailed to the address only", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
-        (status = 400, description = "Invalid or refused address, an address with an account, or no public site URL"),
+        (status = 400, description = "Invalid or refused address, or an address with an account"),
         (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
         (status = 429, description = "The address received its invitation mails for now"),
-        (status = 503, description = "`mail.not_configured`: mail delivery is not configured"),
+        (status = 503, description = "`mail.not_configured` or `config.public_site_url_required`: the server cannot mail the link yet"),
     ),
     security(("bearer" = [])),
 )]
