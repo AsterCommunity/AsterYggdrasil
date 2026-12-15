@@ -1445,8 +1445,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes the presented refresh token when one is present and clears the auth
-         *     cookies regardless of revocation outcome.
+         * Signs out the session the session cookies name (by the refresh cookie once
+         *     the access token expired), whatever its restriction, and clears the cookies.
          */
         post: operations["logout"];
         delete?: never;
@@ -1464,7 +1464,7 @@ export interface paths {
         };
         /**
          * Returns the authenticated user's account info, resolving the caller from
-         *     the access cookie or bearer token.
+         *     the access cookie or bearer token; a restricted session gets it too.
          */
         get: operations["get_current_user"];
         put?: never;
@@ -1740,8 +1740,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchanges a valid refresh token (from cookie or body) for a fresh session
-         *     and re-issues the auth cookies.
+         * Exchanges the refresh cookie for a fresh session and re-issues the session
+         *     cookies; a refused refresh clears them.
          */
         post: operations["refresh_token"];
         delete?: never;
@@ -1798,8 +1798,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists the current user's login sessions with cursor pagination, flagging
-         *     the session that matches the presented refresh cookie.
+         * Lists the current user's live login sessions with cursor pagination,
+         *     flagging the request's own session.
          */
         get: operations["list_auth_sessions"];
         put?: never;
@@ -1821,8 +1821,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Revokes every session of the current user except the one presenting the
-         *     refresh cookie, returning the number of sessions removed.
+         * Revokes every panel session of the current user except the request's own,
+         *     returning the number of sessions removed.
          */
         delete: operations["revoke_other_auth_sessions"];
         options?: never;
@@ -2026,7 +2026,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library)
+         * Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library, and the
+         *     name of the CSRF cookie the page sends back, which Forge names for the request's origin)
          *     that the web panel fetches before login; responses are cacheable for 60s and vary on credentials.
          */
         get: operations["get_public_frontend_config"];
@@ -2426,9 +2427,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes all Yggdrasil tokens for an account using name and password instead
+         * Revokes every launcher session of an account using name and password instead
          *     of a token (`authserver/signout`); per-IP limited (route middleware), then
-         *     per-username rate limited.
+         *     limited by Forge's verifier like `authenticate`.
          */
         post: operations["yggdrasil_signout"];
         delete?: never;
@@ -3542,70 +3543,39 @@ export interface components {
              */
             after_last_seen_at?: string | null;
         };
-        /** @description One user session as shown in the account "active sessions" list. */
+        /** @description One live panel session as shown in the account "active sessions" list. */
         AuthSessionInfo: {
             /** @description When the session was created. */
             created_at: string;
-            /** @description Session id (UUID) used when revoking this session. */
+            /** @description Session id used when revoking this session. */
             id: string;
-            /** @description Peer IP captured at session creation/refresh. */
+            /** @description Client address captured at sign-in or the last refresh. */
             ip_address?: string | null;
-            /** @description Whether this session matches the refresh token the request presented. */
+            /** @description Whether this is the session of the request that lists it. */
             is_current: boolean;
-            /** @description Last time this session refreshed its tokens or was seen. */
+            /** @description The sign-in or the last refresh. */
             last_seen_at: string;
-            /** @description When the session's current refresh token expires. */
+            /** @description When the session ends unless refreshed. */
             refresh_expires_at: string;
-            /** @description Whether the session has been revoked (explicitly or by revoking others). */
-            revoked: boolean;
-            /** @description Client user agent captured at session creation/refresh. */
+            /** @description Client user agent captured at sign-in or the last refresh. */
             user_agent?: string | null;
         };
-        /** @description Web login session tracking refresh-token rotation for one user. */
-        AuthSessionModel: {
-            /** @description When the session was opened. */
-            created_at: string;
-            /** @description JWT id of the refresh token currently valid for this session; unique. */
-            current_refresh_jti: string;
-            /** @description Random session identifier serving as the primary key (not auto-incremented). */
-            id: string;
-            /** @description Client IP captured at login. */
-            ip_address?: string | null;
-            /** @description When this session was last observed active (login or refresh). */
-            last_seen_at: string;
-            /**
-             * @description JWT id of the refresh token rotated out during the most recent refresh, kept so a
-             *     replay of the old token can be detected until it expires.
-             */
-            previous_refresh_jti?: string | null;
-            /** @description Absolute expiry of the current refresh token. */
-            refresh_expires_at: string;
-            /** @description When the session was explicitly revoked (for example on logout); `None` while live. */
-            revoked_at?: string | null;
-            /** @description Client User-Agent header captured at login. */
-            user_agent?: string | null;
-            /**
-             * Format: int64
-             * @description Owning user account.
-             */
-            user_id: number;
-        };
-        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
         AuthTokenResponse: {
             /**
              * Format: int64
              * @description Access token lifetime in seconds.
              */
             expires_in: number;
-            /** @description Whether this is a full session or restricted to password change. */
+            /** @description Whether this is a full session or a restricted one. */
             status: components["schemas"]["AuthTokenStatus"];
         };
         /**
          * @description Session state carried by a token pair: normal authentication or a
-         *     restricted session that may only change the password.
+         *     restricted session that may only finish one step first.
          * @enum {string}
          */
-        AuthTokenStatus: "authenticated" | "password_change_required";
+        AuthTokenStatus: "authenticated" | "password_change_required" | "access_review_required";
         /**
          * @description Authenticated-user view returned by login, registration, and `/me`
          *     endpoints. Never includes credential material.
@@ -4433,19 +4403,17 @@ export interface components {
             items: {
                 /** @description When the session was created. */
                 created_at: string;
-                /** @description Session id (UUID) used when revoking this session. */
+                /** @description Session id used when revoking this session. */
                 id: string;
-                /** @description Peer IP captured at session creation/refresh. */
+                /** @description Client address captured at sign-in or the last refresh. */
                 ip_address?: string | null;
-                /** @description Whether this session matches the refresh token the request presented. */
+                /** @description Whether this is the session of the request that lists it. */
                 is_current: boolean;
-                /** @description Last time this session refreshed its tokens or was seen. */
+                /** @description The sign-in or the last refresh. */
                 last_seen_at: string;
-                /** @description When the session's current refresh token expires. */
+                /** @description When the session ends unless refreshed. */
                 refresh_expires_at: string;
-                /** @description Whether the session has been revoked (explicitly or by revoking others). */
-                revoked: boolean;
-                /** @description Client user agent captured at session creation/refresh. */
+                /** @description Client user agent captured at sign-in or the last refresh. */
                 user_agent?: string | null;
             }[];
             /**
@@ -5494,11 +5462,6 @@ export interface components {
             identifier: string;
             /** @description Account password. */
             password: string;
-        };
-        /** @description Request body for revoking a session by its refresh token. */
-        LogoutReq: {
-            /** @description Refresh token of the session to revoke. */
-            refresh_token: string;
         };
         /** @description Response reporting whether a logout revoked the session. */
         LogoutResp: {
@@ -13883,14 +13846,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -13928,11 +13891,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["LogoutReq"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Session sign-out result and auth cookies cleared */
             200: {
@@ -14133,14 +14092,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -14499,14 +14458,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -14866,14 +14825,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -15197,14 +15156,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -15942,6 +15901,11 @@ export interface operations {
                             branding: components["schemas"]["PublicBranding"];
                             /** @description Captcha requirements per flow. */
                             captcha: components["schemas"]["PublicCaptchaConfig"];
+                            /**
+                             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+                             *     names it for the request's origin (`__Host-` over HTTPS).
+                             */
+                            csrf_cookie_name: string;
                             /** @description Texture library visibility policy. */
                             texture_library: components["schemas"]["PublicTextureLibraryConfig"];
                             /**
@@ -17493,7 +17457,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP rate limit, per-username rate limit or login failure backoff */
+            /** @description Per-IP rate limit, the identifier's attempt bucket or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -17624,7 +17588,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP or per-username rate limit */
+            /** @description Per-IP rate limit, the identifier's attempt bucket or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;

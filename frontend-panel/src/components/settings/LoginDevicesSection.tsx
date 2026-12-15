@@ -416,7 +416,6 @@ function SessionMetaPill({
 }
 
 function isActiveSession(session: AuthSessionInfo) {
-	if (session.revoked) return false;
 	const expiresAt = new Date(session.refresh_expires_at).getTime();
 	return !Number.isFinite(expiresAt) || expiresAt > Date.now();
 }

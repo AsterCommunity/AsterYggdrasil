@@ -242,7 +242,6 @@ export type ExternalAuthPasswordLinkRequest =
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type SystemInfoResponse = components["schemas"]["SystemInfoResponse"];
 export type LoginRequest = components["schemas"]["LoginReq"];
-export type LogoutRequest = components["schemas"]["LogoutReq"];
 export type LogoutResponse = components["schemas"]["LogoutResp"];
 export type PasswordResetConfirmRequest =
 	OperationRequestBody<"confirm_password_reset">;
