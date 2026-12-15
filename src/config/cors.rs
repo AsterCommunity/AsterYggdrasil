@@ -15,6 +15,7 @@ use aster_forge_utils::url::OriginWildcard;
 
 use crate::config::definitions::{CONFIG_CATEGORY_NETWORK_CORS, Product};
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
+use crate::config::site_url::PUBLIC_SITE_URL;
 
 aster_forge_config::define_config_group! {
     /// The CORS settings.
@@ -169,7 +170,8 @@ fn refuse_wildcard_with_credentials(
 
 /// The CORS policy the stored settings give. Disabled CORS admits no origin. A stored `*` with
 /// credentials (written before the write check existed, or behind the store's back) admits no
-/// origin either, with a warning.
+/// origin either, with a warning. The configured public site origins pass as the site's own
+/// pages, whatever the policy.
 ///
 /// # Errors
 /// Returns the [`ConfigReadError`] of a stored value that does not parse.
@@ -177,12 +179,14 @@ pub fn build_cors_policy(
     values: &SyncConfigSnapshot<Product>,
 ) -> Result<RuntimeCorsPolicy, ConfigReadError> {
     let max_age_secs = u64::from(CORS_MAX_AGE_SECS.read(values)?);
+    let public_origins = PUBLIC_SITE_URL.read(values)?;
     if !CORS_ENABLED.read(values)? {
         return Ok(RuntimeCorsPolicy {
             enabled: false,
             allowed_origins: CorsAllowedOrigins::None,
             allow_credentials: false,
             max_age_secs,
+            public_origins,
         });
     }
     let CorsOrigins(allowed_origins) = CORS_ALLOWED_ORIGINS.read(values)?;
@@ -197,6 +201,7 @@ pub fn build_cors_policy(
             allowed_origins: CorsAllowedOrigins::None,
             allow_credentials: false,
             max_age_secs,
+            public_origins,
         });
     }
     Ok(RuntimeCorsPolicy {
@@ -204,6 +209,7 @@ pub fn build_cors_policy(
         allowed_origins,
         allow_credentials,
         max_age_secs,
+        public_origins,
     })
 }
 
