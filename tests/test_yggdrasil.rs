@@ -5,7 +5,6 @@ mod common;
 
 use actix_web::{App, HttpResponse, HttpServer, Responder, http::header, test, web};
 use aster_forge_crypto::sha256_hex;
-use aster_yggdrasil::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
 use aster_yggdrasil::config::RateLimitConfig;
 use aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
 use aster_yggdrasil::config::site_url::PUBLIC_SITE_URL;
@@ -137,23 +136,35 @@ async fn setup_yggdrasil_with_memory_cache() -> aster_yggdrasil::runtime::AppSta
     state
 }
 
+/// Yggdrasil with an `auth` tier of one attempt a minute: Forge's credential verifier takes every
+/// password attempt (`authenticate`, `signout`) from that identifier's bucket (AsterForge #743).
+/// The attempts below come from distinct peers, so the per-IP tier on the same setting never
+/// answers for them.
 async fn setup_yggdrasil_with_strict_auth_rate_limit() -> aster_yggdrasil::runtime::AppState {
-    let mut state = setup_yggdrasil().await;
-    let config = RateLimitConfig {
-        enabled: true,
-        auth: aster_forge_cache::GcraLimitConfig::new(
-            NonZeroU64::new(60).unwrap(),
-            NonZeroU32::new(1).unwrap(),
-        )
-        .unwrap(),
-        ..Default::default()
-    };
-    state.yggdrasil_rate_limiter = YggdrasilRateLimiter::new(
-        &common::rate_limiter(&state.cache).await,
-        &config,
-        &aster_forge_middleware::rate_limit::RateLimitMetrics::disabled(),
-    );
+    let state = common::setup_with_config(|config| {
+        config.rate_limit = RateLimitConfig {
+            enabled: true,
+            auth: aster_forge_cache::GcraLimitConfig::new(
+                NonZeroU64::new(60).unwrap(),
+                NonZeroU32::new(1).unwrap(),
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+    })
+    .await;
+    aster_yggdrasil::services::texture::clear_texture_byte_caches_for_tests();
+    configure_yggdrasil_public_site_url(&state).await;
     state
+}
+
+/// A peer no other attempt in this binary used: the per-IP tier never counts two attempts
+/// together.
+fn fresh_peer() -> std::net::SocketAddr {
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let [high, low] = n.to_be_bytes();
+    std::net::SocketAddr::from(([10, 77, high, low], 40_000))
 }
 
 async fn start_mock_session_forward_server(
@@ -6086,21 +6097,18 @@ async fn yggdrasil_signout_rate_limit_uses_protocol_error_body() {
 }
 
 #[actix_web::test]
-async fn yggdrasil_authenticate_and_signout_rate_limits_are_independent() {
+async fn yggdrasil_authenticate_and_signout_take_from_one_identifier_bucket() {
     let state = setup_yggdrasil_with_strict_auth_rate_limit().await;
     let app = create_test_app!(state);
 
     let authenticate_first = ygg_authenticate_attempt(&app, "shared@example.com").await;
     assert_yggdrasil_error(authenticate_first, 403, "ForbiddenOperationException").await;
 
-    let signout_first = ygg_signout_attempt(&app, "shared@example.com").await;
-    assert_yggdrasil_error(signout_first, 403, "ForbiddenOperationException").await;
-
-    let authenticate_limited = ygg_authenticate_attempt(&app, "shared@example.com").await;
-    assert_yggdrasil_rate_limited(authenticate_limited).await;
-
     let signout_limited = ygg_signout_attempt(&app, "shared@example.com").await;
     assert_yggdrasil_rate_limited(signout_limited).await;
+
+    let other_identifier = ygg_signout_attempt(&app, "other@example.com").await;
+    assert_yggdrasil_error(other_identifier, 403, "ForbiddenOperationException").await;
 }
 
 #[actix_web::test]
@@ -6116,13 +6124,13 @@ async fn yggdrasil_rate_limit_can_be_disabled_without_changing_protocol_errors()
 }
 
 #[actix_web::test]
-async fn yggdrasil_authenticate_validation_errors_count_toward_account_rate_limit() {
+async fn yggdrasil_authenticate_refused_before_the_password_takes_no_attempt() {
     let state = setup_yggdrasil_with_strict_auth_rate_limit().await;
     let app = create_test_app!(state);
 
     let invalid_agent = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .peer_addr(fresh_peer())
         .set_json(serde_json::json!({
             "username": "edge@example.com",
             "password": "wrong-password",
@@ -6132,8 +6140,8 @@ async fn yggdrasil_authenticate_validation_errors_count_toward_account_rate_limi
     let invalid_agent_resp = test::call_service(&app, invalid_agent).await;
     assert_yggdrasil_error(invalid_agent_resp, 400, "IllegalArgumentException").await;
 
-    let limited = ygg_authenticate_attempt(&app, "edge@example.com").await;
-    assert_yggdrasil_rate_limited(limited).await;
+    let checked = ygg_authenticate_attempt(&app, "edge@example.com").await;
+    assert_yggdrasil_error(checked, 403, "ForbiddenOperationException").await;
 }
 
 async fn ygg_authenticate_attempt<S, B>(
@@ -6150,7 +6158,7 @@ where
 {
     let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/authenticate")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .peer_addr(fresh_peer())
         .set_json(serde_json::json!({
             "username": username,
             "password": "wrong-password",
@@ -6171,7 +6179,7 @@ where
 {
     let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/signout")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .peer_addr(fresh_peer())
         .set_json(serde_json::json!({
             "username": username,
             "password": "wrong-password"

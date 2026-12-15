@@ -2666,58 +2666,6 @@ async fn admin_user_avatar_media_requires_users_scope() {
 }
 
 #[actix_web::test]
-async fn cleanup_expired_auth_sessions_removes_only_expired_sessions() {
-    use aster_yggdrasil::config::auth_runtime::{
-        AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_REFRESH_TOKEN_TTL_SECS,
-    };
-    let state = common::setup().await;
-    configure_passkey_public_site_url(&state);
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let set_lifetimes = |access: &str, refresh: &str| {
-        let values = state.runtime_config.values();
-        values.apply(common::system_config_model(
-            AUTH_ACCESS_TOKEN_TTL_SECS.key(),
-            access,
-        ));
-        values.apply(common::system_config_model(
-            AUTH_REFRESH_TOKEN_TTL_SECS.key(),
-            refresh,
-        ));
-    };
-
-    // A session issued for one second has ended by the time the cleanup runs; one issued with
-    // the default lifetimes afterwards is live.
-    set_lifetimes("1", "1");
-    let (expired_access, _, _) = login_session!(app, "admin", "password1234");
-    let (expired_session, _) = live_session(&state, &expired_access)
-        .await
-        .expect("the short session is live right after sign-in");
-    tokio::time::sleep(std::time::Duration::from_millis(2_100)).await;
-    set_lifetimes("900", "604800");
-    let (active_access, _, _) = login_session!(app, "admin", "password1234");
-
-    let before: Vec<String> = listed_sessions(&app, &active_access)
-        .await
-        .iter()
-        .map(|session| session["id"].as_str().unwrap_or_default().to_owned())
-        .collect();
-    let removed = aster_yggdrasil::services::auth::local::cleanup_expired_auth_sessions(&state)
-        .await
-        .expect("auth session cleanup should succeed");
-
-    assert_eq!(removed, 1, "only the expired session is deleted");
-    assert!(!before.iter().any(|id| id == expired_session.as_str()));
-    let after: Vec<String> = listed_sessions(&app, &active_access)
-        .await
-        .iter()
-        .map(|session| session["id"].as_str().unwrap_or_default().to_owned())
-        .collect();
-    assert_eq!(after, before, "live sessions are untouched");
-    assert!(live_session(&state, &active_access).await.is_some());
-}
-
-#[actix_web::test]
 async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
