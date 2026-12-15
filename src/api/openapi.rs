@@ -119,6 +119,7 @@ use utoipa::{Modify, OpenApi};
         crate::api::routes::admin::audit_logs::list_audit_logs,
         crate::api::routes::admin::tasks::list_tasks,
         crate::api::routes::admin::tasks::retry_task,
+        crate::api::routes::admin::tasks::cancel_task,
         crate::api::routes::admin::tasks::cleanup_tasks,
         crate::api::routes::admin::texture_library::list_texture_library_textures,
         crate::api::routes::admin::texture_library::get_texture_library_texture,

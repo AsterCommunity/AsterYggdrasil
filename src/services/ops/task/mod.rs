@@ -11,8 +11,8 @@ pub(crate) mod texture_preview;
 pub mod types;
 
 pub(crate) use admin::{
-    AdminTaskCleanupFilters, AdminTaskListFilters, cleanup_tasks_for_admin,
-    list_tasks_paginated_for_admin, retry_task_for_admin_with_audit,
+    AdminTaskCleanupFilters, AdminTaskListFilters, cancel_task_for_admin_with_audit,
+    cleanup_tasks_for_admin, list_tasks_paginated_for_admin, retry_task_for_admin_with_audit,
 };
 pub use texture_preview::TexturePreview;
 

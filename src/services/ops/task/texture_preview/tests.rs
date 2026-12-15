@@ -176,3 +176,14 @@ async fn failures_retry_only_for_outages() {
         assert_eq!(failure.code(), error.code());
     }
 }
+
+/// An imported task's payload carries the old envelope's `kind` tag; it decodes as the kind's
+/// payload unchanged, so imported tasks run.
+#[test]
+fn an_imported_payload_decodes() {
+    let stored = format!(
+        r#"{{"kind":"texture_preview_generate","texture_hash":"{STEVE_HASH}","texture_model":"slim"}}"#
+    );
+    let decoded: TexturePreviewGenerateTaskPayload = serde_json::from_str(&stored).unwrap();
+    assert_eq!(decoded, payload(MinecraftTextureModel::Slim));
+}

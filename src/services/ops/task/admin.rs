@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_tasks::{
-    RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskSetAside, TaskStatus, TaskView,
+    CancelOutcome, RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskSetAside, TaskStatus,
+    TaskView,
 };
 use aster_forge_utils::numbers::i64_to_i32;
 use chrono::Utc;
@@ -137,15 +138,7 @@ pub(crate) async fn retry_task_for_admin_with_audit(
         RetryOutcome::NotFound => return Err(AsterError::record_not_found("task")),
     };
     queue.wake();
-    let info = match task_entry(&task) {
-        AdminTaskEntry::Task(info) => info,
-        AdminTaskEntry::Undecodable { id } => {
-            return Err(AsterError::internal_error(format!(
-                "retried task #{id} does not decode"
-            )));
-        }
-    };
-    let info = with_creator(state.reader_db(), info).await?;
+    let info = admin_task_info(state, &task).await?;
     audit::log_with_details(
         state,
         audit_ctx,
@@ -162,6 +155,56 @@ pub(crate) async fn retry_task_for_admin_with_audit(
     )
     .await;
     Ok(info)
+}
+
+/// Requests the cancellation of the queued or running task `task_id` and records it in the
+/// audit log: a worker, or the next consumer to claim it, finishes it as canceled.
+pub(crate) async fn cancel_task_for_admin_with_audit(
+    state: &(impl SharedRuntimeState + TaskQueueRuntimeState),
+    task_id: i64,
+    audit_ctx: &audit::AuditContext,
+) -> Result<TaskInfo> {
+    let queue = state.task_queue();
+    let outcome = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<CancelOutcome> { Ok(queue.cancel_in(txn, task_id).await?) },
+    )
+    .await?;
+    let task = match outcome {
+        CancelOutcome::Requested(task) => task,
+        // A repeated request changes nothing and is not audited again.
+        CancelOutcome::AlreadyRequested(task) => return admin_task_info(state, &task).await,
+        CancelOutcome::Finished(_) => {
+            return Err(AsterError::validation_error(
+                "only queued or running tasks can be canceled",
+            ));
+        }
+        CancelOutcome::NotFound => return Err(AsterError::record_not_found("task")),
+    };
+    queue.wake();
+    let info = admin_task_info(state, &task).await?;
+    audit::log(
+        state,
+        audit_ctx,
+        audit::AuditAction::TaskCancel,
+        audit::AuditEntityType::Task,
+        Some(info.id),
+        Some(&info.display_name),
+        None,
+    )
+    .await;
+    Ok(info)
+}
+
+/// `task` as the admin API shows it, with its creator; a task that does not decode is an
+/// internal error here, since the queue just wrote it.
+async fn admin_task_info(state: &impl DatabaseRuntimeState, task: &TaskView) -> Result<TaskInfo> {
+    match task_entry(task) {
+        AdminTaskEntry::Task(info) => with_creator(state.reader_db(), info).await,
+        AdminTaskEntry::Undecodable { id } => Err(AsterError::internal_error(format!(
+            "task #{id} does not decode"
+        ))),
+    }
 }
 
 /// The admin entry of `task`: its info, or undecodable when its kind is not one Yggdrasil runs

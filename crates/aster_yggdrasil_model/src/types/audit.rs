@@ -114,6 +114,7 @@ define_audit_wire_enum! {
     AdminDeleteConfig => "admin_delete_config",
     AdminCleanupTasks => "admin_cleanup_tasks",
     TaskRetry => "task_retry",
+    TaskCancel => "task_cancel",
     AdminCreateExternalAuthProvider => "admin_create_external_auth_provider",
     AdminUpdateExternalAuthProvider => "admin_update_external_auth_provider",
     AdminDeleteExternalAuthProvider => "admin_delete_external_auth_provider",
@@ -171,7 +172,7 @@ impl AuditAction {
             | Self::AdminCreateYggdrasilSessionForwardServer
             | Self::AdminUpdateYggdrasilSessionForwardServer
             | Self::AdminDeleteYggdrasilSessionForwardServer => "config",
-            Self::AdminCleanupTasks | Self::TaskRetry => "task",
+            Self::AdminCleanupTasks | Self::TaskRetry | Self::TaskCancel => "task",
             Self::UserRegister
             | Self::UserLogin
             | Self::UserLogout

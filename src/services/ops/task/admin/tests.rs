@@ -212,3 +212,47 @@ async fn cleanup_deletes_finished_tasks_before_the_cutoff() {
         .collect();
     assert_eq!(left, [TaskStatus::Pending, TaskStatus::Succeeded]);
 }
+
+/// A queued task's cancellation is requested and a consumer finishes it canceled without
+/// rendering; a finished task cannot be canceled; a repeated request answers the same task.
+#[tokio::test]
+async fn cancel_requests_a_queued_task_and_refuses_a_finished_one() {
+    let state = state().await;
+    let audit = audit::AuditContext::system();
+    queue(&state, MinecraftTextureModel::Default, "a.png").await;
+    assert_eq!(run_due(&state).await, 1);
+    queue(&state, MinecraftTextureModel::Default, "b.png").await;
+    let ids: Vec<i64> = tasks(&state).await.iter().map(TaskView::id).collect();
+    let (queued, finished) = (ids[0], ids[1]);
+
+    let requested = cancel_task_for_admin_with_audit(&state, queued, &audit)
+        .await
+        .unwrap();
+    assert_eq!(requested.status, BackgroundTaskStatus::Canceling);
+    let again = cancel_task_for_admin_with_audit(&state, queued, &audit)
+        .await
+        .unwrap();
+    assert_eq!(again.status, BackgroundTaskStatus::Canceling);
+    let refused = cancel_task_for_admin_with_audit(&state, finished, &audit).await;
+    assert!(
+        matches!(refused, Err(AsterError::ValidationError(_))),
+        "{refused:?}"
+    );
+    let missing = cancel_task_for_admin_with_audit(&state, queued + 100, &audit).await;
+    assert!(
+        matches!(missing, Err(AsterError::RecordNotFound(_))),
+        "{missing:?}"
+    );
+
+    assert_eq!(
+        run_due(&state).await,
+        1,
+        "a consumer finishes the cancellation"
+    );
+    let canceled = state.task_queue().find(queued).await.unwrap().unwrap();
+    assert_eq!(canceled.lifecycle().phase.status(), TaskStatus::Canceled);
+    assert!(
+        canceled.output::<TexturePreview>().unwrap().is_none(),
+        "the handler did not run"
+    );
+}

@@ -103,6 +103,33 @@ pub async fn retry_task(
 
 #[aster_forge_api_docs_macros::path(
     post,
+    path = "/api/v1/admin/tasks/{id}/cancel",
+    tag = "admin",
+    operation_id = "admin_cancel_task",
+    params(("id" = i64, Path, description = "Background task ID")),
+    responses(
+        (status = 200, description = "Cancellation requested", body = inline(ApiResponse<task::types::TaskInfo>)),
+        (status = 400, description = "Task already finished"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
+        (status = 404, description = "Task not found"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Requests the cancellation of a queued or running background task: a worker finishes it as
+/// canceled. Records the cancellation in the audit log.
+pub async fn cancel_task(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<i64>,
+) -> Result<HttpResponse> {
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let task = task::cancel_task_for_admin_with_audit(state.get_ref(), *path, &ctx).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(task)))
+}
+
+#[aster_forge_api_docs_macros::path(
+    post,
     path = "/api/v1/admin/tasks/cleanup",
     tag = "admin",
     operation_id = "admin_cleanup_tasks",
