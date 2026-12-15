@@ -45,6 +45,7 @@ use crate::config::auth_runtime::{AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_REFRESH_TOKEN
 use crate::config::{AuthConfig, JWT_AUDIENCE, JWT_ISSUER, RateLimitConfig, RuntimeConfig};
 use crate::errors::{AsterError, Result};
 use crate::services::auth::local::flow_policy;
+use crate::services::commit_effects::EffectHandles;
 use crate::services::user::account_hooks::YggdrasilAccountHooks;
 
 /// Yggdrasil's one username policy: 4 to 16 ASCII letters, digits, `-` and `_`. Registration,
@@ -97,6 +98,9 @@ pub struct AccountKernelInputs<'a> {
     pub rate_limiter: GcraLimiter,
     /// The process's task queue: an account deletion queues Forge's account purge in it.
     pub tasks: TaskQueue,
+    /// What the account purge's effects run against after its batch commits (caches, the
+    /// writer, texture and avatar storage).
+    pub purge_effects: EffectHandles,
     /// The process's one time source.
     pub time_source: Arc<dyn TimeSource>,
 }
@@ -126,6 +130,7 @@ impl AccountKernel {
             cache,
             rate_limiter,
             tasks,
+            purge_effects,
             time_source,
         } = inputs;
         let cookie_prefix = CookiePrefix::new(COOKIE_PREFIX).map_err(|error| {
@@ -194,7 +199,8 @@ impl AccountKernel {
         .map_err(|error| {
             AsterError::config_error(format!("the account flows refused to start: {error}"))
         })?;
-        let hooks = YggdrasilAccountHooks::new(accounts.clone(), Arc::clone(runtime_config));
+        let hooks =
+            YggdrasilAccountHooks::new(accounts.clone(), Arc::clone(runtime_config), purge_effects);
         let (flows, worker) = AccountFlows::new(
             stores,
             credentials.clone(),

@@ -75,7 +75,7 @@ where
         },
         || async {
             insert_typed_task_record(
-                state.runtime_config(),
+                state,
                 state.writer_db(),
                 TypedTaskCreate::<super::spec::TexturePreviewGenerateTask>::new(
                     display_name.clone(),

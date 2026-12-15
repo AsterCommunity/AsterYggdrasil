@@ -121,6 +121,11 @@ async fn prepare_state(
             cache: Arc::clone(&cache),
             rate_limiter: rate_limiter.clone(),
             tasks: task_queue.clone(),
+            purge_effects: crate::services::commit_effects::EffectHandles::new(
+                Arc::clone(&cache),
+                db_handles.writer().clone(),
+                Arc::clone(&texture_storage),
+            ),
             time_source,
         },
     )

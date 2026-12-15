@@ -2751,28 +2751,6 @@ export interface components {
             /** @description Recent audit log entries covering the user's own activity. */
             recent_activity: components["schemas"]["AuditLogEntry"][];
         };
-        /** @description Target of the `account_purge` task: the deleted account whose content goes. */
-        AccountPurgeTaskPayload: {
-            /**
-             * Format: int64
-             * @description The deleted account's id.
-             */
-            account_id: number;
-        };
-        /** @description What a finished `account_purge` task removed. */
-        AccountPurgeTaskResult: {
-            /** @description Profile-bound textures removed. */
-            profile_textures: number;
-            /** @description Minecraft profiles removed. */
-            profiles: number;
-            /**
-             * @description False when the account was no longer a deleted one to purge (already purged, or
-             *     unknown): nothing was removed.
-             */
-            purged: boolean;
-            /** @description Wardrobe textures removed. */
-            wardrobe_textures: number;
-        };
         /** @description Ban record as visible to the banned user. */
         AccountUserBanInfo: {
             /** @description When the ban record was created. */
@@ -3700,7 +3678,7 @@ export interface components {
          * @description Identifies which background job a task record runs.
          * @enum {string}
          */
-        BackgroundTaskKind: "system_runtime" | "texture_preview_generate" | "account_purge";
+        BackgroundTaskKind: "system_runtime" | "texture_preview_generate";
         /** @description Tracked background task record, from enqueueing through retries to a terminal state. */
         BackgroundTaskModel: {
             /**
@@ -7015,9 +6993,6 @@ export interface components {
         }) | (components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        }) | (components["schemas"]["AccountPurgeTaskPayload"] & {
-            /** @enum {string} */
-            kind: "account_purge";
         });
         /**
          * @description Localized title/status lines for a task, so the admin UI can render
@@ -7032,7 +7007,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "runtime_task_unactivated_account_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash" | "account_purge_account";
+        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "runtime_task_unactivated_account_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.
@@ -7055,9 +7030,6 @@ export interface components {
         }) | (components["schemas"]["TexturePreviewGenerateTaskResult"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        }) | (components["schemas"]["AccountPurgeTaskResult"] & {
-            /** @enum {string} */
-            kind: "account_purge";
         });
         /** @description Serialized task step shown in task APIs. */
         TaskStepInfo: {

@@ -147,6 +147,8 @@ async fn state_and_flow_worker(
             audit_store: audit_store.clone(),
         }),
     );
+    let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
+        .expect("test object storage should initialize");
     let (accounts, flow_worker) = AccountKernel::connect(
         &ready,
         AccountKernelInputs {
@@ -160,6 +162,11 @@ async fn state_and_flow_worker(
             cache: Arc::clone(&cache),
             rate_limiter: rate_limiter.clone(),
             tasks: task_queue.clone(),
+            purge_effects: crate::services::commit_effects::EffectHandles::new(
+                Arc::clone(&cache),
+                db_handles.writer().clone(),
+                Arc::clone(&texture_storage),
+            ),
             time_source: Arc::new(aster_forge_utils::time::SystemClock),
         },
     )
@@ -171,8 +178,7 @@ async fn state_and_flow_worker(
         config: config.clone(),
         runtime_config,
         cache,
-        texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("test object storage should initialize"),
+        texture_storage,
         mail_sender,
         config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),

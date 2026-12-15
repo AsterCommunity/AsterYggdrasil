@@ -1,6 +1,7 @@
 //! Yggdrasil's part of Forge's account flows ([`AccountHooks`]): its profile row, its address
 //! policy, its mails and audit entries, its rule on administrators, and the rows an account's
-//! removal or a reset must take with it.
+//! removal or a reset must take with it, and a deleted account's content, which Forge's account
+//! purge removes through [`AccountHooks::purge_deleted_in`].
 //!
 //! Every reading hook runs under Forge's lock of the account and locks only Yggdrasil's own rows
 //! after it (the profile row, then the administrators' rows, then passkeys); none waits on
@@ -12,9 +13,10 @@ use aster_forge_audit::AuditLogCreate;
 use aster_forge_auth::accounts::lifecycle::{
     AccountEvent, AdminAction, ExpiredRegistration, Permission, ResetCredentials,
 };
-use aster_forge_auth::accounts::{Account, AccountStore, AdminActor};
+use aster_forge_auth::accounts::{Account, AccountStore, AdminActor, DeletedAccount};
 use aster_forge_auth::flows::{
     AccountHooks, AdminRequest, AuditedAccount, FlowAudit, FlowMail, LinkMail, MailFlow,
+    PurgeStep,
 };
 use aster_forge_db::transaction::TransactionRef;
 use aster_forge_mail::MailOutboxCreate;
@@ -30,24 +32,33 @@ use crate::config::mail::MailTemplate;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
+use crate::services::commit_effects::{CommitEffects, EffectHandles};
 use crate::services::mail::template::MailTemplatePayload;
 use crate::services::ops::audit::AuditRequestInfo;
+use crate::services::{texture, yggdrasil::session_flow};
 
-/// Yggdrasil's account hooks: the account table (for the administrator rule) and the live
-/// configuration (address policy, branding, audit scope).
+/// Yggdrasil's account hooks: the account table (for the administrator rule), the live
+/// configuration (address policy, branding, audit scope), and the handles a purge's effects
+/// run against (caches, the writer, texture and avatar storage).
 #[derive(Clone)]
 pub struct YggdrasilAccountHooks {
     accounts: AccountStore,
     runtime_config: Arc<RuntimeConfig>,
+    effects: EffectHandles,
 }
 
 impl YggdrasilAccountHooks {
-    /// The hooks over `accounts` and the process's live configuration.
+    /// The hooks over `accounts`, the process's live configuration and its effect handles.
     #[must_use]
-    pub const fn new(accounts: AccountStore, runtime_config: Arc<RuntimeConfig>) -> Self {
+    pub(crate) const fn new(
+        accounts: AccountStore,
+        runtime_config: Arc<RuntimeConfig>,
+        effects: EffectHandles,
+    ) -> Self {
         Self {
             accounts,
             runtime_config,
+            effects,
         }
     }
 
@@ -178,6 +189,7 @@ impl AccountHooks for YggdrasilAccountHooks {
     type Error = AsterError;
     type Profile = account_profile::Model;
     type Context = AuditRequestInfo;
+    type PurgeEffects = CommitEffects;
 
     async fn lock_profile_in(
         &self,
@@ -317,6 +329,46 @@ impl AccountHooks for YggdrasilAccountHooks {
         // Nothing at the deletion itself: Forge queues the account purge, which removes
         // Yggdrasil's rows of the account through `purge_deleted_in`.
         Ok(())
+    }
+
+    fn purge_effects(&self) -> CommitEffects {
+        CommitEffects::new(&self.effects)
+    }
+
+    /// Removes a deleted account's content in one batch, under Forge's lock of the deleted
+    /// account: its Minecraft profiles with their textures, its wardrobe and library assets, and
+    /// last its profile row. Blob and uploaded-avatar objects are released by `effects` only
+    /// after a confirmed commit. An account has few profiles and assets, so one batch is enough.
+    async fn purge_deleted_in(
+        &self,
+        txn: TransactionRef<'_>,
+        account: &DeletedAccount,
+        effects: &mut CommitEffects,
+    ) -> Result<PurgeStep> {
+        let id = account.id().get();
+        let profile = account_profile_repo::lock_by_id(&txn, id).await?;
+        let mut profiles = 0_usize;
+        let mut profile_textures = 0_usize;
+        for minecraft in minecraft_profile_repo::list_by_user(&txn, id).await? {
+            let deleted = session_flow::delete_profile_on(&txn, effects, &minecraft).await?;
+            profiles = profiles.saturating_add(1);
+            profile_textures = profile_textures.saturating_add(deleted.deleted_texture_count);
+        }
+        let wardrobe = texture::delete_all_assets_for_user_on(&txn, effects, id)
+            .await?
+            .wardrobe;
+        if let Some(profile) = profile {
+            account_profile_repo::delete_by_id(&txn, id).await?;
+            effects.release_avatar_after_commit(profile);
+        }
+        tracing::debug!(
+            user_id = id,
+            profiles,
+            profile_textures,
+            wardrobe_textures = wardrobe,
+            "deleted account purged"
+        );
+        Ok(PurgeStep::Done)
     }
 
     async fn admits_new_address_in(
