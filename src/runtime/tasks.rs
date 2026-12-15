@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::components::{SCHEDULED_TASKS_COMPONENT, TASK_CONSUMERS_COMPONENT};
 use crate::config::RuntimeConfig;
+use crate::config::definitions::Product;
 use crate::errors::Result;
 use crate::runtime::{AppState, SharedRuntimeState};
 use crate::services::ops::task::{FALLBACK, TexturePreview};
@@ -18,8 +19,8 @@ use aster_forge_metrics::TaskQueueMetrics;
 use aster_forge_runtime::{HealthStatus, SystemHealthReport};
 use aster_forge_tasks::{
     BackgroundTaskComponent, BackgroundTasks, LaneLimits, LeaseTtl, PollIntervals,
-    ScheduledRunOutcome, ScheduledTask, ScheduledTaskName, TaskConsumers, TaskLaneName,
-    TaskLaneSettings, TaskRunConfig, UpkeepSettings,
+    ScheduledRunOutcome, ScheduledRuntimeTaskGroup, ScheduledTask, ScheduledTaskName,
+    TaskConsumers, TaskLaneName, TaskLaneSettings, TaskRunConfig, UpkeepSettings,
 };
 use aster_forge_utils::reverse_dns::ReverseDns;
 
@@ -144,12 +145,7 @@ pub fn scheduled_tasks_component(
         state.scheduled_task_store().clone(),
     )
     .claim_ttl(SCHEDULED_TASK_CLAIM_TTL);
-    // Forge domains' upkeep reads its interval and retentions from the live configuration on
-    // every run (#786).
-    let upkeep = UpkeepSettings::new(
-        state.runtime_config().values().clone(),
-        &crate::config::operations::MAINTENANCE_CLEANUP_INTERVAL_SECS,
-    );
+    let upkeep = upkeep_settings(state.get_ref());
     let status = scheduler.status();
     let component = BackgroundTaskComponent::new(SCHEDULED_TASKS_COMPONENT).spawn(move |stop| {
         tracing::info!(
@@ -161,76 +157,95 @@ pub fn scheduled_tasks_component(
         tasks.push(async move {
             scheduler
                 .run(shutdown_token, move |group| {
-                    let jitter = Some(MAINTENANCE_CLEANUP_JITTER_CAP);
-                    group.register(maintenance(
-                        &state,
-                        SYSTEM_HEALTH_CHECK,
-                        "System health check",
-                        None,
-                        run_system_health_check,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        AUTH_SESSION_CLEANUP,
-                        "Auth session cleanup",
-                        jitter,
-                        run_auth_session_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        EXTERNAL_AUTH_FLOW_CLEANUP,
-                        "External auth flow cleanup",
-                        jitter,
-                        run_external_auth_flow_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        YGGDRASIL_TOKEN_CLEANUP,
-                        "Yggdrasil token cleanup",
-                        jitter,
-                        run_yggdrasil_token_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
-                        "Yggdrasil storage consistency check",
-                        jitter,
-                        run_yggdrasil_storage_consistency_check,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        YGGDRASIL_TEXTURE_CLEANUP,
-                        "Yggdrasil texture cleanup",
-                        jitter,
-                        run_yggdrasil_texture_cleanup,
-                    ));
-                    group.register(maintenance(
-                        &state,
-                        CONTACT_VERIFICATION_TOKEN_CLEANUP,
-                        "Contact verification token cleanup",
-                        jitter,
-                        run_contact_verification_token_cleanup,
-                    ));
-                    group.register(
-                        state
-                            .audit_store()
-                            .upkeep(&upkeep, &crate::config::audit::AUDIT_LOG_RETENTION_DAYS),
-                    );
-                    group.register(state.mail_outbox_store().upkeep(
-                        &upkeep,
-                        &crate::config::operations::MAIL_OUTBOX_RETENTION_DAYS,
-                    ));
-                    group.register(state.task_queue().upkeep(
-                        group.events(),
-                        &upkeep,
-                        &crate::config::operations::TASK_RETENTION_DAYS,
-                    ));
+                    register_scheduled_tasks(group, &state, &upkeep);
                 })
                 .await;
         });
         tasks
     });
     (component, status)
+}
+
+/// Forge domains' upkeep reads its interval and retentions from the live configuration on every
+/// run (#786).
+fn upkeep_settings(state: &AppState) -> UpkeepSettings<Product> {
+    UpkeepSettings::new(
+        state.runtime_config().values().clone(),
+        &crate::config::operations::MAINTENANCE_CLEANUP_INTERVAL_SECS,
+    )
+}
+
+/// The scheduled tasks the lease holder runs: the product's maintenance and Forge's upkeep of
+/// the audit log, the mail outbox and the task queue.
+fn register_scheduled_tasks(
+    group: &mut ScheduledRuntimeTaskGroup<'_>,
+    state: &web::Data<AppState>,
+    upkeep: &UpkeepSettings<Product>,
+) {
+        let jitter = Some(MAINTENANCE_CLEANUP_JITTER_CAP);
+        group.register(maintenance(
+            state,
+            SYSTEM_HEALTH_CHECK,
+            "System health check",
+            None,
+            run_system_health_check,
+        ));
+        group.register(maintenance(
+            state,
+            AUTH_SESSION_CLEANUP,
+            "Auth session cleanup",
+            jitter,
+            run_auth_session_cleanup,
+        ));
+        group.register(maintenance(
+            state,
+            EXTERNAL_AUTH_FLOW_CLEANUP,
+            "External auth flow cleanup",
+            jitter,
+            run_external_auth_flow_cleanup,
+        ));
+        group.register(maintenance(
+            state,
+            YGGDRASIL_TOKEN_CLEANUP,
+            "Yggdrasil token cleanup",
+            jitter,
+            run_yggdrasil_token_cleanup,
+        ));
+        group.register(maintenance(
+            state,
+            YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
+            "Yggdrasil storage consistency check",
+            jitter,
+            run_yggdrasil_storage_consistency_check,
+        ));
+        group.register(maintenance(
+            state,
+            YGGDRASIL_TEXTURE_CLEANUP,
+            "Yggdrasil texture cleanup",
+            jitter,
+            run_yggdrasil_texture_cleanup,
+        ));
+        group.register(maintenance(
+            state,
+            CONTACT_VERIFICATION_TOKEN_CLEANUP,
+            "Contact verification token cleanup",
+            jitter,
+            run_contact_verification_token_cleanup,
+        ));
+        group.register(
+            state
+                .audit_store()
+                .upkeep(upkeep, &crate::config::audit::AUDIT_LOG_RETENTION_DAYS),
+        );
+        group.register(state.mail_outbox_store().upkeep(
+            upkeep,
+            &crate::config::operations::MAIL_OUTBOX_RETENTION_DAYS,
+        ));
+        group.register(state.task_queue().upkeep(
+            group.events(),
+            upkeep,
+            &crate::config::operations::TASK_RETENTION_DAYS,
+        ));
 }
 
 /// How long a background group may take to stop: the consumers' drain and cancellation
@@ -618,6 +633,57 @@ mod tests {
             TASK_CONSUMERS_COMPONENT, SCHEDULED_TASKS_COMPONENT,
             "the two groups must stay independently addressable"
         );
+    }
+
+    /// The lease holder's group registers the task queue's upkeep next to the product's
+    /// maintenance: its catalog row appears once the group starts.
+    #[tokio::test]
+    async fn the_scheduled_group_registers_the_task_queue_upkeep() {
+        let state = web::Data::new(crate::runtime::test_support::setup_state().await);
+        let lease = aster_forge_runtime::RuntimeLeaseConfig::new(
+            BACKGROUND_TASK_RUNTIME_LEASE_ID,
+            state.config_sync().runtime_id().clone(),
+        );
+        let scheduler = aster_forge_tasks::LeasedScheduledRuntimeConfig::new(
+            crate::config::PRODUCT_NAMESPACE,
+            lease,
+            state.runtime_lease_store().clone(),
+            state.scheduled_task_store().clone(),
+        );
+        let upkeep = upkeep_settings(state.get_ref());
+        let stop = CancellationToken::new();
+        let run = tokio::spawn({
+            let (state, stop) = (state.clone(), stop.clone());
+            async move {
+                scheduler
+                    .run(stop, move |group| {
+                        register_scheduled_tasks(group, &state, &upkeep);
+                    })
+                    .await;
+            }
+        });
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let names: Vec<String> = state
+                    .scheduled_task_store()
+                    .statuses(&crate::config::PRODUCT_NAMESPACE)
+                    .await
+                    .expect("the catalog should read")
+                    .into_iter()
+                    .map(|status| status.name)
+                    .collect();
+                if names.iter().any(|name| name == "com.astercosm.forge.tasks.upkeep") {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the group should register the task queue's upkeep");
+
+        stop.cancel();
+        run.await.expect("the group should stop");
     }
 
     #[tokio::test]
