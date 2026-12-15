@@ -1819,7 +1819,10 @@ export interface paths {
         put?: never;
         /**
          * Registers a new account, issuing session cookies immediately when activation
-         *     is not required and otherwise leaving the account pending email activation.
+         *     is not required and otherwise leaving the account pending email activation. A registration
+         *     that signs in (no activation, or the instance's first account, which is setup by another
+         *     door) is refused when it names another site as its source, as at sign-in; one awaiting
+         *     activation issues no session.
          */
         post: operations["register"];
         delete?: never;
@@ -1936,7 +1939,8 @@ export interface paths {
         put?: never;
         /**
          * Creates the first admin account on an uninitialized instance and issues
-         *     session cookies; rejected once any user account already exists.
+         *     session cookies; rejected once any user account already exists. No session vouches for it,
+         *     so a request naming another site as its source is refused, as at sign-in.
          */
         post: operations["setup_first_admin"];
         delete?: never;
@@ -2440,10 +2444,10 @@ export interface paths {
         /**
          * Authenticates a player by name and password (`authserver/authenticate`),
          *     returning a Yggdrasil access token and the account's available profiles.
-         * @description Order: per-IP limit (route middleware) -> per-username token bucket ->
-         *     request validation -> per-account failure backoff -> credentials. A
-         *     request the IP limit rejects never reaches the backoff, so it neither
-         *     counts as a failure nor extends a running block.
+         * @description Order: per-IP limit (route middleware) -> request validation -> Forge's
+         *     verifier (the identifier-and-source failure backoff, then the identifier's
+         *     attempt bucket) -> credentials. A request the IP limit rejects never reaches
+         *     the backoff, so it neither counts as a failure nor extends a running block.
          */
         post: operations["yggdrasil_authenticate"];
         delete?: never;
@@ -4019,7 +4023,7 @@ export interface components {
              */
             query?: string | null;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AccountUserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4056,7 +4060,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4071,11 +4075,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminExternalAuthProviderInfo_StringIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4169,7 +4173,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4184,11 +4188,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminTaskEntry_IdCursor: {
             /** @description Items in the current page. */
             items: ((components["schemas"]["TaskInfo"] & {
@@ -4205,24 +4209,24 @@ export interface components {
             })[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminUserInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4266,7 +4270,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4281,11 +4285,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminUserInvitationInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4318,7 +4322,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4333,11 +4337,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminYggdrasilSessionForwardServerInfo_SessionForwardServerCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4413,7 +4417,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4426,11 +4430,11 @@ export interface components {
             }) | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AuthSessionInfo_DateTimeStringCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4451,7 +4455,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4463,11 +4467,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_ExternalAuthLinkInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4506,7 +4510,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4521,11 +4525,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_ExternalAuthPublicProvider_StringIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4543,7 +4547,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4558,11 +4562,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_MinecraftProfileInfo_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4591,7 +4595,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4604,11 +4608,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_MinecraftTextureTagInfo_SortOrderNameIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4633,7 +4637,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4653,11 +4657,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_MinecraftWardrobeTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4725,7 +4729,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4746,11 +4750,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_PasskeyInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4781,7 +4785,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4796,11 +4800,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_PublicTextureLibraryTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4869,7 +4873,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4890,11 +4894,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_SystemConfig_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4934,7 +4938,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -4947,11 +4951,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_TextureReportInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4993,7 +4997,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -5008,11 +5012,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_UserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5068,7 +5072,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -5083,11 +5087,11 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_YggdrasilProfile_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5100,7 +5104,7 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
             /** @description Cursor that can be sent back to fetch the next page. */
@@ -5113,7 +5117,7 @@ export interface components {
             } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
@@ -7002,9 +7006,9 @@ export interface components {
             /** @description New email address when provided. */
             email?: string | null;
             /**
-             * @description `true` requires a password change at the next sign-in. `false` is refused with
-             *     `auth.password_change_waiver_unsupported` and nothing in the request is applied: a
-             *     required change clears only when the user sets a new password.
+             * @description `true` requires a password change at the next sign-in; `false` clears a required one
+             *     (with a new password, that password signs in without the change). Either ends every
+             *     session when it changes something.
              */
             must_change_password?: boolean | null;
             /** @description Replacement operator scopes when provided. */
@@ -7555,13 +7559,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuditLogEntry"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -7576,7 +7580,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -7634,13 +7638,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AccountUserBanInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -7655,7 +7659,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -7764,13 +7768,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuditLogEntry"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -7785,7 +7789,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -7923,13 +7927,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["SystemConfig"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -7942,7 +7946,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -8441,13 +8445,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminExternalAuthProviderInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -8462,7 +8466,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -9138,13 +9142,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftProfileInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -9157,7 +9161,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -9737,19 +9741,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminTaskEntry"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -10111,13 +10122,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["TextureReportInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -10132,7 +10143,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -10835,13 +10846,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -10861,7 +10872,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11128,13 +11139,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -11155,7 +11166,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11370,13 +11381,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["UserBanInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -11391,7 +11402,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11852,13 +11863,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminUserInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -11873,7 +11884,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11984,13 +11995,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminUserInvitationInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -12005,7 +12016,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -12426,7 +12437,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Validation error; `auth.password_change_waiver_unsupported` when `must_change_password` is `false` (nothing in the request is applied) */
+            /** @description Validation error */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12656,13 +12667,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["YggdrasilProfile"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -12675,7 +12686,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -12735,13 +12746,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminYggdrasilSessionForwardServerInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -12754,7 +12765,7 @@ export interface operations {
                             }) | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -13646,7 +13657,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Provider disabled, address not allowed, or registration closed */
+            /** @description Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13689,7 +13700,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Provider disabled, address not allowed, or registration closed */
+            /** @description Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13861,6 +13872,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request does not come from a page of this site */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Per-IP auth rate limit */
             429: {
                 headers: {
@@ -13894,13 +13912,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthLinkInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -13915,7 +13933,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -14006,13 +14024,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthPublicProvider"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -14027,7 +14045,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -14072,13 +14090,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthPublicProvider"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -14093,7 +14111,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -14203,7 +14221,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Provider is disabled */
+            /** @description Provider is disabled, or the request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14556,13 +14574,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PasskeyInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -14577,7 +14595,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -15628,13 +15646,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuthSessionInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -15646,7 +15664,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -15985,13 +16003,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["YggdrasilProfile"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -16004,7 +16022,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -16617,13 +16635,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -16643,7 +16661,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -16705,13 +16723,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -16732,7 +16750,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -17153,13 +17171,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -17179,7 +17197,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -17248,13 +17266,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftWardrobeTextureMetadata"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
                             /** @description Cursor that can be sent back to fetch the next page. */
@@ -17275,7 +17293,7 @@ export interface operations {
                             } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };

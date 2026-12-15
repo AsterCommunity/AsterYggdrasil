@@ -82,7 +82,10 @@ pub fn sign_in_cookie<B>(resp: &ServiceResponse<B>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The provider's callback with `code=mock-code`, carrying `browser_cookie` when given.
+/// The provider's callback with `code=mock-code`, carrying `browser_cookie` when given. It comes
+/// as a browser sends the provider's redirect: a cross-site navigation, which the source check
+/// refuses, so a callback that signs in can only issue its session with the proof the sign-in
+/// hands out (AsterForge#845).
 pub async fn finish_callback<S, B, E>(
     app: &S,
     kind: &str,
@@ -100,7 +103,9 @@ where
             "/api/v1/auth/external-auth/{kind}/{provider_key}/callback?code=mock-code&state={}",
             urlencoding::encode(state)
         ))
-        .peer_addr(PEER.parse().expect("the test peer address parses"));
+        .peer_addr(PEER.parse().expect("the test peer address parses"))
+        .insert_header(("Sec-Fetch-Site", "cross-site"))
+        .insert_header(("Sec-Fetch-Mode", "navigate"));
     if let Some(cookie) = browser_cookie {
         req = req.insert_header(("Cookie", cookie.to_string()));
     }
