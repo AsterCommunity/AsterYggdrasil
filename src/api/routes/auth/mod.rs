@@ -239,8 +239,9 @@ pub(super) fn authenticated_redirect_response(
     Ok(with_cookies(state, req, builder, session.cookies())?.finish())
 }
 
-/// Refuses an unsafe step no session authenticates (a sign-in form, a passkey sign-in, an
-/// external sign-in step) from an untrusted source: Forge's source check.
+/// Refuses an unsafe step no session authenticates but that issues one (a sign-in, setup, a
+/// registration that signs in, an activation or reset link, a passkey sign-in, an external
+/// sign-in step) from an untrusted source: Forge's source check.
 ///
 /// # Errors
 ///
