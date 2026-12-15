@@ -12,6 +12,7 @@ use crate::runtime::tasks::{
 };
 use crate::services::ops::audit::{self, AuditLogEntry};
 use crate::services::ops::health::{self, SystemInfoResponse};
+use aster_forge_auth::sessions::SessionCredential;
 use aster_forge_tasks::{ScheduledHealth, ScheduledTaskStatus};
 use aster_yggdrasil_model::types::audit::AuditAction;
 const RECENT_ACTIVITY_LIMIT: u64 = 6;
@@ -199,10 +200,15 @@ pub async fn overview(state: &AppState) -> Result<AdminOverviewResp> {
         .await?;
     let minecraft_profile_count = minecraft_profile_repo::count_all(state.reader_db()).await?;
     let texture_count = minecraft_texture_repo::count_all(state.reader_db()).await?;
-    // TODO(forge-session-counts): Forge's `Sessions` has no count of live sessions per kind
-    // (forge-gaps/session-counts); these two stay unresolved until it does.
-    let active_session_count = forge_session_counts::browser(state.reader_db()).await?;
-    let active_yggdrasil_token_count = forge_session_counts::bearer(state.reader_db()).await?;
+    // Forge counts the sessions it would accept now (AsterForge#705): revoked, expired and
+    // stale ones, and those of accounts that may not sign in, are left out.
+    let sessions = state.accounts.sessions();
+    let active_session_count = sessions
+        .count_live_in(state.reader_db(), SessionCredential::Browser)
+        .await?;
+    let active_yggdrasil_token_count = sessions
+        .count_live_in(state.reader_db(), SessionCredential::Bearer)
+        .await?;
     let processing_task_count = background_task_repo::count_processing(state.reader_db()).await?;
     let pending_task_count =
         background_task_repo::count_pending_or_retry(state.reader_db()).await?;
@@ -430,11 +436,15 @@ mod tests {
     use crate::runtime::tasks::{
         SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, SYSTEM_UNHEALTHY, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
     };
-    use crate::runtime::{AppState, test_support};
-    use crate::services::auth::local::{PasswordSignIn, sign_in_with_password, sign_out};
+    use crate::runtime::{AccountRuntimeState as _, AppState, test_support};
+    use crate::services::auth::local::{PasswordSignIn, sign_in_with_password};
     use crate::services::user::account::AccountUser;
     use crate::services::yggdrasil::session_flow::{self, LauncherSignIn};
     use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
+    use aster_forge_auth::accounts::AccountLock;
+    use aster_forge_auth::sessions::{Revocation, SessionCredential};
+    use aster_forge_auth::{AccountId, AuthConnection};
+    use aster_forge_db::transaction::with_transaction;
     use aster_forge_db::clock::Clock;
     use aster_forge_tasks::{
         ScheduledRunOutcome, ScheduledTaskCatalogEntry, ScheduledTaskClaimRequest,
@@ -608,10 +618,9 @@ mod tests {
         .expect("admin overview test dated texture timestamp should update");
     }
 
-    /// Signs `user` in to the panel with its password, as a browser does; returns the session's
-    /// access token.
-    async fn sign_in_panel(state: &AppState, user: &AccountUser) -> String {
-        let request = actix_web::test::TestRequest::default().to_http_request();
+    /// Signs `user` in to the panel with its password, as a browser does.
+    async fn sign_in_panel(state: &AppState, user: &AccountUser) {
+        let request = test_support::client_request();
         let signed_in = sign_in_with_password(
             state,
             user.username(),
@@ -620,15 +629,40 @@ mod tests {
         )
         .await
         .expect("admin overview test panel sign-in should run");
-        let PasswordSignIn::SignedIn(bundle) = signed_in else {
+        let PasswordSignIn::SignedIn(_) = signed_in else {
             panic!("admin overview test panel sign-in should not back off");
         };
-        bundle.access_token
+    }
+
+    /// Revokes `user`'s newest live panel session through Forge, as the device list does.
+    async fn revoke_newest_panel_session(state: &AppState, user: &AccountUser) -> Revocation {
+        let kernel = state.accounts();
+        let account = AccountId::new(user.id());
+        let newest = kernel
+            .sessions()
+            .list_in(state.writer_db(), account)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|session| session.credential == SessionCredential::Browser)
+            .expect("a live panel session")
+            .session;
+        with_transaction(
+            &AuthConnection::new(state.writer_db()),
+            async |auth| -> crate::errors::Result<Revocation> {
+                let AccountLock::Held(held) = kernel.accounts().lock(auth, account).await? else {
+                    panic!("the account is there");
+                };
+                Ok(kernel.sessions().revoke_in(&held, &newest).await?)
+            },
+        )
+        .await
+        .unwrap()
     }
 
     /// Signs `user` in from a launcher (Yggdrasil `authenticate`); returns the token pair.
     async fn sign_in_launcher(state: &AppState, user: &AccountUser) -> YggdrasilTokenReq {
-        let request = actix_web::test::TestRequest::default().to_http_request();
+        let request = test_support::client_request();
         let body = YggdrasilAuthenticateReq {
             username: user.username().to_string(),
             password: test_support::TEST_ACCOUNT_PASSWORD.to_string(),
@@ -1103,11 +1137,11 @@ mod tests {
         clock.advance(Duration::days(400));
 
         sign_in_panel(&state, &user).await;
-        let signed_out = sign_in_panel(&state, &user).await;
-        let request = actix_web::test::TestRequest::default().to_http_request();
-        assert!(
-            sign_out(&state, &signed_out, &request).await.unwrap(),
-            "the second panel session should sign out"
+        sign_in_panel(&state, &user).await;
+        assert_eq!(
+            revoke_newest_panel_session(&state, &user).await,
+            Revocation::Revoked,
+            "the second panel session should be revoked"
         );
 
         sign_in_launcher(&state, &user).await;
