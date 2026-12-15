@@ -1,7 +1,7 @@
 //! User invitation repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_yggdrasil_model::entities::user_invitation::{self, Entity as UserInvitation};
 use aster_yggdrasil_model::types::user::UserInvitationStatus;
 use chrono::Utc;
@@ -9,7 +9,6 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
-use std::num::NonZeroU64;
 
 /// Inserts a new user invitation row.
 pub async fn create<C: ConnectionTrait>(
@@ -69,22 +68,21 @@ pub async fn find_pending_by_email<C: ConnectionTrait>(
 /// See [`list_cursor_after`] for pagination semantics.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
 ) -> Result<CursorPage<user_invitation::Model, DateTimeIdCursor>> {
     list_cursor_after(db, limit, None).await
 }
 
 /// Paginates invitations using a keyset cursor over `(created_at, id)`, newest first.
 ///
-/// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
+/// `limit` is the page size; `after` is the cursor of the last item of the previous page.
 /// The page carries the total invitation count and a next cursor, which is absent on the last
 /// page.
 pub async fn list_cursor_after<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<user_invitation::Model, DateTimeIdCursor>> {
-    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let mut query = UserInvitation::find();
     let total = query
         .clone()
@@ -105,7 +103,7 @@ pub async fn list_cursor_after<C: ConnectionTrait>(
     let items = query
         .order_by_desc(user_invitation::Column::CreatedAt)
         .order_by_desc(user_invitation::Column::Id)
-        .limit(limit.get().saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

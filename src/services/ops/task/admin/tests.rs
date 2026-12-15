@@ -68,21 +68,22 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
     let ids: Vec<i64> = tasks(&state).await.iter().map(TaskView::id).collect();
 
     let all = AdminTaskListFilters::default();
-    let first = list_tasks_paginated_for_admin(&state, 2, all, None)
+    let first = list_tasks_paginated_for_admin(&state, PageLimit::new(2, 100), all, None)
         .await
         .unwrap();
     assert_eq!(task_ids(&first), ids[..2]);
     assert_eq!(first.total, 3);
-    let rest = list_tasks_paginated_for_admin(&state, 2, all, first.next_cursor)
-        .await
-        .unwrap();
+    let rest =
+        list_tasks_paginated_for_admin(&state, PageLimit::new(2, 100), all, first.next_cursor)
+            .await
+            .unwrap();
     assert_eq!(task_ids(&rest), ids[2..]);
 
     let failed = AdminTaskListFilters {
         status: Some(BackgroundTaskStatus::Failed),
         kind: Some(BackgroundTaskKind::TexturePreviewGenerate),
     };
-    let page = list_tasks_paginated_for_admin(&state, 20, failed, None)
+    let page = list_tasks_paginated_for_admin(&state, PageLimit::new(20, 100), failed, None)
         .await
         .unwrap();
     let [AdminTaskEntry::Task(task)] = page.items.as_slice() else {
@@ -96,7 +97,7 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
     assert!(task.last_error.is_some());
 
     set_column(&state, ids[1], "kind = 'retired_kind'").await;
-    let page = list_tasks_paginated_for_admin(&state, 20, all, None)
+    let page = list_tasks_paginated_for_admin(&state, PageLimit::new(20, 100), all, None)
         .await
         .unwrap();
     assert!(matches!(
@@ -112,9 +113,14 @@ async fn a_user_subject_is_the_creator() {
     queue(&state, MinecraftTextureModel::Default, "a.png").await;
     let id = tasks(&state).await[0].id();
     set_column(&state, id, "subject = 'user:7'").await;
-    let page = list_tasks_paginated_for_admin(&state, 20, AdminTaskListFilters::default(), None)
-        .await
-        .unwrap();
+    let page = list_tasks_paginated_for_admin(
+        &state,
+        PageLimit::new(20, 100),
+        AdminTaskListFilters::default(),
+        None,
+    )
+    .await
+    .unwrap();
     let AdminTaskEntry::Task(task) = &page.items[0] else {
         panic!("the task decodes");
     };

@@ -16,16 +16,16 @@ use crate::services::texture::{
     MinecraftWardrobeTextureMetadata, PublicTextureLibraryTextureMetadata, TextureListCursor,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, NullablePatch};
+use aster_forge_api::{CursorPage, NullablePatch, PageLimit};
 use aster_forge_db::transaction::with_read_snapshot;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility;
 
 /// Cursor page over the published public texture library; requires the
-/// library feature and clamps `limit` to 1-100.
+/// library feature.
 pub async fn list_public_texture_library_cursor<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
 ) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>

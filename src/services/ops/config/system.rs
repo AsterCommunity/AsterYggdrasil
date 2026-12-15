@@ -5,7 +5,7 @@ use crate::runtime::{
     ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
 };
 use crate::services::ops::audit::{self, AuditContext};
-use aster_forge_api::{CursorPage, IdCursor};
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
 use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_config::system::{
@@ -128,15 +128,15 @@ pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
 
 pub(crate) async fn list_cursor(
     state: &impl RuntimeConfigRuntimeState,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
 ) -> Result<CursorPage<SystemConfig, IdCursor>> {
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
-    // Forge reads the total and the page in one snapshot and clamps the page size.
+    // Forge reads the total and the page in one snapshot and cuts the page size to its ceiling.
     let cursor = after_id.map(|id| IdCursor { id });
     let page = state
         .system_config()
@@ -542,7 +542,13 @@ mod tests {
     async fn list_get_and_set_system_config_updates_runtime_snapshot() {
         let state = build_test_state().await;
 
-        let page = list_cursor(&state, 2, None).await.unwrap();
+        let page = list_cursor(
+            &state,
+            PageLimit::new(2, aster_forge_config::system::SYSTEM_CONFIG_PAGE_MAX_LIMIT),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             page.total,
             u64::try_from(CONFIG_REGISTRY.definitions().len()).unwrap()

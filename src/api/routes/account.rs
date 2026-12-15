@@ -11,7 +11,7 @@ use crate::services::{auth::local, ops::audit, user};
 use actix_web::{HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
+use aster_forge_api::{LimitQuery, PageLimit, parse_datetime_id_cursor};
 
 const ACCOUNT_OVERVIEW_ACTIVITY_LIMIT: u64 = 5;
 const ACCOUNT_AUDIT_LOG_DEFAULT_LIMIT: u64 = 30;
@@ -195,7 +195,7 @@ async fn query_current_user_audit_logs(
     state: &AppState,
     user_id: i64,
     mut filters: audit::AuditLogFilters,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<aster_forge_api::CursorPage<audit::AuditLogEntry, aster_forge_api::DateTimeIdCursor>> {
     // Keep the current-user boundary server-side even if a future query type grows fields.
