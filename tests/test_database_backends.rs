@@ -11,7 +11,6 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::Value;
 use tokio::time::timeout;
 
-
 async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
     let table_names = match backend {
         DbBackend::Postgres => {

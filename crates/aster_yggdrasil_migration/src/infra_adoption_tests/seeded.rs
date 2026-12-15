@@ -210,9 +210,15 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     )
     .await;
     let task = |id: &str, status: &str, token: &str| {
-        [id, "com.astercosm.yggdrasil", "texture_preview_generate", status, token]
-            .map(|value| Some(value.to_owned()))
-            .to_vec()
+        [
+            id,
+            "com.astercosm.yggdrasil",
+            "texture_preview_generate",
+            status,
+            token,
+        ]
+        .map(|value| Some(value.to_owned()))
+        .to_vec()
     };
     assert_eq!(
         tasks,

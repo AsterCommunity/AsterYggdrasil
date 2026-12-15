@@ -70,12 +70,10 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
         "task-creator@example.com",
         "password1234"
     );
-    let creator = aster_yggdrasil::services::auth::local::current_user_from_token(
-        &state,
-        &creator_token,
-    )
-    .await
-    .expect("creator user should resolve");
+    let creator =
+        aster_yggdrasil::services::auth::local::current_user_from_token(&state, &creator_token)
+            .await
+            .expect("creator user should resolve");
 
     let failed = common::failed_retryable_task(&state, "Retryable task", 1).await;
     common::set_task_column(&state, failed, &format!("subject = 'user:{}'", creator.id)).await;

@@ -182,70 +182,70 @@ fn register_scheduled_tasks(
     state: &web::Data<AppState>,
     upkeep: &UpkeepSettings<Product>,
 ) {
-        let jitter = Some(MAINTENANCE_CLEANUP_JITTER_CAP);
-        group.register(maintenance(
-            state,
-            SYSTEM_HEALTH_CHECK,
-            "System health check",
-            None,
-            run_system_health_check,
-        ));
-        group.register(maintenance(
-            state,
-            AUTH_SESSION_CLEANUP,
-            "Auth session cleanup",
-            jitter,
-            run_auth_session_cleanup,
-        ));
-        group.register(maintenance(
-            state,
-            EXTERNAL_AUTH_FLOW_CLEANUP,
-            "External auth flow cleanup",
-            jitter,
-            run_external_auth_flow_cleanup,
-        ));
-        group.register(maintenance(
-            state,
-            YGGDRASIL_TOKEN_CLEANUP,
-            "Yggdrasil token cleanup",
-            jitter,
-            run_yggdrasil_token_cleanup,
-        ));
-        group.register(maintenance(
-            state,
-            YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
-            "Yggdrasil storage consistency check",
-            jitter,
-            run_yggdrasil_storage_consistency_check,
-        ));
-        group.register(maintenance(
-            state,
-            YGGDRASIL_TEXTURE_CLEANUP,
-            "Yggdrasil texture cleanup",
-            jitter,
-            run_yggdrasil_texture_cleanup,
-        ));
-        group.register(maintenance(
-            state,
-            CONTACT_VERIFICATION_TOKEN_CLEANUP,
-            "Contact verification token cleanup",
-            jitter,
-            run_contact_verification_token_cleanup,
-        ));
-        group.register(
-            state
-                .audit_store()
-                .upkeep(upkeep, &crate::config::audit::AUDIT_LOG_RETENTION_DAYS),
-        );
-        group.register(state.mail_outbox_store().upkeep(
-            upkeep,
-            &crate::config::operations::MAIL_OUTBOX_RETENTION_DAYS,
-        ));
-        group.register(state.task_queue().upkeep(
-            group.events(),
-            upkeep,
-            &crate::config::operations::TASK_RETENTION_DAYS,
-        ));
+    let jitter = Some(MAINTENANCE_CLEANUP_JITTER_CAP);
+    group.register(maintenance(
+        state,
+        SYSTEM_HEALTH_CHECK,
+        "System health check",
+        None,
+        run_system_health_check,
+    ));
+    group.register(maintenance(
+        state,
+        AUTH_SESSION_CLEANUP,
+        "Auth session cleanup",
+        jitter,
+        run_auth_session_cleanup,
+    ));
+    group.register(maintenance(
+        state,
+        EXTERNAL_AUTH_FLOW_CLEANUP,
+        "External auth flow cleanup",
+        jitter,
+        run_external_auth_flow_cleanup,
+    ));
+    group.register(maintenance(
+        state,
+        YGGDRASIL_TOKEN_CLEANUP,
+        "Yggdrasil token cleanup",
+        jitter,
+        run_yggdrasil_token_cleanup,
+    ));
+    group.register(maintenance(
+        state,
+        YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
+        "Yggdrasil storage consistency check",
+        jitter,
+        run_yggdrasil_storage_consistency_check,
+    ));
+    group.register(maintenance(
+        state,
+        YGGDRASIL_TEXTURE_CLEANUP,
+        "Yggdrasil texture cleanup",
+        jitter,
+        run_yggdrasil_texture_cleanup,
+    ));
+    group.register(maintenance(
+        state,
+        CONTACT_VERIFICATION_TOKEN_CLEANUP,
+        "Contact verification token cleanup",
+        jitter,
+        run_contact_verification_token_cleanup,
+    ));
+    group.register(
+        state
+            .audit_store()
+            .upkeep(upkeep, &crate::config::audit::AUDIT_LOG_RETENTION_DAYS),
+    );
+    group.register(state.mail_outbox_store().upkeep(
+        upkeep,
+        &crate::config::operations::MAIL_OUTBOX_RETENTION_DAYS,
+    ));
+    group.register(state.task_queue().upkeep(
+        group.events(),
+        upkeep,
+        &crate::config::operations::TASK_RETENTION_DAYS,
+    ));
 }
 
 /// How long a background group may take to stop: the consumers' drain and cancellation
@@ -673,7 +673,10 @@ mod tests {
                     .into_iter()
                     .map(|status| status.name)
                     .collect();
-                if names.iter().any(|name| name == "com.astercosm.forge.tasks.upkeep") {
+                if names
+                    .iter()
+                    .any(|name| name == "com.astercosm.forge.tasks.upkeep")
+                {
                     break;
                 }
                 tokio::task::yield_now().await;

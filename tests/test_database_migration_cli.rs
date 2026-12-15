@@ -1229,9 +1229,11 @@ async fn sqlite_encoded_paths_empty_query_and_missing_primary_key_preflight() {
         false
     );
     let db = Database::connect(&source).await.unwrap();
-    db.execute_unprepared("ALTER TABLE yggdrasil_session_forward_servers RENAME TO old_session_forward_servers")
-        .await
-        .unwrap();
+    db.execute_unprepared(
+        "ALTER TABLE yggdrasil_session_forward_servers RENAME TO old_session_forward_servers",
+    )
+    .await
+    .unwrap();
     db.execute_unprepared("CREATE TABLE yggdrasil_session_forward_servers AS SELECT * FROM old_session_forward_servers")
         .await
         .unwrap();
