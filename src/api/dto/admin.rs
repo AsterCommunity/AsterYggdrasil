@@ -22,8 +22,7 @@ use aster_forge_config::system::ConfigValue;
 use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
-    permission::PermissionId,
-    user::UserBanStatus, user::UserRole, user::UserStatus,
+    permission::PermissionId, user::UserBanStatus, user::UserRole, user::UserStatus,
     yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardServerSortBy,
 };
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::test_support;
-use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use crate::services::ops::task::test_support::{run_due, tasks};
+use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use aster_forge_tasks::TaskStatus;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 
@@ -202,7 +202,11 @@ async fn ensure_is_idempotent_and_refuses_after_failure() {
     assert_eq!(run_due(&state).await, 1);
     let failed = tasks(&state).await;
     assert_eq!(failed[0].lifecycle().phase.status(), TaskStatus::Failed);
-    assert_eq!(failed[0].lifecycle().attempts, 1, "a render failure does not retry");
+    assert_eq!(
+        failed[0].lifecycle().attempts,
+        1,
+        "a render failure does not retry"
+    );
 
     let refused = ensure_texture_preview_task(&state, &payload, &file_name)
         .await

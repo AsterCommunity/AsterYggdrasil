@@ -24,9 +24,10 @@ fn the_operations_policy_has_the_declared_defaults() {
 /// The pre-adoption fixture's outbox interval (MANIFEST §13) reads back.
 #[test]
 fn stored_values_are_read() {
-    let policy = RuntimeOperationsPolicy::build(&snapshot(&[
-        (MAIL_OUTBOX_DISPATCH_INTERVAL_SECS.key(), "2"),
-    ]))
+    let policy = RuntimeOperationsPolicy::build(&snapshot(&[(
+        MAIL_OUTBOX_DISPATCH_INTERVAL_SECS.key(),
+        "2",
+    )]))
     .unwrap();
     assert_eq!(policy.mail_outbox_dispatch_interval_secs, 2);
 }

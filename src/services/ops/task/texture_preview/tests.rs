@@ -31,9 +31,10 @@ async fn state() -> AppState {
 #[tokio::test]
 async fn no_task_enqueues_one() {
     let state = state().await;
-    let answer = ensure_texture_preview_task(&state, &payload(MinecraftTextureModel::Default), FILE_NAME)
-        .await
-        .unwrap();
+    let answer =
+        ensure_texture_preview_task(&state, &payload(MinecraftTextureModel::Default), FILE_NAME)
+            .await
+            .unwrap();
     assert_eq!(answer, TexturePreviewTaskState::Pending);
     let queued = tasks(&state).await;
     assert_eq!(queued.len(), 1);
@@ -48,9 +49,13 @@ async fn an_active_task_is_kept() {
     let state = state().await;
     for _ in 0..2 {
         assert_eq!(
-            ensure_texture_preview_task(&state, &payload(MinecraftTextureModel::Default), FILE_NAME)
-                .await
-                .unwrap(),
+            ensure_texture_preview_task(
+                &state,
+                &payload(MinecraftTextureModel::Default),
+                FILE_NAME
+            )
+            .await
+            .unwrap(),
             TexturePreviewTaskState::Pending
         );
     }
@@ -62,18 +67,26 @@ async fn an_active_task_is_kept() {
 async fn a_failed_task_is_reported_and_a_succeeded_one_rebuilt() {
     let state = state().await;
     let failing = payload(MinecraftTextureModel::Slim);
-    ensure_texture_preview_task(&state, &failing, FILE_NAME).await.unwrap();
+    ensure_texture_preview_task(&state, &failing, FILE_NAME)
+        .await
+        .unwrap();
     let succeeding = payload(MinecraftTextureModel::Default);
     let other_file = "skin-3d-default-1111111111111111.png";
-    ensure_texture_preview_task(&state, &succeeding, other_file).await.unwrap();
+    ensure_texture_preview_task(&state, &succeeding, other_file)
+        .await
+        .unwrap();
     assert_eq!(run_due(&state).await, 2);
 
     assert_eq!(
-        ensure_texture_preview_task(&state, &failing, FILE_NAME).await.unwrap(),
+        ensure_texture_preview_task(&state, &failing, FILE_NAME)
+            .await
+            .unwrap(),
         TexturePreviewTaskState::Failed
     );
     assert_eq!(
-        ensure_texture_preview_task(&state, &succeeding, other_file).await.unwrap(),
+        ensure_texture_preview_task(&state, &succeeding, other_file)
+            .await
+            .unwrap(),
         TexturePreviewTaskState::Pending,
         "a removed preview regenerates"
     );
@@ -84,7 +97,11 @@ async fn a_failed_task_is_reported_and_a_succeeded_one_rebuilt() {
         .collect();
     assert_eq!(
         statuses,
-        [TaskStatus::Pending, TaskStatus::Succeeded, TaskStatus::Failed]
+        [
+            TaskStatus::Pending,
+            TaskStatus::Succeeded,
+            TaskStatus::Failed
+        ]
     );
 }
 
@@ -130,8 +147,14 @@ async fn failures_retry_only_for_outages() {
     let handler = TexturePreview::new(state().await);
     assert_eq!(handler.max_attempts().get(), 3);
     for (error, class) in [
-        (AsterError::database_connection("down"), TaskRetryClass::Auto),
-        (AsterError::internal_error("s3 upload timed out"), TaskRetryClass::Auto),
+        (
+            AsterError::database_connection("down"),
+            TaskRetryClass::Auto,
+        ),
+        (
+            AsterError::internal_error("s3 upload timed out"),
+            TaskRetryClass::Auto,
+        ),
         (
             AsterError::DatabaseOperationClassified {
                 message: "write failed".to_owned(),
@@ -139,8 +162,14 @@ async fn failures_retry_only_for_outages() {
             },
             TaskRetryClass::Auto,
         ),
-        (AsterError::validation_error("invalid png"), TaskRetryClass::Never),
-        (AsterError::record_not_found("texture"), TaskRetryClass::Never),
+        (
+            AsterError::validation_error("invalid png"),
+            TaskRetryClass::Never,
+        ),
+        (
+            AsterError::record_not_found("texture"),
+            TaskRetryClass::Never,
+        ),
     ] {
         let failure = handler.failure(&error);
         assert_eq!(failure.class(), class, "{error:?}");

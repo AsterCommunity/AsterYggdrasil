@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::permission::PermissionId;
 use aster_yggdrasil_model::types::user::{UserBanStatus, UserRole, UserStatus};
@@ -8,7 +9,6 @@ use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureLibraryStatus, MinecraftTextureModel, MinecraftTextureReportReason,
     MinecraftTextureReportStatus, MinecraftTextureType,
 };
-use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 
 /// Audit payload for a runtime config value update. `value` is the
 /// audit-safe rendering of the stored value: sensitive configs are redacted
@@ -403,8 +403,8 @@ mod tests {
         MailAuditDetails, TaskRetryAuditDetails, UserAuditDetails, UserSessionRevokeAuditDetails,
         details,
     };
-    use aster_forge_config::system::ConfigVisibility;
     use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
+    use aster_forge_config::system::ConfigVisibility;
     use aster_yggdrasil_model::types::{user::UserRole, user::UserStatus};
     #[test]
     fn details_serializes_config_update_and_omits_missing_prior_visibility() {

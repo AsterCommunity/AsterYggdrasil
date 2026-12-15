@@ -90,10 +90,13 @@ mod tests {
 
     #[test]
     fn finished_statuses_get_status_lines() {
-        let failed =
-            build_task_presentation(&payload(), BackgroundTaskStatus::Failed, Some("render failed"))
-                .status
-                .expect("a failed task has a status line");
+        let failed = build_task_presentation(
+            &payload(),
+            BackgroundTaskStatus::Failed,
+            Some("render failed"),
+        )
+        .status
+        .expect("a failed task has a status line");
         assert_eq!(failed.code, TaskPresentationCode::StatusTextFailed);
         assert_eq!(failed.params["error"], "render failed");
 

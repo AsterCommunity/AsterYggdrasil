@@ -68,7 +68,9 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
     let ids: Vec<i64> = tasks(&state).await.iter().map(TaskView::id).collect();
 
     let all = AdminTaskListFilters::default();
-    let first = list_tasks_paginated_for_admin(&state, 2, all, None).await.unwrap();
+    let first = list_tasks_paginated_for_admin(&state, 2, all, None)
+        .await
+        .unwrap();
     assert_eq!(task_ids(&first), ids[..2]);
     assert_eq!(first.total, 3);
     let rest = list_tasks_paginated_for_admin(&state, 2, all, first.next_cursor)
@@ -80,7 +82,9 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
         status: Some(BackgroundTaskStatus::Failed),
         kind: Some(BackgroundTaskKind::TexturePreviewGenerate),
     };
-    let page = list_tasks_paginated_for_admin(&state, 20, failed, None).await.unwrap();
+    let page = list_tasks_paginated_for_admin(&state, 20, failed, None)
+        .await
+        .unwrap();
     let [AdminTaskEntry::Task(task)] = page.items.as_slice() else {
         panic!("one failed task: {:?}", page.items);
     };
@@ -92,7 +96,9 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
     assert!(task.last_error.is_some());
 
     set_column(&state, ids[1], "kind = 'retired_kind'").await;
-    let page = list_tasks_paginated_for_admin(&state, 20, all, None).await.unwrap();
+    let page = list_tasks_paginated_for_admin(&state, 20, all, None)
+        .await
+        .unwrap();
     assert!(matches!(
         page.items[1],
         AdminTaskEntry::Undecodable { id } if id == ids[1]
@@ -128,17 +134,28 @@ async fn retry_requeues_only_a_retryable_failure() {
     let (pending, succeeded, failed) = (ids[0], ids[1], ids[2]);
 
     let refused = retry_task_for_admin_with_audit(&state, failed, &audit).await;
-    assert!(matches!(refused, Err(AsterError::ValidationError(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(AsterError::ValidationError(_))),
+        "{refused:?}"
+    );
     for not_failed in [pending, succeeded] {
         let refused = retry_task_for_admin_with_audit(&state, not_failed, &audit).await;
-        assert!(matches!(refused, Err(AsterError::ValidationError(_))), "{refused:?}");
+        assert!(
+            matches!(refused, Err(AsterError::ValidationError(_))),
+            "{refused:?}"
+        );
     }
     let missing = retry_task_for_admin_with_audit(&state, failed + 100, &audit).await;
-    assert!(matches!(missing, Err(AsterError::RecordNotFound(_))), "{missing:?}");
+    assert!(
+        matches!(missing, Err(AsterError::RecordNotFound(_))),
+        "{missing:?}"
+    );
 
     // An imported failure the old queue allowed a retry for.
     set_column(&state, failed, "failure_retry = 'manual'").await;
-    let retried = retry_task_for_admin_with_audit(&state, failed, &audit).await.unwrap();
+    let retried = retry_task_for_admin_with_audit(&state, failed, &audit)
+        .await
+        .unwrap();
     assert_eq!(retried.status, BackgroundTaskStatus::Pending);
     assert_eq!(retried.attempt_count, 0);
     assert!(!retried.can_retry);

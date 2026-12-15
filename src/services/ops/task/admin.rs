@@ -42,10 +42,7 @@ pub(crate) struct AdminTaskCleanupFilters {
 }
 
 /// The queue's filter for an optional kind and status.
-fn task_filter(
-    kind: Option<BackgroundTaskKind>,
-    statuses: &[TaskStatus],
-) -> TaskFilter<'_> {
+fn task_filter(kind: Option<BackgroundTaskKind>, statuses: &[TaskStatus]) -> TaskFilter<'_> {
     TaskFilter {
         kind: kind.map(BackgroundTaskKind::name),
         statuses,
@@ -64,7 +61,11 @@ pub(crate) async fn list_tasks_paginated_for_admin(
     let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();
     let page = state
         .task_queue()
-        .list(&task_filter(filters.kind, &statuses), limit, cursor.as_ref())
+        .list(
+            &task_filter(filters.kind, &statuses),
+            limit,
+            cursor.as_ref(),
+        )
         .await?;
     let items = page
         .items

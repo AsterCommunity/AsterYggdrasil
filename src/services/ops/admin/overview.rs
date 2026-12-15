@@ -5,8 +5,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::db::repository::{
-    auth_session_repo, minecraft_profile_repo, minecraft_texture_repo,
-    user_repo, yggdrasil_token_repo,
+    auth_session_repo, minecraft_profile_repo, minecraft_texture_repo, user_repo,
+    yggdrasil_token_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;

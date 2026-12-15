@@ -8,8 +8,8 @@ use super::{
     overview,
 };
 use crate::db::repository::{
-    auth_session_repo, minecraft_profile_repo, minecraft_texture_repo,
-    user_repo, yggdrasil_token_repo,
+    auth_session_repo, minecraft_profile_repo, minecraft_texture_repo, user_repo,
+    yggdrasil_token_repo,
 };
 use crate::runtime::tasks::{
     SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, SYSTEM_UNHEALTHY, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,

@@ -9,13 +9,13 @@ use actix_web::web;
 use tokio_util::sync::CancellationToken;
 
 use crate::components::{SCHEDULED_TASKS_COMPONENT, TASK_CONSUMERS_COMPONENT};
+use crate::config::RuntimeConfig;
 use crate::errors::Result;
 use crate::runtime::{AppState, SharedRuntimeState};
-use crate::config::RuntimeConfig;
 use crate::services::ops::task::{FALLBACK, TexturePreview};
 use aster_forge_metrics::SharedMetricsRecorder;
-use aster_forge_runtime::{HealthStatus, SystemHealthReport};
 use aster_forge_metrics::TaskQueueMetrics;
+use aster_forge_runtime::{HealthStatus, SystemHealthReport};
 use aster_forge_tasks::{
     BackgroundTaskComponent, BackgroundTasks, LaneLimits, LeaseTtl, PollIntervals,
     ScheduledRunOutcome, ScheduledTask, ScheduledTaskName, TaskConsumers, TaskLaneName,
@@ -101,8 +101,8 @@ struct LaneSettings(Arc<RuntimeConfig>);
 
 impl TaskLaneSettings for LaneSettings {
     fn limits(&self, _lane: TaskLaneName) -> LaneLimits {
-        let limit = u32::try_from(self.0.operations().background_task_max_concurrency)
-            .unwrap_or(u32::MAX);
+        let limit =
+            u32::try_from(self.0.operations().background_task_max_concurrency).unwrap_or(u32::MAX);
         LaneLimits {
             local: limit,
             cluster: NonZeroU32::new(limit),
