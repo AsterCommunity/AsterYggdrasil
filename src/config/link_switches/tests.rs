@@ -1,21 +1,41 @@
+use aster_forge_config::system::SystemConfigEntry;
 use aster_forge_logging::test_support::CapturedLogs;
 
 use super::{LINK_SWITCHES, check_admin_write, unreachable_link_switches};
 use crate::config::RuntimeConfig;
 use crate::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED;
 use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
+use crate::config::setting_error::{SettingValueError, SettingValueProblem};
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::entry;
 
 const SITE: &str = r#"["https://skins.example.org"]"#;
 
-fn lookup(rows: &[(&str, &str)]) -> RuntimeConfig {
-    RuntimeConfig::load_at_startup(rows.iter().map(|(key, value)| entry(key, value)).collect())
-        .expect("the settings load")
+/// Stored rows with mail delivery configured (a link switch is a mail-only switch too, see
+/// `crate::config::mail_only`), plus `rows`.
+fn stored(rows: &[(&str, &str)]) -> Vec<SystemConfigEntry> {
+    [
+        (MAIL_SMTP_HOST.key(), "smtp.example.com"),
+        (MAIL_FROM_ADDRESS.key(), "noreply@example.com"),
+    ]
+    .iter()
+    .chain(rows)
+    .map(|(key, value)| entry(key, value))
+    .collect()
 }
 
-fn refused_setting(result: aster_forge_config::Result<()>) -> String {
-    result.expect_err("the write is refused").to_string()
+fn lookup(rows: &[(&str, &str)]) -> RuntimeConfig {
+    RuntimeConfig::load_at_startup(stored(rows)).expect("the settings load")
+}
+
+/// The refusal of a write: the refused setting and the rule it broke.
+fn refused_setting(result: aster_forge_config::Result<()>) -> SettingValueError {
+    let refused = result.expect_err("the write is refused");
+    std::error::Error::source(&refused)
+        .and_then(|source| source.downcast_ref::<SettingValueError>())
+        .unwrap_or_else(|| panic!("a setting value refusal: {refused:?}"))
+        .clone()
 }
 
 #[test]
@@ -26,10 +46,12 @@ fn a_link_switch_is_not_turned_on_without_a_public_site_url() {
         AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "true",
     ));
-    assert!(
-        refused.contains(AUTH_REGISTER_ACTIVATION_ENABLED.key())
-            && refused.contains("public_site_url"),
-        "{refused}"
+    assert_eq!(
+        refused,
+        SettingValueError::new(
+            AUTH_REGISTER_ACTIVATION_ENABLED.key(),
+            SettingValueProblem::NeedsPublicSiteUrl
+        )
     );
     // Off is always fine, and on is fine with a public site URL.
     check_admin_write(
@@ -58,10 +80,14 @@ fn the_public_site_url_is_not_cleared_while_a_link_switch_is_on() {
         PUBLIC_SITE_URL.key(),
         "[]",
     ));
-    assert!(
-        refused.contains(PUBLIC_SITE_URL.key())
-            && refused.contains(AUTH_REGISTER_ACTIVATION_ENABLED.key()),
-        "{refused}"
+    assert_eq!(
+        refused,
+        SettingValueError::new(
+            PUBLIC_SITE_URL.key(),
+            SettingValueProblem::LinkSwitchOn {
+                switch: AUTH_REGISTER_ACTIVATION_ENABLED.key()
+            }
+        )
     );
     // Another URL is fine, and clearing it is fine once the switch is off.
     check_admin_write(
@@ -97,10 +123,10 @@ fn a_stored_link_switch_without_a_public_site_url_starts_with_an_error() {
     let logs = CapturedLogs::new();
     let config = logs
         .capture(|| {
-            RuntimeConfig::load_at_startup(vec![entry(
+            RuntimeConfig::load_at_startup(stored(&[(
                 AUTH_REGISTER_ACTIVATION_ENABLED.key(),
                 "true",
-            )])
+            )]))
         })
         .expect("the site starts");
 
@@ -124,10 +150,10 @@ fn a_stored_link_switch_without_a_public_site_url_starts_with_an_error() {
     // With a public site URL, or the switch off, nothing is logged.
     let quiet = CapturedLogs::new();
     quiet.capture(|| {
-        RuntimeConfig::load_at_startup(vec![
-            entry(AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true"),
-            entry(PUBLIC_SITE_URL.key(), SITE),
-        ])
+        RuntimeConfig::load_at_startup(stored(&[
+            (AUTH_REGISTER_ACTIVATION_ENABLED.key(), "true"),
+            (PUBLIC_SITE_URL.key(), SITE),
+        ]))
         .expect("the site starts");
         RuntimeConfig::load_at_startup(Vec::new()).expect("the site starts");
     });
