@@ -540,6 +540,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/tasks/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Requests the cancellation of a queued or running background task: a worker finishes it as
+         *     canceled. Records the cancellation in the audit log.
+         */
+        post: operations["admin_cancel_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/texture-library/reports": {
         parameters: {
             query?: never;
@@ -3042,21 +3062,26 @@ export interface components {
             kind?: components["schemas"]["BackgroundTaskKind"] | null;
             status?: components["schemas"]["BackgroundTaskStatus"] | null;
         };
-        /**
-         * @description Cursor query for the admin background task list, ordered by update time
-         *     with id as tie breaker.
-         */
+        /** @description One entry of the admin task list, in its place in id order. */
+        AdminTaskEntry: (components["schemas"]["TaskInfo"] & {
+            /** @enum {string} */
+            entry: "task";
+        }) | {
+            /**
+             * Format: int64
+             * @description The task's id.
+             */
+            id: number;
+            /** @enum {string} */
+            entry: "undecodable";
+        };
+        /** @description Cursor query for the admin background task list, newest first. */
         AdminTaskListQuery: {
             /**
              * Format: int64
-             * @description Cursor: id of the last item, used as a stable tie breaker.
+             * @description Cursor: id of the last item on the previous page.
              */
             after_id?: number | null;
-            /**
-             * Format: date-time
-             * @description Cursor: update timestamp of the last item on the previous page.
-             */
-            after_updated_at?: string | null;
             kind?: components["schemas"]["BackgroundTaskKind"] | null;
             status?: components["schemas"]["BackgroundTaskStatus"] | null;
         };
@@ -3344,7 +3369,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
+        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
@@ -3642,94 +3667,12 @@ export interface components {
          * @description Identifies which background job a task record runs.
          * @enum {string}
          */
-        BackgroundTaskKind: "system_runtime" | "texture_preview_generate";
-        /** @description Tracked background task record, from enqueueing through retries to a terminal state. */
-        BackgroundTaskModel: {
-            /**
-             * Format: int32
-             * @description Number of execution attempts made so far.
-             */
-            attempt_count: number;
-            /** @description When the task was enqueued. */
-            created_at: string;
-            /**
-             * Format: int64
-             * @description User who triggered the task; `None` for system-initiated work, cleared when that user is deleted.
-             */
-            creator_user_id?: number | null;
-            /**
-             * @description Optional idempotency key; unique across tasks when present so repeated enqueues
-             *     collapse onto one record.
-             */
-            dedupe_key?: string | null;
-            /** @description Human-readable title shown in admin task listings. */
-            display_name: string;
-            /** @description When the record becomes eligible for retention cleanup. */
-            expires_at: string;
-            /** @description Whether the most recent failure may be retried; `None` until a failure occurs. */
-            failure_can_retry?: boolean | null;
-            /** @description When the task reached a terminal state. */
-            finished_at?: string | null;
-            /**
-             * Format: int64
-             * @description Auto-incrementing primary key.
-             */
-            id: number;
-            /** @description Task type; selects which registered handler executes the payload. */
-            kind: components["schemas"]["BackgroundTaskKind"];
-            /** @description Message from the most recent failure. */
-            last_error?: string | null;
-            /** @description Last heartbeat received from the worker holding the lease. */
-            last_heartbeat_at?: string | null;
-            /** @description When the current processing lease lapses and the task becomes reclaimable. */
-            lease_expires_at?: string | null;
-            /**
-             * Format: int32
-             * @description Attempt budget; the task fails permanently once exhausted.
-             */
-            max_attempts: number;
-            /** @description When the task is next eligible to run. */
-            next_run_at: string;
-            /** @description Task input consumed by the handler, stored as JSON text. */
-            payload_json: string;
-            /** @description When the current (or most recent) processing lease began. */
-            processing_started_at?: string | null;
-            /**
-             * Format: int64
-             * @description Lease ownership token; changes on each claim so a stale worker cannot
-             *     overwrite the state written by the current owner.
-             */
-            processing_token: number;
-            /**
-             * Format: int64
-             * @description Progress units completed so far, as reported by the handler.
-             */
-            progress_current: number;
-            /**
-             * Format: int64
-             * @description Total progress units for the whole task; `0` when progress is not tracked.
-             */
-            progress_total: number;
-            /** @description Handler-produced output stored as JSON text once the task succeeds. */
-            result_json?: string | null;
-            /** @description Runtime scratch state persisted between attempts, stored as JSON text. */
-            runtime_json?: string | null;
-            /** @description When the first execution attempt started. */
-            started_at?: string | null;
-            /** @description Task lifecycle state (`pending`, `processing`, `retry`, `succeeded`, `failed`, `canceled`). */
-            status: components["schemas"]["BackgroundTaskStatus"];
-            /** @description Short human-readable progress message for display. */
-            status_text?: string | null;
-            /** @description Step list describing the task's progress plan, stored as JSON text. */
-            steps_json?: string | null;
-            /** @description When the task record was last modified. */
-            updated_at: string;
-        };
+        BackgroundTaskKind: "texture_preview_generate";
         /**
          * @description Dispatch lifecycle state of a background task record.
          * @enum {string}
          */
-        BackgroundTaskStatus: "pending" | "processing" | "retry" | "succeeded" | "failed" | "canceled";
+        BackgroundTaskStatus: "pending" | "processing" | "canceling" | "retry" | "succeeded" | "failed" | "canceled";
         /**
          * @description Request body binding an existing wardrobe texture to a profile texture
          *     slot.
@@ -4972,104 +4915,6 @@ export interface components {
                  * @description Cursor id.
                  */
                 id: number;
-            };
-            /**
-             * Format: int64
-             * @description Total number of items matching the query.
-             */
-            total: number;
-        };
-        /** @description Serialized cursor page response. */
-        CursorPage_TaskInfo_DateTimeIdCursor: {
-            /** @description Items in the current page. */
-            items: {
-                /**
-                 * Format: int32
-                 * @description Attempts made so far, including the current one.
-                 */
-                attempt_count: number;
-                /** @description Whether an admin may retry this task from its current state. */
-                can_retry: boolean;
-                /** @description When the task record was created (UTC). */
-                created_at: string;
-                creator?: components["schemas"]["TaskCreatorSummary"] | null;
-                /**
-                 * Format: int64
-                 * @description ID of the user who enqueued the task; `None` for system-created tasks.
-                 */
-                creator_user_id?: number | null;
-                /** @description Human-readable task name for listings. */
-                display_name: string;
-                /** @description When the task record becomes eligible for cleanup (UTC). */
-                expires_at: string;
-                /** @description When the task reached a terminal state (UTC), if it has. */
-                finished_at?: string | null;
-                /**
-                 * Format: int64
-                 * @description Task record ID.
-                 */
-                id: number;
-                /** @description Broad task class (system runtime vs. typed product tasks). */
-                kind: components["schemas"]["BackgroundTaskKind"];
-                /** @description Error message from the most recent failed attempt. */
-                last_error?: string | null;
-                /**
-                 * @description When the current dispatch lease lapses; a worker holding an expired
-                 *     lease must stop writing terminal state. Absent while not leased.
-                 */
-                lease_expires_at?: string | null;
-                /**
-                 * Format: int32
-                 * @description Attempts allowed before the task gives up and stays failed.
-                 */
-                max_attempts: number;
-                /** @description Typed payload describing the work. */
-                payload: components["schemas"]["TaskPayload"];
-                presentation?: components["schemas"]["TaskPresentation"] | null;
-                /**
-                 * Format: int64
-                 * @description Units of work completed so far.
-                 */
-                progress_current: number;
-                /**
-                 * Format: int32
-                 * @description Progress as 0-100 percent, derived from current/total.
-                 */
-                progress_percent: number;
-                /**
-                 * Format: int64
-                 * @description Total units of work the task expects to process.
-                 */
-                progress_total: number;
-                result?: components["schemas"]["TaskResult"] | null;
-                /** @description When the first attempt began (UTC), if the task has started. */
-                started_at?: string | null;
-                /**
-                 * @description Current lifecycle status (pending, processing, retry, succeeded,
-                 *     failed, canceled).
-                 */
-                status: components["schemas"]["BackgroundTaskStatus"];
-                /** @description Plain-text status line, when the task reported one. */
-                status_text?: string | null;
-                /** @description Per-step execution trace recorded while the task ran. */
-                steps: components["schemas"]["TaskStepInfo"][];
-                /** @description When the task record was last touched (UTC). */
-                updated_at: string;
-            }[];
-            /**
-             * Format: int64
-             * @description Effective page size.
-             */
-            limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
-            next_cursor?: {
-                /**
-                 * Format: int64
-                 * @description Cursor numeric id used as a stable tie breaker.
-                 */
-                id: number;
-                /** @description Cursor timestamp. */
-                value: string;
             };
             /**
              * Format: int64
@@ -6654,53 +6499,6 @@ export interface components {
             /** @description Optional note recorded with the revocation; up to 1000 characters. */
             revoke_note?: string | null;
         };
-        /** @description One runtime component's health verdict inside a system health report. */
-        RuntimeSystemHealthComponent: {
-            /** @description Structured key/value details for diagnostics; omitted when empty. */
-            details?: components["schemas"]["HealthComponentDetail"][];
-            /** @description Human-readable explanation of the verdict. */
-            message: string;
-            /** @description Stable component identifier (e.g. `database`, `cache`). */
-            name: string;
-            /** @description Verdict for this component. */
-            status: components["schemas"]["RuntimeSystemHealthStatus"];
-        };
-        /**
-         * @description System health report captured by a runtime health-check task, consumed by
-         *     the admin overview and the task status line.
-         */
-        RuntimeSystemHealthResult: {
-            /** @description Per-component verdicts. */
-            components: components["schemas"]["RuntimeSystemHealthComponent"][];
-            /** @description Worst verdict across all checked components. */
-            status: components["schemas"]["RuntimeSystemHealthStatus"];
-        };
-        /**
-         * @description Aggregate or per-component system health verdict reported by runtime
-         *     health-check tasks.
-         * @enum {string}
-         */
-        RuntimeSystemHealthStatus: "healthy" | "degraded" | "unhealthy";
-        /**
-         * @description Stored payload identifying which system runtime task a background record
-         *     drives.
-         */
-        RuntimeTaskPayload: {
-            /** @description Wire name of the runtime task this record represents. */
-            task_name: string;
-        };
-        /** @description Stored result of one system runtime task run. */
-        RuntimeTaskResult: {
-            /**
-             * Format: int64
-             * @description Wall-clock run duration in milliseconds; clamped to zero when the
-             *     finished timestamp precedes the started one.
-             */
-            duration_ms: number;
-            /** @description Short human-readable outcome line, when the task produced one. */
-            summary?: string | null;
-            system_health?: components["schemas"]["RuntimeSystemHealthResult"] | null;
-        };
         /** @description Opaque pagination cursor matching the sort order of a server listing. */
         SessionForwardServerCursor: {
             /** @description Cursor for call-order listings (enabled, priority, id). */
@@ -6879,8 +6677,6 @@ export interface components {
             creator_user_id?: number | null;
             /** @description Human-readable task name for listings. */
             display_name: string;
-            /** @description When the task record becomes eligible for cleanup (UTC). */
-            expires_at: string;
             /** @description When the task reached a terminal state (UTC), if it has. */
             finished_at?: string | null;
             /**
@@ -6939,13 +6735,10 @@ export interface components {
          * @description Typed stored payload for a background task; the tag drives deserialization
          *     of the record's payload JSON.
          */
-        TaskPayload: (components["schemas"]["RuntimeTaskPayload"] & {
-            /** @enum {string} */
-            kind: "system_runtime";
-        }) | (components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
+        TaskPayload: components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        });
+        };
         /**
          * @description Localized title/status lines for a task, so the admin UI can render
          *     human-readable task entries without knowing task internals.
@@ -6959,7 +6752,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "runtime_task_unactivated_account_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
+        TaskPresentationCode: "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "texture_preview_generate_hash";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.
@@ -6976,13 +6769,10 @@ export interface components {
          * @description Typed stored result for a finished background task; variants mirror
          *     [`TaskPayload`].
          */
-        TaskResult: (components["schemas"]["RuntimeTaskResult"] & {
-            /** @enum {string} */
-            kind: "system_runtime";
-        }) | (components["schemas"]["TexturePreviewGenerateTaskResult"] & {
+        TaskResult: components["schemas"]["TexturePreviewGenerateTaskResult"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        });
+        };
         /** @description Serialized task step shown in task APIs. */
         TaskStepInfo: {
             /** @description Optional detail text. */
@@ -9753,9 +9543,7 @@ export interface operations {
                 kind?: components["schemas"]["BackgroundTaskKind"] | null;
                 /** @description Optional task status filter. */
                 status?: components["schemas"]["BackgroundTaskStatus"] | null;
-                /** @description Cursor: update timestamp of the last item on the previous page. */
-                after_updated_at?: string | null;
-                /** @description Cursor: id of the last item, used as a stable tie breaker. */
+                /** @description Cursor: id of the last item on the previous page. */
                 after_id?: number | null;
             };
             header?: never;
@@ -9775,13 +9563,13 @@ export interface operations {
                         /** @description Serialized cursor page response. */
                         data?: {
                             /** @description Items in the current page. */
-                            items: components["schemas"]["TaskInfo"][];
+                            items: components["schemas"]["AdminTaskEntry"][];
                             /**
                              * Format: int64
                              * @description Effective page size.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            next_cursor?: components["schemas"]["IdCursor"] | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -9908,8 +9696,6 @@ export interface operations {
                             creator_user_id?: number | null;
                             /** @description Human-readable task name for listings. */
                             display_name: string;
-                            /** @description When the task record becomes eligible for cleanup (UTC). */
-                            expires_at: string;
                             /** @description When the task reached a terminal state (UTC), if it has. */
                             finished_at?: string | null;
                             /**
@@ -9970,6 +9756,137 @@ export interface operations {
                 };
             };
             /** @description Task cannot be retried */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Task not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_cancel_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Background task ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancellation requested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description One background task as served to the admin task management API: the task
+                         *     record plus its lifecycle, progress, and localized presentation.
+                         */
+                        data?: {
+                            /**
+                             * Format: int32
+                             * @description Attempts made so far, including the current one.
+                             */
+                            attempt_count: number;
+                            /** @description Whether an admin may retry this task from its current state. */
+                            can_retry: boolean;
+                            /** @description When the task record was created (UTC). */
+                            created_at: string;
+                            creator?: components["schemas"]["TaskCreatorSummary"] | null;
+                            /**
+                             * Format: int64
+                             * @description ID of the user who enqueued the task; `None` for system-created tasks.
+                             */
+                            creator_user_id?: number | null;
+                            /** @description Human-readable task name for listings. */
+                            display_name: string;
+                            /** @description When the task reached a terminal state (UTC), if it has. */
+                            finished_at?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Task record ID.
+                             */
+                            id: number;
+                            /** @description Broad task class (system runtime vs. typed product tasks). */
+                            kind: components["schemas"]["BackgroundTaskKind"];
+                            /** @description Error message from the most recent failed attempt. */
+                            last_error?: string | null;
+                            /**
+                             * @description When the current dispatch lease lapses; a worker holding an expired
+                             *     lease must stop writing terminal state. Absent while not leased.
+                             */
+                            lease_expires_at?: string | null;
+                            /**
+                             * Format: int32
+                             * @description Attempts allowed before the task gives up and stays failed.
+                             */
+                            max_attempts: number;
+                            /** @description Typed payload describing the work. */
+                            payload: components["schemas"]["TaskPayload"];
+                            presentation?: components["schemas"]["TaskPresentation"] | null;
+                            /**
+                             * Format: int64
+                             * @description Units of work completed so far.
+                             */
+                            progress_current: number;
+                            /**
+                             * Format: int32
+                             * @description Progress as 0-100 percent, derived from current/total.
+                             */
+                            progress_percent: number;
+                            /**
+                             * Format: int64
+                             * @description Total units of work the task expects to process.
+                             */
+                            progress_total: number;
+                            result?: components["schemas"]["TaskResult"] | null;
+                            /** @description When the first attempt began (UTC), if the task has started. */
+                            started_at?: string | null;
+                            /**
+                             * @description Current lifecycle status (pending, processing, retry, succeeded,
+                             *     failed, canceled).
+                             */
+                            status: components["schemas"]["BackgroundTaskStatus"];
+                            /** @description Plain-text status line, when the task reported one. */
+                            status_text?: string | null;
+                            /** @description Per-step execution trace recorded while the task ran. */
+                            steps: components["schemas"]["TaskStepInfo"][];
+                            /** @description When the task record was last touched (UTC). */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Task already finished */
             400: {
                 headers: {
                     [name: string]: unknown;

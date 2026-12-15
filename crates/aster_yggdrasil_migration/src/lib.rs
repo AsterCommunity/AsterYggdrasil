@@ -50,6 +50,7 @@ mod m20261210_000003_import_scheduled_tasks;
 mod m20261210_000004_import_mail_outbox;
 mod m20261210_000005_import_audit_logs;
 mod m20261210_000006_legacy_maintenance_settings;
+mod m20261210_000007_import_background_tasks;
 mod m20261211_000001_lowercase_usernames;
 mod m20261211_000002_import_accounts;
 mod m20261211_000003_discard_short_lived_auth_state;
@@ -101,6 +102,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261210_000004_import_mail_outbox::Migration),
             Box::new(m20261210_000005_import_audit_logs::Migration),
             Box::new(m20261210_000006_legacy_maintenance_settings::Migration),
+            Box::new(m20261210_000007_import_background_tasks::Migration),
             Box::new(m20261211_000001_lowercase_usernames::Migration),
             Box::new(m20261211_000002_import_accounts::Migration),
             Box::new(m20261211_000003_discard_short_lived_auth_state::Migration),

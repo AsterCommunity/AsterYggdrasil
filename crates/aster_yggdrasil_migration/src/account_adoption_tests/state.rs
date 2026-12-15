@@ -10,10 +10,12 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConne
 
 use super::database::{has_table, scalar};
 
-/// The legacy tables the adoption drops.
-pub(super) const DROPPED: [&str; 6] = [
+/// The legacy tables the migrations drop by the end of the account adoption: the adoption's own,
+/// and `background_tasks`, which the task import (`m20261210_000007`) drops before it.
+pub(super) const DROPPED: [&str; 7] = [
     crate::m20261211_000005_session_extras::LEGACY_YGGDRASIL_TOKENS,
     "auth_sessions",
+    "background_tasks",
     "contact_verification_tokens",
     "external_auth_login_flows",
     "external_auth_email_verification_flows",

@@ -1,147 +1,19 @@
-//! Integration tests for administrator background task routes.
+//! Integration tests for administrator background task routes over AsterForge's task queue.
 
 #[macro_use]
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::entities::background_task;
-use aster_yggdrasil::runtime::AppState;
-use aster_yggdrasil::types::{
-    task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
-    task::StoredTaskResult,
-};
-use chrono::{DateTime, Duration, Utc};
-use sea_orm::Set;
+use aster_yggdrasil::types::yggdrasil::MinecraftTextureModel;
+use chrono::{Duration, Utc};
 use serde_json::Value;
 
-struct TestTaskInsert {
-    status: BackgroundTaskStatus,
-    display_name: String,
-    payload: Value,
-    result: Option<Value>,
-    finished_at: Option<DateTime<Utc>>,
-    updated_at: DateTime<Utc>,
-    progress_current: i64,
-    progress_total: i64,
-    failure_can_retry: Option<bool>,
-    creator_user_id: Option<i64>,
-}
-
-impl TestTaskInsert {
-    fn new(status: BackgroundTaskStatus, display_name: impl Into<String>) -> Self {
-        let now = Utc::now();
-        Self {
-            status,
-            display_name: display_name.into(),
-            payload: serde_json::json!({ "task_name": "task-cleanup" }),
-            result: None,
-            finished_at: None,
-            updated_at: now,
-            progress_current: if status == BackgroundTaskStatus::Succeeded {
-                1
-            } else {
-                0
-            },
-            progress_total: 1,
-            failure_can_retry: None,
-            creator_user_id: None,
-        }
-    }
-
-    fn finished_at(mut self, finished_at: DateTime<Utc>) -> Self {
-        self.finished_at = Some(finished_at);
-        self.updated_at = finished_at;
-        self
-    }
-
-    fn updated_at(mut self, updated_at: DateTime<Utc>) -> Self {
-        self.updated_at = updated_at;
-        self
-    }
-
-    fn progress(mut self, current: i64, total: i64) -> Self {
-        self.progress_current = current;
-        self.progress_total = total;
-        self
-    }
-
-    fn failure_can_retry(mut self, failure_can_retry: Option<bool>) -> Self {
-        self.failure_can_retry = failure_can_retry;
-        self
-    }
-
-    fn payload(mut self, payload: Value) -> Self {
-        self.payload = payload;
-        self
-    }
-
-    fn result(mut self, result: Value) -> Self {
-        self.result = Some(result);
-        self
-    }
-
-    fn creator_user_id(mut self, creator_user_id: i64) -> Self {
-        self.creator_user_id = Some(creator_user_id);
-        self
-    }
-}
-
-async fn insert_task(state: &AppState, task_insert: TestTaskInsert) -> i64 {
-    let now = Utc::now();
-    let task = aster_yggdrasil::db::repository::background_task_repo::create(
-        state.writer_db(),
-        background_task::ActiveModel {
-            kind: Set(BackgroundTaskKind::SystemRuntime),
-            status: Set(task_insert.status),
-            creator_user_id: Set(task_insert.creator_user_id),
-            display_name: Set(task_insert.display_name),
-            payload_json: Set(StoredTaskPayload(task_insert.payload.to_string())),
-            result_json: Set(task_insert
-                .result
-                .map(|value| StoredTaskResult(value.to_string()))),
-            runtime_json: Set(None),
-            steps_json: Set(None),
-            progress_current: Set(task_insert.progress_current),
-            progress_total: Set(task_insert.progress_total),
-            status_text: Set(None),
-            attempt_count: Set(if task_insert.status == BackgroundTaskStatus::Failed {
-                1
-            } else {
-                0
-            }),
-            max_attempts: Set(3),
-            next_run_at: Set(now),
-            processing_token: Set(0),
-            processing_started_at: Set(None),
-            last_heartbeat_at: Set(None),
-            lease_expires_at: Set(None),
-            started_at: Set(task_insert.finished_at.map(|at| at - Duration::minutes(1))),
-            finished_at: Set(task_insert.finished_at),
-            last_error: Set(if task_insert.status == BackgroundTaskStatus::Failed {
-                Some("test failure".to_string())
-            } else {
-                None
-            }),
-            failure_can_retry: Set(task_insert.failure_can_retry),
-            expires_at: Set(now + Duration::hours(24)),
-            created_at: Set(task_insert.updated_at),
-            updated_at: Set(task_insert.updated_at),
-            ..Default::default()
-        },
-    )
-    .await
-    .expect("test background task should insert");
-    task.id
-}
-
-fn json_i64_values(items: &[Value], key: &str) -> Vec<i64> {
+fn ids(items: &Value) -> Vec<i64> {
     items
+        .as_array()
+        .expect("items should be an array")
         .iter()
-        .map(|item| {
-            item[key]
-                .as_i64()
-                .unwrap_or_else(|| panic!("{key} should be an integer in {item}"))
-        })
+        .map(|item| item["id"].as_i64().expect("every entry has an id"))
         .collect()
 }
 
@@ -157,16 +29,26 @@ async fn admin_task_routes_are_admin_only() {
         "password1234"
     );
 
-    let req = test::TestRequest::get()
-        .uri("/api/v1/admin/tasks")
-        .to_request();
-    assert_service_status!(app, req, 401);
-
-    let req = test::TestRequest::get()
-        .uri("/api/v1/admin/tasks")
-        .insert_header(common::bearer_header(user_token))
-        .to_request();
-    assert_service_status!(app, req, 403);
+    for (method, uri) in [
+        ("GET", "/api/v1/admin/tasks"),
+        ("POST", "/api/v1/admin/tasks/1/retry"),
+        ("POST", "/api/v1/admin/tasks/1/cancel"),
+    ] {
+        let request = |token: Option<&str>| {
+            let mut req = if method == "GET" {
+                test::TestRequest::get()
+            } else {
+                test::TestRequest::post()
+            }
+            .uri(uri);
+            if let Some(token) = token {
+                req = req.insert_header(common::bearer_header(token));
+            }
+            req.to_request()
+        };
+        assert_service_status!(app, request(None), 401);
+        assert_service_status!(app, request(Some(&user_token)), 403);
+    }
 
     let req = test::TestRequest::get()
         .uri("/api/v1/tasks")
@@ -175,11 +57,12 @@ async fn admin_task_routes_are_admin_only() {
     assert_service_status!(app, req, 404);
 }
 
+/// List (newest first, filtered, the creator joined), retry a retryable failure, cancel a
+/// queued task, and clean up finished ones, all through the HTTP API.
 #[actix_web::test]
-async fn admin_can_list_retry_and_cleanup_tasks() {
+async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     let state = common::setup().await;
-    let state_for_insert = state.clone();
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
     let creator_token = register_user!(
         app,
@@ -187,25 +70,18 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
         "task-creator@example.com",
         "password1234"
     );
-    let creator = aster_yggdrasil::services::auth::local::current_user_from_token(
-        &state_for_insert,
-        &creator_token,
-    )
-    .await
-    .expect("creator user should resolve");
+    let creator =
+        aster_yggdrasil::services::auth::local::current_user_from_token(&state, &creator_token)
+            .await
+            .expect("creator user should resolve");
 
-    let retry_task_id = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Failed, "Retryable task")
-            .finished_at(Utc::now() - Duration::minutes(10))
-            .failure_can_retry(Some(true))
-            .creator_user_id(creator.id),
-    )
-    .await;
-    let cleanup_task_id = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Succeeded, "Old completed task")
-            .finished_at(Utc::now() - Duration::hours(2)),
+    let failed = common::failed_retryable_task(&state, "Retryable task", 1).await;
+    common::set_task_column(&state, failed, &format!("subject = 'user:{}'", creator.id)).await;
+    let queued = common::queue_preview_task(
+        &state,
+        MinecraftTextureModel::Default,
+        "queued.png",
+        "Queued task",
     )
     .await;
 
@@ -217,38 +93,54 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["total"], 1);
-    assert_eq!(body["data"]["items"][0]["id"], retry_task_id);
-    assert_eq!(body["data"]["items"][0]["status"], "failed");
-    assert_eq!(body["data"]["items"][0]["can_retry"], true);
-    assert_eq!(body["data"]["items"][0]["creator_user_id"], creator.id);
+    let item = &body["data"]["items"][0];
+    assert_eq!(item["entry"], "task");
+    assert_eq!(item["id"], failed);
+    assert_eq!(item["kind"], "texture_preview_generate");
+    assert_eq!(item["status"], "failed");
+    assert_eq!(item["can_retry"], true);
+    assert_eq!(item["creator_user_id"], creator.id);
+    assert_eq!(item["creator"]["username"], "task-creator");
     assert_eq!(
-        body["data"]["items"][0]["creator"]["username"],
-        "task-creator"
-    );
-    assert_eq!(
-        body["data"]["items"][0]["presentation"]["title"]["code"],
-        "runtime_task_task_cleanup"
+        item["presentation"]["title"]["code"],
+        "texture_preview_generate_hash"
     );
 
     let req = test::TestRequest::post()
-        .uri(&format!("/api/v1/admin/tasks/{retry_task_id}/retry"))
+        .uri(&format!("/api/v1/admin/tasks/{failed}/retry"))
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["id"], retry_task_id);
+    assert_eq!(body["data"]["id"], failed);
     assert_eq!(body["data"]["status"], "pending");
     assert_eq!(body["data"]["creator"]["email"], "task-creator@example.com");
     assert_eq!(body["data"]["attempt_count"], 0);
-    assert!(body["data"]["last_error"].is_null());
+
+    let req = test::TestRequest::post()
+        .uri(&format!("/api/v1/admin/tasks/{queued}/cancel"))
+        .insert_header(common::bearer_header(&token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["status"], "canceling");
+
+    // The retried task fails again for good; the cancellation is finished without a render.
+    assert_eq!(common::run_due_tasks(&state).await, 2);
+    let req = test::TestRequest::post()
+        .uri(&format!("/api/v1/admin/tasks/{queued}/cancel"))
+        .insert_header(common::bearer_header(&token))
+        .to_request();
+    assert_service_status!(app, req, 400);
 
     let req = test::TestRequest::post()
         .uri("/api/v1/admin/tasks/cleanup")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
-            "finished_before": Utc::now() - Duration::hours(1),
-            "status": "succeeded"
+            "finished_before": Utc::now() + Duration::minutes(1),
+            "status": "canceled"
         }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -257,76 +149,26 @@ async fn admin_can_list_retry_and_cleanup_tasks() {
     assert_eq!(body["data"]["removed"], 1);
 
     let req = test::TestRequest::post()
-        .uri(&format!("/api/v1/admin/tasks/{cleanup_task_id}/retry"))
+        .uri(&format!("/api/v1/admin/tasks/{queued}/retry"))
         .insert_header(common::bearer_header(token))
         .to_request();
     assert_service_status!(app, req, 404);
 }
 
+/// Pages run newest first by id; the last page has no cursor.
 #[actix_web::test]
-async fn admin_tasks_default_sort_uses_updated_at_and_id_tiebreaker() {
+async fn admin_tasks_page_by_id_newest_first() {
     let state = common::setup().await;
-    let state_for_insert = state.clone();
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
-    let now = Utc::now();
-    let mut inserted_ids = Vec::new();
-
-    for display_name in ["Task Sort Zeta", "Task Sort Alpha", "Task Sort Beta"] {
-        inserted_ids.push(
-            insert_task(
-                &state_for_insert,
-                TestTaskInsert::new(BackgroundTaskStatus::Pending, display_name)
-                    .updated_at(now)
-                    .progress(5, 10),
-            )
-            .await,
+    let mut queued = Vec::new();
+    for variant in ["a.png", "b.png", "c.png"] {
+        queued.push(
+            common::queue_preview_task(&state, MinecraftTextureModel::Default, variant, variant)
+                .await,
         );
     }
-
-    let req = test::TestRequest::get()
-        .uri("/api/v1/admin/tasks?limit=3")
-        .insert_header(common::bearer_header(&token))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    let tasks = body["data"]["items"].as_array().unwrap();
-
-    inserted_ids.sort_unstable();
-    inserted_ids.reverse();
-    assert_eq!(json_i64_values(tasks, "id"), inserted_ids);
-    assert!(body["data"]["next_cursor"].is_null());
-}
-
-#[actix_web::test]
-async fn admin_tasks_default_list_supports_cursor_pagination() {
-    let state = common::setup().await;
-    let state_for_insert = state.clone();
-    let app = create_test_app!(state);
-    let token = setup_admin!(app);
-    let now = Utc::now();
-
-    let old_task = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Succeeded, "Old runtime task")
-            .finished_at(now - Duration::hours(3)),
-    )
-    .await;
-    let middle_task = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Failed, "Middle runtime task")
-            .finished_at(now - Duration::hours(2))
-            .failure_can_retry(Some(true)),
-    )
-    .await;
-    let newest_task = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Processing, "Newest runtime task")
-            .updated_at(now - Duration::hours(1))
-            .progress(3, 5),
-    )
-    .await;
+    queued.reverse();
 
     let req = test::TestRequest::get()
         .uri("/api/v1/admin/tasks?limit=2")
@@ -334,150 +176,42 @@ async fn admin_tasks_default_list_supports_cursor_pagination() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["limit"], 2);
-    assert!(body["data"].get("offset").is_none());
-    assert_eq!(body["data"]["total"], 3);
-
-    let items = body["data"]["items"].as_array().unwrap();
-    assert_eq!(items.len(), 2);
-    assert_eq!(items[0]["id"], newest_task);
-    assert_eq!(items[0]["status"], "processing");
-    assert_eq!(items[0]["progress_percent"], 60);
-    assert_eq!(items[1]["id"], middle_task);
-    assert_eq!(items[1]["status"], "failed");
-    assert_eq!(items[1]["can_retry"], true);
-    let next_cursor = &body["data"]["next_cursor"];
-    assert_eq!(next_cursor["id"], middle_task);
-    let after_updated_at = next_cursor["value"]
-        .as_str()
-        .expect("next cursor should include updated_at value");
+    let first: Value = test::read_body_json(resp).await;
+    assert_eq!(first["data"]["total"], 3);
+    assert_eq!(ids(&first["data"]["items"]), queued[..2]);
+    let after = first["data"]["next_cursor"]["id"]
+        .as_i64()
+        .expect("a full page has a cursor");
 
     let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/admin/tasks?limit=2&after_updated_at={after_updated_at}&after_id={middle_task}"
-        ))
-        .insert_header(common::bearer_header(token))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    let items = body["data"]["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["id"], old_task);
-    assert_eq!(items[0]["status"], "succeeded");
-}
-
-#[actix_web::test]
-async fn admin_tasks_cleanup_uses_explicit_filters() {
-    let state = common::setup().await;
-    let state_for_insert = state.clone();
-    let app = create_test_app!(state);
-    let token = setup_admin!(app);
-    let now = Utc::now();
-
-    let old_failed = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Failed, "Old failed runtime task")
-            .finished_at(now - Duration::hours(72))
-            .failure_can_retry(Some(true)),
-    )
-    .await;
-    let recent_failed = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Failed, "Recent failed runtime task")
-            .finished_at(now - Duration::hours(2))
-            .failure_can_retry(Some(true)),
-    )
-    .await;
-    let old_succeeded = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(
-            BackgroundTaskStatus::Succeeded,
-            "Old succeeded runtime task",
-        )
-        .finished_at(now - Duration::hours(96)),
-    )
-    .await;
-    let active_task = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Processing, "Active runtime task")
-            .updated_at(now - Duration::hours(96)),
-    )
-    .await;
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/admin/tasks/cleanup")
+        .uri(&format!("/api/v1/admin/tasks?limit=2&after_id={after}"))
         .insert_header(common::bearer_header(&token))
-        .set_json(serde_json::json!({
-            "finished_before": now - Duration::hours(24),
-            "kind": "system_runtime",
-            "status": "failed"
-        }))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["removed"], 1);
-
-    let req = test::TestRequest::get()
-        .uri("/api/v1/admin/tasks?limit=10")
-        .insert_header(common::bearer_header(token))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    let ids = body["data"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|item| item["id"].as_i64())
-        .collect::<Vec<_>>();
-
-    assert!(!ids.contains(&old_failed));
-    assert!(ids.contains(&recent_failed));
-    assert!(ids.contains(&old_succeeded));
-    assert!(ids.contains(&active_task));
+    let rest: Value = test::read_body_json(resp).await;
+    assert_eq!(ids(&rest["data"]["items"]), queued[2..]);
+    assert!(rest["data"]["next_cursor"].is_null());
 }
 
+/// A row of a kind this version does not run stays listed in its place, by id.
 #[actix_web::test]
-async fn admin_tasks_present_system_runtime_health_result() {
+async fn an_undecodable_task_is_listed_by_id() {
     let state = common::setup().await;
-    let state_for_insert = state.clone();
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
-    let now = Utc::now();
-    let task_id = insert_task(
-        &state_for_insert,
-        TestTaskInsert::new(BackgroundTaskStatus::Succeeded, "System health check")
-            .payload(serde_json::json!({ "task_name": "system-health-check" }))
-            .result(serde_json::json!({
-                "duration_ms": 12,
-                "summary": "System health check completed",
-                "system_health": {
-                    "status": "healthy",
-                    "components": []
-                }
-            }))
-            .finished_at(now),
-    )
-    .await;
+    let id = common::queue_preview_task(&state, MinecraftTextureModel::Default, "a.png", "a").await;
+    common::set_task_column(&state, id, "kind = 'retired_kind'").await;
 
     let req = test::TestRequest::get()
-        .uri("/api/v1/admin/tasks?limit=1")
-        .insert_header(common::bearer_header(token))
+        .uri("/api/v1/admin/tasks")
+        .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-
-    assert_eq!(body["data"]["items"][0]["id"], task_id);
     assert_eq!(
-        body["data"]["items"][0]["presentation"]["title"]["code"],
-        "runtime_task_system_health_check"
-    );
-    assert_eq!(
-        body["data"]["items"][0]["presentation"]["status"]["code"],
-        "status_text_system_healthy"
+        body["data"]["items"][0],
+        serde_json::json!({ "entry": "undecodable", "id": id })
     );
 }

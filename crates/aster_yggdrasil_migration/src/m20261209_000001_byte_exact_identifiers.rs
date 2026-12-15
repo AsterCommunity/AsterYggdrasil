@@ -15,8 +15,8 @@
 //! - Usernames and emails are made canonical and byte-exact with the account
 //!   import.
 //! - Tables Forge takes over (sessions, passkeys, contact tokens, external
-//!   auth, system config, runtime leases, scheduled tasks, mail outbox,
-//!   audit) are imported into Forge's byte-exact tables and dropped.
+//!   auth, system config, runtime leases, scheduled tasks, background tasks,
+//!   mail outbox, audit) are imported into Forge's byte-exact tables and dropped.
 //! - `yggdrasil_tokens` is dropped without an import: launcher tokens are
 //!   Forge bearer sessions (`m20261211_000005_session_extras`).
 //!
@@ -31,7 +31,6 @@ pub struct Migration;
 /// The columns made byte-exact, by table.
 pub(crate) fn byte_exact_columns() -> ByteExactColumns {
     ByteExactColumns::new()
-        .table("background_tasks", &["dedupe_key"])
         .table("minecraft_profiles", &["uuid"])
         .table("minecraft_profile_textures", &["texture_type"])
         .table(

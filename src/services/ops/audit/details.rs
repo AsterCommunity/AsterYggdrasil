@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::permission::PermissionId;
 use aster_yggdrasil_model::types::user::{UserBanStatus, UserRole, UserStatus};
@@ -8,7 +9,6 @@ use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureLibraryStatus, MinecraftTextureModel, MinecraftTextureReportReason,
     MinecraftTextureReportStatus, MinecraftTextureType,
 };
-use aster_yggdrasil_model::types::{task::BackgroundTaskKind, task::BackgroundTaskStatus};
 
 /// Audit payload for a runtime config value update. `value` is the
 /// audit-safe rendering of the stored value: sensitive configs are redacted
@@ -85,7 +85,7 @@ pub struct TaskRetryAuditDetails {
     /// Wire name of the retried task kind.
     pub kind: String,
     /// Attempt count accumulated before the retry reset the schedule.
-    pub previous_attempt_count: i32,
+    pub previous_attempt_count: u32,
 }
 
 /// Audit payload for a successful credential login.
@@ -403,10 +403,9 @@ mod tests {
         MailAuditDetails, TaskRetryAuditDetails, UserAuditDetails, UserSessionRevokeAuditDetails,
         details,
     };
+    use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
     use aster_forge_config::system::ConfigVisibility;
-    use aster_yggdrasil_model::types::{
-        task::BackgroundTaskKind, task::BackgroundTaskStatus, user::UserRole, user::UserStatus,
-    };
+    use aster_yggdrasil_model::types::{user::UserRole, user::UserStatus};
     #[test]
     fn details_serializes_config_update_and_omits_missing_prior_visibility() {
         assert_eq!(
@@ -470,26 +469,26 @@ mod tests {
             details(AdminTaskCleanupAuditDetails {
                 removed: 3,
                 finished_before,
-                kind: Some(BackgroundTaskKind::SystemRuntime),
+                kind: Some(BackgroundTaskKind::TexturePreviewGenerate),
                 status: Some(BackgroundTaskStatus::Failed),
             })
             .unwrap(),
             serde_json::json!({
                 "removed": 3,
                 "finished_before": finished_before,
-                "kind": "system_runtime",
+                "kind": "texture_preview_generate",
                 "status": "failed",
             })
         );
 
         assert_eq!(
             details(TaskRetryAuditDetails {
-                kind: "system_runtime".to_string(),
+                kind: "texture_preview_generate".to_string(),
                 previous_attempt_count: 2,
             })
             .unwrap(),
             serde_json::json!({
-                "kind": "system_runtime",
+                "kind": "texture_preview_generate",
                 "previous_attempt_count": 2,
             })
         );

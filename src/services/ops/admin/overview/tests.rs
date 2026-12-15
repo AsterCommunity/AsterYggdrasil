@@ -7,12 +7,13 @@ use super::{
     AdminOverviewServiceStatusKind, AdminOverviewSystemHealthStatus, RECENT_ACTIVITY_LIMIT,
     overview,
 };
-use crate::db::repository::{background_task_repo, minecraft_profile_repo, minecraft_texture_repo};
+use crate::db::repository::{minecraft_profile_repo, minecraft_texture_repo};
 use crate::runtime::tasks::{
     SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, SYSTEM_UNHEALTHY, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
 };
 use crate::runtime::{AccountRuntimeState as _, AppState, test_support};
 use crate::services::auth::local::{PasswordSignIn, sign_in_with_password};
+use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use crate::services::user::account::AccountUser;
 use crate::services::yggdrasil::session_flow::{self, LauncherSignIn};
 use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
@@ -27,12 +28,10 @@ use aster_forge_tasks::{
 };
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 use aster_forge_utils::time::ManualClock;
-use aster_yggdrasil_model::entities::{background_task, minecraft_profile};
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
-    audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
-    task::BackgroundTaskStatus, task::StoredTaskPayload, user::UserRole,
-    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility,
+    audit::AuditAction, audit::AuditEntityType, user::UserRole, yggdrasil::MinecraftTextureModel,
+    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
 };
 use aster_yggdrasil_protocol::{YggdrasilAuthenticateReq, YggdrasilTokenReq};
 
@@ -250,47 +249,18 @@ async fn sign_in_launcher(state: &AppState, user: &AccountUser) -> YggdrasilToke
     }
 }
 
-async fn insert_task(state: &AppState, status: BackgroundTaskStatus, display_name: &str) {
-    let now = Utc::now();
-    background_task_repo::create(
-        state.writer_db(),
-        background_task::ActiveModel {
-            kind: Set(BackgroundTaskKind::SystemRuntime),
-            status: Set(status),
-            creator_user_id: Set(None),
-            display_name: Set(display_name.to_string()),
-            payload_json: Set(StoredTaskPayload(
-                serde_json::json!({ "task_name": display_name }).to_string(),
-            )),
-            result_json: Set(None),
-            runtime_json: Set(None),
-            steps_json: Set(None),
-            progress_current: Set(if status == BackgroundTaskStatus::Succeeded {
-                1
-            } else {
-                0
-            }),
-            progress_total: Set(1),
-            status_text: Set(None),
-            attempt_count: Set(0),
-            max_attempts: Set(3),
-            next_run_at: Set(now),
-            processing_token: Set(0),
-            processing_started_at: Set((status == BackgroundTaskStatus::Processing).then_some(now)),
-            last_heartbeat_at: Set(None),
-            lease_expires_at: Set(None),
-            started_at: Set((status == BackgroundTaskStatus::Processing).then_some(now)),
-            finished_at: Set(status.is_terminal().then_some(now)),
-            last_error: Set(None),
-            failure_can_retry: Set(None),
-            expires_at: Set(now + Duration::hours(24)),
-            created_at: Set(now),
-            updated_at: Set(now),
-            ..Default::default()
+/// Asks for the preview of texture `hash`: a pending task, as the preview endpoint queues it.
+async fn queue_preview(state: &AppState, hash: &str) {
+    crate::services::ops::task::texture_preview::ensure_texture_preview_task(
+        state,
+        &TexturePreviewGenerateTaskPayload {
+            texture_hash: hash.to_owned(),
+            texture_model: MinecraftTextureModel::Default,
         },
+        "skin-3d-default-0000000000000000.png",
     )
     .await
-    .expect("admin overview test task should insert");
+    .expect("admin overview test task should queue");
 }
 
 /// Records one run of scheduled task `name` with `outcome`, as the leased group's runner
@@ -723,11 +693,16 @@ async fn overview_counts_only_live_sessions() {
 #[tokio::test]
 async fn overview_reports_task_counts_and_warning_only_for_pending_or_retry_tasks() {
     let state = test_state().await;
-    insert_task(&state, BackgroundTaskStatus::Processing, "processing").await;
-    insert_task(&state, BackgroundTaskStatus::Pending, "pending").await;
-    insert_task(&state, BackgroundTaskStatus::Retry, "retry").await;
-    insert_task(&state, BackgroundTaskStatus::Succeeded, "succeeded").await;
-    insert_task(&state, BackgroundTaskStatus::Failed, "failed").await;
+    // A preview of a texture that does not exist fails for good when it runs: finished tasks
+    // are not counted.
+    queue_preview(&state, &"f".repeat(64)).await;
+    let ran = crate::runtime::tasks::task_consumers(&state)
+        .run_due()
+        .await
+        .expect("the queued task should run");
+    assert_eq!(ran, 1);
+    queue_preview(&state, &"a".repeat(64)).await;
+    queue_preview(&state, &"b".repeat(64)).await;
 
     let response = overview(&state).await.unwrap();
     let task_service = response
@@ -736,12 +711,12 @@ async fn overview_reports_task_counts_and_warning_only_for_pending_or_retry_task
         .find(|service| service.key == "background_tasks")
         .expect("background task status should be present");
 
-    assert_eq!(response.summary.processing_task_count, 1);
+    assert_eq!(response.summary.processing_task_count, 0);
     assert_eq!(response.summary.pending_task_count, 2);
     assert_eq!(task_service.status, AdminOverviewServiceStatusKind::Warning);
     assert_eq!(
         task_service.metric.as_deref(),
-        Some("1 processing / 2 queued")
+        Some("0 processing / 2 queued")
     );
 }
 

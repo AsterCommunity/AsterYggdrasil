@@ -1,0 +1,44 @@
+//! Helpers of the tests that read or run the product's task queue.
+
+use aster_forge_tasks::{TaskEntry, TaskFilter, TaskView};
+
+use crate::runtime::AppState;
+
+/// Every task of the product's queue, newest first.
+pub(crate) async fn tasks(state: &AppState) -> Vec<TaskView> {
+    state
+        .task_queue()
+        .list(&TaskFilter::default(), 1_000, None)
+        .await
+        .expect("the task list should read")
+        .items
+        .into_iter()
+        .map(|entry| match entry {
+            TaskEntry::Task(task) => task,
+            TaskEntry::Undecodable(id) => panic!("task {id} does not decode"),
+        })
+        .collect()
+}
+
+/// Runs every due task to its end, as the consumers would, and returns how many attempts ran.
+pub(crate) async fn run_due(state: &AppState) -> usize {
+    crate::runtime::tasks::task_consumers(state)
+        .run_due()
+        .await
+        .expect("the due tasks should run")
+}
+
+/// The builtin Steve skin's hash: a preview of it renders without an upload (default model), and
+/// fails for good under the slim model, whose variant does not exist.
+pub(crate) const STEVE_HASH: &str =
+    "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
+
+#[test]
+fn steve_is_a_builtin_default_skin() {
+    let skin = crate::services::texture::embedded_default_skin_by_hash(STEVE_HASH)
+        .expect("Steve is builtin");
+    assert_eq!(
+        skin.model,
+        aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default
+    );
+}

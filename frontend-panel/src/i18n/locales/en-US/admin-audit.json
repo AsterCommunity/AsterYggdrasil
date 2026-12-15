@@ -48,6 +48,7 @@
 				"server_start": "Started server",
 				"system_setup": "Completed system setup",
 				"task_retry": "Retried task",
+				"task_cancel": "Canceled task",
 				"user_activation_failed": "Activation failed",
 				"user_activation_mailed": "Activation link mailed",
 				"user_activation_refused": "Activation refused",

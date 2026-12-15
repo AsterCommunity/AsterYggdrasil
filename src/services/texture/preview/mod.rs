@@ -20,7 +20,7 @@ use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
     AppConfigRuntimeState, AppState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
-    TaskRuntimeState, TextureStorageRuntimeState,
+    TaskQueueRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use crate::services::texture::{builtin as default_skin, is_valid_texture_hash};
@@ -101,7 +101,7 @@ where
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + AppConfigRuntimeState
-        + TaskRuntimeState,
+        + TaskQueueRuntimeState,
 {
     if !is_valid_texture_hash(hash) {
         return Err(texture_preview_not_found("invalid texture hash"));
