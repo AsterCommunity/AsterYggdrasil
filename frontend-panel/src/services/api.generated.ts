@@ -13177,7 +13177,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -13194,6 +13194,13 @@ export interface operations {
             };
             /** @description The session ended; sign in again */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14971,6 +14978,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request names another site as its source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Per-IP auth rate limit */
             429: {
                 headers: {
@@ -15012,6 +15026,13 @@ export interface operations {
             };
             /** @description The link is not valid any more, or the password breaks the rules */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15421,7 +15442,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Registration is disabled */
+            /** @description Registration is disabled, or a registration that signs in names another site as its source */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15458,7 +15479,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
@@ -15482,6 +15503,13 @@ export interface operations {
             };
             /** @description Wrong password */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15750,6 +15778,13 @@ export interface operations {
             };
             /** @description System is already initialized or input is invalid */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

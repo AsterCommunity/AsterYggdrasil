@@ -4,6 +4,7 @@
 //! new token pair and the restriction recomputed (a password change an administrator required
 //! stays due).
 
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::flows::AccessReviewFinish;
 use aster_forge_auth::sessions::AccessReviewProof;
 
@@ -25,6 +26,7 @@ use actix_web::HttpRequest;
 /// app); the database error.
 pub async fn finish_access_review<S>(
     state: &S,
+    checked: SourceChecked,
     proof: &AccessReviewProof,
     req: &HttpRequest,
 ) -> Result<PanelSession>
@@ -39,7 +41,9 @@ where
         .finish_access_review(state.accounts().sessions(), proof, lifetimes, &info)
         .await?
     {
-        AccessReviewFinish::Finished(issued) => PanelSession::issue(state, issued, lifetimes),
+        AccessReviewFinish::Finished(issued) => {
+            PanelSession::issue(state, checked, issued, lifetimes)
+        }
         AccessReviewFinish::NothingToDo => Err(AsterError::conflict_code(
             AsterErrorCode::AuthAccessReviewNotDue,
             "no access review is due",

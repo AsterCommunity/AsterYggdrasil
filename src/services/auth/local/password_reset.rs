@@ -2,6 +2,7 @@
 //! alike for every address), the preview before the form, and the confirmation, which signs the
 //! account in to review its access.
 
+use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::flows::{PasswordReset, ResetPreview};
 use aster_forge_utils::url::RequestOrigin;
 use serde::Serialize;
@@ -92,10 +93,12 @@ where
 }
 
 /// Sets the new password with the reset link `token` (the verifier's password policy checks it),
-/// then signs the account in. Every session, other link and pending email change of the account ends;
-/// an unproven account also loses its passkeys, linked sign-ins and launcher sessions.
+/// then signs the account in on a request whose source was `checked`. Every session, other link
+/// and pending email change of the account ends; an unproven account also loses its passkeys,
+/// linked sign-ins and launcher sessions.
 pub async fn confirm_password_reset<S>(
     state: &S,
+    checked: SourceChecked,
     token: &str,
     new_password: &str,
     req: &HttpRequest,
@@ -111,13 +114,22 @@ where
         .confirm_password_reset(token.trim(), new_password, &info)
         .await?
     {
-        PasswordReset::Reset(done) => Ok(
-            match super::activation::sign_in_after(state, &done.first_factor(), &client).await? {
+        PasswordReset::Reset(done) => {
+            // Forge's lock checks the account version the link was confirmed at.
+            let session = super::sign_in::issue_panel_session(
+                state,
+                checked,
+                &done.first_factor(),
+                super::sign_in::FactorRecheck::Nothing,
+                &client,
+            )
+            .await?;
+            Ok(match session {
                 Some(session) => PasswordResetOutcome::SignedIn(session),
                 // The password is set; the account may not sign in now (disabled meanwhile).
                 None => PasswordResetOutcome::SignInLater,
-            },
-        ),
+            })
+        }
         PasswordReset::LinkNotValid => Ok(PasswordResetOutcome::LinkNotValid),
         PasswordReset::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
     }

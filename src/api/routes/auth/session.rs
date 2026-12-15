@@ -42,6 +42,7 @@ pub struct AuthSessionCursorQuery {
         (status = 200, description = "Password updated and fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "Invalid new password"),
         (status = 401, description = "Current password is invalid"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
@@ -54,13 +55,20 @@ pub async fn change_password(
     body: web::Json<ChangePasswordReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    // The browser transport checks a cookie request's source and CSRF token here.
+    // The browser transport checks a cookie request's source and CSRF token here; the source
+    // check's proof is what setting the new session's cookies takes.
     let user = local::current_session(state.get_ref(), &req).await?;
+    let checked = ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
     let proof = aster_forge_auth::sessions::PasswordChangeProof::new(user.live())
         .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
     let source = local::RequestClient::of(&req)?.address();
     let session = local::change_password(
         state.get_ref(),
+        checked,
         &proof,
         &body.current_password,
         &body.new_password,
@@ -79,6 +87,7 @@ pub async fn change_password(
     responses(
         (status = 200, description = "Review finished; this session goes on with fresh cookies and every other session ended", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "The session ended; sign in again"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 409, description = "`auth.access_review_not_due`: no access review is due; the session and its cookies stay as they are"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
@@ -90,11 +99,17 @@ pub async fn finish_access_review(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse> {
-    // The browser transport checks a cookie request's source and CSRF token here.
+    // The browser transport checks a cookie request's source and CSRF token here; the source
+    // check's proof is what setting the new session's cookies takes.
     let user = local::current_session(state.get_ref(), &req).await?;
+    let checked = ensure_trusted_source(
+        state.get_ref(),
+        &req,
+        RequestSourceMode::OptionalWhenPresent,
+    )?;
     let proof = aster_forge_auth::sessions::AccessReviewProof::new(user.live())
         .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
-    let session = local::finish_access_review(state.get_ref(), &proof, &req).await?;
+    let session = local::finish_access_review(state.get_ref(), checked, &proof, &req).await?;
     authenticated_response(state.get_ref(), &req, &session)
 }
 

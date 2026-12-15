@@ -105,13 +105,14 @@ pub async fn setup(
         "auth setup request received"
     );
     validate_request(&*body)?;
-    ensure_trusted_source(
+    let checked = ensure_trusted_source(
         state.get_ref(),
         &req,
         RequestSourceMode::OptionalWhenPresent,
     )?;
     let session = local::setup_first_admin(
         state.get_ref(),
+        checked,
         &body.username,
         &body.email,
         &body.password,
@@ -154,13 +155,16 @@ pub async fn register(
     // first account. One reading of the policy decides both the check and the registration; an
     // account that ever existed keeps counting, so a later registration is never the first.
     let policy = *state.runtime_config().auth();
-    if !policy.register_activation_enabled || !local::has_any_user(state.get_ref()).await? {
-        ensure_trusted_source(
-            state.get_ref(),
-            &req,
-            RequestSourceMode::OptionalWhenPresent,
-        )?;
-    }
+    let checked =
+        if !policy.register_activation_enabled || !local::has_any_user(state.get_ref()).await? {
+            Some(ensure_trusted_source(
+                state.get_ref(),
+                &req,
+                RequestSourceMode::OptionalWhenPresent,
+            )?)
+        } else {
+            None
+        };
     captcha::verify_if_required(
         state.get_ref(),
         captcha::CaptchaRequirement::Register,
@@ -171,6 +175,7 @@ pub async fn register(
     let data = local::register(
         state.get_ref(),
         policy,
+        checked,
         &body.username,
         &body.email,
         &body.password,
@@ -254,12 +259,14 @@ pub async fn activate_account(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     // It signs in without a session: checked before the link is used, as at sign-in.
-    ensure_trusted_source(
+    let checked = ensure_trusted_source(
         state.get_ref(),
         &req,
         RequestSourceMode::OptionalWhenPresent,
     )?;
-    match local::confirm_activation(state.get_ref(), &body.token, &body.password, &req).await? {
+    match local::confirm_activation(state.get_ref(), checked, &body.token, &body.password, &req)
+        .await?
+    {
         local::ActivationOutcome::SignedIn(session) => {
             authenticated_response(state.get_ref(), &req, &session)
         }
@@ -342,13 +349,19 @@ pub async fn confirm_password_reset(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     // It signs in without a session: checked before the link is used, as at sign-in.
-    ensure_trusted_source(
+    let checked = ensure_trusted_source(
         state.get_ref(),
         &req,
         RequestSourceMode::OptionalWhenPresent,
     )?;
-    match local::confirm_password_reset(state.get_ref(), &body.token, &body.new_password, &req)
-        .await?
+    match local::confirm_password_reset(
+        state.get_ref(),
+        checked,
+        &body.token,
+        &body.new_password,
+        &req,
+    )
+    .await?
     {
         local::PasswordResetOutcome::SignedIn(session) => {
             let body = local::PasswordResetResponse {
