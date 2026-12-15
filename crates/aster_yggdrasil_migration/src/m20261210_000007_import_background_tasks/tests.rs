@@ -387,12 +387,17 @@ async fn a_fresh_installation_imports_nothing() {
     database.cleanup().await;
 }
 
+/// Stores `value` under `key` as the only retention key.
 async fn store(db: &DatabaseConnection, key: &str, value: &str) {
     let delete = Query::delete()
         .from_table(Alias::new(CONFIG_TABLE))
         .and_where(Expr::col(Alias::new("key")).is_in([HOURS_KEY, DAYS_KEY]))
         .to_owned();
     db.execute(&delete).await.unwrap();
+    insert(db, key, value).await;
+}
+
+async fn insert(db: &DatabaseConnection, key: &str, value: &str) {
     let insert = Query::insert()
         .into_table(Alias::new(CONFIG_TABLE))
         .columns(["key", "value", "category", "description", "updated_at"].map(Alias::new))
@@ -441,6 +446,23 @@ async fn retention_hours_become_days() {
         );
     }
 
+    db.close().await.unwrap();
+    database.cleanup().await;
+}
+
+/// With both keys stored, the day value is kept as it is and the hours are deleted.
+#[tokio::test]
+async fn a_stored_day_retention_wins_over_the_hours() {
+    let database = test_database("ygg_task_retention_both").await;
+    let db = database.connect().await;
+    through_import(&db).await;
+    store(&db, DAYS_KEY, "7").await;
+    insert(&db, HOURS_KEY, "25").await;
+
+    Migration.up(&SchemaManager::new(&db)).await.unwrap();
+
+    assert_eq!(stored(&db, DAYS_KEY).await.as_deref(), Some("7"));
+    assert_eq!(stored(&db, HOURS_KEY).await, None);
     db.close().await.unwrap();
     database.cleanup().await;
 }

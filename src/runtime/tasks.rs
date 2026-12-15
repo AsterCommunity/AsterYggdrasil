@@ -97,7 +97,8 @@ pub fn task_consumers(state: &AppState) -> TaskConsumers {
 
 /// The lanes' live limits and poll intervals, read from the runtime configuration before each
 /// claim: every lane runs at most `background_task_max_concurrency` tasks in this process and
-/// as many in the cluster.
+/// as many in the cluster, the quota earlier releases' claim checked under the setting's row
+/// lock.
 struct LaneSettings(Arc<RuntimeConfig>);
 
 impl TaskLaneSettings for LaneSettings {
