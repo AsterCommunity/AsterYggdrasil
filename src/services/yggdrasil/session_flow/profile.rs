@@ -136,33 +136,40 @@ where
     // unique index is the hard backstop for a concurrent collision, and it
     // surfaces as the friendly "name taken" error instead of a raw DB
     // error.
-    // No lock: it stamps a new row no other transaction holds.
-    let now = state
-        .clock()
-        .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
-    let profile = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        if minecraft_profile_repo::find_by_name(txn, name)
-            .await?
-            .is_some()
-        {
-            tracing::debug!(
+    let profile = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<minecraft_profile::Model> {
+            // No lock: nothing below locks a row. The reading comes after the transaction began
+            // (on SQLite, after its write lock) and only dates the new row. No decision reads it:
+            // the name check is the unique index's. An insert that waits for a concurrent
+            // same-name insert either fails on the index or, if that one rolls back, lands with
+            // the stamp taken before the wait; nothing compares that stamp.
+            let now = state
+                .clock()
+                .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
+            if minecraft_profile_repo::find_by_name(txn, name)
+                .await?
+                .is_some()
+            {
+                tracing::debug!(
+                    user_id,
+                    profile_name = name,
+                    "minecraft profile creation rejected because name is taken"
+                );
+                return Err(profile_name_taken_error());
+            }
+            minecraft_profile_repo::create(
+                txn,
                 user_id,
-                profile_name = name,
-                "minecraft profile creation rejected because name is taken"
-            );
-            return Err(profile_name_taken_error());
-        }
-        minecraft_profile_repo::create(
-            txn,
-            user_id,
-            &aster_forge_utils::id::new_short_token(),
-            name,
-            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
-            &policy.uploadable_textures_value(),
-            now,
-        )
-        .await
-    })
+                &aster_forge_utils::id::new_short_token(),
+                name,
+                aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
+                &policy.uploadable_textures_value(),
+                now,
+            )
+            .await
+        },
+    )
     .await;
     let profile = match profile {
         Ok(profile) => profile,

@@ -5,7 +5,6 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::validation::admin_texture_report;
 use crate::services::texture::validation::{
     ensure_texture_library_enabled, normalize_admin_report_note, normalize_report_message,
@@ -131,13 +130,18 @@ where
                 let texture = minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
                 let now = match &texture {
                     Some(texture) => state.clock().now(texture)?,
-                    // The reported texture is gone and nothing is locked; the round's lock below
-                    // may still wait for another texture transaction.
-                    None => state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
+                    // No lock: the texture is gone, and its rounds with it (their foreign key
+                    // restricts its deletion), so nothing is taken down and nothing more is
+                    // locked. The report's fenced UPDATE below is the only write, as in
+                    // rejection; waiting for the report's writers only ages the stamp.
+                    None => state
+                        .clock()
+                        .now_unlocked(WaitBound::RowLocksOf("a texture report transaction"))?,
                 };
                 // An old report may resolve its own publication only. It
                 // must never take down a newer reviewed publication.
-                if let Some(round_id) = report.round_id
+                if texture.is_some()
+                    && let Some(round_id) = report.round_id
                     && let Some(round) =
                         texture_library_round_repo::find_by_id_locked(txn, round_id)
                             .await?

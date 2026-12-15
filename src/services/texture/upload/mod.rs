@@ -6,7 +6,6 @@ pub(super) mod processing;
 mod tests;
 
 use crate::db::repository::wardrobe_item_repo;
-use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::deletion;
 use crate::services::texture::shared::{object_storage_key, temporary_processed_path};
 use aster_forge_db::clock::WaitBound;
@@ -460,15 +459,15 @@ where
             else {
                 return Ok(None);
             };
-            let now = state.clock().now(&texture)?;
-            let texture = texture.into_row();
             // Binding changes lock the asset first, so this count is stable
             // until commit: an asset the player unbound since the scan is
             // left to unreferenced cleanup instead of entering the wardrobe.
             if minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await? == 0 {
                 return Ok(None);
             }
-            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None, now).await? {
+            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None, state.clock())
+                .await?
+            {
                 wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
                     effects.invalidate_profile_textures(profile_id);
                     Ok(Some(BoundTextureCollection::Converted))
@@ -611,14 +610,14 @@ where
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
             async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                let owner =
-                    crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?;
-                let now = match &owner {
-                    Some(owner) => state.clock().now(owner)?,
-                    // No profile row to lock (never for a live account): the asset statements
-                    // below may still wait for other texture transactions.
-                    None => state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?,
-                };
+                // Every live account has its profile row; without it there is no owner lock
+                // to serialize the wardrobe or to read the time under.
+                let owner = crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
+                    .await?
+                    .ok_or_else(|| {
+                        AsterError::record_not_found(format!("account profile #{user_id}"))
+                    })?;
+                let now = state.clock().now(&owner)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
                     user_id,

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use crate::db::repository::minecraft_texture_repo::TextureAsset;
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_db::clock::Clock;
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use sea_orm::sea_query::OnConflict;
@@ -85,14 +86,22 @@ pub enum CollectOutcome {
 ///
 /// `inserted` comes from a membership read before the insert, not from the
 /// affected-row count: MySQL connections report a matched-but-unchanged
-/// `ON DUPLICATE KEY UPDATE` row as affected. It is exact while the caller
-/// holds the asset row lock; correctness never depends on it.
+/// `ON DUPLICATE KEY UPDATE` row as affected. It is exact under the asset row
+/// lock `texture` proves; correctness never depends on it.
+///
+/// A new entry is dated by `clock` read under that lock. The locking reads
+/// after the insert only report which row won; no time is read for them. The
+/// insert itself can still wait on the unique index for a concurrent model
+/// change of another asset of the owner (which rewrites its fingerprint
+/// without the owner's lock); that only ages the new entry's stamp, which no
+/// decision reads.
 pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
-    texture: &TextureAsset,
+    texture: &Locked<'_, TextureAsset>,
     display_name: Option<&str>,
-    now: chrono::DateTime<chrono::Utc>,
+    clock: &Clock,
 ) -> Result<CollectOutcome> {
+    let now = clock.now(texture)?;
     if let Some(entry) = find_by_texture(db, texture.id).await? {
         return Ok(CollectOutcome::Collected {
             entry,
