@@ -13,13 +13,6 @@ use super::types::{TexturePreviewGenerateTaskPayload, TexturePreviewGenerateTask
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AppState, TaskQueueRuntimeState};
 
-/// A render failure that is not transient (a corrupt source, an invalid PNG) fails again, so
-/// three attempts cover a storage or database outage without burning work on the rest.
-pub(super) const MAX_ATTEMPTS: NonZeroU32 = match NonZeroU32::new(3) {
-    Some(attempts) => attempts,
-    None => NonZeroU32::MIN,
-};
-
 /// The `texture_preview_generate` kind and its handler. The wire name is the one the
 /// pre-adoption task table stored, so imported tasks run unchanged (their payload's extra
 /// `kind` tag is ignored when it decodes).
@@ -43,6 +36,12 @@ impl TaskKind for TexturePreview {
 
 impl TaskHandler for TexturePreview {
     const LANE: TaskLaneName = FALLBACK;
+    /// A render failure that is not transient (a corrupt source, an invalid PNG) fails again, so
+    /// three attempts cover a storage or database outage without burning work on the rest.
+    const MAX_ATTEMPTS: NonZeroU32 = match NonZeroU32::new(3) {
+        Some(attempts) => attempts,
+        None => NonZeroU32::MIN,
+    };
     type Error = AsterError;
 
     async fn run(
@@ -61,10 +60,6 @@ impl TaskHandler for TexturePreview {
 
     fn failure(&self, error: &AsterError) -> TaskFailure {
         TaskFailure::new(retry_class(error), error.code(), error)
-    }
-
-    fn max_attempts(&self) -> NonZeroU32 {
-        MAX_ATTEMPTS
     }
 }
 
