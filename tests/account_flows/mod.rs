@@ -1,8 +1,10 @@
-//! Route tests of the account flows on Forge: activation, the password reset, the email change
-//! and setup. Each file covers one flow; the helpers below drive the app over HTTP only.
+//! Route tests of the account flows on Forge: activation, invitations, the password reset, the
+//! email change, the registration window and setup. Each file covers one flow; the helpers below
+//! drive the app over HTTP only.
 
 pub mod activation;
 pub mod email_change;
+pub mod invitation;
 pub mod registration_window;
 pub mod reset;
 pub mod setup;
