@@ -1,6 +1,5 @@
 import type {
 	AccountAuditLogPage,
-	AdminTaskPage,
 	AdminUserBanPage,
 	AdminUserInfo,
 	AdminUserInvitationInfo,
@@ -288,18 +287,6 @@ export function createTask(overrides: Partial<TaskInfo> = {}): TaskInfo {
 		presentation: null,
 		created_at: new Date(now - 60_000).toISOString(),
 		updated_at: new Date(now - 10_000).toISOString(),
-		...overrides,
-	};
-}
-
-export function createTaskPage(
-	items: TaskInfo[] = [],
-	overrides: Partial<AdminTaskPage> = {},
-): AdminTaskPage {
-	return {
-		items: items.map((task) => ({ ...task, entry: "task" as const })),
-		limit: 20,
-		total: items.length,
 		...overrides,
 	};
 }

@@ -15,8 +15,9 @@
 //! - Usernames and emails are made canonical and byte-exact with the account
 //!   import.
 //! - Tables Forge takes over (sessions, passkeys, contact tokens, external
-//!   auth, system config, runtime leases, scheduled tasks, background tasks,
-//!   mail outbox, audit) are imported into Forge's byte-exact tables and dropped.
+//!   auth, system config, runtime leases, scheduled tasks, mail outbox,
+//!   audit) are imported into Forge's byte-exact tables and dropped; background
+//!   tasks are imported by `m20261210_000007_import_background_tasks`.
 //! - `yggdrasil_tokens` is dropped without an import: launcher tokens are
 //!   Forge bearer sessions (`m20261211_000005_session_extras`).
 //! - `user_invitations` is dropped without an import: invitations are Forge's

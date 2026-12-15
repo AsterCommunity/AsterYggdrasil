@@ -368,7 +368,7 @@
 	"settings_item_background_task_dispatch_idle_max_interval_secs_label": "任务空闲退避上限",
 	"settings_item_background_task_dispatch_idle_max_interval_secs_desc": "后台任务调度循环空闲退避的最大间隔。",
 	"settings_item_background_task_max_concurrency_label": "任务并发数",
-	"settings_item_background_task_max_concurrency_desc": "同时处理的后台任务最大数量。",
+	"settings_item_background_task_max_concurrency_desc": "同时运行的后台任务上限：每个进程最多这么多，整个集群合计也不超过这个数。",
 	"settings_item_task_retention_days_label": "任务保留天数",
 	"settings_item_task_retention_days_desc": "已结束后台任务保留的天数；0 表示永久保留。",
 	"settings_item_task_list_max_limit_label": "任务列表分页上限",

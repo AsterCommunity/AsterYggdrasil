@@ -114,7 +114,7 @@ pub(crate) async fn cleanup_tasks_for_admin(
 
 /// Queues the failed task `task_id` again and records the retry in the audit log.
 pub(crate) async fn retry_task_for_admin_with_audit(
-    state: &(impl SharedRuntimeState + AccountRuntimeState + TaskQueueRuntimeState),
+    state: &(impl SharedRuntimeState + TaskQueueRuntimeState),
     task_id: i64,
     audit_ctx: &audit::AuditContext,
 ) -> Result<TaskInfo> {
@@ -166,7 +166,7 @@ pub(crate) async fn retry_task_for_admin_with_audit(
 /// Requests the cancellation of the queued or running task `task_id` and records it in the
 /// audit log: a worker, or the next consumer to claim it, finishes it as canceled.
 pub(crate) async fn cancel_task_for_admin_with_audit(
-    state: &(impl SharedRuntimeState + AccountRuntimeState + TaskQueueRuntimeState),
+    state: &(impl SharedRuntimeState + TaskQueueRuntimeState),
     task_id: i64,
     audit_ctx: &audit::AuditContext,
 ) -> Result<TaskInfo> {
