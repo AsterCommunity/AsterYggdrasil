@@ -193,7 +193,7 @@ pub async fn list_providers_by_kind(
     responses(
         (status = 200, description = "The provider's authorization URL; the response sets the sign-in's browser cookie", body = inline(ApiResponse<external::ExternalAuthStartLoginResponse>)),
         (status = 400, description = "Provider is misconfigured or request is invalid"),
-        (status = 403, description = "Provider is disabled"),
+        (status = 403, description = "Provider is disabled, or the request does not come from a page of this site"),
         (status = 404, description = "Provider not found"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
@@ -207,6 +207,8 @@ pub async fn start_login(
     body: web::Json<StartExternalAuthReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
+    // A page starts the sign-in; its flow cookie is set only on a request from it.
+    let _source = super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let (kind, provider) = path.into_inner();
     let kind = parse_kind(&kind)?;
     let started = external::start_login(
@@ -308,7 +310,7 @@ pub async fn finish_login(
     responses(
         (status = 200, description = "Check your mail (also when the address's own allowance let none go)"),
         (status = 400, description = "Not an address, or the sign-in is gone: start again"),
-        (status = 403, description = "Provider disabled, address not allowed, or registration closed"),
+        (status = 403, description = "Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site"),
         (status = 429, description = "Too many mails for this sign-in, or the per-IP auth rate limit"),
     ),
 )]
@@ -318,7 +320,8 @@ pub async fn start_email_verification(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthMailStepRequest>,
 ) -> Result<HttpResponse> {
-    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    // No session is issued here: the check is the step's own.
+    let _source = super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let cookies = FlowCookies::of(state.get_ref(), &req)?;
     let requested = external::request_mail_step(
         state.get_ref(),
@@ -374,7 +377,7 @@ pub struct ExternalMailStepConfirmResponse {
     responses(
         (status = 200, description = "Signed in (session cookies set), sign in and link, or paste the link in the starting window", body = inline(ApiResponse<ExternalMailStepConfirmResponse>)),
         (status = 400, description = "The sign-in is gone: start again"),
-        (status = 403, description = "Provider disabled, address not allowed, or registration closed"),
+        (status = 403, description = "Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
@@ -384,10 +387,11 @@ pub async fn confirm_email_verification(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthMailStepConfirmRequest>,
 ) -> Result<HttpResponse> {
-    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    let checked = super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let cookies = FlowCookies::of(state.get_ref(), &req)?;
     let confirmed = external::confirm_mail_step(
         state.get_ref(),
+        checked,
         &req,
         &body.pending,
         &body.token,
@@ -512,6 +516,7 @@ pub async fn complete_link(
     responses(
         (status = 200, description = "Declined: nothing links this sign-in later"),
         (status = 400, description = "Not a pending sign-in id"),
+        (status = 403, description = "The request does not come from a page of this site"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
@@ -521,7 +526,8 @@ pub async fn decline_link(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthPendingSignInRequest>,
 ) -> Result<HttpResponse> {
-    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    // No session is issued here: the check is the step's own.
+    let _source = super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
     let cookies = FlowCookies::of(state.get_ref(), &req)?;
     let declined = external::decline_link(state.get_ref(), &body.pending, cookies.read()).await?;
     respond(
