@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use aster_forge_cache::{
     CacheBackend, CacheBackendFailurePolicy, CacheConfig, CacheConfigProblem, CacheError, CacheExt,
-    CacheGroup, CacheMetrics,
+    CacheGroup, CacheMetrics, FillOutcome, SetIfAbsent,
 };
 use testcontainers::{
     GenericImage,
@@ -104,7 +104,10 @@ async fn assert_delete_and_group_invalidation(cache: &Arc<dyn CacheBackend>) {
         let group = folders.child(folder);
         let lookup = cache.lookup::<String>(&group, "entry").await;
         assert_eq!(lookup.value, None);
-        assert!(cache.fill(lookup.fill, &value, Some(60)).await);
+        assert_eq!(
+            cache.fill(lookup.fill, &value, Some(60)).await,
+            FillOutcome::Stored
+        );
         assert_eq!(
             cache
                 .lookup::<String>(&group, "entry")
@@ -150,7 +153,7 @@ async fn memory_cache_set_if_absent_is_atomic_for_concurrent_callers() {
         .await
         .into_iter()
         .map(|result| result.expect("cache reservation task should not panic"))
-        .filter(|value| *value)
+        .filter(|value| *value == SetIfAbsent::Claimed)
         .count();
 
     assert_eq!(inserted, 1);
@@ -164,16 +167,18 @@ async fn memory_cache_zero_ttl_entries_expire_immediately() {
     cache.set_bytes("expired", b"value".to_vec(), Some(0)).await;
     assert_eq!(cache.get_bytes("expired").await, None);
 
-    assert!(
+    assert_eq!(
         cache
             .set_bytes_if_absent("zero-reservation", b"first".to_vec(), Some(0))
-            .await
+            .await,
+        SetIfAbsent::Claimed
     );
     assert_eq!(cache.get_bytes("zero-reservation").await, None);
-    assert!(
+    assert_eq!(
         cache
             .set_bytes_if_absent("zero-reservation", b"second".to_vec(), Some(0))
-            .await
+            .await,
+        SetIfAbsent::Claimed
     );
 }
 
@@ -220,15 +225,17 @@ async fn redis_cache_round_trips_against_real_redis_container() {
     cache.set_bytes("bytes", b"value".to_vec(), Some(60)).await;
     assert_eq!(cache.get_bytes("bytes").await, Some(b"value".to_vec()));
 
-    assert!(
+    assert_eq!(
         cache
             .set_bytes_if_absent("nonce", b"first".to_vec(), Some(60))
-            .await
+            .await,
+        SetIfAbsent::Claimed
     );
-    assert!(
-        !cache
+    assert_eq!(
+        cache
             .set_bytes_if_absent("nonce", b"second".to_vec(), Some(60))
-            .await
+            .await,
+        SetIfAbsent::NotClaimed
     );
     assert_eq!(cache.get_bytes("nonce").await, Some(b"first".to_vec()));
 

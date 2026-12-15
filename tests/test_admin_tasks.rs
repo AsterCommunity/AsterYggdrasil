@@ -64,19 +64,19 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
-    let creator_token = register_user!(
+    register_user!(
         app,
         "task-creator",
         "task-creator@example.com",
         "password1234"
     );
-    let creator =
-        aster_yggdrasil::services::auth::local::current_user_from_token(&state, &creator_token)
-            .await
-            .expect("creator user should resolve");
+    let creator = common::accounts::account_by_identifier(&state, "task-creator")
+        .await
+        .expect("the creator exists and may sign in")
+        .id();
 
     let failed = common::failed_retryable_task(&state, "Retryable task", 1).await;
-    common::set_task_column(&state, failed, &format!("subject = 'user:{}'", creator.id)).await;
+    common::set_task_column(&state, failed, &format!("subject = 'user:{creator}'")).await;
     let queued = common::queue_preview_task(
         &state,
         MinecraftTextureModel::Default,
@@ -99,7 +99,7 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     assert_eq!(item["kind"], "texture_preview_generate");
     assert_eq!(item["status"], "failed");
     assert_eq!(item["can_retry"], true);
-    assert_eq!(item["creator_user_id"], creator.id);
+    assert_eq!(item["creator_user_id"], creator);
     assert_eq!(item["creator"]["username"], "task-creator");
     assert_eq!(
         item["presentation"]["title"]["code"],

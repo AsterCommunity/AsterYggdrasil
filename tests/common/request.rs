@@ -42,3 +42,38 @@ pub fn delete() -> TestRequest {
 pub fn default() -> TestRequest {
     from_peer(TestRequest::default())
 }
+
+/// The status and JSON body (`Null` when there is none) of `app`'s answer to `req`, whether a
+/// route answered or a middleware refused it (an error the stack hands back, rendered as the
+/// server renders it).
+pub async fn answer<S, B>(
+    app: &S,
+    req: actix_http::Request,
+) -> (actix_web::http::StatusCode, serde_json::Value)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
+    B: actix_web::body::MessageBody,
+{
+    let (status, bytes) = match actix_web::test::try_call_service(app, req).await {
+        Ok(response) => (
+            response.status(),
+            actix_web::test::read_body(response).await,
+        ),
+        Err(error) => {
+            let response = error.error_response();
+            let status = response.status();
+            let bytes = actix_web::body::to_bytes(response.into_body())
+                .await
+                .unwrap_or_default();
+            (status, bytes)
+        }
+    };
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}

@@ -8204,10 +8204,9 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(serde_json::json!({ "review_note": "blocked" }))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without texture_library scope should be rejected");
-    assert!(error.to_string().contains("admin permission required"));
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["code"], "auth.admin_required");
 
     let req = crate::common::request::post()
         .uri(&format!(
@@ -8600,19 +8599,16 @@ async fn admin_texture_library_delete_enforces_scope_and_not_found_edges() {
     let req = crate::common::request::delete()
         .uri("/api/v1/admin/texture-library/textures/1")
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("missing token should be rejected");
-    assert_eq!(error.error_response().status(), 401);
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 401);
 
     let req = crate::common::request::delete()
         .uri("/api/v1/admin/texture-library/textures/1")
         .insert_header(common::bearer_header(&users_operator_access))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without texture_library scope should be rejected");
-    assert!(error.to_string().contains("admin permission required"));
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["code"], "auth.admin_required");
 
     for texture_id in [0, 9_999_999] {
         let req = crate::common::request::delete()
@@ -8817,10 +8813,9 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
         .insert_header(common::bearer_header(&users_operator_access))
         .set_json(serde_json::json!({ "admin_note": "blocked" }))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without texture_library scope should be rejected");
-    assert!(error.to_string().contains("admin permission required"));
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["code"], "auth.admin_required");
 
     let req = crate::common::request::post()
         .uri(&format!(

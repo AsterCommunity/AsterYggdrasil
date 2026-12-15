@@ -265,7 +265,6 @@ fn test_config(database_url: &str) -> Config {
             jwt_secret: secrecy::SecretString::from(
                 "test-secret-key-for-integration-tests".to_string(),
             ),
-            bootstrap_insecure_cookies: true,
             ..Default::default()
         },
         // The key the test databases' migrations sealed with, as one configuration holds it.
@@ -687,9 +686,9 @@ macro_rules! setup_admin {
         use actix_web::test;
         use serde_json::Value;
 
-        let req = crate::common::request::post()
+        let req = $crate::common::request::post()
             .uri("/api/v1/auth/setup")
-            .insert_header(("Origin", common::BROWSER_ORIGIN))
+            .insert_header(("Origin", $crate::common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "admin",
@@ -714,9 +713,9 @@ macro_rules! register_user {
         use actix_web::test;
         use serde_json::Value;
 
-        let req = crate::common::request::post()
+        let req = $crate::common::request::post()
             .uri("/api/v1/auth/register")
-            .insert_header(("Origin", common::BROWSER_ORIGIN))
+            .insert_header(("Origin", $crate::common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": $username,
@@ -741,7 +740,7 @@ macro_rules! login_user {
         use actix_web::test;
         use serde_json::Value;
 
-        let req = crate::common::request::post()
+        let req = $crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -765,9 +764,9 @@ macro_rules! register_and_login {
     ($app:expr) => {{
         use actix_web::test;
 
-        let req = crate::common::request::post()
+        let req = $crate::common::request::post()
             .uri("/api/v1/auth/register")
-            .insert_header(("Origin", common::BROWSER_ORIGIN))
+            .insert_header(("Origin", $crate::common::BROWSER_ORIGIN))
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
                 "username": "testuser",
@@ -778,7 +777,7 @@ macro_rules! register_and_login {
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "register should return 200");
 
-        let req = crate::common::request::post()
+        let req = $crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -803,7 +802,7 @@ macro_rules! admin_create_user {
         use actix_web::test;
         use serde_json::Value;
 
-        let req = crate::common::request::post()
+        let req = $crate::common::request::post()
             .uri("/api/v1/admin/users")
             .insert_header(("Cookie", $crate::common::access_cookie_header(&$admin_token)))
             .insert_header($crate::common::csrf_header_for(&$admin_token))

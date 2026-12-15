@@ -22,8 +22,8 @@ use aster_forge_crypto::{
 use aster_forge_db::testing::interleave::Scenario;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil_model::types::user::UserRole;
-use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, Query};
+use sea_orm::{ConnectionTrait, ExprTrait as _};
 use serde_json::{Value, json};
 
 /// Forge's account table and its hash column.

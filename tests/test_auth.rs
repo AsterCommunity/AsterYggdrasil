@@ -1997,7 +1997,7 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
 }
 
 #[actix_web::test]
-async fn admin_can_require_a_password_change_but_clearing_it_is_refused() {
+async fn admin_can_require_and_clear_a_password_change() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
@@ -2036,19 +2036,20 @@ async fn admin_can_require_a_password_change_but_clearing_it_is_refused() {
     assert_eq!(status, 200);
     assert_eq!(body["data"]["status"], "password_change_required");
 
-    // Only the user's own password change clears the requirement; an administrator's waiver
-    // is refused and changes nothing.
+    // An administrator clears the requirement again (Forge's waiver): the next sign-in is a
+    // full session.
     let resp = test::call_service(&app, patch(false)).await;
-    assert_eq!(resp.status(), 400);
+    assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(
-        body["code"],
-        AsterErrorCode::AuthPasswordChangeWaiverUnsupported.as_str()
-    );
+    assert_eq!(body["data"]["must_change_password"], false);
     let user = common::accounts::account_by_id(&state, user_id)
         .await
         .expect("the user still exists");
-    assert!(user.must_change_password(), "the requirement stays set");
+    assert!(!user.must_change_password(), "the requirement is cleared");
+    let (status, body, _access, _refresh, _csrf) =
+        login_session_with_body!(app, "toggle-user", "password1234");
+    assert_eq!(status, 200);
+    assert_eq!(body["data"]["status"], "authenticated");
 }
 
 #[actix_web::test]
@@ -2551,37 +2552,22 @@ async fn admin_user_avatar_media_requires_users_scope() {
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&texture_operator_token))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without users scope should be rejected");
-    assert_eq!(
-        error.as_response_error().status_code(),
-        actix_web::http::StatusCode::FORBIDDEN
-    );
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, actix_web::http::StatusCode::FORBIDDEN);
 
     let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&plain_user_token))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("plain user should be rejected");
-    assert_eq!(
-        error.as_response_error().status_code(),
-        actix_web::http::StatusCode::FORBIDDEN
-    );
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, actix_web::http::StatusCode::FORBIDDEN);
 
     let req = crate::common::request::get()
         .uri("/api/v1/admin/users")
         .insert_header(common::bearer_header(&texture_operator_token))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without users scope should not list users");
-    assert_eq!(
-        error.as_response_error().status_code(),
-        actix_web::http::StatusCode::FORBIDDEN
-    );
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, actix_web::http::StatusCode::FORBIDDEN);
 }
 
 #[actix_web::test]

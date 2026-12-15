@@ -47,7 +47,7 @@ fn header_contains<B>(
 fn expected_allow_headers() -> String {
     format!(
         "authorization, accept, content-type, range, timeout, {}, x-request-id",
-        aster_yggdrasil::api::middleware::csrf::token_names().header_name_str()
+        aster_forge_auth::browser::CSRF_HEADER.to_ascii_lowercase()
     )
 }
 
@@ -357,7 +357,7 @@ async fn runtime_cors_preflight_accepts_current_csrf_header_name() {
     );
     assert_eq!(resp.status(), 200);
 
-    let csrf_header = aster_yggdrasil::api::middleware::csrf::token_names().header_name_str();
+    let csrf_header = aster_forge_auth::browser::CSRF_HEADER.to_ascii_lowercase();
     let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
         .uri("/api/v1/auth/profile")

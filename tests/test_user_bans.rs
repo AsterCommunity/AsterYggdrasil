@@ -137,13 +137,8 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("missing token should be rejected");
-    assert_eq!(
-        error.as_response_error().status_code(),
-        StatusCode::UNAUTHORIZED
-    );
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
@@ -153,13 +148,8 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
             "reason": "wrong operator scope"
         }))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without users scope should be rejected");
-    assert_eq!(
-        error.as_response_error().status_code(),
-        StatusCode::FORBIDDEN
-    );
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 
     let create_body = create_user_ban(
         &app,
