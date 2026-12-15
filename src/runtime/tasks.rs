@@ -79,7 +79,7 @@ pub fn task_consumers_component(state: web::Data<AppState>) -> Result<Background
 }
 
 /// The queue's consumers: every lane with its handlers. Tests run them with `run_due`.
-pub(crate) fn task_consumers(state: &AppState) -> TaskConsumers {
+pub fn task_consumers(state: &AppState) -> TaskConsumers {
     let run = TaskRunConfig {
         lease_ttl: TASK_LEASE_TTL,
         heartbeat: TASK_HEARTBEAT_INTERVAL,

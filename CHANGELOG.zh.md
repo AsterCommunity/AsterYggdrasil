@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 新增设置 `mail_outbox_retention_days`(`0` 表示永久保留):超过这个天数的已投递、失败或被取代的邮件 outbox 记录会被删除。已有站点和以前一样保留所有 outbox 记录：升级时为它们写入 `0`;想开始清理的话，把它设成一个天数。全新安装默认 30 天。
   - 管理概览：系统健康状态改为读取定时检查的最近一次运行结果。`system_health.components` 每项对应一个检查(`system_health_check`、`yggdrasil_storage_consistency`);删除了 `system_health.task_id` 和各项的 `details`。
 
+- **后台任务改由 AsterForge 的任务队列执行** — Yggdrasil 自己的任务表和调度器已删除。材质预览作为 AsterForge 队列上的一种任务运行，名称不变，仍是三次尝试。不可逆迁移 `m20261210_000007_import_background_tasks` 把所有任务搬进 AsterForge 的表，保留 id、状态、尝试次数、结果和时间，然后删除 `background_tasks`。定时维护任务的运行历史(`system_runtime` 任务)不搬，由定时任务自己的运行状态取代。升级前请停掉所有实例。
+  - `task_retention_hours` 改为 `task_retention_days`(`0` 表示永久保留已结束的任务)。升级时把已存的值向上取整到整天(`ceil(小时 / 24)`:1 到 24 小时变成 1 天，25 小时变成 2 天);0、负数、非整数或读不出来的值写入 1 天，也就是旧版本实际执行的 24 小时。没有存值时默认 1 天。每个被转换的值都会记一条 INFO 日志。
+  - 删除 `background_task_max_attempts`:每种任务自己决定尝试次数。启动时会删掉已存的这个键。
+  - 管理端任务 API:列表按从新到旧排序，只用 `after_id` 翻页(删除 `after_updated_at`);每项带 `entry` 字段：`"task"` 表示后面是任务的各字段,`"undecodable"` 表示这个版本读不出的已存任务，只带 `id`。新增状态 `canceling`。删除 `expires_at`。删除 `system_runtime` 类型及其 payload、结果和展示码。新增 `POST /api/v1/admin/tasks/{id}/cancel`,请求取消排队中或运行中的任务(审计动作 `task_cancel`)。
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
