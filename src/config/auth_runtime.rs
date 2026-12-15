@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use aster_forge_auth::accounts::RegistrationWindow;
+use aster_forge_auth::flows::RegistrationWindow;
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_auth::verification::{CooldownPeriod, TokenTtl};
 use aster_forge_config::ConfigValueProblem;
@@ -29,11 +29,6 @@ use crate::config::definitions::{
 aster_forge_config::define_config_group! {
     /// The authentication settings.
     pub group Auth: ConfigGroup<Product>;
-    /// Whether authentication cookies require HTTPS.
-    pub const AUTH_COOKIE_SECURE: Switch = ("auth_cookie_secure", || Switch::from(true))
-        .i18n("settings_item_auth_cookie_secure_label", "settings_item_auth_cookie_secure_desc")
-        .in_category(CONFIG_CATEGORY_AUTH_SESSION)
-        .described("Whether authentication cookies require HTTPS");
     /// Access token lifetime in seconds.
     pub const AUTH_ACCESS_TOKEN_TTL_SECS: TokenLifetime = ("auth_access_token_ttl_secs", TokenLifetime::secs::<900>)
         .i18n("settings_item_auth_access_token_ttl_secs_label", "settings_item_auth_access_token_ttl_secs_desc")
@@ -56,12 +51,11 @@ aster_forge_config::define_config_group! {
         .described("Require activation before newly registered users can sign in")
         .validated_with(crate::config::mail_only::check_register_activation);
     /// How long a registration waits for its activation, in seconds (10 minutes to 30 days).
-    /// Forge's account store reads it once at startup, so a change applies after a restart.
+    /// The flows' policy carries it, so a change applies to the next registration.
     pub const AUTH_REGISTER_ACTIVATION_TTL_SECS: RegistrationWindow = ("auth_register_activation_ttl_secs", RegistrationWindow::secs::<86_400>)
         .i18n("settings_item_auth_register_activation_ttl_secs_label", "settings_item_auth_register_activation_ttl_secs_desc")
         .in_category(CONFIG_CATEGORY_AUTH_REGISTRATION)
-        .described("How long a registration waits for its activation, in seconds (600 to 2592000); applies after a restart")
-        .restart_required();
+        .described("How long a registration waits for its activation, in seconds (600 to 2592000)");
     /// User invitation token lifetime in seconds.
     pub const AUTH_USER_INVITATION_TTL_SECS: TokenTtl = ("auth_user_invitation_ttl_secs", TokenTtl::secs::<604_800>)
         .i18n("settings_item_auth_user_invitation_ttl_secs_label", "settings_item_auth_user_invitation_ttl_secs_desc")
@@ -318,8 +312,6 @@ pub struct CaptchaRenderParams {
 /// Core account auth switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeAuthPolicy {
-    /// Whether session cookies carry the `Secure` flag.
-    pub cookie_secure: bool,
     /// Whether self-registration is open.
     pub allow_user_registration: bool,
     /// Whether passkey (WebAuthn) login is available.
@@ -335,7 +327,6 @@ impl RuntimeAuthPolicy {
     /// Returns the [`ConfigReadError`] of a stored value that does not parse.
     pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
         Ok(Self {
-            cookie_secure: AUTH_COOKIE_SECURE.read(values)?.get(),
             allow_user_registration: AUTH_ALLOW_USER_REGISTRATION.read(values)?.get(),
             passkey_login_enabled: AUTH_PASSKEY_LOGIN_ENABLED.read(values)?.get(),
             register_activation_enabled: AUTH_REGISTER_ACTIVATION_ENABLED.read(values)?.get(),

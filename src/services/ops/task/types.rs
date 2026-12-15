@@ -5,8 +5,94 @@ use std::collections::BTreeMap;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use super::runtime::SystemRuntimeTaskKind;
-use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatus};
+use aster_forge_tasks::{TaskKind as _, TaskKindName, TaskStatus};
+
+use super::texture_preview::TexturePreview;
+
+/// The kinds Yggdrasil's task queue runs, by their stored wire names. A row of any other kind
+/// is listed as undecodable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundTaskKind {
+    /// Generates the preview image for an uploaded texture.
+    TexturePreviewGenerate,
+}
+
+impl BackgroundTaskKind {
+    /// Every kind, in declaration order.
+    pub const ALL: [Self; 1] = [Self::TexturePreviewGenerate];
+
+    /// The kind's name in Forge's task table.
+    pub const fn name(self) -> TaskKindName {
+        match self {
+            Self::TexturePreviewGenerate => TexturePreview::KIND,
+        }
+    }
+
+    /// The kind stored as `wire`, if Yggdrasil runs it.
+    pub fn from_wire(wire: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name().as_str() == wire)
+    }
+}
+
+/// A task's lifecycle status, as the admin API lists and filters it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundTaskStatus {
+    /// Queued and waiting for a worker.
+    Pending,
+    /// Held by a worker under a processing lease.
+    Processing,
+    /// Its cancellation was requested; a worker finishes it.
+    Canceling,
+    /// Waiting for its next attempt after a retryable failure.
+    Retry,
+    /// Finished successfully.
+    Succeeded,
+    /// Finished with a permanent failure.
+    Failed,
+    /// Canceled before it completed.
+    Canceled,
+}
+
+impl BackgroundTaskStatus {
+    /// Whether the task has finished.
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Succeeded | Self::Failed | Self::Canceled)
+    }
+}
+
+impl From<TaskStatus> for BackgroundTaskStatus {
+    fn from(status: TaskStatus) -> Self {
+        match status {
+            TaskStatus::Pending => Self::Pending,
+            TaskStatus::Processing => Self::Processing,
+            TaskStatus::Canceling => Self::Canceling,
+            TaskStatus::Retry => Self::Retry,
+            TaskStatus::Succeeded => Self::Succeeded,
+            TaskStatus::Failed => Self::Failed,
+            TaskStatus::Canceled => Self::Canceled,
+        }
+    }
+}
+
+impl From<BackgroundTaskStatus> for TaskStatus {
+    fn from(status: BackgroundTaskStatus) -> Self {
+        match status {
+            BackgroundTaskStatus::Pending => Self::Pending,
+            BackgroundTaskStatus::Processing => Self::Processing,
+            BackgroundTaskStatus::Canceling => Self::Canceling,
+            BackgroundTaskStatus::Retry => Self::Retry,
+            BackgroundTaskStatus::Succeeded => Self::Succeeded,
+            BackgroundTaskStatus::Failed => Self::Failed,
+            BackgroundTaskStatus::Canceled => Self::Canceled,
+        }
+    }
+}
 
 /// Stable presentation codes the admin UI maps to localized strings; the
 /// wire values must not drift once a frontend ships against them.
@@ -14,33 +100,6 @@ use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatu
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TaskPresentationCode {
-    /// Status line for a health-check task that found problems; params carry
-    /// the aggregate status and the unhealthy components.
-    RuntimeSystemHealthIssueDetail,
-    /// Title line for the audit log cleanup runtime task.
-    RuntimeTaskAuditCleanup,
-    /// Title line for the auth session cleanup runtime task.
-    RuntimeTaskAuthSessionCleanup,
-    /// Title line for the background task dispatch runtime task.
-    RuntimeTaskBackgroundTaskDispatch,
-    /// Title line for the external auth flow cleanup runtime task.
-    RuntimeTaskExternalAuthFlowCleanup,
-    /// Title line for the mail outbox dispatch runtime task.
-    RuntimeTaskMailOutboxDispatch,
-    /// Title line for the system health check runtime task.
-    RuntimeTaskSystemHealthCheck,
-    /// Title line for the task artifact cleanup runtime task.
-    RuntimeTaskTaskCleanup,
-    /// Title line for the Yggdrasil storage consistency check runtime task.
-    RuntimeTaskYggdrasilStorageConsistencyCheck,
-    /// Title line for the Yggdrasil texture cleanup runtime task.
-    RuntimeTaskYggdrasilTextureCleanup,
-    /// Title line for the Yggdrasil token cleanup runtime task.
-    RuntimeTaskYggdrasilTokenCleanup,
-    /// Title line for the contact verification token cleanup runtime task.
-    RuntimeTaskContactVerificationTokenCleanup,
-    /// Title line for the unactivated account cleanup runtime task.
-    RuntimeTaskUnactivatedAccountCleanup,
     /// Status line for a task that finished failed; params may carry the
     /// last error.
     StatusTextFailed,
@@ -48,13 +107,9 @@ pub enum TaskPresentationCode {
     StatusTextQuiet,
     /// Status line for a task that finished successfully.
     StatusTextSucceeded,
-    /// Status line for a health-check task whose report is fully healthy.
-    StatusTextSystemHealthy,
     /// Title line for a texture preview generation task; params carry the
     /// texture hash being previewed.
     TexturePreviewGenerateHash,
-    /// Title line for the purge of a deleted account; params carry the account id.
-    AccountPurgeAccount,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,11 +149,6 @@ pub struct TaskCreatorSummary {
     pub email: String,
 }
 
-/// Strongly typed wire name for a system runtime task; known kinds resolve to
-/// [`SystemRuntimeTaskKind`], unknown strings are preserved verbatim for
-/// forward compatibility.
-pub type RuntimeTaskName = aster_forge_tasks::RuntimeTaskName<SystemRuntimeTaskKind>;
-
 /// Generation target for the `texture_preview_generate` task: the texture hash
 /// plus the skin model it binds to. The preview spec (engine, size, quality)
 /// is intentionally absent — the worker always renders with the runtime
@@ -126,136 +176,37 @@ pub struct TexturePreviewGenerateTaskResult {
     pub reused_existing: bool,
 }
 
-/// Target of the `account_purge` task: the deleted account whose content goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct AccountPurgeTaskPayload {
-    /// The deleted account's id.
-    pub account_id: i64,
-}
-
-/// What a finished `account_purge` task removed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct AccountPurgeTaskResult {
-    /// False when the account was no longer a deleted one to purge (already purged, or
-    /// unknown): nothing was removed.
-    pub purged: bool,
-    /// Minecraft profiles removed.
-    pub profiles: usize,
-    /// Profile-bound textures removed.
-    pub profile_textures: usize,
-    /// Wardrobe textures removed.
-    pub wardrobe_textures: usize,
-}
-
-/// Stored payload identifying which system runtime task a background record
-/// drives.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct RuntimeTaskPayload {
-    /// Wire name of the runtime task this record represents.
-    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
-    pub task_name: RuntimeTaskName,
-}
-
-/// Aggregate or per-component system health verdict reported by runtime
-/// health-check tasks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeSystemHealthStatus {
-    /// Component or system fully operational.
-    Healthy,
-    /// Operational but degraded; functionality is available with fallbacks.
-    Degraded,
-    /// Not operational; the readiness gate must fail closed.
-    Unhealthy,
-}
-
-/// One runtime component's health verdict inside a system health report.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct RuntimeSystemHealthComponent {
-    /// Stable component identifier (e.g. `database`, `cache`).
-    pub name: String,
-    /// Verdict for this component.
-    pub status: RuntimeSystemHealthStatus,
-    /// Human-readable explanation of the verdict.
-    pub message: String,
-    /// Structured key/value details for diagnostics; omitted when empty.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub details: Vec<aster_forge_runtime::HealthComponentDetail>,
-}
-
-/// System health report captured by a runtime health-check task, consumed by
-/// the admin overview and the task status line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct RuntimeSystemHealthResult {
-    /// Worst verdict across all checked components.
-    pub status: RuntimeSystemHealthStatus,
-    /// Per-component verdicts.
-    pub components: Vec<RuntimeSystemHealthComponent>,
-}
-
-/// Stored result of one system runtime task run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct RuntimeTaskResult {
-    /// Wall-clock run duration in milliseconds; clamped to zero when the
-    /// finished timestamp precedes the started one.
-    pub duration_ms: i64,
-    /// Short human-readable outcome line, when the task produced one.
-    pub summary: Option<String>,
-    /// Health report snapshot, for tasks that check component health.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub system_health: Option<RuntimeSystemHealthResult>,
-}
-
-impl RuntimeTaskResult {
-    /// Builds a result from run timestamps, deriving the duration and
-    /// clamping clock skew so `duration_ms` never goes negative.
-    pub fn from_timestamps(
-        started_at: chrono::DateTime<chrono::Utc>,
-        finished_at: chrono::DateTime<chrono::Utc>,
-        summary: Option<String>,
-        system_health: Option<RuntimeSystemHealthResult>,
-    ) -> Self {
-        Self {
-            duration_ms: (finished_at - started_at).num_milliseconds().max(0),
-            summary,
-            system_health,
-        }
-    }
-}
-
-/// Typed stored payload for a background task; the tag drives deserialization
-/// of the record's payload JSON.
+/// A task's payload, tagged by its kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TaskPayload {
-    /// A system runtime maintenance task run.
-    SystemRuntime(RuntimeTaskPayload),
     /// A texture preview generation task.
     TexturePreviewGenerate(TexturePreviewGenerateTaskPayload),
-    /// The purge of a deleted account.
-    AccountPurge(AccountPurgeTaskPayload),
 }
 
-/// Typed stored result for a finished background task; variants mirror
-/// [`TaskPayload`].
+/// A finished task's result; variants mirror [`TaskPayload`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TaskResult {
-    /// Result of a system runtime maintenance task run.
-    SystemRuntime(RuntimeTaskResult),
     /// Result of a texture preview generation task.
     TexturePreviewGenerate(TexturePreviewGenerateTaskResult),
-    /// Result of an account purge.
-    AccountPurge(AccountPurgeTaskResult),
+}
+
+/// One entry of the admin task list, in its place in id order.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[serde(tag = "entry", rename_all = "snake_case")]
+pub enum AdminTaskEntry {
+    /// A task, read.
+    Task(TaskInfo),
+    /// A task whose row does not decode (an unknown kind, or a value no Forge version writes):
+    /// listed by id so an operator sees it instead of losing it.
+    Undecodable {
+        /// The task's id.
+        id: i64,
+    },
 }
 
 /// One background task as served to the admin task management API: the task
@@ -263,16 +214,15 @@ pub enum TaskResult {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct TaskInfo {
-    /// Task record ID.
+    /// Task id.
     pub id: i64,
-    /// Broad task class (system runtime vs. typed product tasks).
+    /// The task's kind.
     pub kind: BackgroundTaskKind,
-    /// Current lifecycle status (pending, processing, retry, succeeded,
-    /// failed, canceled).
+    /// Current lifecycle status.
     pub status: BackgroundTaskStatus,
     /// Human-readable task name for listings.
     pub display_name: String,
-    /// ID of the user who enqueued the task; `None` for system-created tasks.
+    /// ID of the user the task belongs to (its `user:<id>` subject); `None` for system tasks.
     pub creator_user_id: Option<i64>,
     /// Creator account summary, joined when the account still exists.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -285,15 +235,15 @@ pub struct TaskInfo {
     pub progress_percent: i32,
     /// Plain-text status line, when the task reported one.
     pub status_text: Option<String>,
-    /// Attempts made so far, including the current one.
-    pub attempt_count: i32,
+    /// Attempts that counted so far.
+    pub attempt_count: u32,
     /// Attempts allowed before the task gives up and stays failed.
-    pub max_attempts: i32,
+    pub max_attempts: u32,
     /// Error message from the most recent failed attempt.
     pub last_error: Option<String>,
     /// Typed payload describing the work.
     pub payload: TaskPayload,
-    /// Typed result, present once the task reached a terminal state.
+    /// Typed result, present once the task succeeded.
     pub result: Option<TaskResult>,
     /// Per-step execution trace recorded while the task ran.
     pub steps: Vec<aster_forge_tasks::TaskStepInfo>,
@@ -302,156 +252,19 @@ pub struct TaskInfo {
     /// Localized title/status lines for admin UI display.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub presentation: Option<TaskPresentation>,
-    /// When the current dispatch lease lapses; a worker holding an expired
-    /// lease must stop writing terminal state. Absent while not leased.
+    /// When the current lease lapses, while a worker holds the task.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub lease_expires_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// When the first attempt began (UTC), if the task has started.
+    /// When a worker first started the task (UTC), if one did.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub started_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// When the task reached a terminal state (UTC), if it has.
+    /// When the task finished (UTC), once it did.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub finished_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// When the task record becomes eligible for cleanup (UTC).
-    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
-    pub expires_at: chrono::DateTime<chrono::Utc>,
-    /// When the task record was created (UTC).
+    /// When the task was queued (UTC).
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: chrono::DateTime<chrono::Utc>,
-    /// When the task record was last touched (UTC).
+    /// When the task last changed (UTC).
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        RuntimeSystemHealthComponent, RuntimeSystemHealthResult, RuntimeSystemHealthStatus,
-        RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult, TaskPayload, TaskPresentationCode,
-        TaskPresentationMessage, TaskResult,
-    };
-    use crate::services::ops::task::runtime::SystemRuntimeTaskKind;
-    use aster_forge_runtime::{HealthComponentDetail, HealthComponentDetailValue};
-    use chrono::{Duration, Utc};
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn runtime_task_name_round_trips_known_and_legacy_wire_values() {
-        let known = RuntimeTaskName::from("system-health-check");
-        assert_eq!(
-            known.known(),
-            Some(SystemRuntimeTaskKind::SystemHealthCheck)
-        );
-        assert_eq!(known.as_str(), "system-health-check");
-        assert_eq!(known.display_name(), "System health check");
-        assert_eq!(
-            serde_json::to_string(&known).unwrap(),
-            r#""system-health-check""#
-        );
-
-        let legacy = RuntimeTaskName::from("legacy-cleanup-job");
-        assert_eq!(legacy.known(), None);
-        assert_eq!(legacy.as_str(), "legacy-cleanup-job");
-        assert_eq!(legacy.display_name(), "legacy cleanup job");
-        assert_eq!(legacy.to_string(), "legacy-cleanup-job");
-
-        let decoded: RuntimeTaskName = serde_json::from_str(r#""task-cleanup""#).unwrap();
-        assert_eq!(decoded.known(), Some(SystemRuntimeTaskKind::TaskCleanup));
-    }
-
-    #[test]
-    fn runtime_task_result_duration_never_goes_negative() {
-        let started_at = Utc::now();
-        let finished_at = started_at + Duration::milliseconds(42);
-        let result = RuntimeTaskResult::from_timestamps(
-            started_at,
-            finished_at,
-            Some("done".to_string()),
-            None,
-        );
-        assert_eq!(result.duration_ms, 42);
-        assert_eq!(result.summary.as_deref(), Some("done"));
-
-        let backwards = RuntimeTaskResult::from_timestamps(finished_at, started_at, None, None);
-        assert_eq!(backwards.duration_ms, 0);
-    }
-
-    #[test]
-    fn task_payload_and_result_use_tagged_wire_shape() {
-        let payload = TaskPayload::SystemRuntime(RuntimeTaskPayload {
-            task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::AuditCleanup),
-        });
-        assert_eq!(
-            serde_json::to_value(&payload).unwrap(),
-            serde_json::json!({
-                "kind": "system_runtime",
-                "task_name": "audit-cleanup",
-            })
-        );
-
-        let result = TaskResult::SystemRuntime(RuntimeTaskResult {
-            duration_ms: 12,
-            summary: Some("ok".to_string()),
-            system_health: Some(RuntimeSystemHealthResult {
-                status: RuntimeSystemHealthStatus::Degraded,
-                components: vec![RuntimeSystemHealthComponent {
-                    name: "database".to_string(),
-                    status: RuntimeSystemHealthStatus::Healthy,
-                    message: "ok".to_string(),
-                    details: vec![HealthComponentDetail::new("backend", "sqlite")],
-                }],
-            }),
-        });
-        let encoded = serde_json::to_value(&result).unwrap();
-        assert_eq!(encoded["kind"], "system_runtime");
-        assert_eq!(encoded["duration_ms"], 12);
-        assert_eq!(encoded["system_health"]["status"], "degraded");
-        assert_eq!(
-            encoded["system_health"]["components"][0]["details"][0]["key"],
-            "backend"
-        );
-        assert_eq!(
-            encoded["system_health"]["components"][0]["details"][0]["value"],
-            serde_json::json!({ "type": "text", "value": "sqlite" })
-        );
-        let TaskResult::SystemRuntime(runtime_result) = &result else {
-            panic!("expected system runtime result variant");
-        };
-        assert_eq!(
-            runtime_result
-                .system_health
-                .as_ref()
-                .expect("system health should be present")
-                .components[0]
-                .details[0]
-                .value,
-            HealthComponentDetailValue::Text("sqlite".to_string())
-        );
-    }
-
-    #[test]
-    fn task_presentation_message_omits_empty_params() {
-        let empty = TaskPresentationMessage {
-            code: TaskPresentationCode::StatusTextSucceeded,
-            params: BTreeMap::new(),
-        };
-        assert_eq!(
-            serde_json::to_value(&empty).unwrap(),
-            serde_json::json!({ "code": "status_text_succeeded" })
-        );
-
-        let mut params = BTreeMap::new();
-        params.insert("task".to_string(), serde_json::json!("cleanup"));
-        let message = TaskPresentationMessage {
-            code: TaskPresentationCode::RuntimeTaskYggdrasilTextureCleanup,
-            params,
-        };
-        assert_eq!(
-            serde_json::to_value(&message).unwrap(),
-            serde_json::json!({
-                "code": "runtime_task_yggdrasil_texture_cleanup",
-                "params": { "task": "cleanup" },
-            })
-        );
-    }
 }

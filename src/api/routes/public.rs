@@ -4,8 +4,9 @@ use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
+use crate::services::auth::request::BrowserHeaders;
 use crate::services::ops::config;
-use actix_web::{HttpResponse, http::header, web};
+use actix_web::{HttpRequest, HttpResponse, http::header, web};
 
 /// Registers the unauthenticated `/public` scope with the frontend bootstrap config endpoint,
 /// behind the per-IP `public` tier.
@@ -27,11 +28,18 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
         (status = 429, description = "Per-IP public rate limit"),
     ),
 )]
-/// Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library)
+/// Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library, and the
+/// name of the CSRF cookie the page sends back, which Forge names for the request's origin)
 /// that the web panel fetches before login; responses are cacheable for 60s and vary on credentials.
-pub async fn frontend_config(state: web::Data<AppState>) -> Result<HttpResponse> {
+pub async fn frontend_config(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
+    let headers = BrowserHeaders::of(&req)?;
+    let csrf_cookie_name = state
+        .accounts()
+        .browser(state.runtime_config())
+        .csrf_cookie_name(&headers.request());
     Ok(public_config_response(config::get_public_frontend_config(
         state.get_ref(),
+        csrf_cookie_name,
     )))
 }
 

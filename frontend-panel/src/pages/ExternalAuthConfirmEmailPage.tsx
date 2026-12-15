@@ -33,27 +33,41 @@ import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
  */
 type MailStepView = "address" | "sent" | "confirm" | "paste" | "startAgain";
 
-function readParam(search: string, name: string) {
-	return new URLSearchParams(search).get(name)?.trim() ?? "";
+/**
+ * The pending sign-in and the mailed link's secret. The callback sends the
+ * browser here with `?pending=`; the mailed link carries both in its fragment
+ * (`#token=…&pending=…`, Forge's link URL), which never reaches a server.
+ */
+function readMailStepParams(search: string, hash: string) {
+	const query = new URLSearchParams(search);
+	const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+	const read = (params: URLSearchParams, name: string) =>
+		params.get(name)?.trim() ?? "";
+	return {
+		pending:
+			read(fragment, EXTERNAL_AUTH_PENDING_PARAM) ||
+			read(query, EXTERNAL_AUTH_PENDING_PARAM),
+		token: read(fragment, "token"),
+	};
 }
 
 /**
  * The mail step of an external sign-in. The callback sends the browser here
  * when the provider gave no address this site may use: the visitor names
- * one and gets a link. The mailed link opens this page again with its token;
+ * one and gets a link. The mailed link opens this page again with its token
+ * in the fragment;
  * confirming it, in the browser that started the sign-in, signs in (or, when
  * an account already has the address, sends its owner to sign in and link).
  */
 export default function ExternalAuthConfirmEmailPage() {
 	const { t } = useTranslation();
-	const { search } = useLocation();
+	const { search, hash } = useLocation();
 	const navigate = useNavigate();
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const confirmExternalMailStep = useAuthStore(
 		(state) => state.confirmExternalMailStep,
 	);
-	const pending = readParam(search, EXTERNAL_AUTH_PENDING_PARAM);
-	const token = readParam(search, "token");
+	const { pending, token } = readMailStepParams(search, hash);
 	const [view, setView] = useState<MailStepView>(
 		pending.length === 0
 			? "startAgain"

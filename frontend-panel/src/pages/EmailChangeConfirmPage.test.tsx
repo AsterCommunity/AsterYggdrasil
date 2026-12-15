@@ -57,7 +57,7 @@ describe("EmailChangeConfirmPage", () => {
 	});
 
 	it("changes nothing until the user confirms", async () => {
-		renderPage("/app/confirm-email?token=change-token");
+		renderPage("/app/confirm-email#token=change-token");
 
 		expect(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -66,7 +66,7 @@ describe("EmailChangeConfirmPage", () => {
 	});
 
 	it("confirms, refreshes the user and returns to settings", async () => {
-		renderPage("/app/confirm-email?token=change-token");
+		renderPage("/app/confirm-email#token=change-token");
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -84,7 +84,7 @@ describe("EmailChangeConfirmPage", () => {
 
 	it("asks for another address when it was taken meanwhile", async () => {
 		authServiceMock.confirmEmailChange.mockResolvedValueOnce("choose_another");
-		renderPage("/app/confirm-email?token=change-token");
+		renderPage("/app/confirm-email#token=change-token");
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Confirm new email" }),
@@ -103,7 +103,7 @@ describe("EmailChangeConfirmPage", () => {
 		authServiceMock.confirmEmailChange.mockRejectedValueOnce(
 			new ApiError("auth.link_not_valid", "the link is not valid any more"),
 		);
-		const { unmount } = renderPage("/app/confirm-email?token=spent-token");
+		const { unmount } = renderPage("/app/confirm-email#token=spent-token");
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Confirm new email" }),

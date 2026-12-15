@@ -1,6 +1,5 @@
 //! Signed-in user profile routes: email change, display name, and avatar.
 
-use super::ensure_cookie_write_allowed;
 use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::api::dto::{
     ActionMessageResp, ConfirmEmailChangeReq, RequestEmailChangeReq, UpdateAvatarSourceReq,
@@ -9,22 +8,18 @@ use crate::api::dto::{
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
-use crate::services::auth::request::access_cookie_token;
+use crate::services::auth::request::request_origin;
 use crate::services::{auth::local, ops::audit, user};
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 
-/// The signed-in session's proof, for the email change flows; a cookie session must pass the
-/// CSRF check first.
+/// The signed-in session's proof, for the email change flows (the browser transport checks a
+/// cookie request's source and CSRF token).
 async fn email_change_session(
     state: &AppState,
     req: &HttpRequest,
 ) -> Result<aster_forge_auth::sessions::SessionProof> {
-    let user = local::current_user(state, req).await?;
-    if access_cookie_token(req).is_some() {
-        ensure_cookie_write_allowed(state, req)?;
-    }
-    user.proof()
+    local::current_user(state, req).await?.proof()
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -49,9 +44,11 @@ pub async fn request_email_change(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
+    let origin = request_origin(&req)?;
+    let info = audit::AuditRequestInfo::from_request(&req);
     let answer =
-        local::request_email_change(state.get_ref(), &proof, &body.new_email, &info).await?;
+        local::request_email_change(state.get_ref(), &proof, &body.new_email, &origin, &info)
+            .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
@@ -75,8 +72,9 @@ pub async fn resend_email_change(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
-    let answer = local::resend_email_change(state.get_ref(), &proof, &info).await?;
+    let origin = request_origin(&req)?;
+    let info = audit::AuditRequestInfo::from_request(&req);
+    let answer = local::resend_email_change(state.get_ref(), &proof, &origin, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
@@ -98,7 +96,7 @@ pub async fn cancel_email_change(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
+    let info = audit::AuditRequestInfo::from_request(&req);
     local::cancel_email_change(state.get_ref(), &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
         message: "No email change is pending".to_string(),
@@ -127,7 +125,7 @@ pub async fn confirm_email_change(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let proof = email_change_session(state.get_ref(), &req).await?;
-    let info = audit::AuditRequestInfo::from_request(state.get_ref(), &req);
+    let info = audit::AuditRequestInfo::from_request(&req);
     let answer = local::confirm_email_change(state.get_ref(), &body.token, &proof, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
@@ -160,9 +158,6 @@ pub async fn patch_profile(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
     let profile =
         user::profile::update_profile(state.get_ref(), &user, body.display_name.clone()).await?;
     tracing::debug!(user_id = user.id(), "auth profile patch request completed");
@@ -193,9 +188,6 @@ pub async fn upload_avatar(
         .await?
         .into_user();
     tracing::debug!(user_id = user.id(), "auth avatar upload request received");
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
     let profile = user::profile::upload_avatar(state.get_ref(), &user, &mut payload).await?;
     tracing::debug!(user_id = user.id(), "auth avatar upload request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
@@ -227,9 +219,6 @@ pub async fn put_avatar_source(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    if access_cookie_token(&req).is_some() {
-        ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    }
     let profile = user::profile::set_avatar_source(state.get_ref(), &user, body.source).await?;
     tracing::debug!(user_id = user.id(), source = ?body.source, "auth avatar source request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))

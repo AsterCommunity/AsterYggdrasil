@@ -1,33 +1,34 @@
 //! External authentication routes under `/auth/external-auth`.
 
-use super::cookies::{build_external_sign_in_cookie, external_sign_in_cookie_values};
+use super::with_cookies;
 use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_request};
 use crate::api::middleware::auth::JwtAuth;
-use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::config::frontend::app_path;
 use crate::config::site_url;
 use crate::errors::{AsterError, Result};
-use crate::runtime::AppState;
+use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local::AuthUserInfo;
+use crate::services::auth::request::BrowserHeaders;
 use crate::services::{auth::external, auth::local};
 use actix_web::http::header;
-use actix_web::{HttpRequest, HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};
 use aster_forge_api::{
     CreatedAtCursorQuery, LimitQuery, parse_datetime_id_cursor, parse_string_id_cursor,
 };
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor, StringIdCursor};
-use aster_forge_auth::external::sign_in::BrowserProofs;
-use aster_forge_middleware::csrf::RequestSourceMode;
+use aster_forge_auth::browser::RequestSourceMode;
+use aster_forge_auth::cookies::{CookieHeaders, CookieIntent, CookieTransport};
+use aster_forge_auth::external::store::Unlink;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::{Deserialize, Serialize};
 
 const AUTH_REDIRECT_PARAM: &str = "auth_redirect";
 const AUTH_REDIRECT_LOGIN_SUCCESS: &str = "login_success";
-/// The app page of the mail step (the mailed link opens it too).
-const EXTERNAL_MAIL_STEP_PAGE: &str = crate::services::mail::template::EXTERNAL_MAIL_STEP_PAGE;
+/// The app page of the mail step (the mailed link opens it too, at Forge's link URL).
+const EXTERNAL_MAIL_STEP_PAGE: &str = "/external-auth/confirm-email";
 /// The app page where a signed-in account links a pending sign-in.
 const EXTERNAL_LINK_PAGE: &str = "/external-auth/link";
 
@@ -216,15 +217,13 @@ pub async fn start_login(
         body.return_path.as_deref(),
     )
     .await?;
-    let secure = state.get_ref().runtime_config().auth().cookie_secure;
-    Ok(HttpResponse::Ok()
-        .cookie_0_18(build_external_sign_in_cookie(
-            &started.browser_secret,
-            secure,
-        ))
-        .json(ApiResponse::ok(external::ExternalAuthStartLoginResponse {
-            authorization_url: started.authorization_url,
-        })))
+    Ok(
+        with_cookies(state.get_ref(), &req, HttpResponse::Ok(), &started.cookies)?.json(
+            ApiResponse::ok(external::ExternalAuthStartLoginResponse {
+                authorization_url: started.answer.authorization_url,
+            }),
+        ),
+    )
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -263,37 +262,41 @@ pub async fn finish_login(
         error: query.error.clone(),
         error_description: query.error_description.clone(),
     };
-    let cookies = browser_cookies(state.get_ref(), &req);
-    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
-    let outcome = match external::finish_login(
+    let cookies = FlowCookies::of(state.get_ref(), &req)?;
+    let finished = match external::finish_login(
         state.get_ref(),
         &req,
         kind,
         &provider,
         &query,
-        BrowserProofs::new(&proofs),
+        cookies.read(),
     )
     .await
     {
-        Ok(outcome) => outcome,
+        Ok(finished) => finished,
         Err(error) => return Ok(error_redirect(state.get_ref(), &error)),
     };
-    match outcome {
-        external::ExternalCallbackOutcome::SignedIn {
+    let mut cleared = finished.cookies;
+    let location = match finished.answer {
+        Ok(external::ExternalCallbackOutcome::SignedIn {
             session,
             return_path,
-        } => signed_in_redirect(state.get_ref(), session, &return_path),
-        external::ExternalCallbackOutcome::SignInToLink { pending } => Ok(page_redirect(
-            state.get_ref(),
-            EXTERNAL_LINK_PAGE,
-            pending.as_str(),
-        )),
-        external::ExternalCallbackOutcome::VerificationRequired { pending } => Ok(page_redirect(
-            state.get_ref(),
-            EXTERNAL_MAIL_STEP_PAGE,
-            pending.as_str(),
-        )),
-    }
+        }) => {
+            let location = signed_in_location(state.get_ref(), &session, &return_path);
+            cleared.splice(0..0, session.cookies().iter().cloned());
+            location
+        }
+        Ok(external::ExternalCallbackOutcome::SignInToLink { pending }) => {
+            page_location(state.get_ref(), EXTERNAL_LINK_PAGE, pending.as_str())
+        }
+        Ok(external::ExternalCallbackOutcome::VerificationRequired { pending }) => {
+            page_location(state.get_ref(), EXTERNAL_MAIL_STEP_PAGE, pending.as_str())
+        }
+        Err(error) => error_location(state.get_ref(), &error),
+    };
+    let mut builder = HttpResponse::Found();
+    builder.append_header((header::LOCATION, location));
+    Ok(with_cookies(state.get_ref(), &req, builder, &cleared)?.finish())
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -315,22 +318,22 @@ pub async fn start_email_verification(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthMailStepRequest>,
 ) -> Result<HttpResponse> {
-    csrf::ensure_request_source_allowed(
-        &req,
-        state.get_ref().runtime_config(),
-        RequestSourceMode::Required,
-    )?;
-    let cookies = browser_cookies(state.get_ref(), &req);
-    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
-    external::request_mail_step(
+    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    let cookies = FlowCookies::of(state.get_ref(), &req)?;
+    let requested = external::request_mail_step(
         state.get_ref(),
         &req,
         &body.pending,
         &body.email,
-        BrowserProofs::new(&proofs),
+        cookies.read(),
     )
     .await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
+    respond(
+        state.get_ref(),
+        &req,
+        requested.answer.map(|()| ApiResponse::<()>::ok_empty()),
+        &requested.cookies,
+    )
 }
 
 #[derive(Debug, Serialize)]
@@ -381,32 +384,29 @@ pub async fn confirm_email_verification(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthMailStepConfirmRequest>,
 ) -> Result<HttpResponse> {
-    csrf::ensure_request_source_allowed(
-        &req,
-        state.get_ref().runtime_config(),
-        RequestSourceMode::Required,
-    )?;
-    let cookies = browser_cookies(state.get_ref(), &req);
-    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
-    let outcome = external::confirm_mail_step(
+    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    let cookies = FlowCookies::of(state.get_ref(), &req)?;
+    let confirmed = external::confirm_mail_step(
         state.get_ref(),
         &req,
         &body.pending,
         &body.token,
-        BrowserProofs::new(&proofs),
+        cookies.read(),
     )
     .await?;
+    let mut cleared = confirmed.cookies;
     let answer = |status| ExternalMailStepConfirmResponse {
         status,
         expires_in: None,
         return_path: None,
     };
-    match outcome {
+    let body = confirmed.answer.map(|outcome| match outcome {
         external::MailStepOutcome::SignedIn {
             session,
             return_path,
         } => {
-            let status = match session.status {
+            let response = session.response();
+            let status = match response.status {
                 local::AuthTokenStatus::Authenticated => ExternalMailStepStatus::Authenticated,
                 local::AuthTokenStatus::PasswordChangeRequired => {
                     ExternalMailStepStatus::PasswordChangeRequired
@@ -415,24 +415,19 @@ pub async fn confirm_email_verification(
                     ExternalMailStepStatus::AccessReviewRequired
                 }
             };
-            let expires_in = Some(session.expires_in);
-            super::authenticated_response_with_body(
-                state.get_ref(),
-                session,
-                ExternalMailStepConfirmResponse {
-                    status,
-                    expires_in,
-                    return_path: Some(return_path),
-                },
-            )
+            cleared.splice(0..0, session.cookies().iter().cloned());
+            ExternalMailStepConfirmResponse {
+                status,
+                expires_in: Some(response.expires_in),
+                return_path: Some(return_path),
+            }
         }
-        external::MailStepOutcome::SignInToLink => Ok(HttpResponse::Ok().json(ApiResponse::ok(
-            answer(ExternalMailStepStatus::SignInToLink),
-        ))),
-        external::MailStepOutcome::PasteInStartingWindow => Ok(HttpResponse::Ok().json(
-            ApiResponse::ok(answer(ExternalMailStepStatus::PasteInStartingWindow)),
-        )),
-    }
+        external::MailStepOutcome::SignInToLink => answer(ExternalMailStepStatus::SignInToLink),
+        external::MailStepOutcome::PasteInStartingWindow => {
+            answer(ExternalMailStepStatus::PasteInStartingWindow)
+        }
+    });
+    respond(state.get_ref(), &req, body.map(ApiResponse::ok), &cleared)
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -456,15 +451,9 @@ pub async fn describe_link(
     query: web::Query<external::ExternalAuthPendingSignInQuery>,
 ) -> Result<HttpResponse> {
     let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
-    let cookies = browser_cookies(state.get_ref(), &req);
-    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
-    let description = external::describe_link(
-        state.get_ref(),
-        &proof,
-        &query.pending,
-        BrowserProofs::new(&proofs),
-    )
-    .await?;
+    let cookies = FlowCookies::of(state.get_ref(), &req)?;
+    let description =
+        external::describe_link(state.get_ref(), &proof, &query.pending, cookies.read()).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(description)))
 }
 
@@ -498,19 +487,20 @@ pub async fn complete_link(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthPendingSignInRequest>,
 ) -> Result<HttpResponse> {
+    // The session's own check (source and CSRF for a cookie request) runs here.
     let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
-    super::ensure_cookie_write_allowed(state.get_ref(), &req)?;
-    let cookies = browser_cookies(state.get_ref(), &req);
-    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
-    let status = external::complete_link(
+    let cookies = FlowCookies::of(state.get_ref(), &req)?;
+    let completed =
+        external::complete_link(state.get_ref(), &req, &proof, &body.pending, cookies.read())
+            .await?;
+    respond(
         state.get_ref(),
         &req,
-        &proof,
-        &body.pending,
-        BrowserProofs::new(&proofs),
+        completed
+            .answer
+            .map(|status| ApiResponse::ok(ExternalLinkResponse { status })),
+        &completed.cookies,
     )
-    .await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(ExternalLinkResponse { status })))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -531,15 +521,15 @@ pub async fn decline_link(
     req: HttpRequest,
     body: web::Json<external::ExternalAuthPendingSignInRequest>,
 ) -> Result<HttpResponse> {
-    csrf::ensure_request_source_allowed(
+    super::ensure_trusted_source(state.get_ref(), &req, RequestSourceMode::Required)?;
+    let cookies = FlowCookies::of(state.get_ref(), &req)?;
+    let declined = external::decline_link(state.get_ref(), &body.pending, cookies.read()).await?;
+    respond(
+        state.get_ref(),
         &req,
-        state.get_ref().runtime_config(),
-        RequestSourceMode::Required,
-    )?;
-    let cookies = browser_cookies(state.get_ref(), &req);
-    let proofs = cookies.iter().map(String::as_str).collect::<Vec<_>>();
-    external::decline_link(state.get_ref(), &body.pending, BrowserProofs::new(&proofs)).await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
+        declined.answer.map(|()| ApiResponse::<()>::ok_empty()),
+        &declined.cookies,
+    )
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -596,7 +586,7 @@ pub async fn delete_link(
 ) -> Result<HttpResponse> {
     let id = path.into_inner();
     let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
-    if !external::delete_link(state.get_ref(), &proof, id).await? {
+    if let Unlink::NotLinked = external::delete_link(state.get_ref(), &proof, id).await? {
         return Err(AsterError::record_not_found(format!(
             "external auth identity link #{id}"
         )));
@@ -604,13 +594,64 @@ pub async fn delete_link(
     Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
 }
 
-/// The external sign-in cookies the request carries.
-fn browser_cookies(state: &AppState, req: &HttpRequest) -> Vec<String> {
-    external_sign_in_cookie_values(req, state.runtime_config().auth().cookie_secure)
+/// A request's Forge cookies, as the external sign-in's steps read them: with the request's own
+/// transport (its scheme and the configured public origins decide the `__Host-` names).
+struct FlowCookies<'r> {
+    headers: BrowserHeaders<'r>,
+    transport: CookieTransport,
 }
 
-/// Back to the login page with the error's code (none for a server error).
+impl<'r> FlowCookies<'r> {
+    /// The cookies of `req`.
+    ///
+    /// # Errors
+    ///
+    /// An internal error without the request's origin (the client-address middleware is
+    /// missing).
+    fn of(state: &AppState, req: &'r HttpRequest) -> Result<Self> {
+        let headers = BrowserHeaders::of(req)?;
+        let transport = state
+            .accounts()
+            .browser(state.runtime_config())
+            .transport(&headers.request());
+        Ok(Self { headers, transport })
+    }
+
+    /// The request's `Cookie` headers, as Forge's flows read them.
+    fn read(&self) -> CookieHeaders<'_> {
+        CookieHeaders::new(self.headers.request().cookie_headers, self.transport)
+    }
+}
+
+/// `body`'s `200`, or the error's own answer, with `cookies` set or cleared either way: a
+/// refused step still clears what Forge cleared.
+fn respond<T: Serialize>(
+    state: &AppState,
+    req: &HttpRequest,
+    body: Result<ApiResponse<T>>,
+    cookies: &[CookieIntent],
+) -> Result<HttpResponse> {
+    match body {
+        Ok(body) => Ok(with_cookies(state, req, HttpResponse::Ok(), cookies)?.json(body)),
+        Err(error) => {
+            let refused = error.error_response();
+            let mut builder = HttpResponse::build(refused.status());
+            for (name, value) in refused.headers() {
+                builder.append_header((name.clone(), value.clone()));
+            }
+            Ok(with_cookies(state, req, builder, cookies)?.body(refused.into_body()))
+        }
+    }
+}
+
+/// Back to the login page with the error, as a redirect without cookies (the sign-in never read
+/// any).
 fn error_redirect(state: &AppState, error: &AsterError) -> HttpResponse {
+    found(error_location(state, error))
+}
+
+/// The login page with the error's code (none for a server error).
+fn error_location(state: &AppState, error: &AsterError) -> String {
     tracing::warn!(error = %error, "external auth callback failed");
     let path = if error.status_code().is_server_error() {
         app_path("/login?external_auth=error")
@@ -621,39 +662,32 @@ fn error_redirect(state: &AppState, error: &AsterError) -> HttpResponse {
             error.api_error_code().as_str()
         )
     };
-    found(site_url::public_app_url_or_path(
-        state.runtime_config(),
-        &path,
-    ))
+    site_url::public_app_url_or_path(state.runtime_config(), &path)
 }
 
-/// To an app page of the pending sign-in `pending` (the mail step, the link page).
-fn page_redirect(state: &AppState, page: &str, pending: &str) -> HttpResponse {
+/// An app page of the pending sign-in `pending` (the mail step, the link page).
+fn page_location(state: &AppState, page: &str, pending: &str) -> String {
     let path = app_path(&format!("{page}?pending={}", urlencoding::encode(pending)));
-    found(site_url::public_app_url_or_path(
-        state.runtime_config(),
-        &path,
-    ))
+    site_url::public_app_url_or_path(state.runtime_config(), &path)
 }
 
-/// Signed in: the session cookies, and on to `return_path`, or first to the access review or the
-/// forced password change the session is restricted to.
-fn signed_in_redirect(
+/// Signed in: on to `return_path`, or first to the access review or the forced password change
+/// the session is restricted to.
+fn signed_in_location(
     state: &AppState,
-    session: local::AuthTokenBundle,
+    session: &local::PanelSession,
     return_path: &str,
-) -> Result<HttpResponse> {
-    let restricted = match session.status {
+) -> String {
+    let restricted = match session.response().status {
         local::AuthTokenStatus::Authenticated => None,
         local::AuthTokenStatus::PasswordChangeRequired => Some(app_path("/force-password-change")),
         local::AuthTokenStatus::AccessReviewRequired => Some(app_path("/access-review")),
     };
     let path = restricted.as_deref().unwrap_or(return_path);
-    let location = add_auth_redirect_status(
+    add_auth_redirect_status(
         site_url::public_app_url_or_path(state.runtime_config(), path),
         AUTH_REDIRECT_LOGIN_SUCCESS,
-    );
-    super::authenticated_redirect_response(state, session, location)
+    )
 }
 
 fn found(location: String) -> HttpResponse {

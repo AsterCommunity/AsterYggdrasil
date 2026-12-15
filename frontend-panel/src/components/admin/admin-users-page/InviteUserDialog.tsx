@@ -10,10 +10,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ADMIN_CONTROL_HEIGHT_CLASS } from "@/lib/constants";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type {
 	AdminUserInvitationInfo,
 	CreateUserInvitationRequest,
@@ -25,7 +25,6 @@ interface InviteUserDialogProps {
 	form: CreateUserInvitationRequest;
 	inviting: boolean;
 	open: boolean;
-	onCopyLink: (value: string) => void;
 	onFieldChange: (value: string) => void;
 	onOpenChange: (open: boolean) => void;
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -37,13 +36,16 @@ export function InviteUserDialog({
 	form,
 	inviting,
 	open,
-	onCopyLink,
 	onFieldChange,
 	onOpenChange,
 	onSubmit,
 }: InviteUserDialogProps) {
 	const { t } = useTranslation();
-	const invitationUrl = createdInvitation?.invitation_url?.trim() ?? "";
+	// An invitation is only a mailed link: without mail delivery and a public site URL the
+	// server refuses it.
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
+	);
 	const emailErrorId = "invite-user-email-error";
 
 	function handleOpenChange(nextOpen: boolean) {
@@ -83,39 +85,21 @@ export function InviteUserDialog({
 							</p>
 						) : null}
 					</div>
+					{mailLinksAvailable ? null : (
+						<p className="text-sm text-muted-foreground">
+							{t("admin.users.inviteNeedsMail")}
+						</p>
+					)}
 					{createdInvitation ? (
-						<div className="space-y-2 rounded-lg border border-border/70 bg-muted/25 p-3">
-							<div className="flex items-center justify-between gap-3">
-								<p className="text-sm font-medium">
-									{t("admin.users.invitationCreated")}
-								</p>
-								{createdInvitation.mail_queued ? (
-									<span className="text-xs text-muted-foreground">
-										{t("admin.users.invitationMailQueued")}
-									</span>
-								) : null}
-							</div>
-							{invitationUrl ? (
-								<div className="flex min-w-0 items-center gap-2">
-									<Input
-										readOnly
-										value={invitationUrl}
-										className="h-9 min-w-0 font-mono text-xs"
-										onFocus={(event) => event.target.select()}
-									/>
-									<Button
-										type="button"
-										variant="outline"
-										size="icon"
-										className="size-9 shrink-0"
-										onClick={() => onCopyLink(invitationUrl)}
-										aria-label={t("admin.users.copyInvitationLink")}
-										title={t("admin.users.copyInvitationLink")}
-									>
-										<Icon name="Copy" className="size-4" />
-									</Button>
-								</div>
-							) : null}
+						<div className="space-y-1 rounded-lg border border-border/70 bg-muted/25 p-3">
+							<p className="text-sm font-medium">
+								{t("admin.users.invitationCreated")}
+							</p>
+							<p className="text-xs text-muted-foreground">
+								{t("admin.users.invitationMailed", {
+									email: createdInvitation.email ?? form.email,
+								})}
+							</p>
 						</div>
 					) : null}
 					<DialogFooter>
@@ -131,6 +115,7 @@ export function InviteUserDialog({
 							type="submit"
 							loading={inviting}
 							icon="EnvelopeSimple"
+							disabled={!mailLinksAvailable}
 						>
 							{t("admin.users.sendInvitation")}
 						</LoadingButton>

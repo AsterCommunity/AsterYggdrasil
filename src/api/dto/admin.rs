@@ -13,6 +13,7 @@ use crate::services::auth::external::{
     UpdateExternalAuthProviderInput,
 };
 use crate::services::ops::config::ConfigActionType;
+use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
@@ -21,9 +22,9 @@ use aster_forge_config::system::ConfigValue;
 use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
-    external_auth::ExternalAuthProviderOptions, permission::PermissionId, task::BackgroundTaskKind,
-    task::BackgroundTaskStatus, user::UserBanStatus, user::UserRole, user::UserStatus,
-    yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardServerSortBy,
+    external_auth::ExternalAuthProviderOptions, permission::PermissionId, user::UserBanStatus,
+    user::UserRole, user::UserStatus, yggdrasil::YggdrasilSessionForwardEndpointKind,
+    yggdrasil::YggdrasilSessionForwardServerSortBy,
 };
 
 /// Admin request body for setting a runtime config value.
@@ -70,8 +71,7 @@ pub struct RemovedCountResponse {
     pub removed: u64,
 }
 
-/// Cursor query for the admin background task list, ordered by update time
-/// with id as tie breaker.
+/// Cursor query for the admin background task list, newest first.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(
     all(debug_assertions, feature = "openapi"),
@@ -82,9 +82,7 @@ pub struct AdminTaskListQuery {
     pub kind: Option<BackgroundTaskKind>,
     /// Optional task status filter.
     pub status: Option<BackgroundTaskStatus>,
-    /// Cursor: update timestamp of the last item on the previous page.
-    pub after_updated_at: Option<DateTime<Utc>>,
-    /// Cursor: id of the last item, used as a stable tie breaker.
+    /// Cursor: id of the last item on the previous page.
     pub after_id: Option<i64>,
 }
 
@@ -270,7 +268,6 @@ pub struct UpdateAdminUserReq {
     pub email: Option<String>,
     /// Replacement password; changing it invalidates the user's existing
     /// sessions.
-    #[validate(custom(function = "crate::api::dto::validation::validate_optional_auth_password"))]
     pub password: Option<String>,
     /// New role when provided.
     pub role: Option<UserRole>,
@@ -278,9 +275,9 @@ pub struct UpdateAdminUserReq {
     pub operator_scopes: Option<Vec<PermissionId>>,
     /// New account status when provided.
     pub status: Option<UserStatus>,
-    /// `true` requires a password change at the next sign-in. `false` is refused with
-    /// `auth.password_change_waiver_unsupported` and nothing in the request is applied: a
-    /// required change clears only when the user sets a new password.
+    /// `true` requires a password change at the next sign-in; `false` clears a required one
+    /// (with a new password, that password signs in without the change). Either ends every
+    /// session when it changes something.
     pub must_change_password: Option<bool>,
     /// `true` activates an account awaiting activation without its mail (the address becomes
     /// assumed); any other account is left as it is.

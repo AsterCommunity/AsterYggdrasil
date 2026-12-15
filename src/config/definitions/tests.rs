@@ -5,9 +5,9 @@ use aster_forge_config::testing::assert_setting_round_trips;
 use super::*;
 use crate::config::audit::AUDIT_LOG_RECORDED_ACTIONS;
 use crate::config::auth_runtime::{
-    AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_CAPTCHA_PRESET, AUTH_COOKIE_SECURE,
-    AUTH_LOCAL_EMAIL_ALLOWLIST, AUTH_REGISTER_ACTIVATION_ENABLED,
-    AUTH_REGISTER_ACTIVATION_TTL_SECS, AUTH_USER_INVITATION_TTL_SECS,
+    AUTH_ACCESS_TOKEN_TTL_SECS, AUTH_CAPTCHA_PRESET, AUTH_LOCAL_EMAIL_ALLOWLIST,
+    AUTH_REGISTER_ACTIVATION_ENABLED, AUTH_REGISTER_ACTIVATION_TTL_SECS,
+    AUTH_USER_INVITATION_TTL_SECS,
 };
 use crate::config::branding::{BRANDING_FAVICON_URL, BRANDING_TITLE};
 use crate::config::cors::CORS_ALLOWED_ORIGINS;
@@ -40,10 +40,11 @@ fn deprecated_keys_are_not_registered() {
 
 /// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106
 /// rows), so each stored row stays readable under its key; the address-in-use and the
-/// sign-in-method-added mails add two each.
+/// sign-in-method-added mails add two each, and the retired cookie switch
+/// (`auth_cookie_secure`, now deleted at startup) goes.
 #[test]
 fn every_earlier_key_is_still_declared() {
-    assert_eq!(CONFIG_REGISTRY.definitions().len(), 110);
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 109);
     for key in [
         "public_site_url",
         "branding_title",
@@ -84,7 +85,6 @@ fn the_seeded_defaults_keep_their_stored_form() {
         (PUBLIC_SITE_URL.key(), "[]"),
         (BRANDING_TITLE.key(), "AsterYggdrasil"),
         (BRANDING_FAVICON_URL.key(), "/favicon.svg"),
-        (AUTH_COOKIE_SECURE.key(), "true"),
         (AUTH_REGISTER_ACTIVATION_ENABLED.key(), "false"),
         (AUTH_ACCESS_TOKEN_TTL_SECS.key(), "900"),
         (AUTH_USER_INVITATION_TTL_SECS.key(), "604800"),
@@ -152,13 +152,13 @@ fn the_product_setting_types_round_trip() {
 }
 
 #[test]
-fn registration_window_is_restart_only_with_forge_bounds() {
-    use aster_forge_auth::accounts::RegistrationWindow;
+fn registration_window_reloads_with_forge_bounds() {
+    use aster_forge_auth::flows::RegistrationWindow;
     let definition = CONFIG_REGISTRY
         .definitions()
         .find(|definition| definition.key() == AUTH_REGISTER_ACTIVATION_TTL_SECS.key())
         .unwrap();
-    assert!(definition.requires_restart());
+    assert!(!definition.requires_restart());
     assert!(RegistrationWindow::try_from(599_u64).is_err());
     assert!(RegistrationWindow::try_from(600_u64).is_ok());
     assert!(RegistrationWindow::try_from(2_592_001_u64).is_err());

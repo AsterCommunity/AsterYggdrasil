@@ -24,9 +24,10 @@ use aster_yggdrasil_model::types::{
 };
 
 pub use link_page::{
-    ExternalLinkDescription, ExternalLinkStatus, complete_link, decline_link, describe_link,
+    ExternalLinkAddress, ExternalLinkDescription, ExternalLinkStatus, complete_link, decline_link,
+    describe_link,
 };
-pub use links::{cleanup_expired_flows, delete_link, list_links_paginated};
+pub use links::{delete_link, list_links_paginated};
 pub use mail_step::{MailStepOutcome, confirm_mail_step, request_mail_step};
 pub use normalize::callback_redirect_uri;
 pub use provider_config::{driver_config, provider_policy};
@@ -36,7 +37,7 @@ pub use providers::{
     list_public_providers_by_kind_paginated, list_public_providers_paginated, test_provider,
     test_provider_params, update_provider,
 };
-pub use sign_in::{ExternalCallbackOutcome, ExternalLoginStarted, finish_login, start_login};
+pub use sign_in::{ExternalCallbackOutcome, finish_login, start_login};
 
 const DEFAULT_SCOPES: &str = "openid email profile";
 const REDACTED_SECRET: &str = "***REDACTED***";

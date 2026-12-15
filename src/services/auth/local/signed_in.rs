@@ -1,8 +1,11 @@
-//! The signed-in user of a panel request: the live session Forge finds for its access token
-//! (`Sessions::live`: the session row and its account, read by key, so a revoked or ended session
-//! or a disabled account stops at its next request), with Yggdrasil's profile row.
+//! The signed-in user of a panel request: the live session Forge's browser transport finds for
+//! its access cookie or bearer token (`BrowserSessions::authenticate`: the session row and its
+//! account, read by key, so a revoked or ended session or a disabled account stops at its next
+//! request; with the cookie, an unsafe request must also pass the source and CSRF checks), with
+//! Yggdrasil's profile row.
 
 use actix_web::HttpRequest;
+use aster_forge_auth::browser::BrowserAuth;
 use aster_forge_auth::sessions::{LiveRequest, SessionProof};
 
 use aster_forge_auth::tokens::Restriction;
@@ -11,7 +14,7 @@ use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
-use crate::services::auth::request::access_token;
+use crate::services::auth::request::{BrowserHeaders, refusal_error};
 use crate::services::user::account::AccountUser;
 
 /// A request's signed-in user and its live session.
@@ -90,18 +93,21 @@ pub async fn current_user<S: SharedRuntimeState>(
 ///
 /// # Errors
 ///
-/// [`AsterError::auth_token_invalid`] without a live session; the database error.
+/// [`AsterError::auth_token_invalid`] without a live session, the CSRF and forbidden answers of
+/// a cookie request that failed the source or CSRF check; the database error.
 pub async fn current_session<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
 ) -> Result<SignedInUser> {
-    let token = access_token(req).ok_or_else(|| AsterError::auth_token_invalid("missing token"))?;
-    let live = state
-        .accounts()
-        .sessions()
-        .live(&token)
-        .await?
-        .ok_or_else(|| AsterError::auth_token_invalid("the session is not live"))?;
+    let headers = BrowserHeaders::of(req)?;
+    let browser = state.accounts().browser(state.runtime_config());
+    let live = match browser.authenticate(&headers.request()).await? {
+        BrowserAuth::Cookie(live) | BrowserAuth::Bearer(live) => live,
+        BrowserAuth::Anonymous => {
+            return Err(AsterError::auth_token_invalid("no live session"));
+        }
+        BrowserAuth::Refused(refusal) => return Err(refusal_error(refusal)),
+    };
     let account = live.account().clone();
     let profile = account_profile_repo::find_by_id(state.writer_db(), account.id().get())
         .await?

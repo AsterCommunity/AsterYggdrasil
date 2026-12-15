@@ -1,6 +1,5 @@
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::external::store::ProviderId;
-use aster_forge_auth::stage::{Identity, Provider};
 use aster_forge_db::transaction::with_transaction;
 use chrono::Utc;
 use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, IntoActiveModel, TryIntoModel as _};
@@ -13,8 +12,11 @@ use aster_forge_api::{CursorPage, NullablePatch, StringIdCursor};
 use aster_forge_external_auth::provider::microsoft::{
     normalize_microsoft_tenant_input, normalize_microsoft_tenant_or_issuer_url,
 };
+use aster_forge_external_auth::provider::normalize::{
+    self as forge_normalize, EndpointRequirement,
+};
 use aster_forge_external_auth::provider::{
-    ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, default_registry,
+    ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, ProviderEndpoint, default_registry,
 };
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::{
@@ -24,12 +26,10 @@ use aster_yggdrasil_model::types::{
     external_auth::serialize_external_auth_provider_options,
 };
 
-use super::REDACTED_SECRET;
 use super::normalize::{SecretChange, secret_change};
 use super::normalize::{
-    normalize_allowed_domains, normalize_icon_url_input, normalize_issuer_url_input,
-    normalize_manual_endpoint_input, normalize_optional_claim, normalize_required,
-    normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
+    normalize_allowed_domains, normalize_icon_url_input, normalize_optional_claim,
+    normalize_required, normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
     parse_allowed_domains,
 };
 use super::provider_config::{driver_config, stored_options, trusted_tenant};
@@ -38,6 +38,7 @@ use super::{
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
     ExternalAuthProviderTestResult, ExternalAuthPublicProvider, UpdateExternalAuthProviderInput,
 };
+use super::{EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
 
 fn descriptor_to_info(descriptor: ExternalAuthProviderDescriptor) -> ExternalAuthProviderKindInfo {
     ExternalAuthProviderKindInfo {
@@ -203,26 +204,26 @@ fn external_auth_provider_config_from_test_params(
         issuer_url: normalize_provider_issuer_url_input(
             input.provider_kind,
             input.issuer_url,
-            descriptor.issuer_url_required,
+            descriptor.requirement(ProviderEndpoint::Issuer),
             true,
         )?,
-        authorization_url: normalize_manual_endpoint_input(
+        authorization_url: forge_normalize::normalize_manual_endpoint_input(
             input.authorization_url,
             "authorization_url",
-            descriptor.authorization_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Authorization),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?,
-        token_url: normalize_manual_endpoint_input(
+        token_url: forge_normalize::normalize_manual_endpoint_input(
             input.token_url,
             "token_url",
-            descriptor.token_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Token),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?,
-        userinfo_url: normalize_manual_endpoint_input(
+        userinfo_url: forge_normalize::normalize_manual_endpoint_input(
             input.userinfo_url,
             "userinfo_url",
-            descriptor.userinfo_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Userinfo),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?,
         client_id: normalize_required(&input.client_id, "client_id", 512)?,
         client_secret: normalize_secret_create(input.client_secret),
@@ -268,12 +269,17 @@ fn map_driver_test_result(
 fn normalize_provider_issuer_url_input(
     provider_kind: ExternalAuthProviderKind,
     value: Option<String>,
-    required: bool,
+    requirement: EndpointRequirement,
     allow_test_override: bool,
 ) -> Result<Option<String>> {
     match provider_kind {
         ExternalAuthProviderKind::Oidc | ExternalAuthProviderKind::GenericOAuth2 => {
-            normalize_issuer_url_input(value, required)
+            forge_normalize::normalize_issuer_url_input(
+                value,
+                requirement,
+                EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN,
+            )
+            .map_err(AsterError::from)
         }
         ExternalAuthProviderKind::Microsoft if allow_test_override => {
             Ok(normalize_microsoft_tenant_or_issuer_url(value)?)
@@ -284,7 +290,12 @@ fn normalize_provider_issuer_url_input(
             "Use options.microsoft.tenant for Microsoft providers",
         ),
         ExternalAuthProviderKind::Google if allow_test_override => {
-            normalize_issuer_url_input(value, false)
+            forge_normalize::normalize_issuer_url_input(
+                value,
+                EndpointRequirement::Optional,
+                EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN,
+            )
+            .map_err(AsterError::from)
         }
         ExternalAuthProviderKind::GitHub
         | ExternalAuthProviderKind::Google
@@ -385,13 +396,12 @@ pub async fn list_public_providers(
 }
 
 /// Cursor-paginated variant of [`list_public_providers`], ordered by
-/// `(display_name, id)`; `limit` is clamped to 1..=100.
+/// `(display_name, id)`; the repository clamps `limit` to 1..=100.
 pub async fn list_public_providers_paginated(
     state: &impl SharedRuntimeState,
     limit: u64,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<ExternalAuthPublicProvider, StringIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = external_auth_provider_repo::find_enabled_cursor(
         state.writer_db(),
         limit,
@@ -399,9 +409,13 @@ pub async fn list_public_providers_paginated(
         default_registry().supported_kinds().map(Into::into),
     )
     .await?;
-    let next_cursor = provider_next_cursor(&page.items, page.has_more);
     let items = page.items.into_iter().map(provider_to_public).collect();
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Lists enabled public providers restricted to one kind (e.g. only OIDC).
@@ -420,14 +434,13 @@ pub async fn list_public_providers_by_kind(
 }
 
 /// Cursor-paginated variant of [`list_public_providers_by_kind`], ordered by
-/// `(display_name, id)`; `limit` is clamped to 1..=100.
+/// `(display_name, id)`; the repository clamps `limit` to 1..=100.
 pub async fn list_public_providers_by_kind_paginated(
     state: &impl SharedRuntimeState,
     provider_kind: ExternalAuthProviderKind,
     limit: u64,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<ExternalAuthPublicProvider, StringIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = external_auth_provider_repo::find_enabled_by_kind_cursor(
         state.writer_db(),
         provider_kind,
@@ -435,14 +448,18 @@ pub async fn list_public_providers_by_kind_paginated(
         after,
     )
     .await?;
-    let next_cursor = provider_next_cursor(&page.items, page.has_more);
     let items = page
         .items
         .into_iter()
         .filter(|provider| default_registry().contains(provider.provider_kind.into()))
         .map(provider_to_public)
         .collect();
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Cursor-paginated admin listing of every configured provider, including
@@ -453,7 +470,6 @@ pub async fn list_admin_providers(
     limit: u64,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<AdminExternalAuthProviderInfo, StringIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = external_auth_provider_repo::find_cursor(
         state.writer_db(),
         limit,
@@ -461,26 +477,17 @@ pub async fn list_admin_providers(
         default_registry().supported_kinds().map(Into::into),
     )
     .await?;
-    let next_cursor = provider_next_cursor(&page.items, page.has_more);
     let items = page
         .items
         .into_iter()
         .map(provider_to_admin)
         .collect::<Result<Vec<_>>>()?;
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
-}
-
-fn provider_next_cursor(
-    providers: &[external_auth_provider::Model],
-    has_more: bool,
-) -> Option<StringIdCursor> {
-    if !has_more {
-        return None;
-    }
-    providers.last().map(|provider| StringIdCursor {
-        value: provider.display_name.clone(),
-        id: provider.id,
-    })
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Returns capability metadata for every provider kind registered in the
@@ -539,26 +546,26 @@ pub async fn create_provider(
     let issuer_url = normalize_provider_issuer_url_input(
         provider_kind,
         legacy_issuer_url,
-        descriptor.issuer_url_required,
+        descriptor.requirement(ProviderEndpoint::Issuer),
         false,
     )?;
-    let authorization_url = normalize_manual_endpoint_input(
+    let authorization_url = forge_normalize::normalize_manual_endpoint_input(
         input.authorization_url,
         "authorization_url",
-        descriptor.authorization_url_required,
-        descriptor.manual_endpoint_configuration_supported,
+        descriptor.requirement(ProviderEndpoint::Authorization),
+        EXTERNAL_AUTH_URL_MAX_LEN,
     )?;
-    let token_url = normalize_manual_endpoint_input(
+    let token_url = forge_normalize::normalize_manual_endpoint_input(
         input.token_url,
         "token_url",
-        descriptor.token_url_required,
-        descriptor.manual_endpoint_configuration_supported,
+        descriptor.requirement(ProviderEndpoint::Token),
+        EXTERNAL_AUTH_URL_MAX_LEN,
     )?;
-    let userinfo_url = normalize_manual_endpoint_input(
+    let userinfo_url = forge_normalize::normalize_manual_endpoint_input(
         input.userinfo_url,
         "userinfo_url",
-        descriptor.userinfo_url_required,
-        descriptor.manual_endpoint_configuration_supported,
+        descriptor.requirement(ProviderEndpoint::Userinfo),
+        EXTERNAL_AUTH_URL_MAX_LEN,
     )?;
     let client_id = normalize_required(&input.client_id, "client_id", 512)?;
     let scopes = normalize_scopes_with_default(
@@ -687,7 +694,7 @@ pub async fn update_provider(
         active.issuer_url = Set(normalize_provider_issuer_url_input(
             existing.provider_kind,
             issuer_url,
-            descriptor.issuer_url_required,
+            descriptor.requirement(ProviderEndpoint::Issuer),
             false,
         )?);
     }
@@ -699,27 +706,27 @@ pub async fn update_provider(
         }
     }
     if let Some(authorization_url) = input.authorization_url.and_then(nullable_patch_to_update) {
-        active.authorization_url = Set(normalize_manual_endpoint_input(
+        active.authorization_url = Set(forge_normalize::normalize_manual_endpoint_input(
             authorization_url,
             "authorization_url",
-            descriptor.authorization_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Authorization),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
     if let Some(token_url) = input.token_url.and_then(nullable_patch_to_update) {
-        active.token_url = Set(normalize_manual_endpoint_input(
+        active.token_url = Set(forge_normalize::normalize_manual_endpoint_input(
             token_url,
             "token_url",
-            descriptor.token_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Token),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
     if let Some(userinfo_url) = input.userinfo_url.and_then(nullable_patch_to_update) {
-        active.userinfo_url = Set(normalize_manual_endpoint_input(
+        active.userinfo_url = Set(forge_normalize::normalize_manual_endpoint_input(
             userinfo_url,
             "userinfo_url",
-            descriptor.userinfo_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Userinfo),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
     if let Some(client_id) = input.client_id {
@@ -803,22 +810,24 @@ pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result
             "external auth provider #{id}"
         )));
     }
-    let identities = state.accounts().external_identities();
-    with_transaction(
+    let external = state.accounts().external();
+    // Forge deletes the provider's row through the hook first, then its identities, the order a
+    // sign-in through it takes them: the two never miss each other.
+    let found = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<()> {
-            // The provider's row at its stage of the lock order, then the identities after it, as
-            // a sign-in through it takes them: the two never miss each other.
-            let auth = auth.advance::<Provider>();
-            external_auth_provider_repo::delete(&auth.transaction(), id).await?;
-            let auth = auth.advance::<Identity>();
-            identities
-                .delete_for_provider_in(&auth, ProviderId::new(id))
-                .await?;
-            Ok(())
+        async |auth| -> Result<bool> {
+            Ok(external
+                .delete_provider_in(auth, ProviderId::new(id))
+                .await?)
         },
     )
-    .await
+    .await?;
+    if !found {
+        return Err(AsterError::record_not_found(format!(
+            "external auth provider #{id}"
+        )));
+    }
+    Ok(())
 }
 
 /// Runs the provider driver's connectivity test against the stored

@@ -11,6 +11,7 @@ import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { readLinkToken } from "@/lib/linkToken";
 import { accountPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { ApiError, formatUnknownError } from "@/services/http";
@@ -20,10 +21,6 @@ import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 /** What the page shows: the confirm button, or why the change did not happen. */
 type ConfirmState = "ready" | "link-not-valid" | "choose-another";
 
-function readToken(search: string) {
-	return new URLSearchParams(search).get("token")?.trim() ?? "";
-}
-
 /**
  * The page an email-change mail links to. The change is confirmed in a
  * signed-in session of the account (the route sits behind the sign-in gate),
@@ -31,11 +28,11 @@ function readToken(search: string) {
  */
 export default function EmailChangeConfirmPage() {
 	const { t } = useTranslation();
-	const { search } = useLocation();
+	const { hash } = useLocation();
 	const navigate = useNavigate();
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const refreshUser = useAuthStore((state) => state.refreshUser);
-	const token = readToken(search);
+	const token = readLinkToken(hash);
 	const [state, setState] = useState<ConfirmState>(
 		token.length > 0 ? "ready" : "link-not-valid",
 	);

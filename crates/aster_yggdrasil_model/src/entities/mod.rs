@@ -2,7 +2,6 @@
 
 pub mod account_profile;
 pub mod auth_session_extra;
-pub mod background_task;
 pub mod external_auth_provider;
 pub mod minecraft_profile;
 pub mod minecraft_profile_texture;
@@ -15,7 +14,6 @@ pub mod texture_blob;
 pub mod texture_library_round;
 pub mod user_ban;
 pub mod user_ban_event;
-pub mod user_invitation;
 pub mod user_operator_scope;
 pub mod wardrobe_item;
 pub mod yggdrasil_session_extra;

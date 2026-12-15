@@ -7,12 +7,10 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::entities::background_task;
+use aster_forge_tasks::{TaskEntry, TaskFilter, TaskStatus, TaskView};
+use aster_yggdrasil::services::ops::task::TexturePreview;
 use aster_yggdrasil::services::texture::{self};
-use aster_yggdrasil::types::task::BackgroundTaskStatus;
-use sea_orm::EntityTrait;
-
-const STEVE_HASH: &str = "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
+use common::STEVE_HASH;
 
 fn preview_url(state: &aster_yggdrasil::runtime::AppState, hash: &str) -> String {
     texture::current_texture_preview_url(
@@ -24,13 +22,23 @@ fn preview_url(state: &aster_yggdrasil::runtime::AppState, hash: &str) -> String
     .expect("steve hash must map to a preview url")
 }
 
-async fn pending_preview_tasks(
-    state: &aster_yggdrasil::runtime::AppState,
-) -> Vec<background_task::Model> {
-    background_task::Entity::find()
-        .all(state.writer_db())
+async fn pending_preview_tasks(state: &aster_yggdrasil::runtime::AppState) -> Vec<TaskView> {
+    state
+        .task_queue()
+        .list(&TaskFilter::default(), 100, None)
         .await
-        .expect("background task query should succeed")
+        .expect("the task list should read")
+        .items
+        .into_iter()
+        .map(|entry| match entry {
+            TaskEntry::Task(task) => task,
+            TaskEntry::Undecodable(id) => panic!("task {id} does not decode"),
+        })
+        .collect()
+}
+
+fn status(task: &TaskView) -> TaskStatus {
+    task.lifecycle().phase.status()
 }
 
 /// Serializes the cases below for the whole test lifetime.
@@ -66,11 +74,8 @@ async fn preview_cache_miss_enqueues_task_and_answers_202() {
 
     let tasks = pending_preview_tasks(&state).await;
     assert_eq!(tasks.len(), 1, "cache miss must enqueue exactly one task");
-    assert_eq!(
-        tasks[0].kind,
-        aster_yggdrasil::types::task::BackgroundTaskKind::TexturePreviewGenerate
-    );
-    assert_eq!(tasks[0].status, BackgroundTaskStatus::Pending);
+    assert!(tasks[0].is::<TexturePreview>());
+    assert_eq!(status(&tasks[0]), TaskStatus::Pending);
 
     // A second miss dedupes onto the active task instead of enqueueing again.
     let req = test::TestRequest::get().uri(&url).to_request();
@@ -94,18 +99,16 @@ async fn worker_dispatch_renders_and_the_next_request_is_200_immutable() {
     assert_eq!(resp.status(), 202);
 
     // Worker side: the queue consumer claims and executes the preview task.
-    let outcomes = common::run_pending_tasks_once(&state, 8)
-        .await
-        .expect("dispatch should run");
-    assert!(
-        !outcomes.is_empty(),
-        "the queued preview task must dispatch"
+    assert_eq!(
+        common::run_due_tasks(&state).await,
+        1,
+        "the queued preview task must run"
     );
     let tasks = pending_preview_tasks(&state).await;
     assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].status, BackgroundTaskStatus::Succeeded);
+    assert_eq!(status(&tasks[0]), TaskStatus::Succeeded);
     assert!(
-        tasks[0].result_json.is_some(),
+        tasks[0].output::<TexturePreview>().unwrap().is_some(),
         "the render must record its preview file name as the task result"
     );
 
@@ -166,17 +169,14 @@ async fn failed_generation_answers_404_instead_of_202() {
 
     let tasks = pending_preview_tasks(&state).await;
     assert_eq!(tasks.len(), 1);
-    use sea_orm::{ActiveModelTrait, Set, Unchanged};
-    let mut failed = background_task::ActiveModel {
-        id: Unchanged(tasks[0].id),
-        ..Default::default()
-    };
-    failed.status = Set(BackgroundTaskStatus::Failed);
-    failed.last_error = Set(Some("source png is corrupt".to_string()));
-    failed
-        .update(state.writer_db())
-        .await
-        .expect("failure update should succeed");
+    // The render failed for good (a corrupt source, say).
+    common::set_task_column(
+        &state,
+        tasks[0].id(),
+        "status = 'failed', finished_at = updated_at, failure_retry = 'never', \
+         last_error = 'source png is corrupt'",
+    )
+    .await;
 
     let resp = test::call_service(&app, test::TestRequest::get().uri(&url).to_request()).await;
     assert_eq!(
@@ -188,78 +188,5 @@ async fn failed_generation_answers_404_instead_of_202() {
         pending_preview_tasks(&state).await.len(),
         1,
         "a failed task must not be re-enqueued by request traffic"
-    );
-}
-
-#[actix_web::test]
-async fn spawned_queue_consumer_executes_enqueued_preview_and_reports_ready() {
-    let _cache_isolation = PREVIEW_CACHE_ISOLATION.lock().await;
-    let (state, _storage_guard) = common::setup_with_isolated_storage().await;
-    // `cargo test` shares one process per binary; drop entries from earlier
-    // cases so miss/failure paths are not short-circuited by the cache.
-    texture::clear_texture_byte_caches_for_tests();
-    let app = create_test_app!(state.clone());
-    let url = preview_url(&state, STEVE_HASH);
-
-    let req = test::TestRequest::get().uri(&url).to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 202);
-
-    // The role's queue consumer component, registered as a server process registers it: its
-    // runners start on registration and stop on the registry's shutdown token.
-    let component = aster_yggdrasil::runtime::tasks::task_consumers_component(
-        actix_web::web::Data::new(state.clone()),
-    )
-    .expect("the queue consumer component should build");
-    let statuses = component.consumer_statuses();
-    assert_eq!(statuses.len(), 1, "one fallback lane, one runner status");
-    let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
-    registry.register_bundle(component);
-
-    // The runner's startup claim must pick the enqueued task up without any
-    // explicit wakeup and drive it to a successful preview render.
-    let rendered = tokio::time::timeout(std::time::Duration::from_secs(15), async {
-        loop {
-            let tasks = pending_preview_tasks(&state).await;
-            if tasks
-                .first()
-                .is_some_and(|task| task.status == BackgroundTaskStatus::Succeeded)
-            {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    })
-    .await;
-    assert!(
-        rendered.is_ok(),
-        "spawned consumer must execute the queued preview task"
-    );
-
-    let task = &pending_preview_tasks(&state).await[0];
-    assert!(
-        task.result_json.is_some(),
-        "preview result must record the rendered file name"
-    );
-    assert!(
-        statuses
-            .iter()
-            .all(aster_forge_tasks::TaskRuntimeStatus::ready),
-        "a claiming runner must report ready for health probes"
-    );
-
-    registry.shutdown_token().cancel();
-    let stopped = tokio::time::timeout(std::time::Duration::from_secs(15), async {
-        while statuses
-            .iter()
-            .any(aster_forge_tasks::TaskRuntimeStatus::ready)
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await;
-    assert!(
-        stopped.is_ok(),
-        "stopped runners must leave readiness so orchestrators rotate the instance"
     );
 }

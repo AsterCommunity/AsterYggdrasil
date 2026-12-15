@@ -3,7 +3,7 @@ import {
 	expect,
 	request as playwrightRequest,
 } from "@playwright/test";
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "../../support/api";
+import { csrfHeaders as csrfHeadersFor } from "../../support/api";
 import {
 	ADMIN,
 	createSkinPng,
@@ -21,21 +21,6 @@ export interface SeedResult {
 }
 
 let seeded: SeedResult | null = null;
-
-/** Reads the CSRF cookie from a request context's cookie jar. */
-export async function csrfHeadersFor(
-	request: APIRequestContext,
-): Promise<Record<string, string>> {
-	const state = await request.storageState();
-	const headers: Record<string, string> = {};
-	const token = state.cookies.find(
-		(cookie) => cookie.name === CSRF_COOKIE_NAME,
-	)?.value;
-	if (token) {
-		headers[CSRF_HEADER_NAME] = token;
-	}
-	return headers;
-}
 
 /**
  * Seeds the protocol fixtures once per worker:

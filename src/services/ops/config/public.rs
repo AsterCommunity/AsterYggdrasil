@@ -29,9 +29,10 @@ pub struct PublicBranding {
     pub allow_user_registration: bool,
     /// Whether passkey login is offered on sign-in surfaces.
     pub passkey_login_enabled: bool,
-    /// Whether mail delivery is configured: without it the entry points that only work
-    /// through mail (a password reset by mail, an email change) are not offered.
-    pub mail_delivery_configured: bool,
+    /// Whether a mailed link can go out: mail delivery and a public site URL (where the link
+    /// points) are both configured. Without them the entry points that mail a link (a password
+    /// reset, an email change) are not offered.
+    pub mail_links_available: bool,
 }
 
 /// Captcha policy as applied to each unauthenticated flow.
@@ -98,6 +99,9 @@ pub struct PublicFrontendConfig {
     pub yggdrasil: PublicYggdrasilConfig,
     /// Texture library visibility policy.
     pub texture_library: PublicTextureLibraryConfig,
+    /// The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+    /// names it for the request's origin (`__Host-` over HTTPS).
+    pub csrf_cookie_name: String,
 }
 
 /// Projects the runtime config into the public branding view, applying
@@ -114,8 +118,15 @@ pub fn get_public_branding(state: &impl RuntimeConfigRuntimeState) -> PublicBran
         site_urls: site_url::public_site_urls(runtime_config),
         allow_user_registration: auth_policy.allow_user_registration,
         passkey_login_enabled: auth_policy.passkey_login_enabled,
-        mail_delivery_configured: runtime_config.mail_settings().is_configured(),
+        mail_links_available: mail_links_available(runtime_config),
     }
+}
+
+/// Whether a mailed link can go out: mail delivery is configured, and a public site URL for the
+/// link to point at.
+fn mail_links_available(runtime_config: &crate::config::RuntimeConfig) -> bool {
+    runtime_config.mail_settings().is_configured()
+        && !runtime_config.public_site_origins().as_slice().is_empty()
 }
 
 /// Projects the runtime config into the per-flow captcha requirements.
@@ -159,13 +170,21 @@ pub fn get_public_texture_library_config(
     }
 }
 
-/// Assembles the complete public config payload served to the frontend.
-pub fn get_public_frontend_config(state: &impl SharedRuntimeState) -> PublicFrontendConfig {
+/// Assembles the complete public config payload served to the frontend, with the CSRF cookie
+/// name the request's origin gets.
+pub fn get_public_frontend_config(
+    state: &impl SharedRuntimeState,
+    csrf_cookie_name: String,
+) -> PublicFrontendConfig {
     PublicFrontendConfig {
         version: 1,
         branding: get_public_branding(state),
         captcha: get_public_captcha_config(state),
         yggdrasil: get_public_yggdrasil_config(state),
         texture_library: get_public_texture_library_config(state),
+        csrf_cookie_name,
     }
 }
+
+#[cfg(test)]
+mod tests;

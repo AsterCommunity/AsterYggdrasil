@@ -53,8 +53,7 @@ const user: AuthUserInfo = {
 };
 
 const description: ExternalAuthLinkDescription = {
-	address_has_another_account: false,
-	email: "alex@example.com",
+	address: { email: "alex@example.com", kind: "no_other_account" },
 	external_account: "alex-gh",
 	provider_display_name: "GitHub",
 	provider_icon_url: null,
@@ -159,6 +158,43 @@ describe("ExternalAuthLinkPage", () => {
 		expect(screen.getByTestId("location")).toHaveTextContent(
 			"auth_redirect=external_auth_linked",
 		);
+	});
+
+	it("names the reported address and whether another account has it", async () => {
+		externalAuthServiceMock.describeLink.mockResolvedValue({
+			...description,
+			address: { email: "taken@example.com", kind: "another_account" },
+		});
+		signIn();
+		renderPage();
+
+		expect(
+			await screen.findByText(
+				"Email reported by the provider: taken@example.com",
+			),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("This address belongs to another account here."),
+		).toBeInTheDocument();
+	});
+
+	it("shows no address when the provider reported none", async () => {
+		externalAuthServiceMock.describeLink.mockResolvedValue({
+			...description,
+			address: { kind: "none" },
+		});
+		signIn();
+		renderPage();
+
+		expect(
+			await screen.findByText(/Link alex-gh from GitHub/),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText(/Email reported by the provider/),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByText("This address belongs to another account here."),
+		).not.toBeInTheDocument();
 	});
 
 	it("signs out a session too old to link and returns here after signing in", async () => {

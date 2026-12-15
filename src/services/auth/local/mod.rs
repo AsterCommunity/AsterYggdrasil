@@ -28,19 +28,23 @@ pub use password_reset::{
     PasswordResetOutcome, PasswordResetPreview, PasswordResetResponse, confirm_password_reset,
     preview_password_reset, request_password_reset,
 };
-pub(crate) use registration::hash_new_account_password;
 pub use registration::{
     RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,
 };
 pub use session::{
-    AuthSessionInfo, AuthTokenBundle, AuthTokenResponse, AuthTokenStatus,
-    cleanup_expired_auth_sessions, list_sessions_cursor, revoke_other_sessions, revoke_session,
+    AuthSessionInfo, AuthTokenResponse, AuthTokenStatus, PanelSession, list_sessions_cursor,
+    revoke_other_sessions, revoke_session,
 };
 pub use shared::{
-    AuthUserInfo, auth_request_user_info, auth_user_info, validate_email, validate_password,
-    validate_username,
+    AuthUserInfo, auth_request_user_info, auth_user_info, new_password_error, password_rejected,
+    validate_email, validate_username,
 };
-pub(crate) use sign_in::{FactorRecheck, RequestClient, issue_panel_session, rehash_after_sign_in};
-pub use sign_in::{PasswordSignIn, refresh, sign_in_with_password, sign_out};
+pub(crate) use sign_in::{
+    FactorRecheck, PasswordAdmission, RequestClient, admit_password, credential_error,
+    issue_panel_session,
+};
+pub use sign_in::{
+    PanelRefresh, PanelSignOut, PasswordSignIn, refresh, sign_in_with_password, sign_out,
+};
 pub use signed_in::{SignedInUser, current_session, current_user};
 pub(crate) use tokens::user_agent;

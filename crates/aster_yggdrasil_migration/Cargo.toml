@@ -20,10 +20,11 @@ cli = ["sea-orm-migration/cli"]
 [dependencies]
 async-trait = { workspace = true }
 aster_forge_audit = { workspace = true, features = ["migrations"] }
-# The account table, its import and reshape (`accounts`, `migrations`), the external sign-in
-# tables: the legacy flow tables' discard (#178) and the identity import (`external`), and the
-# verification tokens and cooldowns the account flows use (`verification`).
-aster_forge_auth = { workspace = true, features = ["accounts", "external", "migrations", "verification"] }
+# The account kernel's tables (accounts, verification tokens and cooldowns), the account import
+# and reshape (`accounts`, `migrations`), the external sign-in tables: the legacy flow tables'
+# discard (#178) and the identity import (`external`), and Forge's invitation table
+# (`invitations`, AF #747).
+aster_forge_auth = { workspace = true, features = ["accounts", "external", "invitations", "migrations"] }
 aster_forge_config = { workspace = true, features = ["migrations"] }
 # The external sign-in providers' client secrets, sealed at rest (`provider_secrets`).
 aster_forge_crypto = { workspace = true, features = ["secret-envelope"] }
@@ -40,11 +41,13 @@ serde_json = { workspace = true }
 # The runtime only: backends come from `aster_forge_db_migration`, TLS from `aster_forge_db`.
 sea-orm-migration = { workspace = true, features = ["runtime-tokio"] }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # The upgrade repairs that change a stored setting say so in the server log.
 tracing = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [dev-dependencies]
+# The released statements of `m20261201_000001` are checked on a mock connection.
+sea-orm = { workspace = true, features = ["mock"] }
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_test = { workspace = true, features = ["mysql", "postgres"] }
 

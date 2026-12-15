@@ -12,16 +12,11 @@ use aster_forge_mail::{
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 use aster_forge_utils::time::{ManualClock, TimeSource as _};
 use aster_yggdrasil::config::branding::BRANDING_TITLE;
-use aster_yggdrasil::entities::background_task;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::mail::template::MailTemplatePayload;
 use aster_yggdrasil::services::ops::audit;
-use aster_yggdrasil::types::{
-    task::BackgroundTaskKind, task::BackgroundTaskStatus, task::StoredTaskPayload,
-};
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
-use sea_orm::Set;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -40,51 +35,6 @@ fn find_action<'a>(items: &'a [Value], action: &str) -> &'a Value {
         })
 }
 
-async fn insert_failed_retryable_task(
-    state: &AppState,
-    display_name: &str,
-    attempt_count: i32,
-) -> i64 {
-    let now = Utc::now();
-    let task = aster_yggdrasil::db::repository::background_task_repo::create(
-        state.writer_db(),
-        background_task::ActiveModel {
-            kind: Set(BackgroundTaskKind::SystemRuntime),
-            status: Set(BackgroundTaskStatus::Failed),
-            creator_user_id: Set(None),
-            display_name: Set(display_name.to_string()),
-            payload_json: Set(StoredTaskPayload(
-                serde_json::json!({ "task_name": "task-retry-audit" }).to_string(),
-            )),
-            result_json: Set(None),
-            runtime_json: Set(None),
-            steps_json: Set(None),
-            progress_current: Set(0),
-            progress_total: Set(1),
-            status_text: Set(None),
-            attempt_count: Set(attempt_count),
-            max_attempts: Set(3),
-            next_run_at: Set(now),
-            processing_token: Set(0),
-            processing_started_at: Set(None),
-            last_heartbeat_at: Set(None),
-            lease_expires_at: Set(None),
-            started_at: Set(Some(now - Duration::minutes(5))),
-            finished_at: Set(Some(now - Duration::minutes(1))),
-            last_error: Set(Some("retry audit failure".to_string())),
-            failure_can_retry: Set(Some(true)),
-            expires_at: Set(now + Duration::hours(24)),
-            created_at: Set(now - Duration::minutes(5)),
-            updated_at: Set(now - Duration::minutes(1)),
-            ..Default::default()
-        },
-    )
-    .await
-    .expect("test background task should insert");
-    task.id
-}
-
-/// A sender whose every delivery times out, for the outbox's failure path.
 struct FailingMailSender;
 
 #[async_trait]
@@ -878,7 +828,7 @@ async fn admin_task_cleanup_records_audit_log() {
     let details: Value = serde_json::from_str(cleanup_entry["details"].as_str().unwrap()).unwrap();
     assert_eq!(details["removed"], 0);
     assert!(details["finished_before"].is_string());
-    assert_eq!(details["kind"], "system_runtime");
+    assert_eq!(details["kind"], "texture_preview_generate");
     assert_eq!(details["status"], "failed");
 }
 
@@ -888,7 +838,7 @@ async fn admin_task_retry_records_audit_log() {
     let state_for_insert = state.clone();
     let app = create_test_app!(state);
     let token = setup_admin!(app);
-    let task_id = insert_failed_retryable_task(&state_for_insert, "Retry audit task", 2).await;
+    let task_id = common::failed_retryable_task(&state_for_insert, "Retry audit task", 2).await;
 
     let req = test::TestRequest::post()
         .uri(&format!("/api/v1/admin/tasks/{task_id}/retry"))

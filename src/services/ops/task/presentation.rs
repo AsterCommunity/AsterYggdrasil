@@ -2,68 +2,37 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::types::{
-    RuntimeSystemHealthResult, RuntimeSystemHealthStatus, TaskPayload, TaskPresentation,
-    TaskPresentationCode, TaskPresentationMessage, TaskResult,
+    BackgroundTaskStatus, TaskPayload, TaskPresentation, TaskPresentationCode,
+    TaskPresentationMessage,
 };
-use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
 
 pub(super) fn build_task_presentation(
     payload: &TaskPayload,
-    result: Option<&TaskResult>,
     status: BackgroundTaskStatus,
     last_error: Option<&str>,
-) -> Option<TaskPresentation> {
-    let title = title_message(payload);
-    let status = status_message(payload, result, status, last_error);
-
-    (title.is_some() || status.is_some()).then_some(TaskPresentation { title, status })
+) -> TaskPresentation {
+    TaskPresentation {
+        title: Some(title_message(payload)),
+        status: status_message(status, last_error),
+    }
 }
 
-fn title_message(payload: &TaskPayload) -> Option<TaskPresentationMessage> {
+fn title_message(payload: &TaskPayload) -> TaskPresentationMessage {
     match payload {
-        TaskPayload::SystemRuntime(payload) => payload.task_name.known().map(|kind| {
-            message(
-                kind.presentation_code(),
-                BTreeMap::<String, serde_json::Value>::new(),
-            )
-        }),
-        TaskPayload::TexturePreviewGenerate(payload) => Some(message(
+        TaskPayload::TexturePreviewGenerate(payload) => message(
             TaskPresentationCode::TexturePreviewGenerateHash,
             BTreeMap::from([(
                 "texture_hash".to_string(),
-                serde_json::Value::String(payload.texture_hash.clone()),
+                Value::String(payload.texture_hash.clone()),
             )]),
-        )),
-        TaskPayload::AccountPurge(payload) => Some(message(
-            TaskPresentationCode::AccountPurgeAccount,
-            BTreeMap::from([(
-                "account_id".to_string(),
-                serde_json::Value::from(payload.account_id),
-            )]),
-        )),
+        ),
     }
 }
 
 fn status_message(
-    payload: &TaskPayload,
-    result: Option<&TaskResult>,
-    status: BackgroundTaskStatus,
-    last_error: Option<&str>,
-) -> Option<TaskPresentationMessage> {
-    match (payload, result) {
-        (TaskPayload::SystemRuntime(_), Some(TaskResult::SystemRuntime(result))) => result
-            .system_health
-            .as_ref()
-            .map(system_health_status_message)
-            .or_else(|| fallback_status_message(status, last_error)),
-        _ => fallback_status_message(status, last_error),
-    }
-}
-
-fn fallback_status_message(
     status: BackgroundTaskStatus,
     last_error: Option<&str>,
 ) -> Option<TaskPresentationMessage> {
@@ -85,66 +54,30 @@ fn fallback_status_message(
         )),
         BackgroundTaskStatus::Pending
         | BackgroundTaskStatus::Processing
+        | BackgroundTaskStatus::Canceling
         | BackgroundTaskStatus::Retry => None,
     }
-}
-
-fn system_health_status_message(health: &RuntimeSystemHealthResult) -> TaskPresentationMessage {
-    if health.status == RuntimeSystemHealthStatus::Healthy {
-        return message(
-            TaskPresentationCode::StatusTextSystemHealthy,
-            BTreeMap::new(),
-        );
-    }
-
-    let components = health
-        .components
-        .iter()
-        .filter(|component| component.status != RuntimeSystemHealthStatus::Healthy)
-        .collect::<Vec<_>>();
-
-    message(
-        TaskPresentationCode::RuntimeSystemHealthIssueDetail,
-        params([
-            ("status", json!(health.status)),
-            ("components", json!(components)),
-        ]),
-    )
 }
 
 fn message(code: TaskPresentationCode, params: BTreeMap<String, Value>) -> TaskPresentationMessage {
     TaskPresentationMessage { code, params }
 }
 
-fn params<const N: usize>(entries: [(&str, Value); N]) -> BTreeMap<String, Value> {
-    entries
-        .into_iter()
-        .map(|(key, value)| (key.to_string(), value))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::ops::task::SystemRuntimeTaskKind;
-    use crate::services::ops::task::types::{
-        RuntimeSystemHealthComponent, RuntimeTaskName, RuntimeTaskPayload, RuntimeTaskResult,
-    };
+    use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+
+    fn payload() -> TaskPayload {
+        TaskPayload::TexturePreviewGenerate(TexturePreviewGenerateTaskPayload {
+            texture_hash: "a".repeat(64),
+            texture_model: aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Slim,
+        })
+    }
 
     #[test]
     fn texture_preview_task_gets_stable_title_code_with_hash_param() {
-        use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
-
-        let presentation = build_task_presentation(
-            &TaskPayload::TexturePreviewGenerate(TexturePreviewGenerateTaskPayload {
-                texture_hash: "a".repeat(64),
-                texture_model: aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Slim,
-            }),
-            None,
-            BackgroundTaskStatus::Pending,
-            None,
-        )
-        .expect("presentation should be built");
+        let presentation = build_task_presentation(&payload(), BackgroundTaskStatus::Pending, None);
 
         let title = presentation.title.expect("title should be present");
         assert_eq!(title.code, TaskPresentationCode::TexturePreviewGenerateHash);
@@ -152,178 +85,38 @@ mod tests {
             title.params.get("texture_hash").and_then(|v| v.as_str()),
             Some("a".repeat(64).as_str())
         );
-    }
-
-    #[test]
-    fn system_runtime_task_gets_stable_title_code() {
-        let presentation = build_task_presentation(
-            &TaskPayload::SystemRuntime(RuntimeTaskPayload {
-                task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::AuthSessionCleanup),
-            }),
-            None,
-            BackgroundTaskStatus::Pending,
-            None,
-        )
-        .expect("presentation should be built");
-
-        assert_eq!(
-            presentation.title.as_ref().unwrap().code,
-            TaskPresentationCode::RuntimeTaskAuthSessionCleanup
-        );
         assert!(presentation.status.is_none());
     }
 
     #[test]
-    fn healthy_system_runtime_result_gets_status_code() {
-        let result = TaskResult::SystemRuntime(RuntimeTaskResult {
-            duration_ms: 10,
-            summary: Some("ok".to_string()),
-            system_health: Some(RuntimeSystemHealthResult {
-                status: RuntimeSystemHealthStatus::Healthy,
-                components: vec![],
-            }),
-        });
-
-        let presentation = build_task_presentation(
-            &TaskPayload::SystemRuntime(RuntimeTaskPayload {
-                task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::SystemHealthCheck),
-            }),
-            Some(&result),
-            BackgroundTaskStatus::Succeeded,
-            None,
-        )
-        .expect("presentation should be built");
-
-        assert_eq!(
-            presentation.status.as_ref().unwrap().code,
-            TaskPresentationCode::StatusTextSystemHealthy
-        );
-    }
-
-    #[test]
-    fn degraded_system_runtime_result_lists_unhealthy_components() {
-        let result = TaskResult::SystemRuntime(RuntimeTaskResult {
-            duration_ms: 10,
-            summary: Some("degraded".to_string()),
-            system_health: Some(RuntimeSystemHealthResult {
-                status: RuntimeSystemHealthStatus::Degraded,
-                components: vec![
-                    RuntimeSystemHealthComponent {
-                        name: "database".to_string(),
-                        status: RuntimeSystemHealthStatus::Healthy,
-                        message: "ok".to_string(),
-                        details: Vec::new(),
-                    },
-                    RuntimeSystemHealthComponent {
-                        name: "cache".to_string(),
-                        status: RuntimeSystemHealthStatus::Unhealthy,
-                        message: "down".to_string(),
-                        details: Vec::new(),
-                    },
-                ],
-            }),
-        });
-
-        let presentation = build_task_presentation(
-            &TaskPayload::SystemRuntime(RuntimeTaskPayload {
-                task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::SystemHealthCheck),
-            }),
-            Some(&result),
+    fn finished_statuses_get_status_lines() {
+        let failed = build_task_presentation(
+            &payload(),
             BackgroundTaskStatus::Failed,
-            Some("health check failed"),
+            Some("render failed"),
         )
-        .expect("presentation should be built");
+        .status
+        .expect("a failed task has a status line");
+        assert_eq!(failed.code, TaskPresentationCode::StatusTextFailed);
+        assert_eq!(failed.params["error"], "render failed");
 
-        let status = presentation.status.as_ref().unwrap();
-        assert_eq!(
-            status.code,
-            TaskPresentationCode::RuntimeSystemHealthIssueDetail
-        );
-        assert_eq!(status.params["status"], "degraded");
-        assert_eq!(
-            status.params["components"]
-                .as_array()
-                .expect("components should be an array")
-                .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn failed_runtime_task_gets_stable_status_code_with_error() {
-        let presentation = build_task_presentation(
-            &TaskPayload::SystemRuntime(RuntimeTaskPayload {
-                task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::TaskCleanup),
-            }),
-            None,
-            BackgroundTaskStatus::Failed,
-            Some("cleanup failed"),
-        )
-        .expect("presentation should be built");
-
-        let status = presentation.status.as_ref().unwrap();
-        assert_eq!(status.code, TaskPresentationCode::StatusTextFailed);
-        assert_eq!(status.params["error"], "cleanup failed");
-    }
-
-    #[test]
-    fn failed_runtime_task_with_result_without_health_falls_back_to_error_status() {
-        let result = TaskResult::SystemRuntime(RuntimeTaskResult {
-            duration_ms: 10,
-            summary: Some("cleanup failed summary".to_string()),
-            system_health: None,
-        });
-
-        let presentation = build_task_presentation(
-            &TaskPayload::SystemRuntime(RuntimeTaskPayload {
-                task_name: RuntimeTaskName::from(SystemRuntimeTaskKind::TaskCleanup),
-            }),
-            Some(&result),
-            BackgroundTaskStatus::Failed,
-            Some("cleanup failed detail"),
-        )
-        .expect("presentation should be built");
-
-        let status = presentation.status.as_ref().unwrap();
-        assert_eq!(status.code, TaskPresentationCode::StatusTextFailed);
-        assert_eq!(status.params["error"], "cleanup failed detail");
-    }
-
-    #[test]
-    fn yggdrasil_texture_cleanup_gets_stable_title_code() {
-        for (kind, code) in [
+        for (status, code) in [
             (
-                SystemRuntimeTaskKind::YggdrasilTextureCleanup,
-                TaskPresentationCode::RuntimeTaskYggdrasilTextureCleanup,
+                BackgroundTaskStatus::Succeeded,
+                TaskPresentationCode::StatusTextSucceeded,
             ),
             (
-                SystemRuntimeTaskKind::YggdrasilTokenCleanup,
-                TaskPresentationCode::RuntimeTaskYggdrasilTokenCleanup,
-            ),
-            (
-                SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
-                TaskPresentationCode::RuntimeTaskYggdrasilStorageConsistencyCheck,
-            ),
-            (
-                SystemRuntimeTaskKind::ContactVerificationTokenCleanup,
-                TaskPresentationCode::RuntimeTaskContactVerificationTokenCleanup,
-            ),
-            (
-                SystemRuntimeTaskKind::UnactivatedAccountCleanup,
-                TaskPresentationCode::RuntimeTaskUnactivatedAccountCleanup,
+                BackgroundTaskStatus::Canceled,
+                TaskPresentationCode::StatusTextQuiet,
             ),
         ] {
-            let presentation = build_task_presentation(
-                &TaskPayload::SystemRuntime(RuntimeTaskPayload {
-                    task_name: RuntimeTaskName::from(kind),
-                }),
-                None,
-                BackgroundTaskStatus::Pending,
-                None,
-            )
-            .expect("presentation should be built");
-
-            assert_eq!(presentation.title.as_ref().unwrap().code, code);
+            let line = build_task_presentation(&payload(), status, None).status;
+            assert_eq!(line.map(|line| line.code), Some(code), "{status:?}");
         }
+        assert!(
+            build_task_presentation(&payload(), BackgroundTaskStatus::Canceling, None)
+                .status
+                .is_none()
+        );
     }
 }

@@ -174,14 +174,14 @@ export default function ExternalAuthLinkPage() {
 				<AuthFormCard title={title} description={text}>
 					{description && !startAgain ? (
 						<div className="mt-5 grid gap-1 text-sm text-slate-700 dark:text-white/78">
-							{description.email ? (
+							{description.address.kind !== "none" ? (
 								<p>
 									{t("login.externalAuthLinkEmail", {
-										email: description.email,
+										email: description.address.email,
 									})}
 								</p>
 							) : null}
-							{description.address_has_another_account ? (
+							{description.address.kind === "another_account" ? (
 								<p>{t("login.externalAuthLinkAddressHasAnotherAccount")}</p>
 							) : null}
 						</div>

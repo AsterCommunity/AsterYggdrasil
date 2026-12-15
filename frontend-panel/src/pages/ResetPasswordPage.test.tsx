@@ -67,7 +67,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("offers no reset by mail when the site sends no mail", async () => {
-		useFrontendConfigStore.setState({ mailDeliveryConfigured: false });
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
 		renderResetPasswordPage();
 
 		expect(
@@ -119,7 +119,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("confirms a password reset token and returns to login", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -139,7 +139,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("validates password reset confirmation fields", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		const submit = await screen.findByRole("button", {
 			name: "Update password",
@@ -153,7 +153,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: "different" },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
 		expect(submit).toBeDisabled();
@@ -169,7 +171,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("validates password reset length boundaries", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		const submit = await screen.findByRole("button", {
 			name: "Update password",
@@ -181,7 +183,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: "a".repeat(129) },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(submit).toBeDisabled();
 
@@ -193,7 +197,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: maxPassword },
 		});
 		expect(
-			screen.queryByText("Password must be 8-128 characters."),
+			screen.queryByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).not.toBeInTheDocument();
 		expect(submit).not.toBeDisabled();
 	});
@@ -202,7 +208,7 @@ describe("ResetPasswordPage", () => {
 		authServiceMock.confirmPasswordReset.mockRejectedValueOnce(
 			new ApiError("auth.link_not_valid", "the link is not valid any more"),
 		);
-		renderResetPasswordPage("/app/reset-password?token=spent-token");
+		renderResetPasswordPage("/app/reset-password#token=spent-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -219,7 +225,7 @@ describe("ResetPasswordPage", () => {
 		authServiceMock.previewPasswordReset.mockResolvedValueOnce(
 			"link_not_valid",
 		);
-		renderResetPasswordPage("/app/reset-password?token=dead-token");
+		renderResetPasswordPage("/app/reset-password#token=dead-token");
 
 		expect(await screen.findByText("Invalid reset link")).toBeInTheDocument();
 		expect(authServiceMock.previewPasswordReset).toHaveBeenCalledWith(
@@ -232,7 +238,7 @@ describe("ResetPasswordPage", () => {
 		authServiceMock.previewPasswordReset.mockResolvedValueOnce(
 			"removes_credentials",
 		);
-		renderResetPasswordPage("/app/reset-password?token=unproven-token");
+		renderResetPasswordPage("/app/reset-password#token=unproven-token");
 
 		expect(
 			await screen.findByText(/also removes its passkeys/),
@@ -241,7 +247,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("keeps the warning away when the address is proven", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		expect(await screen.findByLabelText("Password")).toBeInTheDocument();
 		expect(

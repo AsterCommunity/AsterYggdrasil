@@ -2,21 +2,26 @@
 //!
 //! One transaction per registration: the registration sentinel row is locked (so two
 //! registrations on an empty instance cannot both become the administrator), Forge's
-//! `AccountStore::create` claims the username and inserts the account, and Yggdrasil inserts its
-//! profile row in the same transaction. With activation on, the answer is the same whether the
-//! address was free or taken ("check your mail"): Forge mails the activation link, or a notice to
-//! the owner of the taken address, after the commit. With activation off, a taken username or
-//! address is answered at once and the new account signs in.
+//! `AccountFlows::register_in` claims the username and inserts the account, and Yggdrasil inserts
+//! its profile row in the same transaction. With activation on, the answer is the same whether
+//! the address was free or taken ("check your mail"): Forge mails the activation link, or a
+//! notice to the owner of the taken address, after the commit. With activation off, a taken
+//! username or address is answered at once, and the new account signs in with the first factor
+//! the registration gave (its password is not verified a second time).
 
 use std::time::Duration;
 
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
-use aster_forge_auth::credentials::PasswordHash;
-use aster_forge_auth::flows::{DEFAULT_DELIVERY_DEADLINE, RegistrationMail};
+use aster_forge_auth::credentials::NewPasswordHash;
+use aster_forge_auth::flows::{
+    AfterRegistration, DEFAULT_DELIVERY_DEADLINE, NewRegistration, NewStanding,
+    Registration as ForgeRegistration, RegistrationMail,
+};
+use aster_forge_auth::sign_in::FirstFactor;
 use aster_forge_config::system::{ConfigValue, SystemConfigUpsert};
 use aster_forge_db::retry::RetryConfig;
 use aster_forge_db::transaction::{with_transaction, with_transaction_retrying};
+use aster_forge_utils::url::RequestOrigin;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::username::Username;
 use aster_yggdrasil_model::types::user::UserRole;
@@ -24,15 +29,17 @@ use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use super::session::AuthTokenBundle;
+use super::session::PanelSession;
+use super::sign_in::{FactorRecheck, RequestClient};
 use crate::api::error_code::AsterErrorCode;
-use crate::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
+use crate::config::auth_runtime::{AUTH_ALLOW_USER_REGISTRATION, RuntimeAuthPolicy};
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{ConfigSyncRuntimeState, SharedRuntimeState};
+use crate::services::auth::request::request_origin;
 use crate::services::ops::audit::{self, AuditRequestInfo};
 use crate::services::ops::config::runtime::map_config_core_error;
 use actix_web::HttpRequest;
@@ -45,7 +52,7 @@ use actix_web::HttpRequest;
 )]
 pub enum RegisterOutcome {
     /// Activation is off (or this is the instance's first account): the account signed in.
-    SignedIn(AuthTokenBundle),
+    SignedIn(PanelSession),
     /// Activation is on: "check your mail". The same answer whether the address was free (the
     /// activation link is on its way) or taken (its owner gets a notice).
     CheckYourMail,
@@ -65,8 +72,8 @@ impl RegisterOutcome {
     /// Strips tokens, leaving the client-safe registration response.
     pub fn response(&self) -> RegisterResponse {
         match self {
-            Self::SignedIn(bundle) => RegisterResponse {
-                expires_in: bundle.expires_in,
+            Self::SignedIn(session) => RegisterResponse {
+                expires_in: session.response().expires_in,
                 requires_activation: false,
             },
             Self::CheckYourMail => RegisterResponse {
@@ -77,15 +84,14 @@ impl RegisterOutcome {
     }
 }
 
-/// A registration's validated input; the password is checked, then hashed and signed in with
-/// by the caller.
+/// A registration's validated input; the verifier's policy checks the password as it hashes it.
 struct Registrant {
     username: Username,
     email: NormalizedEmail,
 }
 
 impl Registrant {
-    fn parse(username: &str, email: &str, password: &str) -> Result<Self> {
+    fn parse(username: &str, email: &str) -> Result<Self> {
         let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
             AsterError::validation_error(
                 "username must be 4-16 letters, numbers, underscores or hyphens",
@@ -93,17 +99,17 @@ impl Registrant {
         })?;
         let email = NormalizedEmail::parse(email.trim())
             .map_err(|_| AsterError::validation_error("email address is invalid"))?;
-        super::validate_password(password)?;
         Ok(Self { username, email })
     }
 }
 
 /// What a registration's transaction did.
 enum Registered {
-    /// The account exists (signed in at once, or awaiting activation with its mail named).
+    /// The account exists: awaiting activation with its mail named, or signing in with its
+    /// first factor (valid now that the transaction committed).
     Created {
         account_id: i64,
-        mail: Option<RegistrationMail>,
+        then: AfterRegistration,
     },
     /// Activation is on and the address is someone else's: the owner's notice is named.
     AddressTakenHidden(RegistrationMail),
@@ -124,21 +130,23 @@ enum Registration {
 }
 
 /// The retry of a registration's transaction: deadlock victims, within the flows' delivery
-/// deadline (with a taken address, `create` holds the owner's account under a shared lock that
-/// the removal of an expired registration waits for).
+/// deadline (with a taken address, `register_in` holds the owner's account under a shared lock
+/// that the removal of an expired registration waits for).
 fn registration_retry() -> RetryConfig {
     RetryConfig::deadlock().within(Duration::from_secs(DEFAULT_DELIVERY_DEADLINE.as_secs()))
 }
 
 /// Runs one registration's transaction: the sentinel lock, the first-account check, Forge's
-/// create and the profile row. Returns `None` for a setup on an instance that already had an
-/// account.
+/// `register_in` and the profile row. Returns `None` for a setup on an instance that already had
+/// an account. `request` is the request's origin: an activation link points at the public origin
+/// it names.
 async fn register_in<S>(
     state: &S,
     registrant: &Registrant,
-    password_hash: &PasswordHash,
+    password_hash: &NewPasswordHash,
     registration: Registration,
-) -> Result<Option<(Registered, UserRole)>>
+    request: &RequestOrigin,
+) -> Result<Option<Registered>>
 where
     S: SharedRuntimeState,
 {
@@ -171,15 +179,15 @@ where
                         (UserRole::User, NewStanding::Assumed)
                     }
                 };
-                let new = NewAccount {
+                let new = NewRegistration {
                     username: &registrant.username,
                     email: &registrant.email,
                     password: password_hash,
                     standing,
-                    must_change_password: false,
+                    request,
                 };
-                let registered = match accounts.create(auth, new).await? {
-                    Created::Held(created) => {
+                let registered = match flows.register_in(auth, new).await? {
+                    ForgeRegistration::Created { created, then } => {
                         let account_id = created.account().id().get();
                         account_profile_repo::create(
                             &created.auth().transaction(),
@@ -191,23 +199,13 @@ where
                             },
                         )
                         .await?;
-                        let mail = match standing {
-                            NewStanding::AwaitingActivation => {
-                                Some(flows.activation_mail(&created)?)
-                            }
-                            NewStanding::Assumed => None,
-                        };
-                        Registered::Created { account_id, mail }
+                        Registered::Created { account_id, then }
                     }
-                    Created::UsernameTaken => Registered::UsernameTaken,
-                    Created::EmailTaken(taken) => match standing {
-                        NewStanding::AwaitingActivation => Registered::AddressTakenHidden(
-                            flows.hold_taken_address_in(taken).await?,
-                        ),
-                        NewStanding::Assumed => Registered::EmailTaken,
-                    },
+                    ForgeRegistration::AddressTaken(mail) => Registered::AddressTakenHidden(mail),
+                    ForgeRegistration::EmailTaken => Registered::EmailTaken,
+                    ForgeRegistration::UsernameTaken => Registered::UsernameTaken,
                 };
-                Ok(Some((registered, role)))
+                Ok(Some(registered))
             })
         },
         AsterError::is_retryable_transaction,
@@ -242,29 +240,42 @@ pub async fn setup_first_admin<S>(
     password: &str,
     public_site_url: Option<&str>,
     req: &HttpRequest,
-) -> Result<AuthTokenBundle>
+) -> Result<PanelSession>
 where
     S: SharedRuntimeState + ConfigSyncRuntimeState,
 {
-    let registrant = Registrant::parse(username, email, password)?;
+    let registrant = Registrant::parse(username, email)?;
+    let (client, request) = (RequestClient::of(req)?, request_origin(req)?);
+    // Argon2 runs before the transaction: the sentinel lock is never held across a hash. A
+    // password the policy refuses writes nothing, the site URL included.
+    let password_hash = state
+        .accounts()
+        .credentials()
+        .hash_new_password(password)
+        .await
+        .map_err(super::new_password_error)?;
     if let Some(origin) = public_site_url
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
         save_setup_site_url(state, origin).await?;
     }
-    // Argon2 runs before the transaction: the sentinel lock is never held across a hash.
-    let password_hash = hash_new_account_password(state, password).await?;
-    let Some((registered, _)) =
-        register_in(state, &registrant, &password_hash, Registration::Setup).await?
+    let Some(registered) = register_in(
+        state,
+        &registrant,
+        &password_hash,
+        Registration::Setup,
+        &request,
+    )
+    .await?
     else {
         return Err(setup_already_completed());
     };
-    let account_id = registered_account(registered)?;
-    let bundle = sign_in_registered(state, registrant.username.as_str(), password, req).await?;
+    let (account_id, factor) = setup_account(registered)?;
+    let session = sign_in_registered(state, &factor, &client).await?;
     audit::log(
         state,
-        &audit::AuditContext::from_request(state, req, account_id),
+        &audit::AuditContext::from_request(req, account_id),
         audit::AuditAction::SystemSetup,
         audit::AuditEntityType::User,
         Some(account_id),
@@ -272,7 +283,7 @@ where
         None,
     )
     .await;
-    Ok(bundle)
+    Ok(session)
 }
 
 /// Saves the site URL a setup names, before the first account exists: under the registration
@@ -312,11 +323,13 @@ where
         .map_err(map_config_core_error)
 }
 
-/// Self-service registration. The instance's first account becomes the administrator and signs
-/// in; later ones are users. With activation on they await the mailed link, and the answer does
+/// Self-service registration under `policy`, the reading the route checked the request's source
+/// with. The instance's first account becomes the administrator and signs in; later ones are
+/// users. With activation on they await the mailed link, and the answer does
 /// not tell a taken address from a free one.
 pub async fn register<S>(
     state: &S,
+    policy: RuntimeAuthPolicy,
     username: &str,
     email: &str,
     password: &str,
@@ -325,31 +338,36 @@ pub async fn register<S>(
 where
     S: SharedRuntimeState,
 {
-    let policy = state.runtime_config().auth();
     if !policy.allow_user_registration {
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthRegistrationDisabled,
             "registration is disabled",
         ));
     }
-    let registrant = Registrant::parse(username, email, password)?;
+    let registrant = Registrant::parse(username, email)?;
     state
         .runtime_config()
         .local_email_policy()
         .check(registrant.email.as_str())?;
-    let password_hash = hash_new_account_password(state, password).await?;
+    let (client, request) = (RequestClient::of(req)?, request_origin(req)?);
+    let password_hash = state
+        .accounts()
+        .credentials()
+        .hash_new_password(password)
+        .await
+        .map_err(super::new_password_error)?;
     let registration = Registration::SelfService {
         activation: policy.register_activation_enabled,
     };
-    let (registered, _) = register_in(state, &registrant, &password_hash, registration)
+    let registered = register_in(state, &registrant, &password_hash, registration, &request)
         .await?
         .ok_or_else(|| AsterError::internal_error("self-service registration has no refusal"))?;
-    let info = AuditRequestInfo::from_request(state, req);
+    let info = AuditRequestInfo::from_request(req);
     let flows = state.accounts().flows();
     match registered {
         Registered::Created {
             account_id,
-            mail: Some(mail),
+            then: AfterRegistration::Activation(mail),
         } => {
             flows.queue_registration_mail(mail, info.clone());
             audit_registration(state, &info, account_id, registrant.username.as_str()).await;
@@ -357,12 +375,11 @@ where
         }
         Registered::Created {
             account_id,
-            mail: None,
+            then: AfterRegistration::SignIn(factor),
         } => {
             audit_registration(state, &info, account_id, registrant.username.as_str()).await;
-            let bundle =
-                sign_in_registered(state, registrant.username.as_str(), password, req).await?;
-            Ok(RegisterOutcome::SignedIn(bundle))
+            let session = sign_in_registered(state, &factor, &client).await?;
+            Ok(RegisterOutcome::SignedIn(session))
         }
         Registered::AddressTakenHidden(mail) => {
             flows.queue_registration_mail(mail, info);
@@ -379,41 +396,26 @@ where
     }
 }
 
-/// Hashes the password of an account a registration or an administrator creates, on the
-/// kernel's one password hash pool.
-pub(crate) async fn hash_new_account_password<S>(state: &S, password: &str) -> Result<PasswordHash>
-where
-    S: SharedRuntimeState,
-{
-    state
-        .accounts()
-        .hasher()
-        .hash_password(password)
-        .await
-        .map_err(|error| AsterError::internal_error(format!("password hashing failed: {error}")))
-}
-
-/// Signs a just-created account in with the password it registered with, through the one
-/// password sign-in.
-// TODO(forge-register-first-factor): Forge adds a `FirstFactor` from a registration; sign in with
-// it then, instead of verifying the password a second time.
+/// Signs a just-registered account in with the first factor its registration gave, once the
+/// registration committed: its password is not verified a second time.
 async fn sign_in_registered<S>(
     state: &S,
-    username: &str,
-    password: &str,
-    req: &HttpRequest,
-) -> Result<AuthTokenBundle>
+    factor: &FirstFactor,
+    client: &RequestClient,
+) -> Result<PanelSession>
 where
     S: SharedRuntimeState,
 {
-    match super::sign_in::sign_in_with_password(state, username, password, req).await? {
-        super::sign_in::PasswordSignIn::SignedIn(bundle) => Ok(bundle),
-        super::sign_in::PasswordSignIn::Backoff {
-            retry_after_seconds,
-        } => Err(AsterError::rate_limited(format!(
-            "too many attempts; retry in {retry_after_seconds} seconds"
-        ))),
-    }
+    // Forge's lock checks the account version the registration created it at.
+    super::sign_in::issue_panel_session(state, factor, FactorRecheck::Nothing, client)
+        .await?
+        .ok_or_else(|| {
+            // Disabled or deleted between the registration's commit and its sign-in.
+            AsterError::auth_unauthorized_code(
+                AsterErrorCode::AuthSignInAgain,
+                "the account was created; sign in",
+            )
+        })
 }
 
 fn setup_already_completed() -> AsterError {
@@ -423,13 +425,23 @@ fn setup_already_completed() -> AsterError {
     )
 }
 
-/// The account a setup created: a setup asks for an assumed standing, so it is never hidden.
-fn registered_account(registered: Registered) -> Result<i64> {
+/// The account a setup created and its first factor: a setup creates an assumed account on an
+/// instance that never had one, so neither its name nor its address can be taken.
+fn setup_account(registered: Registered) -> Result<(i64, FirstFactor)> {
     match registered {
-        Registered::Created { account_id, .. } => Ok(account_id),
-        Registered::UsernameTaken | Registered::EmailTaken | Registered::AddressTakenHidden(_) => {
-            Err(setup_already_completed())
+        Registered::Created {
+            account_id,
+            then: AfterRegistration::SignIn(factor),
+        } => Ok((account_id, factor)),
+        Registered::Created {
+            then: AfterRegistration::Activation(_),
+            ..
         }
+        | Registered::AddressTakenHidden(_)
+        | Registered::UsernameTaken
+        | Registered::EmailTaken => Err(AsterError::internal_error(
+            "a setup on an empty instance created no assumed account",
+        )),
     }
 }
 

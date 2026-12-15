@@ -12,7 +12,9 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::{auth::local, ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpRequest, HttpResponse, web};
-use aster_forge_api::{CursorPage, IdCursor, LimitQuery, parse_id_cursor};
+#[cfg(all(debug_assertions, feature = "openapi"))]
+use aster_forge_api::IdCursor;
+use aster_forge_api::{CursorPage, LimitQuery, parse_id_cursor};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilProfile;
@@ -115,7 +117,7 @@ pub async fn bind_minecraft_profile_texture(
     .await
     .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     log_profile_texture_audit(
         state.get_ref(),
         &ctx,
@@ -197,7 +199,7 @@ pub async fn unbind_minecraft_profile_texture(
         .await
         .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -278,14 +280,6 @@ pub async fn list_minecraft_profiles(
         after_id,
     )
     .await?;
-    let next_cursor = if slice.has_more {
-        slice
-            .items
-            .last()
-            .map(|profile| IdCursor { id: profile.id })
-    } else {
-        None
-    };
     let profiles = slice
         .items
         .iter()
@@ -295,14 +289,14 @@ pub async fn list_minecraft_profiles(
         user_id = user.id(),
         returned = profiles.len(),
         total = slice.total,
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = slice.next_cursor.is_some(),
         "listed current user minecraft profiles"
     );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         profiles,
         slice.total,
         limit,
-        next_cursor,
+        slice.next_cursor,
     ))))
 }
 
@@ -336,7 +330,7 @@ pub async fn create_minecraft_profile(
         .await?
         .into_user();
     let profile = session_flow::create_profile(state.get_ref(), user.id(), &body.name).await?;
-    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -421,7 +415,7 @@ pub async fn rename_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     log_profile_rename_audit(state.get_ref(), &ctx, &renamed).await;
 
     tracing::debug!(
@@ -544,7 +538,7 @@ pub async fn delete_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(state.get_ref(), &req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user.id());
     log_profile_delete_audit(state.get_ref(), &ctx, &deleted).await;
 
     tracing::debug!(

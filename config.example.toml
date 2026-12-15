@@ -37,7 +37,6 @@ mfa_secret_key = "replace-with-another-long-random-secret"
 # Argon2 memory. Small instances can use 1; restart required. The default
 # mirrors aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY.
 password_hash_max_concurrency = 2
-bootstrap_insecure_cookies = false
 
 [secrets]
 # Seals the secrets stored in the database (external sign-in client secrets).

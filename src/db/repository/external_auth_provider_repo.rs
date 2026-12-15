@@ -7,13 +7,17 @@ use sea_orm::{
 };
 
 use crate::errors::{AsterError, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, StringIdCursor};
 use aster_forge_db::lock::LockingSelect;
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::external_auth_provider::{
     self, Entity as ExternalAuthProvider,
 };
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
+use std::num::NonZeroU64;
+
+/// A page of providers, ordered by `(display_name, id)`.
+pub type ProviderPage = CursorPage<external_auth_provider::Model, StringIdCursor>;
 
 /// Lists every configured external auth provider, ordered by display name then id ascending.
 pub async fn find_all(db: &DatabaseConnection) -> Result<Vec<external_auth_provider::Model>> {
@@ -49,14 +53,14 @@ pub async fn find_by_ids(
 /// ascending.
 ///
 /// `limit` is clamped to 1..=100; `after` is the `(display_name, id)` cursor of the last item
-/// of the previous page. The returned [`CursorSlice`] carries the filtered total and a next
-/// cursor, which is absent on the last page.
+/// of the previous page. The page carries the filtered total and a next cursor, which is absent
+/// on the last page.
 pub async fn find_cursor(
     db: &DatabaseConnection,
     limit: u64,
     after: Option<(String, i64)>,
     supported_kinds: impl IntoIterator<Item = ExternalAuthProviderKind>,
-) -> Result<CursorSlice<external_auth_provider::Model>> {
+) -> Result<ProviderPage> {
     let base = ExternalAuthProvider::find()
         .filter(external_auth_provider::Column::ProviderKind.is_in(supported_kinds));
     fetch_display_name_cursor(db, base, limit, after).await
@@ -67,12 +71,9 @@ async fn fetch_display_name_cursor(
     base: sea_orm::Select<ExternalAuthProvider>,
     limit: u64,
     after: Option<(String, i64)>,
-) -> Result<CursorSlice<external_auth_provider::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<ProviderPage> {
+    let limit = NonZeroU64::new(limit.clamp(1, 100)).unwrap_or(NonZeroU64::MIN);
     let total = base.clone().count(db).await.map_err(AsterError::from)?;
-    if total == 0 {
-        return Ok(CursorSlice::empty(total));
-    }
 
     let mut query = base;
     if let Some((display_name, id)) = after {
@@ -90,11 +91,19 @@ async fn fetch_display_name_cursor(
     let items = query
         .order_by_asc(external_auth_provider::Column::DisplayName)
         .order_by_asc(external_auth_provider::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.get().saturating_add(1))
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit))
+    Ok(CursorPage::from_overfetch(
+        items,
+        total,
+        limit,
+        |provider| StringIdCursor {
+            value: provider.display_name.clone(),
+            id: provider.id,
+        },
+    ))
 }
 
 /// Lists all providers of one kind, ordered by display name then id ascending.
@@ -129,7 +138,7 @@ pub async fn find_enabled_cursor(
     limit: u64,
     after: Option<(String, i64)>,
     supported_kinds: impl IntoIterator<Item = ExternalAuthProviderKind>,
-) -> Result<CursorSlice<external_auth_provider::Model>> {
+) -> Result<ProviderPage> {
     let base = ExternalAuthProvider::find()
         .filter(external_auth_provider::Column::Enabled.eq(true))
         .filter(external_auth_provider::Column::ProviderKind.is_in(supported_kinds));
@@ -157,7 +166,7 @@ pub async fn find_enabled_by_kind_cursor(
     kind: ExternalAuthProviderKind,
     limit: u64,
     after: Option<(String, i64)>,
-) -> Result<CursorSlice<external_auth_provider::Model>> {
+) -> Result<ProviderPage> {
     let base = ExternalAuthProvider::find()
         .filter(external_auth_provider::Column::Enabled.eq(true))
         .filter(external_auth_provider::Column::ProviderKind.eq(kind));
@@ -221,20 +230,14 @@ pub async fn lock_by_id<T: InTransaction>(
         .map(|row| row.into_row()))
 }
 
-/// Deletes a provider by id.
-///
-/// Returns `Err(record_not_found)` when no provider with that id exists.
-pub async fn delete(db: &impl ConnectionTrait, id: i64) -> Result<()> {
+/// Deletes a provider by id, in the caller's transaction: whether a row was deleted (the
+/// external sign-in's `delete_provider_row_in` hook answers it).
+pub async fn delete(txn: &impl ConnectionTrait, id: i64) -> Result<bool> {
     let result = ExternalAuthProvider::delete_by_id(id)
-        .exec(db)
+        .exec(txn)
         .await
         .map_err(AsterError::from)?;
-    if result.rows_affected == 0 {
-        return Err(AsterError::record_not_found(format!(
-            "external auth provider #{id}"
-        )));
-    }
-    Ok(())
+    Ok(result.rows_affected > 0)
 }
 
 /// Bumps `updated_at` on a provider without changing its configuration.

@@ -66,13 +66,11 @@ fn scopes_make_an_admin_request_an_operator() {
     assert_eq!(changed, (UserRole::Operator, vec![scope]));
 }
 
-/// Clearing a required password change is refused with its own code, and the whole request with
-/// it: the flag stays, and the rename, role and temporary password sent alongside (a batch that
-/// is applied without the clearing) are not (the session version does not move either).
+/// An administrator sets a required password change and clears it again (AsterForge#720): each
+/// direction is written, and each signs the account out everywhere.
 #[tokio::test]
-async fn clearing_a_required_password_change_is_refused_and_changes_nothing() {
+async fn an_administrator_requires_and_clears_a_password_change() {
     use aster_forge_auth::sessions::Actor;
-    use aster_yggdrasil_model::types::user::UserStatus;
 
     use crate::services::ops::audit::AuditRequestInfo;
     use crate::services::user::admin::{AdminUpdateUserInput, get_user, update_user};
@@ -90,44 +88,74 @@ async fn clearing_a_required_password_change_is_refused_and_changes_nothing() {
     )
     .await
     .id();
-    let required = update_user(
-        &state,
-        Actor::Offline,
-        id,
-        AdminUpdateUserInput {
-            must_change_password: Some(true),
-            ..AdminUpdateUserInput::default()
-        },
-        &info,
-    )
-    .await
-    .expect("an administrator requires a password change");
-    assert!(required.must_change_password);
+    let before = get_user(&state, id).await.unwrap();
+    let set = |due| AdminUpdateUserInput {
+        must_change_password: Some(due),
+        ..AdminUpdateUserInput::default()
+    };
 
-    let refused = update_user(
+    let required = update_user(&state, Actor::Offline, id, set(true), &info)
+        .await
+        .expect("an administrator requires a password change");
+    assert!(required.must_change_password);
+    assert!(required.session_version > before.session_version);
+
+    let cleared = update_user(&state, Actor::Offline, id, set(false), &info)
+        .await
+        .expect("an administrator clears a required password change");
+    assert!(!cleared.must_change_password);
+    assert!(cleared.session_version > required.session_version);
+}
+
+/// The last active administrator is never demoted: the request is refused and nothing changes.
+/// With another active administrator, the same demotion goes through.
+#[tokio::test]
+async fn the_last_active_administrator_is_not_demoted() {
+    use aster_forge_auth::sessions::Actor;
+
+    use crate::services::ops::audit::AuditRequestInfo;
+    use crate::services::user::admin::{AdminUpdateUserInput, get_user, update_user};
+
+    let state = crate::runtime::test_support::setup_state().await;
+    let info = AuditRequestInfo {
+        ip_address: None,
+        user_agent: None,
+    };
+    let first = crate::runtime::test_support::create_account(
         &state,
-        Actor::Offline,
-        id,
-        AdminUpdateUserInput {
-            username: Some("renamed_user".to_owned()),
-            password: Some("another-password-1".to_owned()),
-            role: Some(UserRole::Operator),
-            must_change_password: Some(false),
-            ..AdminUpdateUserInput::default()
-        },
-        &info,
+        "first_admin",
+        "first_admin@example.org",
+        UserRole::Admin,
     )
     .await
-    .expect_err("clearing a required password change is refused");
+    .id();
+    let demote = || AdminUpdateUserInput {
+        role: Some(UserRole::User),
+        username: Some("renamed_admin".to_owned()),
+        ..AdminUpdateUserInput::default()
+    };
+
+    let refused = update_user(&state, Actor::Offline, first, demote(), &info)
+        .await
+        .expect_err("the last active administrator keeps the role");
+    assert_eq!(refused.api_error_code().as_str(), "forbidden");
+    let unchanged = get_user(&state, first).await.unwrap();
+    assert_eq!(unchanged.role, UserRole::Admin);
     assert_eq!(
-        refused.api_error_code().as_str(),
-        "auth.password_change_waiver_unsupported"
+        unchanged.username, "first_admin",
+        "nothing in the request applies"
     );
 
-    let after = get_user(&state, id).await.unwrap();
-    assert!(after.must_change_password, "the change is still required");
-    assert_eq!(after.username, required.username);
-    assert_eq!(after.role, UserRole::User);
-    assert_eq!(after.status, UserStatus::Active);
-    assert_eq!(after.session_version, required.session_version);
+    crate::runtime::test_support::create_account(
+        &state,
+        "second_admin",
+        "second_admin@example.org",
+        UserRole::Admin,
+    )
+    .await;
+    let demoted = update_user(&state, Actor::Offline, first, demote(), &info)
+        .await
+        .expect("another administrator remains");
+    assert_eq!(demoted.role, UserRole::User);
+    assert_eq!(demoted.username, "renamed_admin");
 }

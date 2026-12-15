@@ -12,6 +12,7 @@ mod database;
 mod external;
 mod legacy;
 mod restart;
+mod search;
 mod seeded;
 mod sessions;
 mod state;

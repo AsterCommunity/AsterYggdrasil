@@ -8,20 +8,18 @@ use actix_web::{
 use futures::future::{LocalBoxFuture, Ready, ok};
 use std::rc::Rc;
 
-use crate::api::middleware::csrf;
 use crate::errors::AsterError;
 use crate::runtime::AppState;
 use crate::services::auth::local;
-use crate::services::auth::request::access_cookie_token;
-use aster_forge_middleware::csrf::{RequestSourceMode, is_unsafe_method};
 
-/// Authentication middleware that resolves the JWT access cookie into an
+/// Authentication middleware that resolves the request's session (the access
+/// cookie or a bearer token, through Forge's browser session transport) into an
 /// authenticated user for the wrapped routes.
 ///
-/// For unsafe methods with an access cookie present it additionally enforces
-/// CSRF source and double-submit token checks before resolving the user. The
-/// resolved user is stored in the request extensions; routes without a valid
-/// session fail with the mapped auth error.
+/// With the access cookie, an unsafe method passes only from a trusted source
+/// with the double-submit token (Forge's checks). The resolved user is stored in
+/// the request extensions; routes without a valid session fail with the mapped
+/// auth error.
 pub struct JwtAuth;
 
 impl<S, B> Transform<S, ServiceRequest> for JwtAuth
@@ -65,14 +63,6 @@ where
             let state = req
                 .app_data::<web::Data<AppState>>()
                 .ok_or_else(|| AsterError::internal_error("AppState not found"))?;
-            if access_cookie_token(req.request()).is_some() && is_unsafe_method(req.method()) {
-                csrf::ensure_request_source_allowed(
-                    req.request(),
-                    state.get_ref().runtime_config(),
-                    RequestSourceMode::OptionalWhenPresent,
-                )?;
-                csrf::ensure_double_submit_token(req.request())?;
-            }
             let signed_in = local::current_user(state.get_ref(), req.request()).await?;
             let user = local::auth_request_user_info(state.get_ref(), signed_in.user()).await?;
 

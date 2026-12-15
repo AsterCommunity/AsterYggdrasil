@@ -540,6 +540,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/tasks/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Requests the cancellation of a queued or running background task: a worker finishes it as
+         *     canceled. Records the cancellation in the audit log.
+         */
+        post: operations["admin_cancel_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/texture-library/reports": {
         parameters: {
             query?: never;
@@ -892,8 +912,8 @@ export interface paths {
         get: operations["admin_list_user_invitations"];
         put?: never;
         /**
-         * Creates a registration invitation for the given email, queues an
-         *     invitation mail, and records the action in the audit log.
+         * Invites an address: Forge mails the invitation's link to it (and nowhere else), revoking any
+         *     pending invitation to the same address; the issue is recorded in the audit log.
          */
         post: operations["admin_create_user_invitation"];
         delete?: never;
@@ -912,8 +932,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes a pending registration invitation so it can no longer be accepted,
-         *     and records the revocation in the audit log.
+         * Revokes a pending invitation so its link stops working, and records the revocation in the
+         *     audit log.
          */
         post: operations["admin_revoke_user_invitation"];
         delete?: never;
@@ -1383,8 +1403,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Validates an invitation token and returns its public info for the
-         *     invitation acceptance page.
+         * Returns the invited address and the invitation's end for the acceptance page, before its
+         *     form. The token is the one the mailed link's fragment carries.
          */
         get: operations["verify_user_invitation"];
         put?: never;
@@ -1405,8 +1425,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Consumes an invitation token to create the invited account with the
-         *     supplied username and password, returning the new user's info.
+         * Accepts an invitation with its mailed link's token: creates the invited account with the
+         *     supplied username and password (Forge audits it) and returns the new user's info. It issues
+         *     no session: the invitee signs in next.
          */
         post: operations["accept_user_invitation"];
         delete?: never;
@@ -2777,28 +2798,6 @@ export interface components {
             /** @description Recent audit log entries covering the user's own activity. */
             recent_activity: components["schemas"]["AuditLogEntry"][];
         };
-        /** @description Target of the `account_purge` task: the deleted account whose content goes. */
-        AccountPurgeTaskPayload: {
-            /**
-             * Format: int64
-             * @description The deleted account's id.
-             */
-            account_id: number;
-        };
-        /** @description What a finished `account_purge` task removed. */
-        AccountPurgeTaskResult: {
-            /** @description Profile-bound textures removed. */
-            profile_textures: number;
-            /** @description Minecraft profiles removed. */
-            profiles: number;
-            /**
-             * @description False when the account was no longer a deleted one to purge (already purged, or
-             *     unknown): nothing was removed.
-             */
-            purged: boolean;
-            /** @description Wardrobe textures removed. */
-            wardrobe_textures: number;
-        };
         /** @description Ban record as visible to the banned user. */
         AccountUserBanInfo: {
             /** @description When the ban record was created. */
@@ -3063,13 +3062,11 @@ export interface components {
              */
             total_users: number;
         };
-        /** @description One runtime component's health verdict for the overview health panel. */
+        /** @description One scheduled check's verdict for the overview health panel. */
         AdminOverviewSystemHealthComponent: {
-            /** @description Structured key/value details for diagnostics; omitted when empty. */
-            details?: components["schemas"]["HealthComponentDetail"][];
             /** @description Human-readable explanation of the verdict. */
             message: string;
-            /** @description Stable component identifier (e.g. `database`, `cache`). */
+            /** @description Stable check identifier (`system_health_check`, `yggdrasil_storage_consistency`). */
             name: string;
             /** @description Verdict for this component. */
             status: components["schemas"]["AdminOverviewSystemHealthStatus"];
@@ -3081,9 +3078,9 @@ export interface components {
          */
         AdminOverviewSystemHealthStatus: "unknown" | "healthy" | "degraded" | "unhealthy";
         /**
-         * @description Latest known system health for the overview panel, sourced from the most
-         *     recent health-check and storage-consistency tasks rather than a live
-         *     probe.
+         * @description Latest known system health for the overview panel, sourced from the run
+         *     status of the scheduled health check and storage consistency check rather
+         *     than a live probe.
          */
         AdminOverviewSystemHealthSummary: {
             /**
@@ -3091,17 +3088,12 @@ export interface components {
              *     run yet.
              */
             checked_at?: string | null;
-            /** @description Per-component verdicts. */
+            /** @description One verdict per scheduled check that has run. */
             components: components["schemas"]["AdminOverviewSystemHealthComponent"][];
             /** @description Worst verdict across all reported components. */
             status: components["schemas"]["AdminOverviewSystemHealthStatus"];
-            /** @description Report summary line, falling back to the task's status text. */
+            /** @description The failing health check's report, when it fails. */
             summary?: string | null;
-            /**
-             * Format: int64
-             * @description Background task record the report came from, when one exists.
-             */
-            task_id?: number | null;
         };
         /** @description One day of platform activity counts for the overview trend chart. */
         AdminOverviewTrendPoint: {
@@ -3154,21 +3146,26 @@ export interface components {
             kind?: components["schemas"]["BackgroundTaskKind"] | null;
             status?: components["schemas"]["BackgroundTaskStatus"] | null;
         };
-        /**
-         * @description Cursor query for the admin background task list, ordered by update time
-         *     with id as tie breaker.
-         */
+        /** @description One entry of the admin task list, in its place in id order. */
+        AdminTaskEntry: (components["schemas"]["TaskInfo"] & {
+            /** @enum {string} */
+            entry: "task";
+        }) | {
+            /**
+             * Format: int64
+             * @description The task's id.
+             */
+            id: number;
+            /** @enum {string} */
+            entry: "undecodable";
+        };
+        /** @description Cursor query for the admin background task list, newest first. */
         AdminTaskListQuery: {
             /**
              * Format: int64
-             * @description Cursor: id of the last item, used as a stable tie breaker.
+             * @description Cursor: id of the last item on the previous page.
              */
             after_id?: number | null;
-            /**
-             * Format: date-time
-             * @description Cursor: update timestamp of the last item on the previous page.
-             */
-            after_updated_at?: string | null;
             kind?: components["schemas"]["BackgroundTaskKind"] | null;
             status?: components["schemas"]["BackgroundTaskStatus"] | null;
         };
@@ -3297,19 +3294,22 @@ export interface components {
             /** @description Username (lowercase). */
             username: string;
         };
-        /** @description Administrator-facing view of an invitation. */
+        /**
+         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+         *     carries it.
+         */
         AdminUserInvitationInfo: {
-            /** @description Time the invitation was accepted, if accepted. */
-            accepted_at?: string | null;
             /**
              * Format: int64
              * @description Account created by accepting the invitation, once accepted.
              */
             accepted_user_id?: number | null;
-            /** @description Invitation creation time. */
+            /** @description Time the invitation was issued. */
             created_at: string;
-            /** @description Invited email address. */
-            email: string;
+            /** @description Invited address; `None` once accepted (the account has the address then). */
+            email?: string | null;
+            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+            ended_at?: string | null;
             /** @description Time the invitation stops being usable. */
             expires_at: string;
             /**
@@ -3318,23 +3318,13 @@ export interface components {
              */
             id: number;
             /**
-             * @description Registration URL embedding the plaintext token; returned only by the
-             *     create call, never from listings.
-             */
-            invitation_url?: string | null;
-            /**
              * Format: int64
-             * @description Administrator who issued the invitation.
+             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+             *     the administrator's account is gone.
              */
-            invited_by: number;
-            /** @description Whether the invitation mail was enqueued for delivery. */
-            mail_queued: boolean;
-            /** @description Time the invitation was revoked, if revoked. */
-            revoked_at?: string | null;
+            invited_by?: number | null;
             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
             status: components["schemas"]["UserInvitationStatus"];
-            /** @description Invitation last-update time. */
-            updated_at: string;
         };
         /**
          * @description Cursor query for the admin user list, ordered by creation time with id as
@@ -3440,7 +3430,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.password_change_waiver_unsupported" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "auth.invitation_invalid" | "auth.invitation_expired" | "auth.invitation_accepted" | "auth.invitation_revoked" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -3448,7 +3438,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_email_code_sent" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
+        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
@@ -3678,94 +3668,12 @@ export interface components {
          * @description Identifies which background job a task record runs.
          * @enum {string}
          */
-        BackgroundTaskKind: "system_runtime" | "texture_preview_generate" | "account_purge";
-        /** @description Tracked background task record, from enqueueing through retries to a terminal state. */
-        BackgroundTaskModel: {
-            /**
-             * Format: int32
-             * @description Number of execution attempts made so far.
-             */
-            attempt_count: number;
-            /** @description When the task was enqueued. */
-            created_at: string;
-            /**
-             * Format: int64
-             * @description User who triggered the task; `None` for system-initiated work, cleared when that user is deleted.
-             */
-            creator_user_id?: number | null;
-            /**
-             * @description Optional idempotency key; unique across tasks when present so repeated enqueues
-             *     collapse onto one record.
-             */
-            dedupe_key?: string | null;
-            /** @description Human-readable title shown in admin task listings. */
-            display_name: string;
-            /** @description When the record becomes eligible for retention cleanup. */
-            expires_at: string;
-            /** @description Whether the most recent failure may be retried; `None` until a failure occurs. */
-            failure_can_retry?: boolean | null;
-            /** @description When the task reached a terminal state. */
-            finished_at?: string | null;
-            /**
-             * Format: int64
-             * @description Auto-incrementing primary key.
-             */
-            id: number;
-            /** @description Task type; selects which registered handler executes the payload. */
-            kind: components["schemas"]["BackgroundTaskKind"];
-            /** @description Message from the most recent failure. */
-            last_error?: string | null;
-            /** @description Last heartbeat received from the worker holding the lease. */
-            last_heartbeat_at?: string | null;
-            /** @description When the current processing lease lapses and the task becomes reclaimable. */
-            lease_expires_at?: string | null;
-            /**
-             * Format: int32
-             * @description Attempt budget; the task fails permanently once exhausted.
-             */
-            max_attempts: number;
-            /** @description When the task is next eligible to run. */
-            next_run_at: string;
-            /** @description Task input consumed by the handler, stored as JSON text. */
-            payload_json: string;
-            /** @description When the current (or most recent) processing lease began. */
-            processing_started_at?: string | null;
-            /**
-             * Format: int64
-             * @description Lease ownership token; changes on each claim so a stale worker cannot
-             *     overwrite the state written by the current owner.
-             */
-            processing_token: number;
-            /**
-             * Format: int64
-             * @description Progress units completed so far, as reported by the handler.
-             */
-            progress_current: number;
-            /**
-             * Format: int64
-             * @description Total progress units for the whole task; `0` when progress is not tracked.
-             */
-            progress_total: number;
-            /** @description Handler-produced output stored as JSON text once the task succeeds. */
-            result_json?: string | null;
-            /** @description Runtime scratch state persisted between attempts, stored as JSON text. */
-            runtime_json?: string | null;
-            /** @description When the first execution attempt started. */
-            started_at?: string | null;
-            /** @description Task lifecycle state (`pending`, `processing`, `retry`, `succeeded`, `failed`, `canceled`). */
-            status: components["schemas"]["BackgroundTaskStatus"];
-            /** @description Short human-readable progress message for display. */
-            status_text?: string | null;
-            /** @description Step list describing the task's progress plan, stored as JSON text. */
-            steps_json?: string | null;
-            /** @description When the task record was last modified. */
-            updated_at: string;
-        };
+        BackgroundTaskKind: "texture_preview_generate";
         /**
          * @description Dispatch lifecycle state of a background task record.
          * @enum {string}
          */
-        BackgroundTaskStatus: "pending" | "processing" | "retry" | "succeeded" | "failed" | "canceled";
+        BackgroundTaskStatus: "pending" | "processing" | "canceling" | "retry" | "succeeded" | "failed" | "canceled";
         /**
          * @description Request body binding an existing wardrobe texture to a profile texture
          *     slot.
@@ -4349,17 +4257,17 @@ export interface components {
         CursorPage_AdminUserInvitationInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
-                /** @description Time the invitation was accepted, if accepted. */
-                accepted_at?: string | null;
                 /**
                  * Format: int64
                  * @description Account created by accepting the invitation, once accepted.
                  */
                 accepted_user_id?: number | null;
-                /** @description Invitation creation time. */
+                /** @description Time the invitation was issued. */
                 created_at: string;
-                /** @description Invited email address. */
-                email: string;
+                /** @description Invited address; `None` once accepted (the account has the address then). */
+                email?: string | null;
+                /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                ended_at?: string | null;
                 /** @description Time the invitation stops being usable. */
                 expires_at: string;
                 /**
@@ -4368,23 +4276,13 @@ export interface components {
                  */
                 id: number;
                 /**
-                 * @description Registration URL embedding the plaintext token; returned only by the
-                 *     create call, never from listings.
-                 */
-                invitation_url?: string | null;
-                /**
                  * Format: int64
-                 * @description Administrator who issued the invitation.
+                 * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                 *     the administrator's account is gone.
                  */
-                invited_by: number;
-                /** @description Whether the invitation mail was enqueued for delivery. */
-                mail_queued: boolean;
-                /** @description Time the invitation was revoked, if revoked. */
-                revoked_at?: string | null;
+                invited_by?: number | null;
                 /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                 status: components["schemas"]["UserInvitationStatus"];
-                /** @description Invitation last-update time. */
-                updated_at: string;
             }[];
             /**
              * Format: int64
@@ -5022,104 +4920,6 @@ export interface components {
             total: number;
         };
         /** @description Serialized cursor page response. */
-        CursorPage_TaskInfo_DateTimeIdCursor: {
-            /** @description Items in the current page. */
-            items: {
-                /**
-                 * Format: int32
-                 * @description Attempts made so far, including the current one.
-                 */
-                attempt_count: number;
-                /** @description Whether an admin may retry this task from its current state. */
-                can_retry: boolean;
-                /** @description When the task record was created (UTC). */
-                created_at: string;
-                creator?: components["schemas"]["TaskCreatorSummary"] | null;
-                /**
-                 * Format: int64
-                 * @description ID of the user who enqueued the task; `None` for system-created tasks.
-                 */
-                creator_user_id?: number | null;
-                /** @description Human-readable task name for listings. */
-                display_name: string;
-                /** @description When the task record becomes eligible for cleanup (UTC). */
-                expires_at: string;
-                /** @description When the task reached a terminal state (UTC), if it has. */
-                finished_at?: string | null;
-                /**
-                 * Format: int64
-                 * @description Task record ID.
-                 */
-                id: number;
-                /** @description Broad task class (system runtime vs. typed product tasks). */
-                kind: components["schemas"]["BackgroundTaskKind"];
-                /** @description Error message from the most recent failed attempt. */
-                last_error?: string | null;
-                /**
-                 * @description When the current dispatch lease lapses; a worker holding an expired
-                 *     lease must stop writing terminal state. Absent while not leased.
-                 */
-                lease_expires_at?: string | null;
-                /**
-                 * Format: int32
-                 * @description Attempts allowed before the task gives up and stays failed.
-                 */
-                max_attempts: number;
-                /** @description Typed payload describing the work. */
-                payload: components["schemas"]["TaskPayload"];
-                presentation?: components["schemas"]["TaskPresentation"] | null;
-                /**
-                 * Format: int64
-                 * @description Units of work completed so far.
-                 */
-                progress_current: number;
-                /**
-                 * Format: int32
-                 * @description Progress as 0-100 percent, derived from current/total.
-                 */
-                progress_percent: number;
-                /**
-                 * Format: int64
-                 * @description Total units of work the task expects to process.
-                 */
-                progress_total: number;
-                result?: components["schemas"]["TaskResult"] | null;
-                /** @description When the first attempt began (UTC), if the task has started. */
-                started_at?: string | null;
-                /**
-                 * @description Current lifecycle status (pending, processing, retry, succeeded,
-                 *     failed, canceled).
-                 */
-                status: components["schemas"]["BackgroundTaskStatus"];
-                /** @description Plain-text status line, when the task reported one. */
-                status_text?: string | null;
-                /** @description Per-step execution trace recorded while the task ran. */
-                steps: components["schemas"]["TaskStepInfo"][];
-                /** @description When the task record was last touched (UTC). */
-                updated_at: string;
-            }[];
-            /**
-             * Format: int64
-             * @description Effective page size.
-             */
-            limit: number;
-            /** @description Cursor that can be sent back to fetch the next page. */
-            next_cursor?: {
-                /**
-                 * Format: int64
-                 * @description Cursor numeric id used as a stable tie breaker.
-                 */
-                id: number;
-                /** @description Cursor timestamp. */
-                value: string;
-            } | null;
-            /**
-             * Format: int64
-             * @description Total number of items matching the query.
-             */
-            total: number;
-        };
-        /** @description Serialized cursor page response. */
         CursorPage_TextureReportInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5568,12 +5368,25 @@ export interface components {
              */
             authorization_url: string;
         };
+        /** @description The address a pending sign-in's provider reported verified, as the link page shows it. */
+        ExternalLinkAddress: {
+            /** @enum {string} */
+            kind: "none";
+        } | {
+            /** @description The address. */
+            email: string;
+            /** @enum {string} */
+            kind: "no_other_account";
+        } | {
+            /** @description The address. */
+            email: string;
+            /** @enum {string} */
+            kind: "another_account";
+        };
         /** @description What the link page shows about a pending sign-in. */
         ExternalLinkDescription: {
-            /** @description Whether that address belongs to another account here. */
-            address_has_another_account: boolean;
-            /** @description Its address, only when the provider reported it verified. */
-            email?: string | null;
+            /** @description The address the provider reported verified, and whether another account here has it. */
+            address: components["schemas"]["ExternalLinkAddress"];
             /** @description The external account: its login, else its id at the provider. */
             external_account: string;
             /** @description The provider's name. */
@@ -5715,7 +5528,7 @@ export interface components {
         };
         /** @description Response reporting whether a logout revoked the session. */
         LogoutResp: {
-            /** @description True when the refresh token matched a live session and it was revoked. */
+            /** @description True when the session cookies named a live session, now revoked. */
             revoked: boolean;
         };
         /**
@@ -6475,10 +6288,11 @@ export interface components {
             /** @description URL of the favicon image. */
             favicon_url: string;
             /**
-             * @description Whether mail delivery is configured: without it the entry points that only work
-             *     through mail (a password reset by mail, an email change) are not offered.
+             * @description Whether a mailed link can go out: mail delivery and a public site URL (where the link
+             *     points) are both configured. Without them the entry points that mail a link (a password
+             *     reset, an email change) are not offered.
              */
-            mail_delivery_configured: boolean;
+            mail_links_available: boolean;
             /** @description Whether passkey login is offered on sign-in surfaces. */
             passkey_login_enabled: boolean;
             /** @description Public site URLs advertised to visitors. */
@@ -6528,6 +6342,11 @@ export interface components {
             branding: components["schemas"]["PublicBranding"];
             /** @description Captcha requirements per flow. */
             captcha: components["schemas"]["PublicCaptchaConfig"];
+            /**
+             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+             *     names it for the request's origin (`__Host-` over HTTPS).
+             */
+            csrf_cookie_name: string;
             /** @description Texture library visibility policy. */
             texture_library: components["schemas"]["PublicTextureLibraryConfig"];
             /**
@@ -6643,9 +6462,9 @@ export interface components {
              */
             width: number;
         };
-        /** @description Minimal invitation details shown to the token holder before registering. */
+        /** @description Minimal invitation details shown to the link's holder before the form. */
         PublicUserInvitationInfo: {
-            /** @description Email address the invitation was issued for; fixed at registration. */
+            /** @description Email address the invitation was issued for; fixed at acceptance. */
             email: string;
             /** @description Time the invitation stops being usable. */
             expires_at: string;
@@ -6677,11 +6496,6 @@ export interface components {
             server_name: string;
             /** @description Domains whose owners may use the skin host, per Yggdrasil metadata. */
             skin_domains: string[];
-        };
-        /** @description Request body for rotating an access token with a refresh token. */
-        RefreshReq: {
-            /** @description Refresh token from login; consumed and replaced by a new token pair. */
-            refresh_token: string;
         };
         /** @description Request body for creating a new account via email registration. */
         RegisterReq: {
@@ -6767,53 +6581,6 @@ export interface components {
         RevokeUserBanReq: {
             /** @description Optional note recorded with the revocation; up to 1000 characters. */
             revoke_note?: string | null;
-        };
-        /** @description One runtime component's health verdict inside a system health report. */
-        RuntimeSystemHealthComponent: {
-            /** @description Structured key/value details for diagnostics; omitted when empty. */
-            details?: components["schemas"]["HealthComponentDetail"][];
-            /** @description Human-readable explanation of the verdict. */
-            message: string;
-            /** @description Stable component identifier (e.g. `database`, `cache`). */
-            name: string;
-            /** @description Verdict for this component. */
-            status: components["schemas"]["RuntimeSystemHealthStatus"];
-        };
-        /**
-         * @description System health report captured by a runtime health-check task, consumed by
-         *     the admin overview and the task status line.
-         */
-        RuntimeSystemHealthResult: {
-            /** @description Per-component verdicts. */
-            components: components["schemas"]["RuntimeSystemHealthComponent"][];
-            /** @description Worst verdict across all checked components. */
-            status: components["schemas"]["RuntimeSystemHealthStatus"];
-        };
-        /**
-         * @description Aggregate or per-component system health verdict reported by runtime
-         *     health-check tasks.
-         * @enum {string}
-         */
-        RuntimeSystemHealthStatus: "healthy" | "degraded" | "unhealthy";
-        /**
-         * @description Stored payload identifying which system runtime task a background record
-         *     drives.
-         */
-        RuntimeTaskPayload: {
-            /** @description Wire name of the runtime task this record represents. */
-            task_name: string;
-        };
-        /** @description Stored result of one system runtime task run. */
-        RuntimeTaskResult: {
-            /**
-             * Format: int64
-             * @description Wall-clock run duration in milliseconds; clamped to zero when the
-             *     finished timestamp precedes the started one.
-             */
-            duration_ms: number;
-            /** @description Short human-readable outcome line, when the task produced one. */
-            summary?: string | null;
-            system_health?: components["schemas"]["RuntimeSystemHealthResult"] | null;
         };
         /**
          * @description Whether a setting stored sealed holds a value.
@@ -6999,8 +6766,6 @@ export interface components {
             creator_user_id?: number | null;
             /** @description Human-readable task name for listings. */
             display_name: string;
-            /** @description When the task record becomes eligible for cleanup (UTC). */
-            expires_at: string;
             /** @description When the task reached a terminal state (UTC), if it has. */
             finished_at?: string | null;
             /**
@@ -7059,16 +6824,10 @@ export interface components {
          * @description Typed stored payload for a background task; the tag drives deserialization
          *     of the record's payload JSON.
          */
-        TaskPayload: (components["schemas"]["RuntimeTaskPayload"] & {
-            /** @enum {string} */
-            kind: "system_runtime";
-        }) | (components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
+        TaskPayload: components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        }) | (components["schemas"]["AccountPurgeTaskPayload"] & {
-            /** @enum {string} */
-            kind: "account_purge";
-        });
+        };
         /**
          * @description Localized title/status lines for a task, so the admin UI can render
          *     human-readable task entries without knowing task internals.
@@ -7082,7 +6841,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "runtime_task_unactivated_account_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash" | "account_purge_account";
+        TaskPresentationCode: "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "texture_preview_generate_hash";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.
@@ -7099,16 +6858,10 @@ export interface components {
          * @description Typed stored result for a finished background task; variants mirror
          *     [`TaskPayload`].
          */
-        TaskResult: (components["schemas"]["RuntimeTaskResult"] & {
-            /** @enum {string} */
-            kind: "system_runtime";
-        }) | (components["schemas"]["TexturePreviewGenerateTaskResult"] & {
+        TaskResult: components["schemas"]["TexturePreviewGenerateTaskResult"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        }) | (components["schemas"]["AccountPurgeTaskResult"] & {
-            /** @enum {string} */
-            kind: "account_purge";
-        });
+        };
         /** @description Serialized task step shown in task APIs. */
         TaskStepInfo: {
             /** @description Optional detail text. */
@@ -7560,7 +7313,7 @@ export interface components {
          */
         UserBanStatus: "active" | "revoked" | "expired";
         /**
-         * @description Lifecycle state of a registration invitation.
+         * @description Lifecycle state of an invitation, as an administrator's list shows it.
          * @enum {string}
          */
         UserInvitationStatus: "pending" | "accepted" | "expired" | "revoked";
@@ -9946,9 +9699,7 @@ export interface operations {
                 kind?: components["schemas"]["BackgroundTaskKind"] | null;
                 /** @description Optional task status filter. */
                 status?: components["schemas"]["BackgroundTaskStatus"] | null;
-                /** @description Cursor: update timestamp of the last item on the previous page. */
-                after_updated_at?: string | null;
-                /** @description Cursor: id of the last item, used as a stable tie breaker. */
+                /** @description Cursor: id of the last item on the previous page. */
                 after_id?: number | null;
             };
             header?: never;
@@ -9968,22 +9719,13 @@ export interface operations {
                         /** @description Serialized cursor page response. */
                         data?: {
                             /** @description Items in the current page. */
-                            items: components["schemas"]["TaskInfo"][];
+                            items: components["schemas"]["AdminTaskEntry"][];
                             /**
                              * Format: int64
                              * @description Effective page size.
                              */
                             limit: number;
-                            /** @description Cursor that can be sent back to fetch the next page. */
-                            next_cursor?: {
-                                /**
-                                 * Format: int64
-                                 * @description Cursor numeric id used as a stable tie breaker.
-                                 */
-                                id: number;
-                                /** @description Cursor timestamp. */
-                                value: string;
-                            } | null;
+                            next_cursor?: components["schemas"]["IdCursor"] | null;
                             /**
                              * Format: int64
                              * @description Total number of items matching the query.
@@ -10110,8 +9852,6 @@ export interface operations {
                             creator_user_id?: number | null;
                             /** @description Human-readable task name for listings. */
                             display_name: string;
-                            /** @description When the task record becomes eligible for cleanup (UTC). */
-                            expires_at: string;
                             /** @description When the task reached a terminal state (UTC), if it has. */
                             finished_at?: string | null;
                             /**
@@ -10172,6 +9912,137 @@ export interface operations {
                 };
             };
             /** @description Task cannot be retried */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Task not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_cancel_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Background task ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancellation requested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description One background task as served to the admin task management API: the task
+                         *     record plus its lifecycle, progress, and localized presentation.
+                         */
+                        data?: {
+                            /**
+                             * Format: int32
+                             * @description Attempts made so far, including the current one.
+                             */
+                            attempt_count: number;
+                            /** @description Whether an admin may retry this task from its current state. */
+                            can_retry: boolean;
+                            /** @description When the task record was created (UTC). */
+                            created_at: string;
+                            creator?: components["schemas"]["TaskCreatorSummary"] | null;
+                            /**
+                             * Format: int64
+                             * @description ID of the user who enqueued the task; `None` for system-created tasks.
+                             */
+                            creator_user_id?: number | null;
+                            /** @description Human-readable task name for listings. */
+                            display_name: string;
+                            /** @description When the task reached a terminal state (UTC), if it has. */
+                            finished_at?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Task record ID.
+                             */
+                            id: number;
+                            /** @description Broad task class (system runtime vs. typed product tasks). */
+                            kind: components["schemas"]["BackgroundTaskKind"];
+                            /** @description Error message from the most recent failed attempt. */
+                            last_error?: string | null;
+                            /**
+                             * @description When the current dispatch lease lapses; a worker holding an expired
+                             *     lease must stop writing terminal state. Absent while not leased.
+                             */
+                            lease_expires_at?: string | null;
+                            /**
+                             * Format: int32
+                             * @description Attempts allowed before the task gives up and stays failed.
+                             */
+                            max_attempts: number;
+                            /** @description Typed payload describing the work. */
+                            payload: components["schemas"]["TaskPayload"];
+                            presentation?: components["schemas"]["TaskPresentation"] | null;
+                            /**
+                             * Format: int64
+                             * @description Units of work completed so far.
+                             */
+                            progress_current: number;
+                            /**
+                             * Format: int32
+                             * @description Progress as 0-100 percent, derived from current/total.
+                             */
+                            progress_percent: number;
+                            /**
+                             * Format: int64
+                             * @description Total units of work the task expects to process.
+                             */
+                            progress_total: number;
+                            result?: components["schemas"]["TaskResult"] | null;
+                            /** @description When the first attempt began (UTC), if the task has started. */
+                            started_at?: string | null;
+                            /**
+                             * @description Current lifecycle status (pending, processing, retry, succeeded,
+                             *     failed, canceled).
+                             */
+                            status: components["schemas"]["BackgroundTaskStatus"];
+                            /** @description Plain-text status line, when the task reported one. */
+                            status_text?: string | null;
+                            /** @description Per-step execution trace recorded while the task ran. */
+                            steps: components["schemas"]["TaskStepInfo"][];
+                            /** @description When the task record was last touched (UTC). */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Task already finished */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12163,7 +12034,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description User invitation created */
+            /** @description Invitation issued; its link is mailed to the address only */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -12171,19 +12042,22 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Administrator-facing view of an invitation. */
+                        /**
+                         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+                         *     carries it.
+                         */
                         data?: {
-                            /** @description Time the invitation was accepted, if accepted. */
-                            accepted_at?: string | null;
                             /**
                              * Format: int64
                              * @description Account created by accepting the invitation, once accepted.
                              */
                             accepted_user_id?: number | null;
-                            /** @description Invitation creation time. */
+                            /** @description Time the invitation was issued. */
                             created_at: string;
-                            /** @description Invited email address. */
-                            email: string;
+                            /** @description Invited address; `None` once accepted (the account has the address then). */
+                            email?: string | null;
+                            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                            ended_at?: string | null;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
                             /**
@@ -12192,37 +12066,27 @@ export interface operations {
                              */
                             id: number;
                             /**
-                             * @description Registration URL embedding the plaintext token; returned only by the
-                             *     create call, never from listings.
-                             */
-                            invitation_url?: string | null;
-                            /**
                              * Format: int64
-                             * @description Administrator who issued the invitation.
+                             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                             *     the administrator's account is gone.
                              */
-                            invited_by: number;
-                            /** @description Whether the invitation mail was enqueued for delivery. */
-                            mail_queued: boolean;
-                            /** @description Time the invitation was revoked, if revoked. */
-                            revoked_at?: string | null;
+                            invited_by?: number | null;
                             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                             status: components["schemas"]["UserInvitationStatus"];
-                            /** @description Invitation last-update time. */
-                            updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Validation error */
+            /** @description Invalid or refused address, an address with an account, or no public site URL */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12231,6 +12095,20 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The address received its invitation mails for now */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `mail.not_configured`: mail delivery is not configured */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12258,19 +12136,22 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Administrator-facing view of an invitation. */
+                        /**
+                         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+                         *     carries it.
+                         */
                         data?: {
-                            /** @description Time the invitation was accepted, if accepted. */
-                            accepted_at?: string | null;
                             /**
                              * Format: int64
                              * @description Account created by accepting the invitation, once accepted.
                              */
                             accepted_user_id?: number | null;
-                            /** @description Invitation creation time. */
+                            /** @description Time the invitation was issued. */
                             created_at: string;
-                            /** @description Invited email address. */
-                            email: string;
+                            /** @description Invited address; `None` once accepted (the account has the address then). */
+                            email?: string | null;
+                            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                            ended_at?: string | null;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
                             /**
@@ -12279,37 +12160,27 @@ export interface operations {
                              */
                             id: number;
                             /**
-                             * @description Registration URL embedding the plaintext token; returned only by the
-                             *     create call, never from listings.
-                             */
-                            invitation_url?: string | null;
-                            /**
                              * Format: int64
-                             * @description Administrator who issued the invitation.
+                             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                             *     the administrator's account is gone.
                              */
-                            invited_by: number;
-                            /** @description Whether the invitation mail was enqueued for delivery. */
-                            mail_queued: boolean;
-                            /** @description Time the invitation was revoked, if revoked. */
-                            revoked_at?: string | null;
+                            invited_by?: number | null;
                             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                             status: components["schemas"]["UserInvitationStatus"];
-                            /** @description Invitation last-update time. */
-                            updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invitation cannot be revoked */
+            /** @description The invitation is not pending */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -14353,7 +14224,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Invitation is valid */
+            /** @description The invitation's address and end */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14361,9 +14232,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Minimal invitation details shown to the token holder before registering. */
+                        /** @description Minimal invitation details shown to the link's holder before the form. */
                         data?: {
-                            /** @description Email address the invitation was issued for; fixed at registration. */
+                            /** @description Email address the invitation was issued for; fixed at acceptance. */
                             email: string;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
@@ -14373,7 +14244,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid invitation */
+            /** @description `auth.link_not_valid`: the link does not work any more */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14405,7 +14276,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Invitation accepted */
+            /** @description Invitation accepted: the account exists, its address proven; sign in next */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -14451,7 +14322,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid invitation or validation error */
+            /** @description `auth.link_not_valid`, a taken username or address, or a validation error */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14545,13 +14416,20 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /** @description Response reporting whether a logout revoked the session. */
                         data?: {
-                            /** @description True when the refresh token matched a live session and it was revoked. */
+                            /** @description True when the session cookies named a live session, now revoked. */
                             revoked: boolean;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Per-IP api rate limit */
             429: {
@@ -15485,11 +15363,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["RefreshReq"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Fresh session cookies issued */
             200: {
@@ -15514,8 +15388,15 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refresh token is invalid, expired, or stale */
+            /** @description Refresh token is missing, invalid, expired, or stale; the session cookies are cleared */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

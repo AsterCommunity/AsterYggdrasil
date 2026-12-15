@@ -26,7 +26,6 @@ pub async fn list_texture_library_tags_paginated<S: DatabaseRuntimeState>(
     after: Option<(i32, String, i64)>,
     keyword: Option<String>,
 ) -> Result<CursorPage<MinecraftTextureTagInfo, SortOrderNameIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = minecraft_texture_tag_repo::list_cursor(
         state.reader_db(),
         limit,
@@ -34,20 +33,11 @@ pub async fn list_texture_library_tags_paginated<S: DatabaseRuntimeState>(
         minecraft_texture_tag_repo::MinecraftTextureTagListFilter { keyword },
     )
     .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|tag| SortOrderNameIdCursor {
-            sort_order: tag.sort_order,
-            name: tag.name.clone(),
-            id: tag.id,
-        })
-    } else {
-        None
-    };
     Ok(CursorPage::new(
         page.items.into_iter().map(texture_tag_info).collect(),
         page.total,
-        limit,
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 

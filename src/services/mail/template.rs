@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::config::mail::MailTemplate;
-use crate::config::{RuntimeConfig, branding, site_url};
+use crate::config::{RuntimeConfig, branding};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_mail::StoredMailPayload;
 use aster_forge_mail::{
@@ -20,9 +20,9 @@ use aster_forge_utils::html::escape_html;
 pub struct RegisterActivationPayload {
     /// Account username shown in the greeting.
     pub username: String,
-    /// Single-use activation token; embedded into `verification_url` at
-    /// render time.
-    pub token: String,
+    /// The activation link (`verification_url`): Forge's URL of the activation page, its secret
+    /// in the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -34,9 +34,9 @@ pub struct RegisterActivationPayload {
 pub struct ContactChangeConfirmationPayload {
     /// Account username shown in the greeting.
     pub username: String,
-    /// Single-use confirmation token; embedded into `verification_url` at
-    /// render time.
-    pub token: String,
+    /// The confirmation link (`verification_url`): Forge's URL of the confirmation page, its
+    /// secret in the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -47,8 +47,8 @@ pub struct ContactChangeConfirmationPayload {
 pub struct PasswordResetPayload {
     /// Account username shown in the greeting.
     pub username: String,
-    /// Single-use reset token; embedded into `reset_url` at render time.
-    pub token: String,
+    /// The reset link (`reset_url`): Forge's URL of the reset page, its secret in the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -83,15 +83,14 @@ pub struct ContactChangeNoticePayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Variables for the `external_auth_email_verification` template: the external sign-in's mail
 /// step, sent when the provider vouches for no address. A row queued before the adoption has no
-/// `pending` and fails to decode; its link is dead (the pending sign-ins were discarded).
+/// `verification_url` and fails to decode; its link is dead (the pending sign-ins were
+/// discarded).
 pub struct ExternalAuthEmailVerificationPayload {
     /// Address being verified.
     pub email: String,
-    /// The link's secret; embedded into `verification_url` at render time.
-    pub token: String,
-    /// The pending sign-in's public id; embedded into `verification_url` beside the token, so
-    /// the page continues that sign-in.
-    pub pending: String,
+    /// The link Forge built: the mail step's page, with the secret and the pending sign-in in its
+    /// fragment.
+    pub verification_url: String,
     /// Display name of the external provider that started the login.
     pub provider_name: String,
     /// The external account (its login, or its id at the provider).
@@ -129,8 +128,9 @@ pub struct LoginEmailCodePayload {
 pub struct UserInvitationPayload {
     /// Address the invitation was sent to.
     pub email: String,
-    /// Pre-built accept URL (token already embedded by the caller).
-    pub invitation_url: String,
+    /// The invitation link (`invitation_url`): Forge's URL of the invitation page, its secret in
+    /// the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -163,15 +163,6 @@ pub struct SignInMethodAddedPayload {
     pub site_name: String,
 }
 
-/// The two halves of the mail step's link: the pending sign-in it continues and its secret.
-#[derive(Debug, Clone, Copy)]
-pub struct ExternalMailStepLink<'a> {
-    /// The pending sign-in's public id.
-    pub pending: &'a str,
-    /// The link's secret.
-    pub token: &'a str,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Typed payload for every product mail template; serialized into the outbox
 /// row and decoded again at dispatch time.
@@ -200,28 +191,28 @@ pub enum MailTemplatePayload {
 
 impl MailTemplatePayload {
     /// Builds the register activation payload for the outbox.
-    pub fn register_activation(username: &str, token: &str, site_name: &str) -> Self {
+    pub fn register_activation(username: &str, url: &str, site_name: &str) -> Self {
         Self::RegisterActivation(RegisterActivationPayload {
             username: username.to_string(),
-            token: token.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
         })
     }
 
     /// Builds the email-change confirmation payload for the outbox.
-    pub fn contact_change_confirmation(username: &str, token: &str, site_name: &str) -> Self {
+    pub fn contact_change_confirmation(username: &str, url: &str, site_name: &str) -> Self {
         Self::ContactChangeConfirmation(ContactChangeConfirmationPayload {
             username: username.to_string(),
-            token: token.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
         })
     }
 
     /// Builds the password reset payload for the outbox.
-    pub fn password_reset(username: &str, token: &str, site_name: &str) -> Self {
+    pub fn password_reset(username: &str, url: &str, site_name: &str) -> Self {
         Self::PasswordReset(PasswordResetPayload {
             username: username.to_string(),
-            token: token.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
         })
     }
@@ -252,7 +243,7 @@ impl MailTemplatePayload {
     /// Builds the external auth email verification payload for the outbox.
     pub fn external_auth_email_verification(
         email: &str,
-        link: ExternalMailStepLink<'_>,
+        verification_url: &str,
         provider_name: &str,
         external_account: &str,
         site_name: &str,
@@ -260,8 +251,7 @@ impl MailTemplatePayload {
     ) -> Self {
         Self::ExternalAuthEmailVerification(ExternalAuthEmailVerificationPayload {
             email: email.to_string(),
-            token: link.token.to_string(),
-            pending: link.pending.to_string(),
+            verification_url: verification_url.to_string(),
             provider_name: provider_name.to_string(),
             external_account: external_account.to_string(),
             site_name: site_name.to_string(),
@@ -281,15 +271,10 @@ impl MailTemplatePayload {
     }
 
     /// Builds the user invitation payload for the outbox.
-    pub fn user_invitation(
-        email: &str,
-        invitation_url: &str,
-        site_name: &str,
-        expires_in: &str,
-    ) -> Self {
+    pub fn user_invitation(email: &str, url: &str, site_name: &str, expires_in: &str) -> Self {
         Self::UserInvitation(UserInvitationPayload {
             email: email.to_string(),
-            invitation_url: invitation_url.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
             expires_in: expires_in.to_string(),
         })
@@ -605,8 +590,8 @@ pub fn list_template_variable_groups() -> Result<Vec<TemplateVariableGroup>> {
 }
 
 /// Renders an outbox row's stored payload into subject, HTML, and text bodies
-/// using the runtime-configured template, building verification/reset links
-/// from the payload token. HTML values are escaped; text values are not.
+/// using the runtime-configured template. The account flows' links are stored whole (Forge's
+/// URLs, their secret in the fragment). HTML values are escaped; text values are not.
 pub fn render(
     runtime_config: &RuntimeConfig,
     template: MailTemplate,
@@ -614,7 +599,7 @@ pub fn render(
 ) -> Result<RenderedMail> {
     let placeholders = match MailTemplatePayload::from_stored(template, payload)? {
         MailTemplatePayload::RegisterActivation(payload) => {
-            let verification_url = app_link(runtime_config, "/activate", &payload.token);
+            let verification_url = payload.url.clone();
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -629,7 +614,7 @@ pub fn render(
             )
         }
         MailTemplatePayload::ContactChangeConfirmation(payload) => {
-            let verification_url = app_link(runtime_config, "/confirm-email", &payload.token);
+            let verification_url = payload.url.clone();
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -644,7 +629,7 @@ pub fn render(
             )
         }
         MailTemplatePayload::PasswordReset(payload) => {
-            let reset_url = app_link(runtime_config, "/reset-password", &payload.token);
+            let reset_url = payload.url.clone();
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -687,13 +672,7 @@ pub fn render(
             ],
         ),
         MailTemplatePayload::ExternalAuthEmailVerification(payload) => {
-            let verification_url = external_auth_email_verification_link(
-                runtime_config,
-                ExternalMailStepLink {
-                    pending: &payload.pending,
-                    token: &payload.token,
-                },
-            );
+            let verification_url = payload.verification_url.clone();
             placeholder_set(
                 vec![
                     ("email", payload.email.clone()),
@@ -749,13 +728,13 @@ pub fn render(
         MailTemplatePayload::UserInvitation(payload) => placeholder_set(
             vec![
                 ("email", payload.email.clone()),
-                ("invitation_url", payload.invitation_url.clone()),
+                ("invitation_url", payload.url.clone()),
                 ("site_name", payload.site_name.clone()),
                 ("expires_in", payload.expires_in.clone()),
             ],
             vec![
                 ("email", escape_html(&payload.email)),
-                ("invitation_url", escape_html(&payload.invitation_url)),
+                ("invitation_url", escape_html(&payload.url)),
                 ("site_name", escape_html(&payload.site_name)),
                 ("expires_in", escape_html(&payload.expires_in)),
             ],
@@ -789,6 +768,23 @@ fn default_login_email_code_expires_in() -> String {
     "10 minutes".to_string()
 }
 
+/// A lifetime in seconds as a mail names it: whole days, hours or minutes when it is one,
+/// otherwise rounded up to minutes ("7 days", "36 hours", "90 minutes").
+pub(crate) fn format_mail_duration(total_secs: u64) -> String {
+    let total_secs = total_secs.max(1);
+    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
+        (total_secs / 86_400, "day")
+    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
+        (total_secs / 3_600, "hour")
+    } else if total_secs >= 60 {
+        (total_secs.div_ceil(60), "minute")
+    } else {
+        (total_secs, "second")
+    };
+    let suffix = if value == 1 { "" } else { "s" };
+    format!("{value} {unit}{suffix}")
+}
+
 fn default_user_invitation_expires_in() -> String {
     "7 days".to_string()
 }
@@ -817,51 +813,6 @@ fn deserialize_payload<T: DeserializeOwned>(
         &format!("failed to decode {} mail payload", template.code()),
         AsterError::internal_error,
     )
-}
-
-/// The app page a mailed link opens, with the link's secret: `/activate` (activation, with the
-/// password), `/reset-password` and `/confirm-email` (an email change). The page posts the secret
-/// to the matching `/api/v1/auth/...` route.
-fn app_link(runtime_config: &RuntimeConfig, page: &str, token: &str) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &crate::config::frontend::app_path(&format!("{page}?token={}", urlencoding::encode(token))),
-    )
-}
-
-/// The mail step's page: it continues the pending sign-in in the browser that started it.
-fn external_auth_email_verification_link(
-    runtime_config: &RuntimeConfig,
-    link: ExternalMailStepLink<'_>,
-) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &crate::config::frontend::app_path(&format!(
-            "{EXTERNAL_MAIL_STEP_PAGE}?pending={}&token={}",
-            urlencoding::encode(link.pending),
-            urlencoding::encode(link.token)
-        )),
-    )
-}
-
-/// The app page the mail step's link opens (under the app's base path).
-pub const EXTERNAL_MAIL_STEP_PAGE: &str = "/external-auth/confirm-email";
-
-/// A validity for a mail ("15 minutes", "7 days"): whole days or hours when exact, otherwise
-/// minutes rounded up, seconds under a minute; at least one second.
-pub fn format_mail_duration_seconds(total_secs: i64) -> String {
-    let total_secs = total_secs.max(1);
-    let (value, unit) = if total_secs >= 86_400 && total_secs % 86_400 == 0 {
-        (total_secs / 86_400, "day")
-    } else if total_secs >= 3_600 && total_secs % 3_600 == 0 {
-        (total_secs / 3_600, "hour")
-    } else if total_secs >= 60 {
-        ((total_secs + 59) / 60, "minute")
-    } else {
-        (total_secs, "second")
-    };
-    let suffix = if value == 1 { "" } else { "s" };
-    format!("{value} {unit}{suffix}")
 }
 
 type PlaceholderSet = aster_forge_mail::TemplatePlaceholderSet;

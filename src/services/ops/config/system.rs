@@ -1,4 +1,3 @@
-use crate::config::auth_runtime::AUTH_COOKIE_SECURE;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::errors::{AsterError, Result};
@@ -10,8 +9,7 @@ use aster_forge_api::{CursorPage, IdCursor};
 use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility};
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_config::system::{
-    PresentedSystemConfig, StorageValue, SystemConfigEntry, SystemConfigPageRequest,
-    SystemConfigStore, SystemConfigUpsert,
+    PresentedSystemConfig, StorageValue, SystemConfigEntry, SystemConfigStore, SystemConfigUpsert,
 };
 use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SealedSetting};
 use serde::Serialize;
@@ -157,25 +155,6 @@ pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
     Ok(())
 }
 
-/// Opt-in bootstrap override that forces the secure-cookie flag off, so the
-/// first admin login works over plain HTTP before TLS is set up; a no-op
-/// unless explicitly enabled at startup.
-pub async fn bootstrap_insecure_cookies(
-    store: &SystemConfigStore,
-    bootstrap_insecure_cookies: bool,
-) -> Result<()> {
-    if !bootstrap_insecure_cookies {
-        tracing::debug!("bootstrap insecure cookies skipped");
-        return Ok(());
-    }
-
-    tracing::debug!("bootstrapping insecure cookie config");
-    store
-        .ensure_system_value_if_missing(AUTH_COOKIE_SECURE.key(), "false")
-        .await?;
-    Ok(())
-}
-
 pub(crate) async fn list_cursor(
     state: &impl RuntimeConfigRuntimeState,
     limit: u64,
@@ -186,25 +165,26 @@ pub(crate) async fn list_cursor(
         has_cursor = after_id.is_some(),
         "listing system configs"
     );
+    // Forge reads the total and the page in one snapshot and clamps the page size.
+    let cursor = after_id.map(|id| IdCursor { id });
     let page = state
         .system_config()
-        .list_page(SystemConfigPageRequest { limit, after_id })
+        .list_page(limit, cursor.as_ref())
         .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|config| IdCursor { id: config.id })
-    } else {
-        None
-    };
-    let limit = limit.clamp(1, 100);
     let items: Vec<SystemConfig> = page.items.into_iter().map(Into::into).collect();
     tracing::debug!(
-        limit,
+        limit = page.limit,
         total = page.total,
         count = items.len(),
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = page.next_cursor.is_some(),
         "listed system configs"
     );
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 pub(crate) async fn get_by_key(
@@ -436,7 +416,7 @@ async fn audit_config_update(
             let audit_value = config_value_audit_string(
                 config.value_type,
                 config.value.clone(),
-                config.is_sensitive,
+                config.sensitivity(),
                 |error| {
                     tracing::warn!(
                         error = %error,

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use aster_forge_runtime::{HealthComponentDetail, HealthComponentDetailValue};
 use chrono::{Duration, Utc};
 use sea_orm::{ActiveModelTrait, Set};
 
@@ -8,27 +7,31 @@ use super::{
     AdminOverviewServiceStatusKind, AdminOverviewSystemHealthStatus, RECENT_ACTIVITY_LIMIT,
     overview,
 };
-use crate::db::repository::{background_task_repo, minecraft_profile_repo, minecraft_texture_repo};
-use crate::runtime::{AppState, test_support};
-use crate::services::auth::local::{PasswordSignIn, sign_in_with_password, sign_out};
-use crate::services::ops::task::types::{
-    RuntimeSystemHealthComponent, RuntimeSystemHealthResult, RuntimeSystemHealthStatus,
+use crate::db::repository::{minecraft_profile_repo, minecraft_texture_repo};
+use crate::runtime::tasks::{
+    SYSTEM_DEGRADED, SYSTEM_HEALTH_CHECK, SYSTEM_UNHEALTHY, YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
 };
-use crate::services::ops::task::{
-    RuntimeTaskRunOutcome, SystemRuntimeTaskKind, record_runtime_task_run,
-};
+use crate::runtime::{AccountRuntimeState as _, AppState, test_support};
+use crate::services::auth::local::{PasswordSignIn, sign_in_with_password};
+use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use crate::services::user::account::AccountUser;
 use crate::services::yggdrasil::session_flow::{self, LauncherSignIn};
 use aster_forge_audit::{AuditLogCreate, AuditLogCreateOutcome};
+use aster_forge_auth::accounts::AccountLock;
+use aster_forge_auth::sessions::{Revocation, SessionCredential};
+use aster_forge_auth::{AccountId, AuthConnection};
 use aster_forge_db::clock::Clock;
+use aster_forge_db::transaction::with_transaction;
+use aster_forge_tasks::{
+    ScheduledRunOutcome, ScheduledTaskCatalogEntry, ScheduledTaskClaimRequest,
+    ScheduledTaskCompletion, ScheduledTaskKey, ScheduledTaskName, ScheduledTaskStore,
+};
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 use aster_forge_utils::time::ManualClock;
-use aster_yggdrasil_model::entities::{background_task, minecraft_profile};
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
-    audit::AuditAction, audit::AuditEntityType, task::BackgroundTaskKind,
-    task::BackgroundTaskStatus, task::StoredTaskPayload, task::StoredTaskResult, user::UserRole,
-    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility,
+    audit::AuditAction, audit::AuditEntityType, user::UserRole, yggdrasil::MinecraftTextureModel,
+    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
 };
 use aster_yggdrasil_protocol::{YggdrasilAuthenticateReq, YggdrasilTokenReq};
 
@@ -182,13 +185,9 @@ async fn insert_texture_at(
         .expect("admin overview test dated texture timestamp should update");
 }
 
-/// Signs `user` in to the panel with its password, as a browser does; returns the session's
-/// access token.
-async fn sign_in_panel(state: &AppState, user: &AccountUser) -> String {
-    // A browser's connection has a client address, which the login backoff buckets by.
-    let request = actix_web::test::TestRequest::default()
-        .peer_addr("192.0.2.10:40000".parse().unwrap())
-        .to_http_request();
+/// Signs `user` in to the panel with its password, as a browser does.
+async fn sign_in_panel(state: &AppState, user: &AccountUser) {
+    let request = test_support::client_request();
     let signed_in = sign_in_with_password(
         state,
         user.username(),
@@ -197,15 +196,40 @@ async fn sign_in_panel(state: &AppState, user: &AccountUser) -> String {
     )
     .await
     .expect("admin overview test panel sign-in should run");
-    let PasswordSignIn::SignedIn(bundle) = signed_in else {
+    let PasswordSignIn::SignedIn(_) = signed_in else {
         panic!("admin overview test panel sign-in should not back off");
     };
-    bundle.access_token
+}
+
+/// Revokes `user`'s newest live panel session through Forge, as the device list does.
+async fn revoke_newest_panel_session(state: &AppState, user: &AccountUser) -> Revocation {
+    let kernel = state.accounts();
+    let account = AccountId::new(user.id());
+    let newest = kernel
+        .sessions()
+        .list_in(state.writer_db(), account)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|session| session.credential == SessionCredential::Browser)
+        .expect("a live panel session")
+        .session;
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> crate::errors::Result<Revocation> {
+            let AccountLock::Held(held) = kernel.accounts().lock(auth, account).await? else {
+                panic!("the account is there");
+            };
+            Ok(kernel.sessions().revoke_in(&held, &newest).await?)
+        },
+    )
+    .await
+    .unwrap()
 }
 
 /// Signs `user` in from a launcher (Yggdrasil `authenticate`); returns the token pair.
 async fn sign_in_launcher(state: &AppState, user: &AccountUser) -> YggdrasilTokenReq {
-    let request = actix_web::test::TestRequest::default().to_http_request();
+    let request = test_support::client_request();
     let body = YggdrasilAuthenticateReq {
         username: user.username().to_string(),
         password: test_support::TEST_ACCOUNT_PASSWORD.to_string(),
@@ -225,131 +249,54 @@ async fn sign_in_launcher(state: &AppState, user: &AccountUser) -> YggdrasilToke
     }
 }
 
-async fn insert_task(state: &AppState, status: BackgroundTaskStatus, display_name: &str) {
-    let now = Utc::now();
-    background_task_repo::create(
-        state.writer_db(),
-        background_task::ActiveModel {
-            kind: Set(BackgroundTaskKind::SystemRuntime),
-            status: Set(status),
-            creator_user_id: Set(None),
-            display_name: Set(display_name.to_string()),
-            payload_json: Set(StoredTaskPayload(
-                serde_json::json!({ "task_name": display_name }).to_string(),
-            )),
-            result_json: Set(None),
-            runtime_json: Set(None),
-            steps_json: Set(None),
-            progress_current: Set(if status == BackgroundTaskStatus::Succeeded {
-                1
-            } else {
-                0
-            }),
-            progress_total: Set(1),
-            status_text: Set(None),
-            attempt_count: Set(0),
-            max_attempts: Set(3),
-            next_run_at: Set(now),
-            processing_token: Set(0),
-            processing_started_at: Set((status == BackgroundTaskStatus::Processing).then_some(now)),
-            last_heartbeat_at: Set(None),
-            lease_expires_at: Set(None),
-            started_at: Set((status == BackgroundTaskStatus::Processing).then_some(now)),
-            finished_at: Set(status.is_terminal().then_some(now)),
-            last_error: Set(None),
-            failure_can_retry: Set(None),
-            expires_at: Set(now + Duration::hours(24)),
-            created_at: Set(now),
-            updated_at: Set(now),
-            ..Default::default()
-        },
-    )
-    .await
-    .expect("admin overview test task should insert");
-}
-
-async fn insert_system_health_task(
-    state: &AppState,
-    status: RuntimeSystemHealthStatus,
-    components: Vec<RuntimeSystemHealthComponent>,
-) -> aster_yggdrasil_model::entities::background_task::Model {
-    let finished_at = Utc::now();
-    let started_at = finished_at - Duration::milliseconds(250);
-    record_runtime_task_run(
+/// Asks for the preview of texture `hash`: a pending task, as the preview endpoint queues it.
+async fn queue_preview(state: &AppState, hash: &str) {
+    crate::services::ops::task::texture_preview::ensure_texture_preview_task(
         state,
-        SystemRuntimeTaskKind::SystemHealthCheck,
-        started_at,
-        finished_at,
-        &RuntimeTaskRunOutcome::succeeded_with_system_health(
-            Some(format!("system health is {status:?}")),
-            RuntimeSystemHealthResult { status, components },
-        ),
-    )
-    .await
-    .expect("admin overview test health task should record")
-    .expect("admin overview test health task should be persisted")
-}
-
-async fn insert_yggdrasil_storage_consistency_task(
-    state: &AppState,
-    outcome: RuntimeTaskRunOutcome,
-) -> aster_yggdrasil_model::entities::background_task::Model {
-    let finished_at = Utc::now();
-    let started_at = finished_at - Duration::milliseconds(150);
-    record_runtime_task_run(
-        state,
-        SystemRuntimeTaskKind::YggdrasilStorageConsistencyCheck,
-        started_at,
-        finished_at,
-        &outcome,
-    )
-    .await
-    .expect("admin overview test storage consistency task should record")
-    .expect("admin overview test storage consistency task should persist")
-}
-
-async fn insert_invalid_system_health_task(state: &AppState) {
-    let now = Utc::now();
-    background_task_repo::create(
-        state.writer_db(),
-        background_task::ActiveModel {
-            kind: Set(BackgroundTaskKind::SystemRuntime),
-            status: Set(BackgroundTaskStatus::Succeeded),
-            creator_user_id: Set(None),
-            display_name: Set(SystemRuntimeTaskKind::SystemHealthCheck
-                .display_name()
-                .to_string()),
-            payload_json: Set(
-                crate::services::ops::task::runtime::system_runtime_payload_json(
-                    SystemRuntimeTaskKind::SystemHealthCheck,
-                )
-                .expect("admin overview test health payload should serialize"),
-            ),
-            result_json: Set(Some(StoredTaskResult("{not-json".to_string()))),
-            runtime_json: Set(None),
-            steps_json: Set(None),
-            progress_current: Set(1),
-            progress_total: Set(1),
-            status_text: Set(Some("latest result is unreadable".to_string())),
-            attempt_count: Set(0),
-            max_attempts: Set(3),
-            next_run_at: Set(now),
-            processing_token: Set(0),
-            processing_started_at: Set(None),
-            last_heartbeat_at: Set(None),
-            lease_expires_at: Set(None),
-            started_at: Set(Some(now - Duration::milliseconds(100))),
-            finished_at: Set(Some(now)),
-            last_error: Set(None),
-            failure_can_retry: Set(None),
-            expires_at: Set(now + Duration::hours(24)),
-            created_at: Set(now),
-            updated_at: Set(now),
-            ..Default::default()
+        &TexturePreviewGenerateTaskPayload {
+            texture_hash: hash.to_owned(),
+            texture_model: MinecraftTextureModel::Default,
         },
+        "skin-3d-default-0000000000000000.png",
     )
     .await
-    .expect("admin overview test invalid health task should insert");
+    .expect("admin overview test task should queue");
+}
+
+/// Records one run of scheduled task `name` with `outcome`, as the leased group's runner
+/// does: ensure, claim, complete.
+async fn record_run(state: &AppState, name: ScheduledTaskName, outcome: ScheduledRunOutcome) {
+    let store = state.scheduled_task_store();
+    let key = ScheduledTaskKey::new(crate::config::PRODUCT_NAMESPACE, name);
+    store
+        .ensure_scheduled_task(ScheduledTaskCatalogEntry {
+            key: &key,
+            display_name: "test check",
+        })
+        .await
+        .unwrap();
+    let owner = aster_forge_utils::id::RuntimeId::generate();
+    let claim = store
+        .claim_scheduled_task(ScheduledTaskClaimRequest {
+            key: &key,
+            owner_id: &owner,
+            claim_ttl: std::time::Duration::from_secs(60),
+        })
+        .await
+        .unwrap()
+        .expect("a newly ensured task is due");
+    let now = Utc::now();
+    let written = store
+        .complete_scheduled_task(ScheduledTaskCompletion {
+            claim,
+            outcome,
+            started_at: now,
+            finished_at: now,
+            interval: std::time::Duration::from_secs(3600),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(written, aster_forge_runtime::FencedWrite::Applied));
 }
 
 async fn insert_audit_log(
@@ -472,7 +419,6 @@ fn audit_entity_type_for_action(action: AuditAction) -> AuditEntityType {
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
 async fn overview_counts_existing_domain_records() {
     let state = test_state().await;
     let user = insert_user(&state, "overview-user").await;
@@ -497,7 +443,6 @@ async fn overview_counts_existing_domain_records() {
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
 async fn overview_returns_zero_counts_for_empty_instance() {
     let state = test_state().await;
 
@@ -532,12 +477,10 @@ async fn overview_returns_zero_counts_for_empty_instance() {
         AdminOverviewSystemHealthStatus::Unknown
     );
     assert!(response.system_health.components.is_empty());
-    assert_eq!(response.system_health.task_id, None);
     assert_eq!(response.system_health.checked_at, None);
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
 async fn overview_returns_seven_day_activity_trend_by_utc_day() {
     let (state, audit_clock) = audit_test_state().await;
     let today = Utc::now().date_naive();
@@ -650,218 +593,74 @@ async fn overview_returns_seven_day_activity_trend_by_utc_day() {
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
-async fn overview_reports_latest_healthy_system_health_check() {
+async fn overview_reports_a_healthy_system_health_check() {
     let state = test_state().await;
-    let task = insert_system_health_task(
-        &state,
-        RuntimeSystemHealthStatus::Healthy,
-        vec![RuntimeSystemHealthComponent {
-            name: "database".to_string(),
-            status: RuntimeSystemHealthStatus::Healthy,
-            message: "database check passed".to_string(),
-            details: Vec::new(),
-        }],
-    )
-    .await;
+    record_run(&state, SYSTEM_HEALTH_CHECK, ScheduledRunOutcome::Idle).await;
 
-    let response = overview(&state).await.unwrap();
+    let health = overview(&state).await.unwrap().system_health;
 
-    assert_eq!(
-        response.system_health.status,
-        AdminOverviewSystemHealthStatus::Healthy
-    );
-    assert_eq!(response.system_health.task_id, Some(task.id));
-    assert!(response.system_health.checked_at.is_some());
-    assert_eq!(response.system_health.components.len(), 1);
-    assert_eq!(response.system_health.components[0].name, "database");
-    assert_eq!(
-        response.system_health.components[0].status,
-        AdminOverviewSystemHealthStatus::Healthy
-    );
+    assert_eq!(health.status, AdminOverviewSystemHealthStatus::Healthy);
+    assert!(health.checked_at.is_some());
+    assert_eq!(health.summary, None);
+    assert_eq!(health.components.len(), 1);
+    assert_eq!(health.components[0].name, "system_health_check");
 }
 
+/// The failure code tells degraded from unhealthy; the report is the summary.
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
-async fn overview_merges_healthy_yggdrasil_storage_consistency_observation() {
+async fn overview_reports_a_failing_system_health_check_by_its_code() {
+    for (code, expected) in [
+        (SYSTEM_DEGRADED, AdminOverviewSystemHealthStatus::Degraded),
+        (SYSTEM_UNHEALTHY, AdminOverviewSystemHealthStatus::Unhealthy),
+    ] {
+        let state = test_state().await;
+        let text = "cache=degraded: memory fallback active".to_string();
+        record_run(
+            &state,
+            SYSTEM_HEALTH_CHECK,
+            ScheduledRunOutcome::Failed {
+                code,
+                text: text.clone(),
+            },
+        )
+        .await;
+
+        let health = overview(&state).await.unwrap().system_health;
+
+        assert_eq!(health.status, expected, "{code}");
+        assert_eq!(health.summary.as_deref(), Some(text.as_str()));
+        assert_eq!(health.components[0].message, text);
+    }
+}
+
+/// A failing storage consistency check makes the system unhealthy whatever the core check.
+#[tokio::test]
+async fn overview_merges_the_storage_consistency_check() {
     let state = test_state().await;
-    insert_system_health_task(
+    record_run(&state, SYSTEM_HEALTH_CHECK, ScheduledRunOutcome::Idle).await;
+    record_run(
         &state,
-        RuntimeSystemHealthStatus::Healthy,
-        vec![RuntimeSystemHealthComponent {
-            name: "database".to_string(),
-            status: RuntimeSystemHealthStatus::Healthy,
-            message: "database check passed".to_string(),
-            details: Vec::new(),
-        }],
-    )
-    .await;
-    insert_yggdrasil_storage_consistency_task(
-        &state,
-        RuntimeTaskRunOutcome::succeeded(Some("checked 3 object storage records".to_string())),
+        YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
+        ScheduledRunOutcome::Failed {
+            code: "storage_consistency_check",
+            text: "checked 2, missing 1".to_string(),
+        },
     )
     .await;
 
-    let response = overview(&state).await.unwrap();
-    let storage = response
-        .system_health
+    let health = overview(&state).await.unwrap().system_health;
+
+    assert_eq!(health.status, AdminOverviewSystemHealthStatus::Unhealthy);
+    let storage = health
         .components
         .iter()
         .find(|component| component.name == "yggdrasil_storage_consistency")
-        .expect("storage consistency observation should be included");
-
-    assert_eq!(
-        response.system_health.status,
-        AdminOverviewSystemHealthStatus::Healthy
-    );
-    assert!(response.system_health.task_id.is_some());
-    assert_eq!(storage.status, AdminOverviewSystemHealthStatus::Healthy);
-    assert_eq!(storage.message, "checked 3 object storage records");
-}
-
-#[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
-async fn overview_merges_failed_yggdrasil_storage_consistency_observation() {
-    let state = test_state().await;
-    insert_system_health_task(
-        &state,
-        RuntimeSystemHealthStatus::Healthy,
-        vec![RuntimeSystemHealthComponent {
-            name: "database".to_string(),
-            status: RuntimeSystemHealthStatus::Healthy,
-            message: "database check passed".to_string(),
-            details: Vec::new(),
-        }],
-    )
-    .await;
-    insert_yggdrasil_storage_consistency_task(
-        &state,
-        RuntimeTaskRunOutcome::failed(
-            Some("checked 5, missing 1, hash/key mismatched 1 texture blobs".to_string()),
-            "checked 5, missing 1, hash/key mismatched 1 texture blobs",
-        ),
-    )
-    .await;
-
-    let response = overview(&state).await.unwrap();
-    let storage = response
-        .system_health
-        .components
-        .iter()
-        .find(|component| component.name == "yggdrasil_storage_consistency")
-        .expect("storage consistency observation should be included");
-
-    assert_eq!(
-        response.system_health.status,
-        AdminOverviewSystemHealthStatus::Unhealthy
-    );
+        .expect("the storage check is a component");
     assert_eq!(storage.status, AdminOverviewSystemHealthStatus::Unhealthy);
-    assert_eq!(
-        storage.message,
-        "checked 5, missing 1, hash/key mismatched 1 texture blobs"
-    );
+    assert_eq!(storage.message, "checked 2, missing 1");
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
-async fn overview_reports_degraded_and_unhealthy_components() {
-    let state = test_state().await;
-    insert_system_health_task(
-        &state,
-        RuntimeSystemHealthStatus::Degraded,
-        vec![
-            RuntimeSystemHealthComponent {
-                name: "database".to_string(),
-                status: RuntimeSystemHealthStatus::Healthy,
-                message: "database check passed".to_string(),
-                details: Vec::new(),
-            },
-            RuntimeSystemHealthComponent {
-                name: "cache".to_string(),
-                status: RuntimeSystemHealthStatus::Degraded,
-                message: "cache backend is unavailable; using fallback".to_string(),
-                details: vec![HealthComponentDetail::new("active_backend", "memory")],
-            },
-        ],
-    )
-    .await;
-
-    let response = overview(&state).await.unwrap();
-
-    assert_eq!(
-        response.system_health.status,
-        AdminOverviewSystemHealthStatus::Degraded
-    );
-    let cache = response
-        .system_health
-        .components
-        .iter()
-        .find(|component| component.name == "cache")
-        .expect("cache component should be included");
-    assert_eq!(cache.status, AdminOverviewSystemHealthStatus::Degraded);
-    assert_eq!(
-        cache.message,
-        "cache backend is unavailable; using fallback"
-    );
-    assert_eq!(cache.details.len(), 1);
-    assert_eq!(cache.details[0].key, "active_backend");
-    assert_eq!(
-        cache.details[0].value,
-        HealthComponentDetailValue::Text("memory".to_string())
-    );
-}
-
-#[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
-async fn overview_reports_unhealthy_system_health_check() {
-    let state = test_state().await;
-    insert_system_health_task(
-        &state,
-        RuntimeSystemHealthStatus::Unhealthy,
-        vec![RuntimeSystemHealthComponent {
-            name: "background_tasks".to_string(),
-            status: RuntimeSystemHealthStatus::Unhealthy,
-            message: "dispatcher has not reported recently".to_string(),
-            details: Vec::new(),
-        }],
-    )
-    .await;
-
-    let response = overview(&state).await.unwrap();
-
-    assert_eq!(
-        response.system_health.status,
-        AdminOverviewSystemHealthStatus::Unhealthy
-    );
-    assert_eq!(
-        response.system_health.components[0].status,
-        AdminOverviewSystemHealthStatus::Unhealthy
-    );
-}
-
-#[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
-async fn overview_keeps_loading_when_system_health_result_is_invalid() {
-    let state = test_state().await;
-    insert_invalid_system_health_task(&state).await;
-
-    let response = overview(&state).await.unwrap();
-
-    assert_eq!(
-        response.system_health.status,
-        AdminOverviewSystemHealthStatus::Unknown
-    );
-    assert!(response.system_health.task_id.is_some());
-    assert!(response.system_health.checked_at.is_some());
-    assert_eq!(
-        response.system_health.summary.as_deref(),
-        Some("latest result is unreadable")
-    );
-    assert!(response.system_health.components.is_empty());
-}
-
-#[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
 async fn overview_counts_only_live_sessions() {
     let (state, clock) = audit_test_state().await;
     let user = insert_user(&state, "auth-boundary").await;
@@ -872,11 +671,11 @@ async fn overview_counts_only_live_sessions() {
     clock.advance(Duration::days(400));
 
     sign_in_panel(&state, &user).await;
-    let signed_out = sign_in_panel(&state, &user).await;
-    let request = actix_web::test::TestRequest::default().to_http_request();
-    assert!(
-        sign_out(&state, &signed_out, &request).await.unwrap(),
-        "the second panel session should sign out"
+    sign_in_panel(&state, &user).await;
+    assert_eq!(
+        revoke_newest_panel_session(&state, &user).await,
+        Revocation::Revoked,
+        "the second panel session should be revoked"
     );
 
     sign_in_launcher(&state, &user).await;
@@ -892,14 +691,18 @@ async fn overview_counts_only_live_sessions() {
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
 async fn overview_reports_task_counts_and_warning_only_for_pending_or_retry_tasks() {
     let state = test_state().await;
-    insert_task(&state, BackgroundTaskStatus::Processing, "processing").await;
-    insert_task(&state, BackgroundTaskStatus::Pending, "pending").await;
-    insert_task(&state, BackgroundTaskStatus::Retry, "retry").await;
-    insert_task(&state, BackgroundTaskStatus::Succeeded, "succeeded").await;
-    insert_task(&state, BackgroundTaskStatus::Failed, "failed").await;
+    // A preview of a texture that does not exist fails for good when it runs: finished tasks
+    // are not counted.
+    queue_preview(&state, &"f".repeat(64)).await;
+    let ran = crate::runtime::tasks::task_consumers(&state)
+        .run_due()
+        .await
+        .expect("the queued task should run");
+    assert_eq!(ran, 1);
+    queue_preview(&state, &"a".repeat(64)).await;
+    queue_preview(&state, &"b".repeat(64)).await;
 
     let response = overview(&state).await.unwrap();
     let task_service = response
@@ -908,17 +711,16 @@ async fn overview_reports_task_counts_and_warning_only_for_pending_or_retry_task
         .find(|service| service.key == "background_tasks")
         .expect("background task status should be present");
 
-    assert_eq!(response.summary.processing_task_count, 1);
+    assert_eq!(response.summary.processing_task_count, 0);
     assert_eq!(response.summary.pending_task_count, 2);
     assert_eq!(task_service.status, AdminOverviewServiceStatusKind::Warning);
     assert_eq!(
         task_service.metric.as_deref(),
-        Some("1 processing / 2 queued")
+        Some("0 processing / 2 queued")
     );
 }
 
 #[tokio::test]
-#[ignore = "TODO(forge-698): the live session counts are a stub until AsterForge #698"]
 async fn overview_limits_recent_activity_to_latest_entries() {
     let (state, audit_clock) = audit_test_state().await;
     let base = Utc::now() - Duration::minutes(30);

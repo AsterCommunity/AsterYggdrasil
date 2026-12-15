@@ -318,11 +318,6 @@ mod tests {
             descriptor.shutdown[0].phase_name,
             aster_forge_tasks::BACKGROUND_TASKS_SHUTDOWN_PHASE
         );
-        assert!(
-            descriptor.tasks.is_empty(),
-            "maintenance runs no recorded tasks: {:?}",
-            descriptor.tasks
-        );
     }
 
     async fn role_registry(role: ServeRole) -> aster_forge_runtime::RuntimeComponentRegistry {

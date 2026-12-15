@@ -1,5 +1,7 @@
 //! The signed-in user's view and the credential input policies shared by the local flows.
 
+use aster_forge_auth::credentials::{NewPasswordError, PasswordRejected};
+
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::user_operator_scope_repo;
 use crate::errors::{AsterError, Result};
@@ -141,19 +143,21 @@ pub fn validate_email(email: &str) -> Result<()> {
     Ok(aster_forge_validation::email::validate_email(email)?)
 }
 
-/// Validates the password policy: 8-128 characters; no composition rules.
-pub fn validate_password(password: &str) -> Result<()> {
-    if password.len() < 8 {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthPasswordPolicyFailed,
-            "password must be 8-128 characters",
-        ));
+/// A new password the policy refused (AsterForge#756): Forge's floor, 8 to 128 printable ASCII
+/// characters (Yggdrasil adds no rule of its own), checked wherever a password is set.
+pub fn password_rejected(rejected: &PasswordRejected) -> AsterError {
+    AsterError::validation_error_code(
+        AsterErrorCode::AuthPasswordPolicyFailed,
+        rejected.to_string(),
+    )
+}
+
+/// The error of hashing a new password: the policy's refusal, or the hash workers' failure.
+pub fn new_password_error(error: NewPasswordError) -> AsterError {
+    match error {
+        NewPasswordError::Rejected(rejected) => password_rejected(&rejected),
+        NewPasswordError::Work(error) => {
+            AsterError::internal_error(format!("password hashing: {error}"))
+        }
     }
-    if password.len() > 128 {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthPasswordPolicyFailed,
-            "password must be 8-128 characters",
-        ));
-    }
-    Ok(())
 }

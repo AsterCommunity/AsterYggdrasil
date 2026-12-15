@@ -104,6 +104,17 @@ describe("ExternalAuthConfirmEmailPage", () => {
 		).not.toBeInTheDocument();
 	});
 
+	it("reads the mailed secret from the fragment only", async () => {
+		renderPage(
+			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+		);
+
+		expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Confirm and sign in" }),
+		).not.toBeInTheDocument();
+	});
+
 	it("mails a link for a valid address only", async () => {
 		renderPage("/app/external-auth/confirm-email?pending=pending-1");
 
@@ -132,7 +143,7 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			status: "authenticated",
 		});
 		renderPage(
-			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
 		);
 
 		fireEvent.click(
@@ -154,7 +165,7 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			status: "authenticated",
 		});
 		renderPage(
-			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
 		);
 
 		fireEvent.click(
@@ -171,7 +182,7 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			status: "password_change_required",
 		});
 		renderPage(
-			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
 		);
 
 		fireEvent.click(
@@ -190,7 +201,7 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			status: "sign_in_to_link",
 		});
 		renderPage(
-			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
 		);
 
 		fireEvent.click(
@@ -212,7 +223,7 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			status: "paste_in_starting_window",
 		});
 		renderPage(
-			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
 		);
 
 		fireEvent.click(
@@ -230,7 +241,7 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			new ApiError("external_auth.state_expired", "start again"),
 		);
 		renderPage(
-			"/app/external-auth/confirm-email?pending=pending-1&token=token-1",
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
 		);
 
 		fireEvent.click(

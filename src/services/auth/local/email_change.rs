@@ -4,6 +4,7 @@
 
 use aster_forge_auth::flows::{EmailChangeCancel, EmailChangeConfirmation, EmailChangeRequest};
 use aster_forge_auth::sessions::SessionProof;
+use aster_forge_utils::url::RequestOrigin;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -75,11 +76,13 @@ fn requested(answer: EmailChangeRequest) -> Result<EmailChangeRequested> {
 }
 
 /// Asks to change the account's address to `new`: the link goes to the new address, or a
-/// notice to its owner when it is another account's. Needs a recent sign-in.
+/// notice to its owner when it is another account's. Needs a recent sign-in. The link points at
+/// the public origin `origin` names (the first one otherwise).
 pub async fn request_email_change<S>(
     state: &S,
     proof: &SessionProof,
     new: &str,
+    origin: &RequestOrigin,
     info: &AuditRequestInfo,
 ) -> Result<EmailChangeRequested>
 where
@@ -89,7 +92,7 @@ where
         state
             .accounts()
             .flows()
-            .request_email_change(proof, new.trim(), info)
+            .request_email_change(proof, new.trim(), origin, info)
             .await?,
     )
 }
@@ -98,6 +101,7 @@ where
 pub async fn resend_email_change<S>(
     state: &S,
     proof: &SessionProof,
+    origin: &RequestOrigin,
     info: &AuditRequestInfo,
 ) -> Result<EmailChangeRequested>
 where
@@ -107,7 +111,7 @@ where
         state
             .accounts()
             .flows()
-            .resend_email_change(proof, info)
+            .resend_email_change(proof, origin, info)
             .await?,
     )
 }

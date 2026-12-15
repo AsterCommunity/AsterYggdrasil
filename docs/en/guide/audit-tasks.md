@@ -39,18 +39,20 @@ The service instance runs periodic tasks:
 background-task-dispatch
 mail-outbox-dispatch
 system-health-check
-auth-session-cleanup
-external-auth-flow-cleanup
-yggdrasil-token-cleanup
-audit-cleanup
+com.astercosm.forge.auth.upkeep
+com.astercosm.forge.auth.external.upkeep
 task-cleanup
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
+com.astercosm.forge.audit.upkeep
+com.astercosm.forge.mail.upkeep
 ```
+
+Audit log and mail outbox cleanup run as AsterForge's upkeep tasks (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`) on `maintenance_cleanup_interval_secs`, like the other maintenance tasks; they keep rows for `audit_log_retention_days` and `mail_outbox_retention_days` (0 keeps them forever).
 
 Yggdrasil-specific tasks:
 
-- `yggdrasil-token-cleanup`: deletes expired or revoked tokens.
+- `com.astercosm.forge.auth.upkeep` (AsterForge): deletes ended sessions and expired or revoked launcher tokens.
 - `yggdrasil-storage-consistency-check`: checks whether texture DB rows point to missing objects and whether object storage keys still match their recorded hashes.
 - `yggdrasil-texture-cleanup`: deletes orphan objects with no DB references.
 

@@ -2,7 +2,6 @@
 
 pub mod account_profile_repo;
 pub mod auth_session_extra_repo;
-pub mod background_task_repo;
 pub mod external_auth_provider_repo;
 pub mod minecraft_profile_repo;
 pub mod minecraft_profile_texture_repo;
@@ -14,7 +13,6 @@ pub mod texture_blob_repo;
 pub mod texture_library_round_repo;
 mod texture_search;
 pub mod user_ban_repo;
-pub mod user_invitation_repo;
 pub mod user_operator_scope_repo;
 pub mod wardrobe_item_repo;
 pub mod yggdrasil_session_forward_server_repo;

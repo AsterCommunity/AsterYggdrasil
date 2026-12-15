@@ -85,7 +85,7 @@ bun run test:e2e
 - 管理 API: runtime config、audit logs、external auth providers、background tasks
 - 邮件: SMTP runtime 配置、模板变量、持久 outbox、测试邮件、邮件审计
 - 审计: buffered async audit、展示层元数据、管理端查询
-- 后台任务: task record、dispatch、lease/heartbeat、retry、cleanup、presentation
+- 后台任务: AsterForge 任务队列上的任务类型(`TaskKind` + `TaskHandler`)、ensure、管理端 list/retry/cancel/cleanup、presentation
 - 运行时: Forge runtime 组件装配、优雅关闭、健康检查、metrics、CORS、CSRF、安全头、限流
 
 这些是地基，不等于 Minecraft/Yggdrasil 域已经完成。新增 Yggdrasil 能力时应该复用这些基础设施，而不是另起一套认证、配置、任务或邮件系统。
@@ -157,7 +157,7 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - 启动迁移统一调用 migration crate 的 `Migrator::up(db, None)`：Forge 负责跨进程锁与事务机制，产品层负责 SQLite 重建所需的外键模式设置、提交前检查和原状态恢复。保留 `aster_yggdrasil:database_migrations` 锁身份；`Some(steps)` 是直接运行 SeaORM 的历史 schema/测试入口，不用于启动升级。
 - 运行时配置项由各自领域模块（`src/config/<domain>.rs`）用 `aster_forge_config::define_config_group!` 声明键和默认值，`src/config/definitions/mod.rs` 只列出 group 组成 `CONFIG_REGISTRY`。启动时 `RuntimeConfig::load_at_startup` 读取并校验存储值。默认值用 const 构造，不要在业务代码里写散落默认值。
 - 运行时共享状态走现有 `AppState`/runtime 初始化路径，不要引入全局可变单例。
-- 需要后台异步处理的用户可见任务，优先复用 `services::ops::task` 的 task record/dispatch/retry/presentation 结构。
+- 需要后台异步处理的用户可见任务，在 `services::ops::task` 里实现 AsterForge 的 `TaskKind` + `TaskHandler`,在业务事务里用 `TaskQueue::enqueue_in` 排队、提交后 `wake()`,不要另起任务表或调度器。
 - fire-and-forget 操作用 `if let Err(error) = ... { tracing::warn!(...) }`，不要静默 `let _ =`。
 - 数据库事务失败不用手写多余 `rollback()`；SeaORM transaction drop 会自动回滚。
 

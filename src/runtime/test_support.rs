@@ -49,7 +49,6 @@ pub async fn default_ip_rate_limits() -> IpRateLimits {
     IpRateLimits::new(
         &memory_rate_limiter().await,
         &config.rate_limit,
-        &config.network_trust.trusted_proxies,
         &aster_forge_middleware::rate_limit::RateLimitMetrics::disabled(),
     )
 }
@@ -107,6 +106,11 @@ async fn state_and_flow_worker(
     let system_config = system_config_store(&ready);
     let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
         .expect("the test mail outbox store should connect");
+    let task_queue = aster_forge_tasks::TaskQueue::new(
+        aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
+            .expect("the test task store should connect"),
+        PRODUCT_NAMESPACE,
+    );
     let db_handles = aster_forge_db::DbHandles::single(db);
     let audit_store = AuditLogStore::connect(&ready, db_handles.clone())
         .expect("the test audit store should connect");
@@ -148,6 +152,8 @@ async fn state_and_flow_worker(
             audit_store: audit_store.clone(),
         }),
     );
+    let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
+        .expect("test object storage should initialize");
     let (accounts, flow_worker) = AccountKernel::connect(
         &ready,
         AccountKernelInputs {
@@ -157,8 +163,15 @@ async fn state_and_flow_worker(
             runtime_id: RuntimeId::generate(),
             audit_store: &audit_store,
             mail_wakeup: mail_outbox.wakeup().clone(),
-            rate_limit_enabled: config.rate_limit.enabled,
+            rate_limit: &config.rate_limit,
             cache: Arc::clone(&cache),
+            rate_limiter: rate_limiter.clone(),
+            tasks: task_queue.clone(),
+            purge_effects: crate::services::commit_effects::EffectHandles::new(
+                Arc::clone(&cache),
+                db_handles.writer().clone(),
+                Arc::clone(&texture_storage),
+            ),
             time_source: Arc::new(aster_forge_utils::time::SystemClock),
         },
     )
@@ -170,8 +183,7 @@ async fn state_and_flow_worker(
         config: config.clone(),
         runtime_config,
         cache,
-        texture_storage: crate::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("test object storage should initialize"),
+        texture_storage,
         mail_sender,
         config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
@@ -185,6 +197,7 @@ async fn state_and_flow_worker(
         scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore::connect(&ready, ())
             .expect("the test scheduled task store should connect"),
         mail_outbox,
+        task_queue,
         rate_limiter,
         accounts,
     })
@@ -213,12 +226,26 @@ pub fn secret_keys() -> aster_yggdrasil_migration::secrets::SecretKeys {
     )
 }
 
+/// A request as Forge's client-address middleware leaves it (its `ClientAddress`, resolved from
+/// a peer without trusted proxies), for tests that call a service with an `HttpRequest`.
+pub fn client_request() -> actix_web::HttpRequest {
+    use actix_web::HttpMessage as _;
+
+    let request = actix_web::test::TestRequest::default().to_http_request();
+    let peer = std::net::IpAddr::from([198, 51, 100, 7]);
+    request
+        .extensions_mut()
+        .insert(aster_forge_utils::net::TrustedProxies::default().client_address(peer, []));
+    request
+}
+
 /// The password of every account [`create_account`] makes.
 pub const TEST_ACCOUNT_PASSWORD: &str = "test-account-password-1";
 
-/// An active account with its profile row, as an administrator creates one (the address assumed,
-/// no password change due), its password [`TEST_ACCOUNT_PASSWORD`]. `username` follows
-/// Yggdrasil's username policy (4 to 16 ASCII letters, digits, `-` and `_`).
+/// An active account with its profile row, as the command line's administrator creates one
+/// through Forge's flow (`create_account_in` with `Actor::Offline`: the address assumed, no
+/// password change due), its password [`TEST_ACCOUNT_PASSWORD`]. `username` follows Yggdrasil's
+/// username policy (4 to 16 ASCII letters, digits, `-` and `_`).
 pub async fn create_account(
     state: &AppState,
     username: &str,
@@ -226,10 +253,12 @@ pub async fn create_account(
     role: aster_yggdrasil_model::types::user::UserRole,
 ) -> AccountUser {
     use aster_forge_auth::AuthConnection;
-    use aster_forge_auth::accounts::{Created, NewAccount, NewStanding};
+    use aster_forge_auth::accounts::{Created, NewAccount};
+    use aster_forge_auth::sessions::{Actor, Recency};
     use aster_forge_validation::email::NormalizedEmail;
 
     use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
+    use crate::services::ops::audit::AuditRequestInfo;
 
     let username = super::accounts::USERNAME_POLICY
         .parse(username)
@@ -237,11 +266,16 @@ pub async fn create_account(
     let email = NormalizedEmail::parse(email).expect("a test address parses");
     let password = state
         .accounts()
-        .hasher()
-        .hash_password(TEST_ACCOUNT_PASSWORD)
+        .credentials()
+        .hash_new_password(TEST_ACCOUNT_PASSWORD)
         .await
-        .expect("the test password should hash");
+        .expect("the test password meets the policy and hashes");
     let accounts = state.accounts().accounts();
+    let flows = state.accounts().flows();
+    let context = AuditRequestInfo {
+        ip_address: None,
+        user_agent: None,
+    };
     let id = aster_forge_db::transaction::with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> crate::errors::Result<i64> {
@@ -249,10 +283,12 @@ pub async fn create_account(
                 username: &username,
                 email: &email,
                 password: &password,
-                standing: NewStanding::Assumed,
                 must_change_password: false,
             };
-            let Created::Held(created) = accounts.create(auth, new).await? else {
+            let Created::Held(created) = flows
+                .create_account_in(auth, &Actor::Offline, new, Recency::Any, &context)
+                .await?
+            else {
                 panic!("the test account's username and address are free");
             };
             let id = created.account().id().get();

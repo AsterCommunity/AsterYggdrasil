@@ -123,6 +123,19 @@ fn database_errors_follow_forge_classification() {
     assert_eq!(not_inserted.retryable(), Some(false));
 }
 
+/// A config value over the store's cap is the caller's mistake: a 400 with its own stable code.
+#[test]
+fn an_oversized_config_value_is_a_validation_error() {
+    let error = AsterError::from(
+        aster_forge_config::system::SystemConfigStoreError::ValueTooLarge {
+            key: "branding_title".to_string(),
+            max_bytes: 65_535,
+        },
+    );
+    assert_eq!(error.api_error_code(), AsterErrorCode::ConfigValueTooLarge);
+    assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+}
+
 /// No database failure puts its message (driver text, SQL fragments) into
 /// a response body; the body carries the fixed text and the code.
 #[actix_web::test]

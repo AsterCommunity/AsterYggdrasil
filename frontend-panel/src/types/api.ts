@@ -337,7 +337,6 @@ export type CreateMinecraftProfileRequest =
 	components["schemas"]["CreateMinecraftProfileReq"];
 export type RenameMinecraftProfileRequest =
 	components["schemas"]["RenameMinecraftProfileReq"];
-export type RefreshRequest = components["schemas"]["RefreshReq"];
 export type RegisterRequest = components["schemas"]["RegisterReq"];
 export type RemovedCountResponse =
 	components["schemas"]["RemovedCountResponse"];
@@ -358,6 +357,7 @@ export type TemplateVariableGroup =
 export type TemplateVariableItem =
 	components["schemas"]["TemplateVariableItem"];
 export type TaskInfo = components["schemas"]["TaskInfo"];
+export type AdminTaskEntry = components["schemas"]["AdminTaskEntry"];
 export type TaskCreatorSummary = components["schemas"]["TaskCreatorSummary"];
 export type TaskPresentation = components["schemas"]["TaskPresentation"];
 export type TaskPresentationCode =

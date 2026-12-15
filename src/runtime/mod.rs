@@ -22,5 +22,5 @@ pub use state_traits::{
     AccountRuntimeState, AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState,
     ConfigSyncRuntimeState, DatabaseRuntimeState, MailRuntimeState, MetricsRuntimeState,
     PermissionRegistryRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
-    TaskRuntimeState, TextureStorageRuntimeState, YggdrasilSessionForwardRuntimeState,
+    TaskQueueRuntimeState, TextureStorageRuntimeState, YggdrasilSessionForwardRuntimeState,
 };

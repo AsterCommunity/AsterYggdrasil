@@ -39,18 +39,20 @@ POST /api/v1/admin/tasks/{id}/retry
 background-task-dispatch
 mail-outbox-dispatch
 system-health-check
-auth-session-cleanup
-external-auth-flow-cleanup
-yggdrasil-token-cleanup
-audit-cleanup
+com.astercosm.forge.auth.upkeep
+com.astercosm.forge.auth.external.upkeep
 task-cleanup
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
+com.astercosm.forge.audit.upkeep
+com.astercosm.forge.mail.upkeep
 ```
+
+审计日志和邮件 outbox 的清理由 AsterForge 的 upkeep 任务执行(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`),和其他维护任务一样按 `maintenance_cleanup_interval_secs` 运行，保留天数分别读 `audit_log_retention_days` 和 `mail_outbox_retention_days`(0 表示永久保留)。
 
 Yggdrasil 相关任务：
 
-- `yggdrasil-token-cleanup`: 删除过期或已吊销 token。
+- `com.astercosm.forge.auth.upkeep`(AsterForge):删除已结束的会话和过期或已吊销的启动器 token。
 - `yggdrasil-storage-consistency-check`: 检查 texture DB 记录指向的对象是否缺失，以及 object storage key 是否仍匹配记录的 hash。
 - `yggdrasil-texture-cleanup`: 删除 storage 中没有 DB 引用的孤儿对象。
 

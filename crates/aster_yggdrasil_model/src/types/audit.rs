@@ -104,7 +104,7 @@ define_audit_wire_enum! {
     UserCredentialsRemoved => "user_credentials_removed",
     UserCancelEmailChange => "user_cancel_email_change",
     UserEmailChangeRefused => "user_email_change_refused",
-    UserEmailCodeSent => "user_email_code_sent",
+    UserFinishAccessReview => "user_finish_access_review",
     UserUpdateProfile => "user_update_profile",
     UserPasskeyRegister => "user_passkey_register",
     UserPasskeyRename => "user_passkey_rename",
@@ -124,6 +124,7 @@ define_audit_wire_enum! {
     AdminDeleteConfig => "admin_delete_config",
     AdminCleanupTasks => "admin_cleanup_tasks",
     TaskRetry => "task_retry",
+    TaskCancel => "task_cancel",
     AdminCreateExternalAuthProvider => "admin_create_external_auth_provider",
     AdminUpdateExternalAuthProvider => "admin_update_external_auth_provider",
     AdminDeleteExternalAuthProvider => "admin_delete_external_auth_provider",
@@ -183,7 +184,7 @@ impl AuditAction {
             | Self::AdminCreateYggdrasilSessionForwardServer
             | Self::AdminUpdateYggdrasilSessionForwardServer
             | Self::AdminDeleteYggdrasilSessionForwardServer => "config",
-            Self::AdminCleanupTasks | Self::TaskRetry => "task",
+            Self::AdminCleanupTasks | Self::TaskRetry | Self::TaskCancel => "task",
             Self::UserRegister
             | Self::UserLogin
             | Self::UserLogout
@@ -205,7 +206,7 @@ impl AuditAction {
             | Self::UserCredentialsRemoved
             | Self::UserCancelEmailChange
             | Self::UserEmailChangeRefused
-            | Self::UserEmailCodeSent
+            | Self::UserFinishAccessReview
             | Self::UserUpdateProfile
             | Self::UserPasskeyRegister
             | Self::UserPasskeyRename

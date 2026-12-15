@@ -5,6 +5,7 @@ pub mod activation;
 pub mod email_change;
 pub mod reset;
 pub mod setup;
+pub mod source;
 
 use std::time::Duration;
 
@@ -13,6 +14,25 @@ use serde_json::{Value, json};
 
 use aster_forge_mail::testing::MemoryMailSender;
 use aster_yggdrasil::runtime::AppState;
+
+/// A test state whose public site URL is the test app's own origin
+/// ([`crate::common::BROWSER_ORIGIN`]): a mailed link points at it, and a flow that mails one
+/// refuses without it. The account flows take it at once, as a configuration reload would. The
+/// mailbox is the one the state sends through.
+pub async fn setup_site() -> (AppState, MemoryMailSender) {
+    use aster_yggdrasil::runtime::AccountRuntimeState as _;
+
+    let (state, mailbox) = crate::common::setup_with_mailbox().await;
+    state
+        .runtime_config
+        .values()
+        .apply(crate::common::system_config_model(
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+            &format!(r#"["{}"]"#, crate::common::BROWSER_ORIGIN),
+        ));
+    state.accounts().refresh_flow_policy(&state.runtime_config);
+    (state, mailbox)
+}
 
 /// The password every account in these tests registers with.
 pub const PASSWORD: &str = "password1234";
@@ -88,6 +108,26 @@ where
     .await
 }
 
+/// `POST uri` with a JSON body from a page of `origin`, as a browser sends a form.
+pub async fn post_from<S, B>(app: &S, uri: &str, origin: &str, body: Value) -> Answer
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
+    B: actix_web::body::MessageBody,
+{
+    call(
+        app,
+        request(actix_web::http::Method::POST, uri, None)
+            .insert_header(("Origin", origin))
+            .set_json(body)
+            .to_request(),
+    )
+    .await
+}
+
 /// `GET uri` (or another body-less method).
 pub async fn send<S, B>(
     app: &S,
@@ -130,7 +170,7 @@ where
     assert_eq!(answer.status, 200, "set {key}: {}", answer.body);
 }
 
-/// Registers through `POST /auth/register`.
+/// Registers through `POST /auth/register`, from a page of the site.
 pub async fn register<S, B>(app: &S, username: &str, email: &str) -> Answer
 where
     S: actix_web::dev::Service<
@@ -140,10 +180,10 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    post(
+    post_from(
         app,
         "/api/v1/auth/register",
-        None,
+        crate::common::BROWSER_ORIGIN,
         json!({ "username": username, "email": email, "password": PASSWORD }),
     )
     .await
@@ -195,7 +235,7 @@ where
 }
 
 /// The secret of the newest link mailed to `address` whose URL contains `marker` (for example
-/// `/app/activate?token=`). Forge's deferred worker composes the mail after the request answers,
+/// `/app/activate#token=`). Forge's deferred worker composes the mail after the request answers,
 /// so this drains the outbox until the mail arrives.
 pub async fn mailed_link(
     state: &AppState,

@@ -144,8 +144,8 @@ export function useLoginPageController() {
 	const allowUserRegistration = useFrontendConfigStore(
 		(state) => state.allowUserRegistration,
 	);
-	const mailDeliveryConfigured = useFrontendConfigStore(
-		(state) => state.mailDeliveryConfigured,
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
 	);
 	const passkeyLoginEnabled = useFrontendConfigStore(
 		(state) => state.passkeyLoginEnabled,
@@ -204,8 +204,6 @@ export function useLoginPageController() {
 	/**
 	 * A refused sign-in's message. While the account's access review is due,
 	 * only the session the password reset signed in may go on: say so.
-	 * TODO(forge-689): the server answers `auth.access_review_pending` once
-	 * AsterForge #700 is adopted.
 	 */
 	function signInErrorMessage(error: unknown): string {
 		if (
@@ -328,7 +326,7 @@ export function useLoginPageController() {
 		passkeySubmitting,
 		passkeySupported,
 		showPasskeyLogin: passkeyLoginEnabled,
-		showPasswordReset: mailDeliveryConfigured,
+		showPasswordReset: mailLinksAvailable,
 		submitDisabled,
 		submitLabel: t("nav.login"),
 		passwordScore: 0,

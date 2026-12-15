@@ -1,5 +1,6 @@
 import { AxiosError, CanceledError } from "axios";
 import { afterEach, describe, expect, it } from "vitest";
+import { setCsrfCookieName } from "@/services/csrf";
 import { ApiError, api } from "@/services/http";
 
 const originalAdapter = api.client.defaults.adapter;
@@ -66,14 +67,16 @@ describe("http transport errors", () => {
 
 describe("csrf header attachment", () => {
 	afterEach(() => {
+		setCsrfCookieName(null);
 		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
 		document.cookie =
-			"aster_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+			"ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 	});
 
 	it("attaches the csrf header on unsafe methods", async () => {
+		setCsrfCookieName("ygg-csrf");
 		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
-		document.cookie = "aster_csrf=csrf-token-abc; path=/";
+		document.cookie = "ygg-csrf=csrf-token-abc; path=/";
 		let capturedHeader: string | null = null;
 		api.client.defaults.adapter = (config) => {
 			const headers = config.headers;

@@ -129,33 +129,21 @@ audit runtime component、`audit_logs` 共享 schema、基础写入、批量写�
 
 ## 后台任务
 
-任务系统在 `src/services/task_service/` 和 `src/runtime/tasks.rs`。
+后台任务跑在 AsterForge 的任务队列(`aster_forge_tasks::TaskQueue`)上：表(`aster_forge_tasks`)、claim、租约和心跳、重试、取消和保留期都归 Forge。Yggdrasil 这一侧在 `src/services/ops/task/`(任务类型、请求路径上的 ensure、管理 API)和 `src/runtime/tasks.rs`(消费者和队列的 upkeep)。
 
-持久化的 `BackgroundTaskKind` 当前仍只有 `system_runtime`。具体系统任务通过 `SystemRuntimeTaskKind` 区分，当前包括：
+目前只有一种任务 `texture_preview_generate`(`TexturePreview`):在 `fallback` lane 上的 `TaskKind` 加 `TaskHandler`,三次尝试，只有数据库和存储故障会自动重试。预览端点用 `TaskQueue::ensure` 排队，同一个 hash 和渲染变体最多一个活动任务。Forge 自己的任务类型(账号清除)跑在 `TaskLaneName::MAINTENANCE` 上。每个 lane 每个进程最多同时跑 `background_task_max_concurrency` 个任务，整个集群也是这个上限；消费者每 `background_task_dispatch_interval_secs` 秒轮询一次，空闲时退避到 `background_task_dispatch_idle_max_interval_secs`。
 
-- `background-task-dispatch`
-- `system-health-check`
-- `auth-session-cleanup`
-- `external-auth-flow-cleanup`
-- `mail-outbox-dispatch`
-- `audit-cleanup`
-- `task-cleanup`
-- `yggdrasil-token-cleanup`
-- `yggdrasil-storage-consistency-check`
-- `yggdrasil-texture-cleanup`
+定时维护任务在 `src/runtime/tasks.rs` 里注册到 AsterForge 的租约组；它们的运行状态记在 AsterForge 的定时任务目录(`ScheduledTaskDbStore::statuses`),管理概览读的就是它。审计日志、邮件 outbox 和已结束任务的清理是同一组里的 AsterForge upkeep 任务(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`、`com.astercosm.forge.tasks.upkeep`),保留天数分别是 `audit_log_retention_days`、`mail_outbox_retention_days` 和 `task_retention_days`;账号流程对已结束会话、启动器 token 和过期链接的清理也是同一组里的 upkeep(`com.astercosm.forge.auth.upkeep`);过期的外部登录流程同样由 AsterForge upkeep 清理(`com.astercosm.forge.auth.external.upkeep`)。
 
-Admin API 可以 list、retry、cleanup；普通用户任务 API 当前没有。新增业务 task kind 时，payload/result 类型、registry、retry 分类、初始 steps、presentation、可见性规则和测试要一起设计。
+Admin API 可以 list、retry、cancel、cleanup；普通用户任务 API 当前没有。新增任务类型时，实现 `TaskKind` 和 `TaskHandler`(payload、output、steps、lane、尝试次数、失败分类),在业务事务里用 `enqueue_in` 排队、提交后调用 `wake()`,把它加进 `BackgroundTaskKind` 和管理端展示，并在 `task_consumers` 里把 handler 注册到它的 lane 上。
 
 关键契约：
 
-- Claim 带 `processing_token` fence。
-- Worker 通过 heartbeat 续租。
-- 过期 worker 不能覆盖新 lease。
-- 优雅退出会把 processing task 放回 `retry`，不消耗 retry budget，也不写业务失败细节。
+- 任务至少执行一次，不保证恰好一次：租约丢失或结果提交前崩溃都会让 handler 再跑一次，所以副作用要幂等，或者放进 `on_finished_in` 和结果一起提交。
+- `TaskContext` 要求停下时 handler 就停(`ctx.ensure_active()?`);这次停止意味着什么由 Forge 根据自己的租约守卫决定。
 - Task presentation 使用稳定 message code，前端不解析 task payload 或 result blob。
-- 修改 dispatch 语义时，要补 claim、retry、cleanup、shutdown 行为测试。
 
-邮件 outbox 投递也是系统运行时任务，具体扩展规则见 [邮件运行时扩展](./mail-runtime.md)。
+邮件 outbox 投递跑在 AsterForge 的邮件 outbox 组件上，具体扩展规则见 [邮件运行时扩展](./mail-runtime.md)。
 
 Yggdrasil/authlib-injector 协议端点、鉴权、错误形状、Minecraft services 兼容层和测试要求见 [Yggdrasil API 实现说明](./yggdrasil-api.md)。
 

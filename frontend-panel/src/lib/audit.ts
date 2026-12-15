@@ -273,6 +273,7 @@ const AUDIT_ACTION_TONES = {
 	external_auth_provider_create: "info",
 	external_auth_provider_update: "info",
 	minecraft_texture_bind: "info",
+	task_cancel: "info",
 	task_retry: "info",
 	user_change_password: "info",
 	user_confirm_email_change: "info",

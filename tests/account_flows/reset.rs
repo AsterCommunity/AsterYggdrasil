@@ -7,7 +7,7 @@ use super::{PASSWORD, login, mailed_link, post, register, send, set_config};
 
 const REQUEST: &str = "/api/v1/auth/password/reset/request";
 const CONFIRM: &str = "/api/v1/auth/password/reset/confirm";
-const LINK: &str = "/app/reset-password?token=";
+const LINK: &str = "/app/reset-password#token=";
 const NEW_PASSWORD: &str = "new-password-5678";
 
 fn preview_uri(token: &str) -> String {
@@ -19,7 +19,7 @@ fn preview_uri(token: &str) -> String {
 
 #[actix_web::test]
 async fn reset_request_answers_alike_for_every_address() {
-    let state = crate::common::setup().await;
+    let (state, _mailbox) = super::setup_site().await;
     let app = create_test_app!(state);
     setup_admin!(app);
     register(&app, "reset_user", "reset@example.org").await;
@@ -41,7 +41,7 @@ async fn reset_request_answers_alike_for_every_address() {
 /// access review; the old password stops working; the link is spent.
 #[actix_web::test]
 async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_link() {
-    let (state, mailbox) = crate::common::setup_with_mailbox().await;
+    let (state, mailbox) = super::setup_site().await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
     register(&app, "reset_user", "reset@example.org").await;
@@ -101,7 +101,7 @@ async fn reset_of_an_unproven_address_warns_sets_the_password_and_spends_the_lin
 /// A proven address (activated by its link) keeps its other ways in.
 #[actix_web::test]
 async fn reset_of_a_proven_address_keeps_credentials() {
-    let (state, mailbox) = crate::common::setup_with_mailbox().await;
+    let (state, mailbox) = super::setup_site().await;
     let app = create_test_app!(state.clone());
     let admin = setup_admin!(app);
     set_config(
@@ -116,7 +116,7 @@ async fn reset_of_a_proven_address_keeps_credentials() {
         &state,
         &mailbox,
         "proven@example.org",
-        "/app/activate?token=",
+        "/app/activate#token=",
     )
     .await;
     let activated = post(
@@ -146,7 +146,7 @@ async fn reset_of_a_proven_address_keeps_credentials() {
 
 #[actix_web::test]
 async fn reset_preview_and_confirmation_refuse_unknown_links() {
-    let state = crate::common::setup().await;
+    let (state, _mailbox) = super::setup_site().await;
     let app = create_test_app!(state);
 
     let preview = send(&app, Method::GET, &preview_uri("never-issued"), None).await;

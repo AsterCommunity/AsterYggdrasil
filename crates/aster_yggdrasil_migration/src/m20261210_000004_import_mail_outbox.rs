@@ -8,10 +8,13 @@
 //!   may or may not have reached the SMTP server. Resetting it could send the
 //!   mail twice, so it is dropped (the release notes recommend upgrading in
 //!   a maintenance window, with the outbox drained).
-//! - **Unsent invitation mail** (`user_invitation` rows still `pending` or in
-//!   `retry`). The adoption discards every pending invitation (#178), and an
-//!   accepted or revoked invitation's link no longer works either, so such a
-//!   mail could only deliver a dead link.
+//! - **Unsent link mail** (`register_activation`, `password_reset`,
+//!   `contact_change_confirmation` and `user_invitation` rows still `pending`
+//!   or in `retry`). The adoption discards every contact verification token and
+//!   every pending invitation (#178), so such a mail could only deliver a dead
+//!   link; and the account flows now store the link's whole URL in the payload
+//!   (AsterForge #773), which a legacy row (a bare token) does not have. Users
+//!   ask for the link again; administrators send the invitations again.
 //!
 //! Every other row is imported with its id, status, attempt count, next
 //! attempt and payload: `pending` and `retry` mail is still delivered, with
@@ -24,8 +27,13 @@ use aster_forge_mail::legacy::{
 };
 use sea_orm_migration::prelude::*;
 
-/// The product's template code of an invitation mail.
-const INVITATION_TEMPLATE: &str = "user_invitation";
+/// The product's template codes of the mails that carry a link the adoption ends.
+const LINK_TEMPLATES: [&str; 4] = [
+    "register_activation",
+    "password_reset",
+    "contact_change_confirmation",
+    "user_invitation",
+];
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -40,7 +48,7 @@ pub(crate) fn dropped_rows() -> DeleteStatement {
                 Cond::all()
                     .add(
                         Expr::col(Alias::new(MAIL_OUTBOX_TEMPLATE_CODE_COLUMN))
-                            .eq(INVITATION_TEMPLATE),
+                            .is_in(LINK_TEMPLATES),
                     )
                     .add(status.is_in(["pending", "retry"])),
             ),

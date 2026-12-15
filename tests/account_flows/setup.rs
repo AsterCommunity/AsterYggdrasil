@@ -7,7 +7,7 @@ use aster_forge_db::ExecuteSql;
 use sea_orm::DbBackend;
 use serde_json::json;
 
-use super::{PASSWORD, post, send};
+use super::{PASSWORD, post_from, send};
 
 const FAIL_PROFILE_INSERTS: &str = "aster_test_fail_profile_inserts";
 
@@ -66,10 +66,10 @@ async fn a_failed_setup_stays_open_and_its_retry_overwrites_the_site_url() {
     let app = create_test_app!(state.clone());
 
     profile_inserts_fail(state.writer_db(), true).await;
-    let failed = post(
+    let failed = post_from(
         &app,
         "/api/v1/auth/setup",
-        None,
+        crate::common::BROWSER_ORIGIN,
         setup_body("https://a.example.org"),
     )
     .await;
@@ -83,10 +83,11 @@ async fn a_failed_setup_stays_open_and_its_retry_overwrites_the_site_url() {
     assert_eq!(check.body["data"]["initialized"], false, "{}", check.body);
 
     profile_inserts_fail(state.writer_db(), false).await;
-    let retried = post(
+    // The failed setup saved its site URL: the retry comes from that site.
+    let retried = post_from(
         &app,
         "/api/v1/auth/setup",
-        None,
+        "https://a.example.org",
         setup_body("https://b.example.org"),
     )
     .await;
@@ -111,10 +112,10 @@ async fn a_failed_setup_stays_open_and_its_retry_overwrites_the_site_url() {
     assert!(!stored.contains("https://a.example.org"), "{stored}");
 
     // A completed setup never runs again, and never rewrites the URL.
-    let late = post(
+    let late = post_from(
         &app,
         "/api/v1/auth/setup",
-        None,
+        "https://b.example.org",
         setup_body("https://c.example.org"),
     )
     .await;

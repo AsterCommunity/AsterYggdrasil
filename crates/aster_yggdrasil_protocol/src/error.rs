@@ -18,6 +18,9 @@ pub enum YggdrasilErrorKind {
     InvalidToken,
     /// Credentials were rejected (wrong password, or client token mismatch).
     InvalidCredentials,
+    /// The credentials are right, but the account's access review (after a password reset) is
+    /// due: only the session the reset signed in may go on, which a launcher is not.
+    AccessReviewPending,
     /// The access token already has a profile assigned to it.
     AccessTokenAlreadyHasProfile,
     /// The targeted profile is not owned by the authenticated user.
@@ -70,6 +73,7 @@ impl YggdrasilError {
         match self.kind {
             YggdrasilErrorKind::InvalidToken
             | YggdrasilErrorKind::InvalidCredentials
+            | YggdrasilErrorKind::AccessReviewPending
             | YggdrasilErrorKind::ForbiddenProfile => StatusCode::FORBIDDEN,
             YggdrasilErrorKind::AccessTokenAlreadyHasProfile
             | YggdrasilErrorKind::BadRequest
@@ -90,6 +94,7 @@ impl YggdrasilError {
             | YggdrasilErrorKind::TooManyProfilesRequested => "IllegalArgumentException",
             YggdrasilErrorKind::InvalidToken
             | YggdrasilErrorKind::InvalidCredentials
+            | YggdrasilErrorKind::AccessReviewPending
             | YggdrasilErrorKind::ForbiddenProfile => "ForbiddenOperationException",
             YggdrasilErrorKind::ProfileNotFound => "NotFound",
             YggdrasilErrorKind::Internal => "InternalServerError",
@@ -103,6 +108,11 @@ impl YggdrasilError {
             YggdrasilErrorKind::InvalidToken => "Invalid token.".to_string(),
             YggdrasilErrorKind::InvalidCredentials => {
                 "Invalid credentials. Invalid username or password.".to_string()
+            }
+            YggdrasilErrorKind::AccessReviewPending => {
+                "Finish the account review from the session you reset your password in, or reset \
+                 it again."
+                    .to_string()
             }
             YggdrasilErrorKind::AccessTokenAlreadyHasProfile => {
                 "Access token already has a profile assigned.".to_string()
@@ -137,6 +147,7 @@ mod tests {
         for kind in [
             YggdrasilErrorKind::InvalidToken,
             YggdrasilErrorKind::InvalidCredentials,
+            YggdrasilErrorKind::AccessReviewPending,
             YggdrasilErrorKind::ForbiddenProfile,
         ] {
             let error = YggdrasilError::new(kind);
@@ -191,6 +202,11 @@ mod tests {
             (
                 YggdrasilErrorKind::InvalidCredentials,
                 "Invalid credentials. Invalid username or password.",
+            ),
+            (
+                YggdrasilErrorKind::AccessReviewPending,
+                "Finish the account review from the session you reset your password in, or reset \
+                 it again.",
             ),
             (
                 YggdrasilErrorKind::AccessTokenAlreadyHasProfile,

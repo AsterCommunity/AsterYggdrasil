@@ -11,6 +11,7 @@ use aster_forge_audit::AuditLogStore;
 use aster_forge_config::system::{SystemConfigStore, SystemConfigStoreConfig};
 use aster_forge_db::schema::ForgeStore;
 use aster_forge_mail::MailOutboxStore;
+use aster_forge_tasks::{TaskQueue, TaskStore};
 
 /// The state every serve role shares, and the account flows' worker, which the role's
 /// components run.
@@ -77,13 +78,12 @@ async fn prepare_state(
     // The process's runtime id: config sync's, recorded by every outbox claim.
     let mail_outbox_store =
         MailOutboxStore::connect(&database.ready, config_sync.runtime_id().clone())?;
+    let task_queue = TaskQueue::new(
+        TaskStore::connect(&database.ready, config_sync.runtime_id().clone())?,
+        crate::config::PRODUCT_NAMESPACE,
+    );
     let db_handles = database.handles;
 
-    crate::services::ops::config::bootstrap_insecure_cookies(
-        &system_config,
-        config.auth.bootstrap_insecure_cookies,
-    )
-    .await?;
     crate::services::ops::config::ensure_defaults(&system_config).await?;
     // The signature key is written before the runtime config loads, so the cache starts with it.
     crate::services::yggdrasil::signature::ensure_signature_key(
@@ -136,8 +136,15 @@ async fn prepare_state(
             runtime_id: config_sync.runtime_id().clone(),
             audit_store: &audit_store,
             mail_wakeup: mail_outbox.wakeup().clone(),
-            rate_limit_enabled: config.rate_limit.enabled,
+            rate_limit: &config.rate_limit,
             cache: Arc::clone(&cache),
+            rate_limiter: rate_limiter.clone(),
+            tasks: task_queue.clone(),
+            purge_effects: crate::services::commit_effects::EffectHandles::new(
+                Arc::clone(&cache),
+                db_handles.writer().clone(),
+                Arc::clone(&texture_storage),
+            ),
             time_source,
         },
     )
@@ -165,6 +172,7 @@ async fn prepare_state(
             (),
         )?,
         mail_outbox,
+        task_queue,
         rate_limiter,
         accounts,
     })?;

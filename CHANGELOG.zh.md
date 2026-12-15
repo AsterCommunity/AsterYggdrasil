@@ -20,25 +20,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking Changes
 
 - **账号、会话及其流程迁到 AsterForge beta.1** — 请先阅读新的升级指南（部署 → 升级到 Forge beta.1）。升级前停掉所有实例（不支持滚动升级）并安排维护窗口；备份数据库和对象存储（迁移不可回滚）。
-  - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，待确认的邮箱更换被丢弃，请重新申请。待处理的邀请被清空、未发出的邀请邮件被丢弃，请重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
+  - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，尚未发出的这类邮件和待确认的邮箱更换被丢弃，请重新申请。尚未被接受的邀请在升级时作废，未发出的邀请邮件被丢弃，管理员需要重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
   - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
   - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
-  - 管理员暂时不能取消已要求的强制改密：`PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会被拒绝（`400 auth.password_change_waiver_unsupported`），请求中的其他改动也不会生效。用户设置新密码后该要求自动解除。这是临时限制：管理员重新可以取消该要求后（AsterForge#720），这一拒绝会撤销。
+  - 管理员 `PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会取消已要求的改密(同一请求里设置的临时密码登录后也不再要求改密)。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
   - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
-  - 接受邀请创建的账号，邮箱状态为“假定”，而不是已确认。
-  - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（任务列表中的 `account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
+  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `400 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
+  - 接受邀请创建的账号，邮箱状态为“已证明”：只有发到该地址的邮件带有这条链接。
+  - 邀请的错误码 `auth.invitation_invalid`、`auth.invitation_expired`、`auth.invitation_accepted` 和 `auth.invitation_revoked` 合并为 `auth.link_not_valid`，所有已失效链接都用这个回答。
+  - 邮件中的链接把密钥放在 URL 片段里（`/app/activate#token=…`、`/app/reset-password#token=…`、`/app/confirm-email#token=…`、`/app/invite#token=…`），并指向请求所用的公开站点地址。
+  - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
   - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
+  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。
   - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
   - SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败，不再重试到次数用尽。
   - 管理概览中的活跃启动器令牌数，包含因档案改名而暂时失效的令牌：它们仍是有效会话。
   - 登录拒绝统一回答 `auth.credentials_failed`；被禁用和待激活的账号不再有单独的错误码，无论密码是否正确。旧密码哈希在下次登录时升级。
-  - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天；任务保留 ≤ 10 年。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，并且修改后需要重启。** 已存值超出范围会拒绝启动并给出键名。
+  - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天（`0` 表示永久保留）；任务保留按整天计（`0` 表示永久保留）；维护间隔 60 秒到 1 天。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，修改对之后的注册生效。** 已存值超出范围会拒绝启动并给出键名，升级会先转换的维护类设置除外（见维护类设置一条）。
   - 无效的 `trusted_proxies` 条目和无法表示的限流档位会拒绝启动；会检查 Redis 淘汰策略。首尾带空白的主密钥会被拒绝。首次启动会重写 `config.toml`（备份为 `config.toml.bak-*`）；`ASTER__CONFIG_SYNC__TOPIC` 会被拒绝。数据库错误不再暴露驱动文本。
   - 外部登录：不再按邮箱自动关联（邮箱已占用时提示"先登录再关联"）；`auto_provision_enabled` 改为账号创建方式，`auto_link_verified_email_enabled` 已移除；受信任的 Microsoft 租户改存租户 UUID（请启用 `xms_edov` 可选声明）；提供方接口仅限管理员，运营人员失去外部认证提供方权限；提供方密钥加密保存。 `require_email_verified` 同样移除（提供方是否为地址担保取决于其已验证声明、新增的权威域名和类型）。提供方密钥用新的 `[secrets] master_key` 加密保存，该密钥首次启动时生成：同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。已绑定的身份随提供方一并删除。
   - 已保存的选项损坏的外部登录提供方会拒绝登录（`external_auth.provider_misconfigured`），直到管理员修复；管理后台的提供方列表会标记它（`options_unreadable`），重新保存其选项即可修复。
   - SMTP 密码和 Yggdrasil 签名密钥同样用 `[secrets] master_key` 加密保存，首次启动会加密已有的值。管理 API 从不返回它们，只报告是否已设置（`sealed`）；SMTP 密码在设置页替换或清除，签名密钥只能通过轮换 action 更换，签名公钥不再能直接写入。主密钥丢失后需要重新填写 SMTP 密码并轮换签名密钥。
-  - 外部登录页面：登录页上的密码绑定已移除。本站已有账户使用该邮箱时，账户本人登录后在新的绑定页（`/app/external-auth/link`）绑定外部账户；提供方无法担保的邮箱在 `/app/external-auth/confirm-email` 通过邮件确认，且须在发起登录的浏览器中完成。API：移除 `POST /api/v1/auth/external-auth/password-link`；`email-verification/start` 接收 `{pending, email}`，`email-verification/confirm` 改为携带 `{pending, token}` 的 `POST`；新增 `GET`/`POST /api/v1/auth/external-auth/link` 与 `POST /api/v1/auth/external-auth/link/decline`。
+  - 外部登录页面：登录页上的密码绑定已移除。本站已有账户使用该邮箱时，账户本人登录后在新的绑定页（`/app/external-auth/link`）绑定外部账户；提供方无法担保的邮箱在 `/app/external-auth/confirm-email` 通过邮件确认，且须在发起登录的浏览器中完成。API：移除 `POST /api/v1/auth/external-auth/password-link`；`email-verification/start` 接收 `{pending, email}`，`email-verification/confirm` 改为携带 `{pending, token}` 的 `POST`；新增 `GET`/`POST /api/v1/auth/external-auth/link`（其描述以 `address: {kind, email}` 给出提供方报告的邮箱，`kind` 为 `none`、`no_other_account` 或 `another_account`）与 `POST /api/v1/auth/external-auth/link/decline`。邮件确认链接的密钥放在 URL 片段中（`#token=…&pending=…`）。外部登录的 cookie 由 AsterForge 设置和清除（HTTPS 下带 `__Host-` 前缀）。
+- **面板会话改用 AsterForge 的浏览器会话** — 客户端和运维需要相应调整:
+  - `POST /api/v1/auth/refresh` 只读取 refresh cookie,不再接受请求体里的 `refresh_token`。
+  - 会话 cookie 改名为 `ygg-access`、`ygg-refresh` 和 `ygg-csrf`,HTTPS 下带 `__Host-` 前缀;`GET /api/v1/public/frontend-config` 新增 `csrf_cookie_name`,面板从这里读取 CSRF cookie 名。升级后所有人需要重新登录。
+  - 删除了 `auth_cookie_secure` 设置和 `[auth].bootstrap_insecure_cookies`:cookie 属性由每个请求自己的协议决定。
+  - 新密码限定为 8 到 128 个可打印 ASCII 字符;已有密码仍然可以登录。
+  - 账号处于待完成的访问复核时，登录返回 `409 auth.access_review_pending`,启动器的 `authenticate` 返回同样原因的 `ForbiddenOperationException`。
+  - `auth-session-cleanup`、`yggdrasil-token-cleanup` 和 `contact-verification-token-cleanup` 三个任务已删除，改由 AsterForge 的 `com.astercosm.forge.auth.upkeep` 按维护间隔清理已结束的会话、启动器 token 和过期链接。
+  - `auth_register_activation_ttl_secs` 修改后不需要重启，下一次注册就生效。
+
+- **维护类设置改由 AsterForge 的 upkeep 执行** — 审计日志和邮件 outbox 的清理改为 AsterForge 的 upkeep 任务，按维护间隔运行;产品自己的审计清理任务已删除。不可逆迁移 `m20261210_000006_legacy_maintenance_settings` 会让已存的值保持旧版本实际执行的效果，并在 INFO 日志里记下每个被修改或新增的值。
+  - `audit_log_retention_days`:`0` 现在表示永久保留审计记录;负数和非整数在写入时会被拒绝。旧版本对已存的 `0`、负数、非整数或读不出来的值实际按 90 天执行，所以升级时把这些值改为 `90`;正整数保持原值(最大 36500)。
+  - `maintenance_cleanup_interval_secs` 只接受 60 到 86400 秒。升级时把已存的值钳到这个范围内(小于 60 改为 60,大于 86400 改为 86400);0、负数、非整数或读不出来的值改为旧版本实际执行的 `3600`。超出范围的新值在写入时会被拒绝。
+  - 新增设置 `mail_outbox_retention_days`(`0` 表示永久保留):超过这个天数的已投递、失败或被取代的邮件 outbox 记录会被删除。已有站点和以前一样保留所有 outbox 记录：升级时为它们写入 `0`;想开始清理的话，把它设成一个天数。全新安装默认 30 天。
+  - 管理概览：系统健康状态改为读取定时检查的最近一次运行结果。`system_health.components` 每项对应一个检查(`system_health_check`、`yggdrasil_storage_consistency`);删除了 `system_health.task_id` 和各项的 `details`。
+
+- **后台任务改由 AsterForge 的任务队列执行** — Yggdrasil 自己的任务表和调度器已删除。材质预览作为 AsterForge 队列上的一种任务运行，名称不变，仍是三次尝试。不可逆迁移 `m20261210_000007_import_background_tasks` 把所有任务搬进 AsterForge 的表，保留 id、状态、尝试次数、结果和时间，然后删除 `background_tasks`。定时维护任务的运行历史(`system_runtime` 任务)不搬，由定时任务自己的运行状态取代。升级前请停掉所有实例。
+  - `task_retention_hours` 改为 `task_retention_days`(`0` 表示永久保留已结束的任务)。升级时把已存的值向上取整到整天(`ceil(小时 / 24)`:1 到 24 小时变成 1 天，25 小时变成 2 天);0、负数、非整数或读不出来的值写入 1 天，也就是旧版本实际执行的 24 小时。没有存值时默认 1 天。每个被转换的值都会记一条 INFO 日志。
+  - 删除 `background_task_max_attempts`:每种任务自己决定尝试次数。启动时会删掉已存的这个键。
+  - 管理端任务 API:列表按从新到旧排序，只用 `after_id` 翻页(删除 `after_updated_at`);每项带 `entry` 字段：`"task"` 表示后面是任务的各字段,`"undecodable"` 表示这个版本读不出的已存任务，只带 `id`。新增状态 `canceling`。删除 `expires_at`。删除 `system_runtime` 类型及其 payload、结果和展示码。新增 `POST /api/v1/admin/tasks/{id}/cancel`,请求取消排队中或运行中的任务(审计动作 `task_cancel`)。
 
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号与未知账号一样返回 `401 auth.credentials_failed`,不再有单独的错误码(见上方 AsterForge beta.1 条目)。
@@ -49,7 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **凭据与认证流程端点的按 IP 限流** — `rate_limit.auth` 档(默认每个客户端 IP 突发 5 次,之后每 2s 一次)现在真正保护 Web 登录、初始化、注册及重发激活邮件、联系方式验证、密码重置与修改、邀请、邮箱变更及重发、Passkey 登录、外部认证流程端点,以及 Yggdrasil `authenticate` 与 `signout`;此前它没有接到任何路由。超限时返回 `429` 并带 `Retry-After`(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。Yggdrasil `refresh`、`validate`、`invalidate` 保持豁免,启动器(HMCL、PCL)刷新和校验 token 不会被限流;站点会话刷新不走此档,改为较宽松的 `api` 档(#122)。客户端 IP 只采信 `network_trust.trusted_proxies` 内对端提供的 `X-Forwarded-For`;部署在反向代理之后时必须把代理列入其中,否则所有玩家会共用代理地址的桶。该限流先于验证码和登录失败退避执行,并跟随 `rate_limit.enabled`。限流状态现由所有 HTTP worker 共享,管理 API 的 `write` 档也随之按进程而非按 worker 计数。`[rate_limit.*]` 某一档只写一个字段时,另一个字段现在取该档自己的默认值(此前所有档缺省的 `burst_size` 都变成 60、`seconds_per_request` 变成 1)。共享同一出口地址(NAT、学校、局域网活动)的玩家共用一个桶,此类站点应调大 `rate_limit.auth.burst_size`。(#119)
 
-- **登录退避按标识符与客户端来源计数** — 登录退避现在按提交的标识符与客户端来源(IPv6 取 /64)分别计数,一个来源的失败不再延迟其他来源的登录。Yggdrasil `authenticate` 前的按用户名令牌桶仍跨来源生效,按 IP 的 `rate_limit.auth` 档与 Web 登录验证码不变。
+- **登录退避按标识符与客户端来源计数** — 登录退避现在按提交的标识符与客户端来源(IPv6 取 /64)分别计数,一个来源的失败不再延迟其他来源的登录。每次密码尝试(面板登录、Yggdrasil `authenticate` 与 `signout`)还会跨来源消耗该标识符的一个令牌桶,档位为 `rate_limit.auth`;Yggdrasil 自己为 `authenticate` 和 `signout` 设的按用户名令牌桶已移除(两者现在共用该标识符的额度)。按 IP 的 `rate_limit.auth` 档与 Web 登录验证码不变。
 
 - **按 IP 的 `public` 与 `api` 档已生效** — `rate_limit.public`(默认突发 30 次,之后每秒一次)现在保护站点的匿名读取:材质库浏览(`texture-library/tags`、`/textures`、`/textures/{id}`)、`public/frontend-config`、`auth/check`、验证码策略与签发,以及外部认证 provider 列表。`rate_limit.api`(默认突发 120 次,之后每秒一次)现在保护 `/admin` 之外需要会话认证的站点 API:账号、权限、Minecraft 档案、衣柜、材质库复制与举报、`auth/me`、`auth/refresh`、`auth/logout`、个人资料与头像、会话、Passkey 管理和外部认证绑定;Yggdrasil 材质上传/删除 API(`PUT`/`DELETE /api/user/profile/{uuid}/{type}`)使用相同阈值、独立的桶,并返回 `TooManyRequestsException`。此前这两档没有接到任何路由。每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响;每条路由最多属于一档,限流先于认证执行。超限时返回 `429` 并带 `Retry-After`。启动器与游戏服务器流量(metadata、`join`/`hasJoined`、档案与名称查询、`minecraftservices`、token 的 refresh/validate/invalidate、材质字节)以及生成的材质预览不受任何档限制,游戏服务器从同一地址解析大量玩家时不会被限流。大量用户共享出口地址的站点应调大这两档的 `burst_size`。(#122)
 
