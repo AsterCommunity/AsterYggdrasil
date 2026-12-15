@@ -19,13 +19,11 @@ openapi = [
     "dep:utoipa",
     "aster_forge_api/openapi",
     "aster_forge_external_auth/openapi",
-    "aster_forge_mail/openapi",
 ]
 
 [dependencies]
 aster_forge_api = { workspace = true }
 aster_forge_external_auth = { workspace = true, features = ["sea-orm"] }
-aster_forge_mail = { workspace = true, features = ["store"] }
 hex = { workspace = true }
 sea-orm = { workspace = true }
 serde = { workspace = true }
