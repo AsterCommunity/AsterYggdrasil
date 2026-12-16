@@ -54,10 +54,10 @@ pub(super) async fn validate_server_version<C: ConnectionTrait>(db: &C) -> Resul
         ))
     })();
     if version.to_ascii_lowercase().contains("mariadb")
-        || parsed.is_none_or(|version| version < (8, 0, 13))
+        || parsed.is_none_or(|version| version < (8, 0, 19))
     {
         return Err(AsterError::validation_error(
-            "offline migration requires MySQL 8.0.13 or newer; MariaDB is not supported",
+            "offline migration requires MySQL 8.0.19 or newer, the oldest AsterForge runs on; MariaDB and TiDB are not supported",
         ));
     }
     Ok(())
@@ -439,8 +439,10 @@ mod tests {
         for (version, supported) in [
             ("11.4.0-MariaDB", false),
             ("5.7.44", false),
-            ("8.0.12", false),
-            ("8.0.13", true),
+            ("8.0.13", false),
+            ("8.0.18", false),
+            ("8.0.19", true),
+            ("8.0.11-TiDB-v7.5.0", false),
             ("8.0.40-commercial", true),
             ("8.4.0", true),
             ("9.0.0", true),

@@ -31,6 +31,20 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 - `skinDomains` 覆盖材质 URL 的 host。
 - 数据库、`config.toml` 和 object storage backend 已经持久化或可恢复。
 
+## 支持的数据库
+
+| 数据库 | 支持情况 |
+|---|---|
+| SQLite | 支持(默认，适合单实例) |
+| PostgreSQL | 支持 |
+| MySQL | 支持，最低 **8.0.19** |
+| MariaDB | 不支持 |
+| TiDB | 不支持 |
+
+服务连上数据库后、执行任何迁移之前，会先检查服务器版本：低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会被直接拒绝启动，并在错误里写明原因，不会改动数据库。
+
+原因：AsterForge 依赖 MySQL 8.0.16 起才真正执行的 `CHECK` 约束，以及 8.0.19 起支持的派生表行构造器;MariaDB 和 TiDB 的版本号体系与 MySQL 不同，表达式索引和这些 SQL 特性的行为也不兼容。
+
 ## 推荐部署路径
 
 1. 先按 [快速开始](/guide/getting-started) 本地跑通账号、profile 和材质。
@@ -92,7 +106,7 @@ aster_yggdrasil database-migrate --verify-only --output-format pretty-json
 
 也可显式传入 `--source-database-url` / `--target-database-url`。SQLite 预览要求目标文件已存在；空文件即可，预览不会创建表。执行时允许创建目标 SQLite 文件。SQLite 两端必须使用持久化文件，内存模式及嵌套 URL 前缀会被拒绝。失败后以相同连接地址重跑，命令会从目标库 checkpoint 恢复；若 SQLite URL 使用相对路径，续跑必须回到首次迁移时的工作目录，建议从首次迁移开始使用绝对路径。仅在报告 `ready_to_cutover = true` 且核对结果后，更新部署数据库配置并启动服务。验证覆盖行数、唯一约束和外键定义（含删除/更新动作）及其完整性，不比较全部字段内容。
 
-此命令面向产品 migration 创建的 schema，不保证手工定制排序规则或 SQLite 延迟外键的语义等价。MySQL 源库和目标库均要求 MySQL 8.0.13 或更新版本，连接后即拒绝 MariaDB 和旧版 MySQL，不会先写入目标库。自定义部分/表达式唯一索引、MySQL 前缀唯一索引、跨库/跨 schema 外键、PostgreSQL 非 MATCH SIMPLE 或可延迟外键、PostgreSQL NULLS NOT DISTINCT 唯一索引和精确 decimal 源列会被明确拒绝。MySQL JSON 转换会核对数据库实际解析结果，数值发生改变或对象含重复键时拒绝该批次。
+此命令面向产品 migration 创建的 schema，不保证手工定制排序规则或 SQLite 延迟外键的语义等价。MySQL 源库和目标库均要求 MySQL 8.0.19 或更新版本(和服务本身的要求一致，见[支持的数据库](#支持的数据库)),连接后即拒绝 MariaDB、TiDB 和旧版 MySQL,不会先写入目标库。自定义部分/表达式唯一索引、MySQL 前缀唯一索引、跨库/跨 schema 外键、PostgreSQL 非 MATCH SIMPLE 或可延迟外键、PostgreSQL NULLS NOT DISTINCT 唯一索引和精确 decimal 源列会被明确拒绝。MySQL JSON 转换会核对数据库实际解析结果，数值发生改变或对象含重复键时拒绝该批次。
 
 PostgreSQL 目标必须直连数据库或使用 session pooling；不支持 PgBouncer transaction/statement pooling。迁移互斥锁依赖同一数据库会话，命令不会猜测代理部署方式。SQLite 只读连接不执行产品表、检查点或 schema 写入，但 SQLite 在 WAL 模式下可能创建 `-wal` / `-shm` 辅助文件；不要把只读预览视为目录级零写入保证。跨后端排序规则等价认证、代理检测和 WAL 快照策略统一由 [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104) 后续处理；当前沿用 Drive 的产品 schema 迁移边界。同后端 MySQL 校验会比较唯一键列的实际排序规则。
 
