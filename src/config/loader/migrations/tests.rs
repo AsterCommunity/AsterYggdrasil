@@ -72,13 +72,14 @@ fn the_dropped_write_tier_is_removed_and_the_file_loads() {
         "[rate_limit]\nenabled = true\n\n[rate_limit.api]\nburst_size = 200\n\n\
          [rate_limit.write]\nseconds_per_request = 2\nburst_size = 10\n",
     );
-    aster_forge_config::file::migrations::migrate_config(
+    let notes = aster_forge_config::file::migrations::migrate_config(
         &path,
         &CONFIG_MIGRATIONS,
         |_| false,
         &aster_forge_utils::time::SystemClock,
     )
     .unwrap();
+    drop(notes);
     let migrated = std::fs::read_to_string(&path).unwrap();
     assert!(!migrated.contains("write"), "{migrated}");
     let config: crate::config::Config = toml::from_str(&migrated).unwrap();
