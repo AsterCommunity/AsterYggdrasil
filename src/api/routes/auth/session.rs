@@ -42,7 +42,7 @@ pub struct AuthSessionCursorQuery {
         (status = 200, description = "Password updated and fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "Invalid new password"),
         (status = 401, description = "Current password is invalid"),
-        (status = 403, description = "The request names another site as its source"),
+        (status = 403, description = "The request names another site as its source; or `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),

@@ -31,7 +31,8 @@ async fn email_change_session(
     responses(
         (status = 200, description = "Confirmation sent to the new address, whoever owns it", body = inline(ApiResponse<local::EmailChangeRequested>)),
         (status = 400, description = "Invalid or refused address, or too many changes"),
-        (status = 401, description = "Missing access token, or sign in again"),
+        (status = 401, description = "Missing access token"),
+        (status = 403, description = "`auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),

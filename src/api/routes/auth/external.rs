@@ -478,8 +478,8 @@ pub struct ExternalLinkResponse {
     responses(
         (status = 200, description = "Linked", body = inline(ApiResponse<ExternalLinkResponse>)),
         (status = 400, description = "The sign-in is gone: start again"),
-        (status = 401, description = "Not signed in, or signed in too long ago: sign in again"),
-        (status = 403, description = "Provider disabled, or the address is not allowed"),
+        (status = 401, description = "Not signed in"),
+        (status = 403, description = "Provider disabled, or the address is not allowed; or `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat"),
         (status = 409, description = "The external account or the provider's slot is taken"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),

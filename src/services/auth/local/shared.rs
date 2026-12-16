@@ -23,6 +23,8 @@ use utoipa::ToSchema;
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 /// Authenticated-user view returned by login, registration, and `/me`
 /// endpoints. Never includes credential material.
+// FIXME(AsterForge#861): expose `recent_until` (the session's recent window, from Forge's session
+// authentication) so the panel can ask "confirm it's you" before an operation that needs it.
 pub struct AuthUserInfo {
     /// Local user id.
     pub id: i64,

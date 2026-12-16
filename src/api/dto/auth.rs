@@ -99,6 +99,16 @@ pub struct ChangePasswordReq {
     pub new_password: String,
 }
 
+/// Request body for confirming the signed-in user with the account's password ("confirm it's
+/// you"), before repeating an operation that needs a recent sign-in.
+#[derive(Debug, Deserialize, Validate)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct ReverifyPasswordReq {
+    /// The account's password.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub password: String,
+}
+
 /// Request body for accepting a user invitation, claiming the invited email
 /// address with a new account.
 #[derive(Debug, Deserialize, Validate)]

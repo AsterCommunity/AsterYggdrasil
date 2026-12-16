@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **构建身份** — `aster_yggdrasil version [--json]` 无需加载实例配置，即可查看包版本、Git revision、可判定的工作树状态、目标平台、构建 profile、已编译 feature 和构建时间。与 AsterDrive 一致，Cargo 监听 `src/`、`crates/`、已知 Git 文件及 Git 元数据，提交和显式 revision 覆盖会刷新身份；`target/` 产物及根目录新建的临时文件不触发构建。（#68）
 
+- **确认是你** — 需要近期登录的操作(添加 passkey、关联外部账号、修改密码、申请更换为新邮箱)不再需要重新登录:用 `POST /api/v1/auth/reverify`(`{password}`),或用账号自己的 passkey 走 `POST /api/v1/auth/reverify/passkey/start` 和 `/finish`,确认当前会话，此后该会话算作刚刚登录，客户端重试原操作即可。不会结束任何会话，cookie 和 token 都不变。密码错误计入登录失败退避;会话已结束时返回 `401 auth.sign_in_again`。审计日志记为 `user_reverify`。
+
 ### Breaking Changes
 
 - **管理 API 改走 `api` 档,`write` 档删除** — 管理后台一个页面会同时加载多个列表，管理 API 自己的 `[rate_limit.write]` 档(默认每个客户端 IP 突发 10 次，之后每 2s 一次)在正常使用中就会返回 `429`。管理 API(`/api/v1/admin/*`)现在和其他需要登录的 API 共用 `rate_limit.api` 的桶(默认突发 120,之后每秒一次),读写都算在内。`[rate_limit.write]` 被删除：首次启动会把它从 `config.toml` 中删掉(备份为 `config.toml.bak-*`),仍设置 `ASTER__RATE_LIMIT__WRITE__*` 环境变量时拒绝启动。依赖原来更紧的管理端限制的站点可以调低 `rate_limit.api`,它作用于全部需要登录的 API。
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
   - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
   - 管理员 `PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会取消已要求的改密(同一请求里设置的临时密码登录后也不再要求改密)。
+  - 登录已超过十分钟时，添加 passkey、关联外部账号(原为 `401`)、修改密码(原为 `401 auth.sign_in_again`)和申请更换为新邮箱(原为 `401 auth.sign_in_again`)返回 `403 auth.recent_sign_in_required`;用 `POST /api/v1/auth/reverify` 确认后重试。重发、确认和取消邮箱更换在会话已结束时仍返回 `401 auth.sign_in_again`。
   - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
   - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
   - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `503 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。

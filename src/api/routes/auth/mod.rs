@@ -12,6 +12,7 @@ pub mod external;
 pub mod passkeys;
 pub mod profile;
 pub mod public;
+pub mod reverify;
 pub mod session;
 
 use crate::api::middleware::rate_limit::IpRateLimits;
@@ -85,6 +86,19 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                 web::resource("/password")
                     .wrap(rate_limits.auth())
                     .route(web::put().to(session::change_password)),
+            )
+            .service(
+                web::scope("/reverify")
+                    .wrap(rate_limits.auth())
+                    .route("", web::post().to(reverify::reverify_with_password))
+                    .route(
+                        "/passkey/start",
+                        web::post().to(reverify::start_passkey_reverify),
+                    )
+                    .route(
+                        "/passkey/finish",
+                        web::post().to(reverify::finish_passkey_reverify),
+                    ),
             )
             .service(
                 web::resource("/access-review/finish")

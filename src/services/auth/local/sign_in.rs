@@ -165,7 +165,7 @@ pub(crate) enum FactorRecheck {
 
 impl FactorRecheck {
     /// Whether what the factor relied on is still there, read in the sign-in's transaction.
-    async fn holds<C: sea_orm::ConnectionTrait>(self, txn: &C) -> Result<bool> {
+    pub(super) async fn holds<C: sea_orm::ConnectionTrait>(self, txn: &C) -> Result<bool> {
         match self {
             Self::Nothing => Ok(true),
             Self::Passkey { passkey_id } => {
@@ -175,22 +175,33 @@ impl FactorRecheck {
     }
 }
 
-/// Signs in with a username (or address) and password, and issues a panel session on the request
-/// whose source was `checked`.
+/// What a password check gave: the account's first factor, or a backoff.
+pub(crate) enum PasswordFactor {
+    /// The password verified and Forge's admission let the login go on (an outdated hash was
+    /// replaced).
+    Passed(FirstFactor),
+    /// The name and client address are backing off; nothing was checked.
+    Backoff {
+        /// Whole seconds until the next attempt is admitted, for `Retry-After`.
+        retry_after_seconds: u64,
+    },
+}
+
+/// Checks `password` for `identifier` with Forge's verifier (its backoff and attempt bucket)
+/// and admission: the password sign-in's first factor, and the confirmation in place's.
 ///
 /// # Errors
 ///
-/// [`AsterError::auth_invalid_credentials`] for every refusal, and the database or hash
-/// worker's error.
-pub async fn sign_in_with_password<S: SharedRuntimeState>(
+/// [`AsterError::auth_invalid_credentials`] for every refusal,
+/// [`AsterErrorCode::AuthAccessReviewPending`] while the account's access review is due, and the
+/// database or hash worker's error.
+pub(crate) async fn password_factor<S: SharedRuntimeState>(
     state: &S,
     identifier: &str,
     password: &str,
-    checked: SourceChecked,
-    req: &HttpRequest,
-) -> Result<PasswordSignIn> {
+    client: &RequestClient,
+) -> Result<PasswordFactor> {
     let kernel = state.accounts();
-    let client = RequestClient::of(req)?;
     let outcome = kernel
         .credentials()
         .verify(
@@ -210,13 +221,46 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     let accepted = match outcome {
         CredentialOutcome::Accepted(accepted) => accepted,
         CredentialOutcome::Rejected(rejection) => {
-            tracing::debug!(
-                reason = rejection.reason().as_str(),
-                "password sign-in refused"
-            );
+            tracing::debug!(reason = rejection.reason().as_str(), "password refused");
             return Err(AsterError::auth_invalid_credentials("invalid credentials"));
         }
         CredentialOutcome::Backoff {
+            retry_after_seconds,
+        } => {
+            return Ok(PasswordFactor::Backoff {
+                retry_after_seconds,
+            });
+        }
+    };
+    match admit_password(state, accepted).await? {
+        PasswordAdmission::Admitted(admitted) => {
+            Ok(PasswordFactor::Passed(FirstFactor::password(&admitted)))
+        }
+        PasswordAdmission::AccessReviewInProgress => Err(access_review_pending()),
+        PasswordAdmission::Refused => {
+            Err(AsterError::auth_invalid_credentials("invalid credentials"))
+        }
+    }
+}
+
+/// Signs in with a username (or address) and password, and issues a panel session on the request
+/// whose source was `checked`.
+///
+/// # Errors
+///
+/// [`AsterError::auth_invalid_credentials`] for every refusal, and the database or hash
+/// worker's error.
+pub async fn sign_in_with_password<S: SharedRuntimeState>(
+    state: &S,
+    identifier: &str,
+    password: &str,
+    checked: SourceChecked,
+    req: &HttpRequest,
+) -> Result<PasswordSignIn> {
+    let client = RequestClient::of(req)?;
+    let factor = match password_factor(state, identifier, password, &client).await? {
+        PasswordFactor::Passed(factor) => factor,
+        PasswordFactor::Backoff {
             retry_after_seconds,
         } => {
             return Ok(PasswordSignIn::Backoff {
@@ -224,21 +268,8 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
             });
         }
     };
-    let admitted = match admit_password(state, accepted).await? {
-        PasswordAdmission::Admitted(admitted) => admitted,
-        PasswordAdmission::AccessReviewInProgress => return Err(access_review_pending()),
-        PasswordAdmission::Refused => {
-            return Err(AsterError::auth_invalid_credentials("invalid credentials"));
-        }
-    };
-    let Some(session) = issue_panel_session(
-        state,
-        checked,
-        &FirstFactor::password(&admitted),
-        FactorRecheck::Nothing,
-        &client,
-    )
-    .await?
+    let Some(session) =
+        issue_panel_session(state, checked, &factor, FactorRecheck::Nothing, &client).await?
     else {
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };

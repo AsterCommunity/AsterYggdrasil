@@ -136,9 +136,9 @@ pub async fn complete_link<S: SharedRuntimeState>(
     let answer = match completed.answer {
         LinkCompletion::Linked => Ok(ExternalLinkStatus::Linked),
         LinkCompletion::AlreadyLinked => Ok(ExternalLinkStatus::AlreadyLinked),
-        LinkCompletion::SignInAgain => Err(AsterError::auth_unauthorized_code(
+        LinkCompletion::SignInAgain => Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthRecentSignInRequired,
-            "sign in again to link this account",
+            "confirm it's you to link this account",
         )),
         LinkCompletion::NotLinked(reason) => Err(not_linked(reason)),
     };

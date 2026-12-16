@@ -37,6 +37,7 @@ const USER_ACTIVITY_ACTIONS: &[AuditAction] = &[
     AuditAction::UserPasskeyRename,
     AuditAction::UserPasskeyDelete,
     AuditAction::UserPasskeyLogin,
+    AuditAction::UserReverify,
     AuditAction::UserExternalAuthLogin,
     AuditAction::UserExternalAuthLink,
     AuditAction::UserExternalAuthUnlink,
