@@ -453,6 +453,7 @@
 		"emailChangeResent": "Confirmation email resent.",
 		"emailChangePendingHint": "A confirmation link was sent to {{email}}. Your sign-in email will not change until you open it while signed in.",
 		"emailChangeConfirmed": "Email updated.",
+		"emailChangeProven": "Email verified.",
 		"emailChangeSameAddress": "That is already your confirmed address.",
 		"emailChangeCancel": "Cancel change",
 		"emailChangeCancelled": "Email change cancelled.",

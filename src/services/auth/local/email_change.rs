@@ -40,6 +40,9 @@ pub struct EmailChangeCancelled {
 pub enum EmailChangeConfirmed {
     /// The account has the new address, proven; the former one got a notice.
     Changed,
+    /// The link was for the account's own address: it is proven now and unchanged, and no notice
+    /// went out.
+    Proven,
     /// The new address was taken meanwhile: choose another. Nothing is pending any more.
     ChooseAnother,
 }
@@ -163,9 +166,9 @@ where
     }
 }
 
-/// Confirms the change with its mailed link, in a signed-in session of the account. A link to the
-/// account's own address (asked for to prove an unproven one) proves it.
-// TODO(AsterForge#865): the own-address confirmation becomes Proven, no notice
+/// Confirms the change with its mailed link, in a signed-in session of the account: a link to a
+/// new address changes the address ([`EmailChangeConfirmed::Changed`]); a link to the account's
+/// own address, asked for to prove an unproven one, proves it ([`EmailChangeConfirmed::Proven`]).
 pub async fn confirm_email_change<S>(
     state: &S,
     token: &str,
@@ -182,6 +185,7 @@ where
         .await?
     {
         EmailChangeConfirmation::Changed => Ok(EmailChangeConfirmed::Changed),
+        EmailChangeConfirmation::Proven => Ok(EmailChangeConfirmed::Proven),
         EmailChangeConfirmation::ChooseAnother => Ok(EmailChangeConfirmed::ChooseAnother),
         EmailChangeConfirmation::LinkNotValid => Err(link_not_valid()),
         EmailChangeConfirmation::SignInAgain => Err(sign_in_again()),

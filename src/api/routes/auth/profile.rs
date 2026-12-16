@@ -109,7 +109,7 @@ pub async fn cancel_email_change(
     operation_id = "confirm_email_change",
     request_body = ConfirmEmailChangeReq,
     responses(
-        (status = 200, description = "The address changed, or was taken meanwhile", body = inline(ApiResponse<local::EmailChangeConfirmed>)),
+        (status = 200, description = "The address changed, the account's own address was proven, or the new one was taken meanwhile", body = inline(ApiResponse<local::EmailChangeConfirmed>)),
         (status = 400, description = "The link is not valid any more"),
         (status = 401, description = "Missing access token, or sign in again"),
         (status = 429, description = "Per-IP auth rate limit"),

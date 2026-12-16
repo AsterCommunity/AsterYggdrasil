@@ -452,6 +452,7 @@
 		"emailChangeResent": "确认邮件已重新发送。",
 		"emailChangePendingHint": "确认链接已发送到 {{email}}。在登录状态下打开它之前，登录邮箱不会变更。",
 		"emailChangeConfirmed": "邮箱已更新。",
+		"emailChangeProven": "邮箱已验证。",
 		"emailChangeSameAddress": "这已经是你确认过的邮箱。",
 		"emailChangeCancel": "取消更换",
 		"emailChangeCancelled": "已取消邮箱更换。",

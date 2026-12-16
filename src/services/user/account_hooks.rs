@@ -193,6 +193,7 @@ const fn audit_action(event: AccountEvent) -> AuditAction {
         AccountEvent::EmailChangeRequested => AuditAction::UserRequestEmailChange,
         AccountEvent::EmailChangeCancelled => AuditAction::UserCancelEmailChange,
         AccountEvent::EmailChanged => AuditAction::UserConfirmEmailChange,
+        AccountEvent::ProvenByEmailChange => AuditAction::UserEmailProven,
         AccountEvent::EmailChangeRefused => AuditAction::UserEmailChangeRefused,
         AccountEvent::CreatedThroughProvider => AuditAction::UserExternalAuthCreate,
         AccountEvent::ProvenThroughProvider => AuditAction::UserExternalAuthEmailProven,

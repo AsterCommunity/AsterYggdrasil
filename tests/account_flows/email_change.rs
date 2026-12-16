@@ -197,9 +197,45 @@ async fn the_first_administrator_proves_its_assumed_address_with_a_link_to_it() 
     let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&admin)).await;
     assert_eq!(me.body["data"]["email_change_pending"], true);
     let token = mailed_link(&state, &mailbox, "admin@example.com", LINK).await;
+    let mails_to_admin = || {
+        mailbox
+            .messages()
+            .iter()
+            .filter(|message| message.to.address == "admin@example.com")
+            .count()
+    };
+    let before = mails_to_admin();
 
     let confirmed = post(&app, CONFIRM, Some(&admin), json!({ "token": token })).await;
     assert_eq!(confirmed.status, 200, "{}", confirmed.body);
+    assert_eq!(confirmed.body["data"], "proven", "{}", confirmed.body);
+    crate::common::flush_mail_outbox(&state).await;
+    assert_eq!(
+        mails_to_admin(),
+        before,
+        "proving the own address mails no change notice"
+    );
+    state
+        .audit_writer()
+        .flush(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
+        .await
+        .expect("audit writer flush");
+    let audit = send(
+        &app,
+        Method::GET,
+        "/api/v1/admin/audit-logs?action=user_email_proven&limit=1",
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(audit.status, 200, "{}", audit.body);
+    assert_eq!(audit.body["data"]["total"], 1, "{}", audit.body);
+    let details: serde_json::Value = serde_json::from_str(
+        audit.body["data"]["items"][0]["details"]
+            .as_str()
+            .expect("audit details"),
+    )
+    .expect("audit details json");
+    assert_eq!(details["event"], "proven_by_email_change");
     let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&admin)).await;
     assert_eq!(me.body["data"]["email"], "admin@example.com");
     assert_eq!(me.body["data"]["email_standing"], "proven");
